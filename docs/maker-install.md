@@ -31,7 +31,7 @@ both.
 | Stop and start | the role's hold file, or `stop_node` and `start_node` of `lez_swap_node`; `lez-maker-cli stop` does not apply | `lez-maker-cli stop` and `start` as root, or `systemctl` |
 | Logs | the file named by `LEZ_MAKER_NODE_LOG` (in the role container, the container's log) | the journal: `journalctl -u lez-maker-node` |
 | Remote control | the Maker desk, and anything else that opens the owner socket | anything that opens the owner socket; no desk |
-| Pairs the packaging carries | Bitcoin, Zcash and Monero: the package holds all three actors and the Monero effect tools | Bitcoin and Zcash as installed; Monero through an optional drop-in that was checked statically and with stub programs, not run in the VM |
+| Pairs the packaging carries | Bitcoin, Zcash and Monero: the package holds all three actors and the Monero effect tools | Bitcoin and Zcash as installed; Monero through an optional drop-in, installed in the VM with the Monero route available and an offer published across a `kill -9`; no Monero swap ran under the unit |
 | Platforms | Linux (amd64, arm64) and macOS on Apple silicon | Linux with systemd 255 or later |
 | Sandbox | the host's user, no extra confinement | the unit's hardening (`ProtectSystem=strict`, no capabilities, a system-call filter) |
 
@@ -195,9 +195,10 @@ with nothing left running, until the module is loaded again.
 
 [maker-systemd-install.md](maker-systemd-install.md) is the guide: prerequisites, the install
 scripts, the three credentials, the environment file, the optional Monero drop-in, start,
-check, stop and upgrade. Every command in it except the Monero section ran in an Ubuntu 24.04
-VM with a Bitcoin and a Zcash swap between the Maker and Taker units
-(`scripts/run-maker-node-systemd-vm.sh`). In short:
+check, stop and upgrade. Every command in it ran in an Ubuntu 24.04 VM
+(`scripts/run-maker-node-systemd-vm.sh`), with a Bitcoin and a Zcash swap between the Maker and
+Taker units; the Monero drop-in ran there too, as far as the Monero route available and an offer
+published across a `kill -9`, with no Monero swap. In short:
 
 ```sh
 useradd --system --no-create-home --shell /usr/sbin/nologin lez-swap

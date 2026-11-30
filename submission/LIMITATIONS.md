@@ -419,7 +419,9 @@ The daemon and its installation:
   ([`darwin-native-node-2026-11-12-b`](../docs/evidence/darwin-native-node-2026-11-12-b/)),
   both from before 0.4.0.
 - Under systemd, Monero is packaged for the Maker only, as an optional
-  drop-in checked statically; Monero for the Taker's unit is not packaged.
+  drop-in; in the VM it gave the Maker its Monero route and an offer
+  published across a `kill -9`, and no Monero swap ran under the unit.
+  Monero for the Taker's unit is not packaged.
   A swap in which the Taker sells ZEC has not run under the units.
 
 The CLIs:

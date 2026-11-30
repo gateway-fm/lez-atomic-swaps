@@ -1,8 +1,10 @@
 # Installing the Maker and Taker Nodes as systemd services
 
-Every command below except the Monero section ran as root in an Ubuntu 24.04 VM (systemd 255) under
+Every command below ran as root in an Ubuntu 24.04 VM (systemd 255) under
 `scripts/run-maker-node-systemd-vm.sh`, which also executed a Bitcoin and a Zcash swap between the
-two units against the devnet's chains; record: `docs/evidence/maker-systemd-2026-11-28/`.
+two units against the devnet's chains, and in a separate run installed the Monero drop-in and
+published a Monero offer without executing a Monero swap; record:
+`docs/evidence/maker-systemd-2026-11-28/`.
 This is the standalone mode; [maker-install.md](maker-install.md) describes it beside the Maker
 hosted by Logos core, and [cli-reference.md](cli-reference.md) lists every CLI command.
 
@@ -103,8 +105,11 @@ replayed completion). No swap directory holds a role's long-lived key.
 
 A packaging proof, not a production recipe: the role configuration accepts the
 `accelerated-regtest` and `public-stagenet` profiles and refuses Monero testnet and mainnet
-([Stagenet guide](monero-stagenet-guide.md)), and these steps were checked statically and with
-stub programs only, not in the VM. The Maker unit as installed has no
+([Stagenet guide](monero-stagenet-guide.md)). In the VM, against the devnet's regtest `monerod`
+and the Maker's `monero-wallet-rpc`, these steps gave the Maker unit its Monero role, the Monero
+route was reported available, and a Monero offer was published before and after a `kill -9` of
+the Node (`NRestarts=1`); no Monero swap ran under the unit
+(`docs/evidence/maker-systemd-2026-11-28/route-monero.log`). The Maker unit as installed has no
 Monero role. To give it one, with `monerod` on `127.0.0.1:18081` and the Maker's own
 `monero-wallet-rpc` on `127.0.0.1:18083` (loopback only: the Monero adapter refuses any other
 endpoint; a `socat` forward as above for a daemon elsewhere), its wallet named `maker` and
