@@ -6,13 +6,19 @@ checkpoint; they do not widen the current claim.
 
 ## Review status
 
-- Upstream issues [#121](https://github.com/logos-co/rfp/issues/121),
-  [#123](https://github.com/logos-co/rfp/issues/123), and
-  [#126](https://github.com/logos-co/rfp/issues/126) remain open and their
-  deliverable checkboxes remain unchecked as of 2026-08-26.
-- This branch is **submitted for review**. `Included`, `passed`, and historical
-  repository-owner approval do not mean Logos has formally accepted a
-  milestone.
+- Logos accepted M1 at `v0.2.5`
+  ([rfp#121](https://github.com/logos-co/rfp/issues/121#issuecomment-5906648947)),
+  M2 at `v0.3.6`
+  ([rfp#122](https://github.com/logos-co/rfp/issues/122#issuecomment-7136329275))
+  and M3 at `v0.2.6`
+  ([rfp#123](https://github.com/logos-co/rfp/issues/123#issuecomment-6079909704)).
+  M4, submitted at `v0.4.1` ([rfp#124](https://github.com/logos-co/rfp/issues/124)),
+  M5 ([rfp#125](https://github.com/logos-co/rfp/issues/125)) and M6
+  ([rfp#126](https://github.com/logos-co/rfp/issues/126)) are not accepted.
+  On 2026-11-30 all six issues are open; only #123 has its deliverable
+  checkboxes checked.
+- `Included`, `passed`, and historical repository-owner approval do not mean
+  Logos has formally accepted a milestone.
 
 ## Environment and product boundary
 

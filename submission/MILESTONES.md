@@ -1,8 +1,10 @@
 # Milestone-to-artifact map
 
 First written on 2026-08-26; the M2, M4 and M5 sections were added with
-their milestones. Logos accepted M3 at `v0.2.6`; the other upstream issues are open
-and their checkboxes unchecked. `Included` below means the artifact is in the
+their milestones. Logos accepted M1 at `v0.2.5`, M2 at `v0.3.6` and M3 at `v0.2.6`,
+each in a comment on its upstream issue; M4, submitted at `v0.4.1`, and M5 are not
+accepted. On 2026-11-30 all six upstream issues (#121 to #126) are open; only M3's
+issue has its checkboxes checked. `Included` below means the artifact is in the
 repository; it does not mean Logos has accepted the deliverable.
 
 ## M1 — design, threat model, primitives, and SDK surface
