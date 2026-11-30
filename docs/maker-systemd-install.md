@@ -156,5 +156,9 @@ journalctl -u lez-maker-node
 
 ## Stop, start, upgrade
 
-`lez-maker-cli stop` / `start` (as root) drive `systemctl` on that unit only. Upgrade: stop,
-re-run the install scripts with the new binaries, `systemctl daemon-reload`, start; state is kept.
+`lez-maker-cli stop` / `start` (as root) drive `systemctl` on that unit only. Upgrade: before
+1.0.0 an upgrade between releases is made on a drained Node (issue #133): withdraw every offer,
+let each open swap reach `completed` or `refunded`, check that `taker_swap_list_v1` and
+`swap_history` show nothing open, stop both units, install the new release on fresh state
+(empty `/var/lib/lez/<role>/`) by re-running the install scripts with the new binaries,
+`systemctl daemon-reload`, start.

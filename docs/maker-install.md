@@ -186,10 +186,12 @@ It has no control that stops or restarts the Node and does not call `stop_node` 
   `start_node` supervises it again.
 - **Stop everything.** Quit Basecamp or stop the `logosctl` daemon: the Node ends with its
   host. In the Compose stack `docker stop lez-maker-node` stops desk, signer and Node.
-- **Upgrade.** Install the new packages and load the modules again. The Node's state is kept.
-  Each open swap pins the SHA-256 of the actor program it was created with, so after an
-  upgrade that changes the actor an open swap is moved to the new one with
-  `maker_actor_repin_v1` ([owner API](api/README.md#maker-method-reference)).
+- **Upgrade.** Before 1.0.0 an upgrade between releases is made on a drained Node (issue #133):
+  withdraw every offer, let each open swap reach `completed` or `refunded`, check that
+  `taker_swap_list_v1` and `swap_history` show nothing open, then install the new release on
+  fresh state. Each open swap pins the SHA-256 of the actor program it was created with; when
+  the actor program changes while a swap is open, `maker_actor_repin_v1` moves that one swap to
+  the program the Node runs now ([owner API](api/README.md#maker-method-reference)).
 
 Basecamp does not reload a module host that crashed. After such a crash the Node stays down,
 with nothing left running, until the module is loaded again.
