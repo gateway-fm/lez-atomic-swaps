@@ -1499,10 +1499,14 @@ const LEZ_LOCK_REQUEUE_SLACK: Duration = Duration::from_secs(2);
 /// - a Zcash drive whose status names the LEZ escrow as the Maker's pending
 ///   lock (`maker_lock: lez`, `TakerSellsForeign`: initialization and
 ///   funding, planned and sent by the drive);
-/// - a Monero recovery that punishes (`punish_lez`, tag 17);
-/// - a Bitcoin drive at `taker_lock_confirmed` of a swap whose LEZ escrow the
-///   Node prepared and still records in flight (`prepared_in_flight`): the
-///   drive sends the prepared pair.
+/// - a Monero recovery that punishes (`punish_lez`, tag 17).
+///
+/// A Bitcoin LEZ lock passes the gate when the Node prepares it
+/// ([`admit_prepared_lez_lock`]), not when its drive sends it: the pair is
+/// planned at two fixed nonces then, and holding its send back cannot return
+/// them, only lose them to a claim that goes first, after which the pair is
+/// never re-planned (issue #176). A claim that loses its nonce to the pair is
+/// re-planned.
 ///
 /// The Zcash follow-up claim is the gate's other class
 /// ([`submits_maker_lez_claim`]). A Bitcoin and a Monero LEZ claim and every
@@ -1511,7 +1515,6 @@ fn signs_lez_lock(
     kind: MakerActorKindV1,
     command: ActorEffectCommand,
     status: Option<&Value>,
-    prepared_in_flight: bool,
 ) -> bool {
     let field = |key: &str| {
         status
@@ -1523,16 +1526,13 @@ fn signs_lez_lock(
         (MakerActorKindV1::Monero, ActorEffectCommand::Recover) => {
             field("next_action") == Some("punish_lez")
         }
-        (MakerActorKindV1::Bitcoin, ActorEffectCommand::Drive) => {
-            prepared_in_flight && field("phase") == Some("taker_lock_confirmed")
-        }
         _ => false,
     }
 }
 
 /// The account gate's answer for a lock (ADR 0219): `Ok(true)` admits it and
 /// records it in flight for this attempt, `Ok(false)` is an effect that signs
-/// no lock (or a Bitcoin drive, whose escrow the preparer recorded).
+/// no lock here (a Bitcoin drive sends a pair the preparer admitted).
 ///
 /// A lock waits (`lez_lock_waits_for_claim`) while a follow-up LEZ claim of
 /// another swap waits, is admitted, or is submitted and within its hold: a
@@ -1554,9 +1554,7 @@ fn lez_lock_held_back(
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let now = Instant::now();
-    let prepared_in_flight =
-        account_gate::with_locks_in_flight(store, |locks| locks.in_flight(swap_id.as_str(), now));
-    if !signs_lez_lock(kind, command, status.as_ref(), prepared_in_flight) {
+    if !signs_lez_lock(kind, command, status.as_ref()) {
         return Ok(false);
     }
     if lez_claim_pending(store, swap_id, config.attempt_timeout) {
@@ -1565,9 +1563,6 @@ fn lez_lock_held_back(
     account_gate::with_locks_in_flight(store, |locks| {
         if locks.holder(swap_id.as_str(), now).is_some() {
             return Err("lez_lock_waits_for_lock");
-        }
-        if kind == MakerActorKindV1::Bitcoin {
-            return Ok(false);
         }
         locks.hold(
             swap_id.as_str(),
@@ -3672,5 +3667,118 @@ mod last_outcome_tests {
         let failed = maker_actor_last_outcome(&swap).expect("kept");
         assert_eq!(failed.failure_class.as_deref(), Some("actor_timeout"));
         assert_eq!(failed.waiting_for, None);
+    }
+}
+
+#[cfg(all(test, feature = "pair-zec"))]
+mod prepared_bitcoin_lock_tests {
+    use std::{fs, os::unix::fs::PermissionsExt as _, path::Path, time::Duration};
+
+    use lez_swap_core::{
+        Chain, ChainPosition, ConfirmationPolicy, Pair, RecoverySchedule, SwapCoordinator,
+        SwapDirection, SwapId, TimelockSafety,
+    };
+    use lez_swap_store::{
+        MakerActorKindV1, MakerActorLeaseOwner, MakerActorManifestV1, SqliteSwapStore,
+    };
+
+    use super::{
+        ActorEffectCommand, MakerActorSupervisorConfig, admit_prepared_lez_lock,
+        lez_lock_held_back, unix_now_ms,
+    };
+
+    fn register(store: &mut SqliteSwapStore, root: &Path, id: &str, pair: Pair) {
+        let direction = SwapDirection::TakerSellsForeign;
+        let (foreign, kind) = match pair {
+            Pair::Bitcoin => (Chain::Bitcoin, MakerActorKindV1::Bitcoin),
+            Pair::Zcash => (Chain::Zcash, MakerActorKindV1::Zcash),
+            Pair::Monero => unreachable!("the gate's two pairs here"),
+        };
+        store
+            .save(&SwapCoordinator::new_with_direction(
+                SwapId::new(id).unwrap(),
+                pair,
+                direction,
+                ConfirmationPolicy::new(2).unwrap(),
+                RecoverySchedule::new(
+                    pair,
+                    direction,
+                    ChainPosition::block_height(Chain::Lez, 100),
+                    ChainPosition::block_height(foreign, 120),
+                    TimelockSafety::between(Chain::Lez, foreign, 1_000, 1_200, 100).unwrap(),
+                )
+                .unwrap(),
+            ))
+            .unwrap();
+        let swap_root = root.join(id);
+        fs::create_dir_all(swap_root.join("state")).unwrap();
+        store
+            .register_maker_actor(
+                &MakerActorManifestV1::new(
+                    SwapId::new(id).unwrap(),
+                    kind,
+                    swap_root.join("config.json"),
+                    [1; 32],
+                    swap_root.join("actor"),
+                    [2; 32],
+                    swap_root.join("state").join("role.sqlite3"),
+                )
+                .unwrap(),
+                10,
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn a_prepared_bitcoin_lez_lock_is_sent_although_a_claim_reached_the_gate_after_it() {
+        // Issue #176: the Node prepared a Bitcoin swap's LEZ escrow at the
+        // account's nonces N and N+1; a Zcash follow-up LEZ claim then reached
+        // the gate (claims never wait for a lock), was planned at N and sent.
+        // The Bitcoin drive that sends the prepared pair was held behind that
+        // claim, the claim took N, and the pair, never re-planned, was dead:
+        // the swap expired with nothing locked. The pair is now sent; a claim
+        // that loses its nonce to it is re-planned.
+        let root = tempfile::tempdir().unwrap();
+        fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let mut store = SqliteSwapStore::open(root.path().join("maker.sqlite3")).unwrap();
+        register(&mut store, root.path(), "m5-btc-prepared", Pair::Bitcoin);
+        register(&mut store, root.path(), "m5-btc-later", Pair::Bitcoin);
+        register(&mut store, root.path(), "m5-zec-claim", Pair::Zcash);
+        let btc = SwapId::new("m5-btc-prepared").unwrap();
+
+        // 1. The preparer plans the pair: nothing was pending.
+        assert_eq!(admit_prepared_lez_lock(&store, &btc, false), Ok(()));
+
+        // 2. The claim reaches the gate and is submitted (its in-flight marker).
+        let claim_state = root.path().join("m5-zec-claim/state/role.sqlite3");
+        let now_ms = unix_now_ms();
+        fs::write(
+            zec_reference_actor::revealing_claim_in_flight_marker(&claim_state).unwrap(),
+            format!(
+                "follow-up LEZ claim submitted\nlez_refund_at_ms={}\nsubmitted_at_ms={now_ms}\n",
+                now_ms + 3_600_000
+            ),
+        )
+        .unwrap();
+
+        // 3. The Bitcoin drive at `taker_lock_confirmed` sends the prepared pair.
+        let lease = store
+            .claim_maker_actor(&btc, MakerActorLeaseOwner::new([0xb7; 16]).unwrap(), 10)
+            .unwrap()
+            .expect("the Bitcoin swap's lease");
+        let config =
+            MakerActorSupervisorConfig::new(Duration::from_secs(20), 5, 30, 8_192).unwrap();
+        let status = br#"{"schema_version":1,"role":"maker","state":"active","phase":"taker_lock_confirmed","revision":1,"next_action":"lock_lez"}"#;
+        assert_eq!(
+            lez_lock_held_back(&store, &lease, &config, ActorEffectCommand::Drive, status),
+            Ok(false),
+            "the prepared pair is sent, not held behind the claim"
+        );
+
+        // No new Bitcoin pair is planned while the claim holds the account.
+        assert_eq!(
+            admit_prepared_lez_lock(&store, &SwapId::new("m5-btc-later").unwrap(), false),
+            Err("lez_lock_waits_for_claim")
+        );
     }
 }

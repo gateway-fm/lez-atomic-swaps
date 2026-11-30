@@ -51,14 +51,20 @@ takes longer than the margin leaves the next claim no window.
    actor's status: a Zcash claim with `next_action: claim_lez`; a Zcash drive
    with `maker_lock: lez` (a field the status carries while the Maker's lock
    is its next step; `zcash` when that lock is the Zcash funding); a Monero
-   recovery with `next_action: punish_lez`; a Bitcoin drive at
-   `taker_lock_confirmed` of a swap whose escrow the Node prepared. The
-   Bitcoin escrow preparer asks the same gate before it plans.
+   recovery with `next_action: punish_lez`. A Bitcoin LEZ lock passes the
+   gate once, when the Node's escrow preparer asks it before it plans the
+   pair; the drive that sends the prepared pair does not wait at it.
 
 2. **Claims go first and never wait for a lock.** A lock is neither planned
    nor sent (`lez_lock_waits_for_claim`) while a follow-up claim of another
    swap waits at the gate, is admitted, or was submitted and is within its
-   hold. A held lock is looked at again after the requeue delay.
+   hold. A held lock is looked at again after the requeue delay. A prepared
+   Bitcoin pair is the exception on the sending side: it was planned at two
+   fixed nonces before the claim arrived and is never re-planned, so holding
+   its send back cannot return those nonces, only hand them to the claim and
+   leave the swap to expire with nothing locked (issue #176). It is sent when
+   its drive runs; a claim that loses its nonce to it is re-planned, which
+   the next section bounds.
 
 3. **Locks go one at a time** (`lez_lock_waits_for_lock`): a lock that sent
    a transaction, or the first of its pair, holds the other locks until its
@@ -94,10 +100,11 @@ takes longer than the margin leaves the next claim no window.
   refund time whatever takes its nonce: a lock, the operator's own
   transaction, another Node on the same account.
 - *The Node's own locks cost it at most two re-plans.* From the moment a
-  claim reaches the gate no lock is planned or sent. The only lock
-  transactions that can still be included ahead of it are those of the one
-  lock in flight that were sent before: two at most (a Bitcoin pair; a
-  Zcash lock sends its funding only after its initialization is observed).
+  claim reaches the gate no lock is planned, and none is sent but a
+  Bitcoin pair planned before it. The only lock transactions that can still
+  be included ahead of it are those of the one lock in flight: two at most
+  (a Bitcoin pair, sent before the claim or after; a Zcash lock sends its
+  funding only after its initialization is observed).
   Each costs one re-plan, made in the next attempt after the requeue delay.
 - *Other claims cost it a bounded wait.* The claims ahead of it (earlier LEZ
   refund time) each hold it for one landing time and one retry; the capacity
@@ -112,10 +119,12 @@ it is still sent.
 - A lock waits behind the claims of other swaps: at most the queue's length.
   A Maker lock that misses its cutoff for it is not sent, and that swap ends
   by the Taker's refund.
-- A claim that arrives while a lock's transaction is on its way can take
-  that lock's nonce. A Zcash lock and a tag 17 are re-planned. A Bitcoin
-  LEZ lock is not: that swap expires with nothing locked by the Maker, as it
-  did before for any nonce loss.
+- A claim that arrives while a lock's transaction is on its way, or while
+  a Bitcoin pair is prepared and not yet sent, can take that lock's nonce.
+  A Zcash lock and a tag 17 are re-planned. A Bitcoin LEZ lock is not: that
+  swap expires with nothing locked by the Maker, as it did before for any
+  nonce loss. Its drive is not held behind the claim, so the pair and the
+  claim race for the nonce instead of the pair losing it for certain.
 - A claim not included within its hold no longer holds the next claim: both
   may then be planned at one nonce, and the one that loses is re-planned in
   its next attempt. Funds are never at stake in that; the alternative cost
@@ -135,6 +144,11 @@ it is still sent.
   `the_makers_lez_locks_wait_for_a_pending_lez_claim_and_for_each_other_and_no_claim_waits_for_a_lock`,
   `a_submitted_lez_claim_holds_the_next_claim_for_its_hold_not_until_it_is_final`,
   `a_makers_zcash_funding_drive_passes_the_lez_account_gate`.
+- `actor_supervisor/runtime.rs`
+  (`a_prepared_bitcoin_lez_lock_is_sent_although_a_claim_reached_the_gate_after_it`):
+  the preparer is admitted, a claim is then submitted, and the Bitcoin
+  drive at `taker_lock_confirmed` is not held; a new Bitcoin pair is still
+  not planned behind the claim.
 - `zec_followup_claim_contention.rs`
   (`a_followup_lez_claim_re_planned_more_than_five_times_across_attempts_still_lands`):
   the real supervisor runs the real `lez-zec-maker-actor` against a LEZ

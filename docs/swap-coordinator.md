@@ -151,7 +151,7 @@ marked "common" below) gets the same treatment:
 
 ### Schema versions and migration
 
-The schema version is SQLite's `user_version`; `DATABASE_SCHEMA_VERSION` is 22. `migrate`
+The schema version is SQLite's `user_version`; `DATABASE_SCHEMA_VERSION` is 23. `migrate`
 creates what is missing (`CREATE TABLE IF NOT EXISTS`), alters or rebuilds tables an older
 version created, and writes the current version last, all in the one transaction, so a database
 is either migrated completely or left as it was. A database whose version is higher than the
@@ -162,6 +162,7 @@ what remove the old bytes from the file and the WAL.
 
 | Test | File | What it pins |
 | --- | --- | --- |
+| `a_schema_22_database_of_v0_4_1_migrates_to_23_and_keeps_its_rows` | [`tests/restart_recovery.rs`](../crates/swap-store/tests/restart_recovery.rs) | A database v0.4.1 wrote ([`fixtures/schema-22-v0.4.1.sql`](../crates/swap-store/tests/fixtures/schema-22-v0.4.1.sql)) gains the two tables of version 23, `maker_zec_funding_admissions` and `public_effect_conflicting_presence`, and keeps its swap and public effect |
 | `schema_v8_plaintext_claim_evidence_migrates_to_current_schema_and_is_scrubbed` | [`tests/restart_recovery.rs`](../crates/swap-store/tests/restart_recovery.rs) | A version-8 database migrates, and the preimage is gone from the files |
 | `legacy_v1_table_migrates_and_future_versions_fail_explicitly` | [`tests/zec_event_journal.rs`](../crates/swap-store/tests/zec_event_journal.rs) | The first schema migrates; a newer one is refused |
 | `schema_20_actor_kind_checks_widen_to_monero_without_losing_existing_rows` | [`tests/maker_actor_process.rs`](../crates/swap-store/tests/maker_actor_process.rs) | A version-20 actor table is rebuilt with its rows |
