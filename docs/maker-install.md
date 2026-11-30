@@ -167,6 +167,9 @@ Four slots exist on the backend and are not called by the desk's view: `history`
 (`swap_history`), `monitor` (`maker_actor_monitor_v1`), `claim` (`maker_actor_claim_v1`) and
 `refund` (`maker_actor_refund_v1`). The desk has no button for a manual claim or refund; use
 `lez-maker-cli claim` and `refund` ([CLI reference](cli-reference.md#manual-claims-and-refunds)).
+The swaps `btcMarket` reads include finished ones, listed under the desk's DONE filter. The
+Maker mini-app's monitoring and history panels are U5, milestone M6
+([rfp#126](https://github.com/logos-co/rfp/issues/126)).
 
 Lifecycle: the desk starts the signer and the Node when it loads (`serve_signer`,
 `start_node`) and reads `node_status` to show the launcher's refusal under "Node unavailable".
