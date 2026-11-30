@@ -95,11 +95,11 @@ tier_tests() { # tier_tests <tier>
       tier_tests refunds
       for d in "${directions[@]}"; do
         for s in zec-happy zec-dynamic-happy zec-replay zec-wrong-inputs zec-restart-taker zec-restart-maker zec-kill-taker zec-kill-maker \
-          zec-survivor zec-concurrent zec-concurrent-kill-maker zec-corrupt-state zec-regenerated-catalog zec-tampered-catalog zec-early-lock zec-offline-after-lock \
-          zec-offline-after-second-lock zec-offline-after-claim zec-bitcoin-down; do
+          zec-survivor zec-concurrent zec-concurrent-kill-maker zec-corrupt-state zec-regenerated-config zec-tampered-config zec-early-lock zec-offline-after-lock \
+          zec-offline-after-second-lock zec-offline-after-claim zec-bitcoin-down zec-early-refund; do
           echo "node:zec:$s:$d"
         done
-        for s in zec-happy zec-concurrent zec-restart-taker zec-restart-maker zec-survivor zec-node-offline; do
+        for s in zec-happy zec-concurrent zec-restart-taker zec-restart-maker zec-survivor zec-node-offline zec-early-refund; do
           echo "ui:zec:$s:$d"
         done
         for s in happy replay wrong-inputs restart-taker restart-maker kill-taker kill-maker survivor late-claim-confirms \
@@ -120,16 +120,32 @@ tier_tests() { # tier_tests <tier>
       echo "node:zec:zec-slow-funding:TakerSellsLez"
       # selling LEZ only: the Maker killed with its LEZ claim held in its sidecar (a devnet built with LEZ_TEST_HOOKS=1)
       echo "node:zec:zec-kill-maker-claim:TakerSellsLez"
+      # selling LEZ only: the Maker's follow-up LEZ claim loses its nonce six times to other transactions of
+      # its account and lands (issue #176; a devnet built with LEZ_TEST_HOOKS=1)
+      echo "node:zec:zec-maker-claim-collision:TakerSellsLez"
       # selling LEZ only: the Maker stopped between the take and its actor's activation, started after
       # the offer expired (a devnet built with LEZ_TEST_HOOKS=1)
       echo "node:zec:zec-activate-after-expiry:TakerSellsLez"
+      # the LEZ claim's send refused in its owner's sidecar and sent again by the next drives: the Taker's
+      # revealing claim selling Bitcoin, the Maker's follow-up claim selling LEZ (a devnet built with LEZ_TEST_HOOKS=1)
+      for d in "${directions[@]}"; do echo "node:btc:claim-send-fails:$d"; done
       # selling ZEC, as issue #130 was found: the Claim pressed at one Zcash confirmation reads queued
       echo "node:zec:zec-claim-at-one-confirmation:TakerSellsForeign"
       echo "ui:zec:zec-concurrent-staggered:TakerSellsLez"
       # the desk take over the Logos Delivery and Chat modules (ui-e2e.sh logos-happy)
       echo "ui:btc:logos-happy:TakerSellsForeign"; echo "ui:zec:logos-happy:TakerSellsLez"; echo "ui:zec:logos-happy:TakerSellsForeign"
-      # a Zcash offer from the Maker desk's form, taken from the Taker desk (no corridor)
+      # a Zcash offer from the Maker desk's form, taken from the Taker desk
       echo "ui:zec:zec-desk-offer:TakerSellsLez"; echo "ui:zec:zec-desk-offer:TakerSellsForeign"
+      # RFP-003 Milestone 5: the operator CLIs on the refund and claim paths (U3, U4), the pre-take outage in
+      # the other direction (R8), the price module's staleness bound (F8), the Zcash refund path's kill points (R4)
+      echo "node:btc:maker-cli-refund:TakerSellsForeign"; echo "node:zec:zec-maker-cli-refund:TakerSellsForeign"
+      # selling LEZ only: the Maker's own LEZ claim held in its sidecar (a devnet built with LEZ_TEST_HOOKS=1)
+      echo "node:zec:zec-maker-cli-claim:TakerSellsLez"
+      echo "node:btc:taker-cli:TakerSellsLez"; echo "node:zec:zec-taker-cli-refund:TakerSellsLez"
+      echo "node:xmr:xmr-taker-cli:TakerSellsLez"
+      echo "node:btc:outage-before-take:TakerSellsLez"; echo "node:zec:zec-outage-before-take:TakerSellsForeign"
+      echo "node:btc:maker-price-module-stale:TakerSellsForeign"
+      for d in "${directions[@]}"; do echo "node:zec:zec-kill-maker-refund:$d"; echo "node:zec:zec-kill-taker-refund:$d"; done
       # last: each makes its own chain, one no other test can run on
       # a stranger's credit to a funded escrow's custody (TM-0032): the swap still settles,
       # the ending's recipient gets the lot and the credit; refunds refund the Taker's LEZ
@@ -149,8 +165,8 @@ tier_tests() { # tier_tests <tier>
   esac
 }
 
-# A release bundle runs release images, which carry no devnet test hooks, no
-# dealer test fixture and none of the repository's sources. The tests that need
+# A release bundle runs release images, which carry no devnet test hooks and
+# none of the repository's sources. The tests that need
 # one of them (node-e2e.py release-unavailable names each, as a pattern of test
 # ids, and why) are left out of a bundle's run with a line that says so, as the
 # Monero tests are on a stack without Monero (deploy/README.md, "Prebuilt
@@ -200,9 +216,6 @@ race_tries="${LEZ_REGRESS_RACE_TRIES:-8}"
 lane_count="${LEZ_LANES:-1}"
 [[ "$lane_count" =~ ^[1-9]$ ]] || { echo "LEZ_LANES must be 1 to 9" >&2; exit 64; }
 poll="${LEZ_REGRESS_POLL_SECONDS:-5}"
-# The runner owns the chain: a ZEC desk test's zec-catalog-fixture.sh must not
-# recreate it from inside a test (ensure-chain.sh) behind the runner's back.
-export LEZ_ZEC_SKIP_CHAIN_CHECK=1
 log() { echo "[$(date -u +%H:%M:%S)] $*" | tee -a "$out/regress.log"; }
 finalized() {
   curl -s --max-time 10 -H 'content-type: application/json' \
@@ -287,12 +300,17 @@ profile_of() { # profile_of <kind:pair:scenario:direction>: the timing profile t
   # Take-time Zcash swaps are agreed under the Nodes' one ZEC profile (selling
   # LEZ its Taker-reveals-first twin): the refund journeys' (-v6, -v8) is group
   # zec-v6, every other ZEC test runs on -v5 (-v7) in `fast`.
-  if [[ "$pair" == zec && "${LEZ_ZEC_AGREEMENT:-take-time}" == take-time ]]; then
-    case "$scenario" in zec-taker-refund|zec-taker-refund-offline|zec-maker-refund|zec-refund-then-maker-lock|zec-stale-window|zec-custody-credit-refund) echo zec-v6 ;; *) echo fast ;; esac
+  if [[ "$pair" == zec ]]; then
+    # as the refund journeys: the ones an operator CLI drives, and the refund path's kill points
+    case "$scenario" in zec-maker-cli-refund|zec-taker-cli-refund|zec-kill-maker-refund|zec-kill-taker-refund) echo zec-v6; return 0 ;; esac
+    # ... and zec-maker-early-claim, which ends in the Taker's refund (selling LEZ: -v8)
+    case "$scenario" in zec-taker-refund|zec-taker-refund-offline|zec-maker-refund|zec-refund-then-maker-lock|zec-stale-window|zec-custody-credit-refund|zec-maker-early-claim) echo zec-v6 ;; *) echo fast ;; esac
     return 0
   fi
   [[ "$pair" != xmr ]] || { echo fast; return 0; }
   [[ "$pair" == btc ]] || return 0
+  # as maker-refund: the same journey with the Maker driven by its CLI
+  [[ "$scenario" != maker-cli-refund ]] || { echo refund; return 0; }
   case "$scenario" in taker-refund|taker-refund-offline|maker-refund|refund-then-maker-lock|btc-custody-credit-refund) echo refund ;; *) echo fast ;; esac
 }
 switches=0
@@ -301,7 +319,6 @@ use_profile() { # use_profile <profile>: switch the standing stack to it unless 
   # (LEZ_ZEC_PROFILE, exported: up.sh recreates the Nodes of every lane with it)
   local timing="$1" zec=deterministic-local-devnet-v5
   [[ "$1" != zec-v6 ]] || { timing="$LEZ_TIMING_PROFILE"; zec=deterministic-local-devnet-v6; }
-  [[ "${LEZ_ZEC_AGREEMENT:-take-time}" == take-time ]] || zec="${LEZ_ZEC_PROFILE:-deterministic-local-devnet-v5}"
   [[ -n "$timing" ]] || return 0
   [[ "$timing" != "$LEZ_TIMING_PROFILE" || "$zec" != "${LEZ_ZEC_PROFILE:-deterministic-local-devnet-v5}" ]] || return 0
   switches=$((switches + 1)); export LEZ_ZEC_PROFILE="$zec"
@@ -410,6 +427,10 @@ expected_seconds() { # expected_seconds <test>
       *:zec-kill-taker:*|*:zec-kill-maker:*) seconds=1200 ;;
       # two swaps, the Maker killed and started again in each
       *zec-kill-maker-claim*) seconds=700 ;;
+      # two swaps, in each the Maker's claim attempts held until the operator's request is in
+      *zec-maker-cli-claim*) seconds=900 ;;
+      # a happy swap, then six taken nonces, each a Maker claim attempt
+      *zec-maker-claim-collision*) seconds=450 ;;
       # a 60 s offer, the Maker down past it, then the happy swap
       *zec-activate-after-expiry*) seconds=500 ;;
       node:xmr:xmr-kill-*) seconds=2700 ;;

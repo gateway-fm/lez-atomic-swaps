@@ -3113,6 +3113,44 @@ impl NativeEscrowPlanner {
         self.prepare_message(message)
     }
 
+    /// TEST-ONLY (feature `test-hooks`): one unit from the signer to the
+    /// escrow's depositor at the nonce the owned LEZ claim `claim` is signed
+    /// at, which takes that nonce so the claim is superseded and re-planned.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a claim that is not of this sidecar's claim lineage, and bytes
+    /// that do not decode for the signer.
+    #[cfg(feature = "test-hooks")]
+    pub async fn revealing_claim_nonce_theft(
+        &self,
+        claim: &PreparedTransaction,
+    ) -> Result<PreparedTransaction, NativePrepareError> {
+        let state = self.state.lock().await;
+        if Self::claim_lineage_member(&state, claim.transaction_id).as_ref() != Some(claim) {
+            return Err(NativePrepareError::MissingPrepare);
+        }
+        let depositor = AccountId::new(
+            *state
+                .active_claim
+                .as_ref()
+                .ok_or(NativePrepareError::MissingPrepare)?
+                .terms
+                .depositor_account_id()
+                .as_bytes(),
+        );
+        drop(state);
+        let nonce = prepared_signer_nonce(claim, self.signer_account_id)?;
+        let message = Message::try_new(
+            self.authenticated_transfer_program_id,
+            vec![self.signer_account_id, depositor],
+            vec![nonce.into()],
+            AuthenticatedTransferInstruction::Transfer { amount: 1 },
+        )
+        .map_err(|_| NativePrepareError::InstructionEncoding)?;
+        self.prepare_message(message)
+    }
+
     /// Whether `prepared` is the completed tag-16 refund or the current
     /// tag-17 punishment this sidecar holds: a recovery whose identical bytes
     /// are sent again until it lands (a superseded punishment is not one).
@@ -3138,6 +3176,25 @@ impl NativeEscrowPlanner {
             .completed_xmr_claim_v3
             .as_ref()
             .is_some_and(|completed| completed.result.claim == *prepared)
+    }
+
+    /// Whether `prepared` is the completed witnessed claim this sidecar
+    /// holds, native or custom-token: the BTC actor's revealing claim (Taker
+    /// sells BTC) or the Maker's follow-up claim (Taker sells LEZ). Its one
+    /// message is signed by the swap's aggregate authority at that account's
+    /// nonce, and nothing replaces it; the actor asks for the same bytes
+    /// again only after it observed them absent, so they are decided on the
+    /// chain again whatever the request journal holds for them (#174).
+    pub async fn witnessed_claim_submission(&self, prepared: &PreparedTransaction) -> bool {
+        let state = self.state.lock().await;
+        state
+            .completed_witnessed_claim
+            .as_ref()
+            .is_some_and(|completed| completed.result.claim == *prepared)
+            || state
+                .completed_witnessed_asset_claim_v2
+                .as_ref()
+                .is_some_and(|completed| completed.result.claim == *prepared)
     }
 
     /// Whether `prepared` is the native refund this sidecar holds: the ZEC

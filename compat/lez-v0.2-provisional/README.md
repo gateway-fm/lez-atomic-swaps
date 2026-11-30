@@ -178,6 +178,13 @@ sidecar or the sequencer reproducers starts a libp2p swarm, gossipsub behaviour
 or QUIC endpoint. The exceptions go when LEZ moves off libp2p 0.55 with the
 port to LEZ 0.4 (issue #107).
 
+Since 2026-11-29 the `ed25519-dalek 2.2` and `x25519-dalek 2.0` in that graph
+force `curve25519-dalek 4.1.3` (`RUSTSEC-2026-0620`, wrong scalar multiplication
+on the AVX-512 backend). The fix is 5.1.0, a major bump those crates do not
+accept. In 4.1.3 that backend is compiled only by a nightly compiler; these
+graphs build with the stable 1.96.0 pinned in `rust-toolchain.toml`, so it is
+absent. The exception goes when the LEZ pin reaches `curve25519-dalek` 5.1.
+
 LEZ v0.2.4 also pins RISC Zero 3.0: `risc0-zkvm 3.0.5`, `risc0-groth16 3.0.4`
 or `3.0.5` and `risc0-circuit-recursion 4.0.4` or `4.0.5`. RISC Zero yanked
 them on 2026-11-19 after `risc0-zkvm 3.1.0` fixed

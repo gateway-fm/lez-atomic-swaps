@@ -29,7 +29,7 @@ that `regress.sh` uses); `scripts/host.sh` refuses an older bash at the start
 of every script and names that command.
 
 ```sh
-tar -xzf lez-swap-stack-v0.4.2-arm64.tar.gz && cd lez-swap-stack-v0.4.2-arm64
+tar -xzf lez-swap-stack-v0.5.0-arm64.tar.gz && cd lez-swap-stack-v0.5.0-arm64
 ./scripts/start.sh            # pull → wallet identities → config → stack → market bootstrap → desk suites
 ./scripts/start.sh --swap     # …and one full BTC → LEZ swap through the two desks
 ```
@@ -65,20 +65,18 @@ bundle as in a checkout, once `start.sh` has brought the stack up on a
 timing profile the regression takes (`LEZ_TIMING_PROFILE=fast ./scripts/start.sh`,
 then `./scripts/regress.sh full`). Every command it starts takes the images,
 their tag and the escrow program from `release.env`, uses the images start.sh
-pulled and builds nothing. Release images carry no devnet test hooks and none
-of the Zcash dealer test fixture's tools, and a bundle carries neither
-`tests/` nor the repository's sources, so these tests do not run from a
-bundle:
+pulled and builds nothing. Release images carry no devnet test hooks, and a
+bundle carries neither `tests/` nor the repository's sources, so these tests
+do not run from a bundle:
 
 - they need the devnet test hooks (`LEZ_TEST_HOOKS=1`):
   `node:xmr:xmr-taker-clock-ahead`, `node:xmr:xmr-punish-replans`,
   `node:xmr:xmr-taker-cheats`, `node:xmr:xmr-kill-maker` (its claim kill
-  points hold the claim in the Maker's sidecar), `node:zec:zec-kill-maker-claim`
-  and `node:zec:zec-activate-after-expiry`;
-- they need the Zcash dealer test fixture: `node:zec:zec-regenerated-catalog`
-  and `node:zec:zec-tampered-catalog` in both directions, and
-  `node:zec:zec-maker-early-claim`;
-- it compiles the repository's TEST price module: `node:btc:maker-price-module`.
+  points hold the claim in the Maker's sidecar), `node:zec:zec-kill-maker-claim`,
+  `node:zec:zec-maker-cli-claim`, `node:zec:zec-maker-claim-collision`,
+  `node:zec:zec-activate-after-expiry` and `node:btc:claim-send-fails`;
+- they compile the repository's TEST price module: `node:btc:maker-price-module`
+  and `node:btc:maker-price-module-stale`.
 
 The Zcash tests selling ZEC run from a bundle: the harness pays the Taker's
 Zcash key from the Maker's with `zec-local-poc-transfer`, the one test-only
@@ -368,9 +366,17 @@ self-hosted `lez-stack` runner).
 | `concurrent` | two swaps interleaved end to end (one sidecar per swap) |
 | `early-lock` | the Taker's lock is in front of the Maker unconfirmed (selling Bitcoin: in the mempool; selling LEZ: included at the sequencer, its finality source, the indexer, cut); the Maker must not lock: its phase, its own record and the chain (its LEZ balance, or its Core wallet's sends) stay clean |
 | `offline-after-lock` | after the first lock Chat and Delivery are denied to both Nodes' user (socket and directory to mode 0000, refused with EACCES from the Taker's container); the Maker holds no Chat connection until the swap completes; both Nodes report both dependencies unavailable; the restore is checked from both sides |
+| `outage-before-take`, `zec-outage-before-take` | Chat and Delivery are cut the same way before a take: both Nodes report both unavailable and are degraded; the take is refused with `-32010` `authenticated_delivery_unavailable` and leaves no swap on the Taker and the Maker's offer record and history unchanged; no Chat connection reaches the Maker; under the cut `lez-maker-cli health` and `lez-taker-cli health` exit 0 and read degraded with both unavailable, and `lez-maker-cli publish-offer` fails with `-32603` and the Delivery adapter's message after the offer is committed (`offers` lists it active, the Taker's offer list is refused); restored, that offer reaches the Taker with no second publish, its repeated publish is a replay, and the same take request with the same request id takes the offer and the swap completes; `regress.sh full` runs each in both directions ([behaviour](../docs/delivery-chat-outage.md)) |
 | `taker-refund` | the Maker never funds; after the cutoff and CSV maturity the Taker refunds its Bitcoin; the Maker reconciles |
 | `maker-refund` | the Taker never claims; the Maker refunds LEZ after `refund_at`, then the Taker refunds Bitcoin |
 | `refund-then-maker-lock` | the Taker's refund is admitted with the Maker's lock on chain but unobserved (asserted on the Taker's view), then the lock appears; the Taker's observer refunds unaided, the Maker refunds too, and both parties' balances on both chains are back less the locker's Bitcoin fees |
+| `taker-cli` (both directions) | `happy` with every Taker call made by `lez-taker-cli`; then, as the owner, `swap list` names the swap completed as the owner RPC does, `health` reads ready and not degraded with the pair's capability row, `balances` reads whole numbers and the indexer's LEZ balance; as uid 65534 every owner-RPC command is refused at the socket |
+| `maker-cli-refund` (TakerSellsForeign) | `maker-refund` with every Maker call made by `lez-maker-cli`: the route saved with `configure-pair` and `set-local-price`, the Maker's refund asked for with `refund` at the generation `monitor` reads; `monitor` shows the swap terminal at a refunded phase with that request completed, `history` lists the same phase, and both chains' balances fit a refunded swap |
+| `zec-maker-cli-refund` (TakerSellsForeign) | `zec-maker-refund` selling ZEC with every Maker call made by `lez-maker-cli`: the Maker's LEZ refund asked for with `refund`, then the Taker refunds its Zcash; `monitor` and `history` as in `maker-cli-refund`, the Zcash refund in a zebra block, no LEZ moved. Selling LEZ the Maker Node refunds its Zcash by itself, so the scenario refuses that direction |
+| `zec-maker-cli-claim` (TakerSellsLez) | two swaps; in each the Maker's own LEZ follow-up claim is held in its sidecar (`hold-claim-preparations`, then `hold-claim-submissions`, every attempt while the hook is set) when `lez-maker-cli claim` is asked at the generation `monitor` reads: admitted, its repeat a replay, a second request refused with `-32009` while it is open; the hold cleared, the swap completes on both Nodes, the LEZ lot moves to the Maker to the unit, `monitor` shows the request completed and a later claim request is refused with `-32602`. The Maker's supervisor runs the same `claim` command by itself when the claim is the actor's next action, so this shows the request's admission and that the swap completes once, not a claim the Node would not have made. Needs `LEZ_TEST_HOOKS=1` |
+| `zec-taker-cli-refund` (TakerSellsLez) | `zec-taker-refund` with every Taker call made by `lez-taker-cli` (`swap take`, `swap monitor`, `swap refund` replayed under one request id); the Maker's Zcash output stays unspent, both Nodes end refunded and no LEZ moved |
+| `maker-price-module-stale` (TakerSellsForeign) | the TEST price module prices the Bitcoin route and a Zcash route (`configure-pair --price-source logos-c-api` on each): each quote is the module's and one offer per route is published under the module's sha256 and listed by the Taker; then the module's `STALE` build answers a quote 61 s old, past the Node's 30 s bound: `quote` and `publish-offer` on both routes fail with `-32603` `external price source failed validation`, no offer is left by a refused publish, the two offers already out stay active at their price; with the first build back the quote answers again |
+| `zec-kill-maker-refund`, `zec-kill-taker-refund` | `zec-maker-refund` with that role's container killed with SIGKILL while both legs wait for the refund times and again once the Taker's refund is admitted (the refund path's two kill points, as `kill-maker` and `kill-taker` have them for Bitcoin; tests of their own because the refund journeys run under the refund profiles); both legs refund, both Nodes end refunded and no LEZ moved |
 
 **A stranger's credit to the custody (TM-0032).** LEZ lets anyone pay into
 any initialised account, so a third party can send LEZ to a funded escrow's
@@ -406,13 +412,50 @@ the same claim under the same request id, and its sidecar decides the
 in-flight marker on the chain again (looked up, sent once) rather than
 answering `unknown_submission_outcome` from its journal.
 
+**A LEZ claim whose send is refused (issue #174).** `claim-send-fails` (both
+directions, Bitcoin) takes one swap. A Bitcoin swap's LEZ claim is one exact
+transaction that its owner's actor sends through the swap's LEZ sidecar: the
+Taker's revealing claim when it sells Bitcoin, the Maker's follow-up claim
+when the Taker sells LEZ. The owner's sidecar refuses that claim's submission
+as unavailable, before anything is looked up or sent, twice
+(`fail-claim-submissions`, a count), as a sequencer that does not answer the
+inclusion lookup refuses it. The actor's journal then holds a send with an
+unknown outcome and nothing is on the chain to observe; each next drive that
+still finds the claim absent sends the same bytes again, and the swap must
+complete on both Nodes once the refusals are used up
+([ADR 0218](../docs/architecture/0218-resend-an-exact-lez-claim-that-did-not-land.md)).
+Selling Bitcoin, the Taker's claim request may answer the transient
+`taker_action_execution_unavailable`; its admission is durable and the Node's
+observer drives it from there.
+
+**The Maker's follow-up LEZ claim losing its nonce (issue #176).**
+`zec-maker-claim-collision` (TakerSellsLez) is the mirror of
+`zec-claim-collision` for the Maker. The Maker Node holds its own LEZ locks
+back while one of its follow-up claims is pending
+([ADR 0219](../docs/architecture/0219-one-gate-for-the-maker-accounts-lez-transactions.md)),
+so no lock of the Node can be made to take one claim's nonce six times; the
+competing transactions are sent by the Maker's ZEC sidecar instead. With the
+test hook `claim-nonce-thefts` at six, each of the next six submissions of
+the claim sends another transaction of the Maker's account at the claim's
+nonce (one LEZ unit to the escrow's depositor) and not the claim. The claim
+is answered superseded on its next submission and planned again at the live
+nonce, one re-plan an attempt across the Node's requeues. The scenario
+requires the swap completed on both Nodes, six `follow-up LEZ claim
+superseded` lines and the actor's `lez_claim_nonce_contention` line in the
+Maker's log (past five re-plans), the hook's count at zero, the Maker's
+account nonce moved by seven or more, and the LEZ lot paid to the Maker less
+the six units. The nonce is read from the indexer, which serves final blocks
+only, so the scenario waits up to 180 s for it.
+
 The hooks are files in `<state>/test-hooks` (`LEZ_TEST_HOOKS_DIR`, which the
-entrypoint exports before it starts the ZEC sidecars), counts read by the
-sidecar on its next use. They exist only in a sidecar built with the feature
+entrypoint exports before it starts the Node, which starts each swap's
+sidecar), counts read by the sidecar on its next use. They exist only in a sidecar built with the feature
 `test-hooks`: `LEZ_TEST_HOOKS=1 deploy/scripts/from-scratch.sh` builds it so,
-the default build does not, and `zec-kill-maker-claim` fails at once, before
-any swap, naming `LEZ_TEST_HOOKS=1`, on a devnet built without it (it looks
-for the hook's name in the Maker's sidecar executable). So a devnet for
+the default build does not, and `zec-kill-maker-claim`,
+`zec-maker-claim-collision` and `claim-send-fails` fail at once, before any
+swap, naming `LEZ_TEST_HOOKS=1`, on a devnet built without it (each looks for
+its hook's name in the sidecar executable of the role it holds, takes the
+nonce of or refuses the claim in). So a devnet for
 `regress.sh full` is built with `LEZ_TEST_HOOKS=1`. No release has the hooks:
 the release workflows and the role packagers never name the feature or
 `LEZ_TEST_HOOKS`, they mark their builds with `LEZ_RELEASE_BUILD`, under
@@ -431,6 +474,25 @@ role accepted the agreement, recorded in the actor's config at provisioning,
 so the Maker activates after the expiry and the swap must complete on both
 Nodes as `zec-dynamic-happy`'s does. A Maker Node built without the hooks
 fails the scenario before any swap, naming `LEZ_TEST_HOOKS=1`.
+
+**A refund asked for before the Maker's lock (issue #182).**
+`zec-early-refund` (both directions in `regress.sh full`, as a Node scenario
+and as a desk journey) holds a Zcash swap between the Taker's lock and the
+Maker's while the Maker is still in time to lock: the Maker's view of LEZ is
+cut (selling LEZ its indexer forwarder, so it never sees the Taker's LEZ lock
+final and does not fund Zcash; selling ZEC its indexer and sequencer
+forwarders, so it sees the Taker's Zcash funding and cannot lock LEZ) and
+the Taker's actor reaches `taker_lock_confirmed`. The Taker Node's row must
+read `awaiting_second_lock` with no action for 45 s
+(`LEZ_ZEC_EARLY_REFUND_WATCH_SECONDS`), and `taker_swap_refund_v1` must be
+refused as `taker_action_unavailable`, the first request and a replay of it,
+with nothing admitted; the desk journey asserts that the Taker desk shows the
+row as waiting for the Maker's lock with no action button
+(`INTERACTIVE_EXPECT_NO_ACTION=1` in `ui-tests/verify.mjs`). The Maker's view
+is then restored, the Maker locks, the Taker claims and both Nodes end
+`completed`. The Node offers the refund of a swap with no Maker lock once the
+Taker's claim window has closed (the LEZ refund time minus the profile's
+margin), which `zec-taker-refund` waits for.
 
 **A Claim pressed at one Zcash confirmation (issue #130).**
 `zec-claim-at-one-confirmation` (TakerSellsForeign in `regress.sh full`, the
@@ -613,7 +675,7 @@ wallets of their own: `scripts/lanes.sh mint N` mints them into the market
 root, and the next LEZ chain (`up.sh --fresh-lez`) funds them. One watcher follows LEZ finality
 for all lanes: a frozen chain voids every lane's test, and one new chain
 (`up.sh --fresh-lez` with `LEZ_LANES`, which stops and restarts the lanes) serves
-them all. The scenarios, `reset-swaps.sh` and `tests/fixtures/zec-catalog-fixture.sh` act on one lane
+them all. The scenarios and `reset-swaps.sh` act on one lane
 when `LEZ_LANE=<k>` is set: `LEZ_LANE=2 bash scripts/ui-e2e.sh happy`.
 
 ### Monero (LEZ_MONERO=1)
@@ -763,6 +825,7 @@ bash scripts/regress.sh run node:xmr:xmr-punish:TakerSellsLez node:xmr:xmr-kill-
 | `xmr-monerod-down` | the lane's monerod stopped before a take: both Nodes read the Monero route unavailable (the Maker withdraws and refuses Monero offers, the Taker refuses a take), Bitcoin's and Zcash's available; started again, a swap completes; then stopped right after a take until the Maker has seen the Taker's lock final and 60 s more, within the funding cutoff: the swap completes, or ends refunded with nothing lost. The Maker's drive asks monerod before it spends the swap's one funding and keeps it for a later drive while monerod does not answer, so an outage that ends before the cutoff leaves the funding to go out after it; one that begins while the funding tool runs (its three attempts five seconds apart) still spends it, and the swap is refunded |
 | `xmr-wallet-restart` | a role's `monero-wallet-rpc` restarted mid-swap: the Maker's after the take, the Taker's while it watches for the Monero and before its sweep; both swaps complete |
 | `xmr-outage-before-take` | Logos Chat and Delivery cut before a take: both Nodes degraded, the take refused, no swap on either Node; restored, the same request takes the offer and the swap completes |
+| `xmr-taker-cli` | `xmr-happy` with every Taker call made by `lez-taker-cli`: `balances --monero`, `swap offers`, `swap take`, `swap monitor`, `swap claim`; the same assertions as `xmr-happy` |
 | `xmr-cut-after-lock` | Chat and Delivery cut once the Taker's LEZ lock is out, until the swap completes under the cut |
 | `mixed-three-pair` | a Monero, a Bitcoin and a Zcash swap of the same Nodes at once, all TakerSellsLez; all three complete |
 | `xmr-taker-clock-ahead` | the Taker Node's clock 60 s ahead of LEZ time (test hook `clock-offset-ms`), its own refund off: the owner refunds as soon as the swap offers it, 60 s before LEZ time reaches R; no refund is recorded as sent before the finalized LEZ time reaches R, then it lands and the Maker sweeps back |
@@ -785,13 +848,16 @@ files in `<state>/test-hooks` (`LEZ_TEST_HOOKS_DIR`, set by the entrypoint):
 `cheat-refund-before-r` and `cheat-refund-after-claim` (a cheating Taker),
 `hold-zec-activations` (a flag: the Maker Node's supervisor holds back its
 Zcash actors' activations while it exists),
-`punish-nonce-thefts`, `hold-claim-preparations` and `hold-claim-submissions`
-(counts, in the Maker's sidecar). Without it none
-is built in, and `xmr-taker-clock-ahead`, `xmr-punish-replans`,
-`xmr-taker-cheats`, `xmr-kill-maker`, `zec-kill-maker-claim` and
-`zec-activate-after-expiry` fail at once, before any swap, naming `LEZ_TEST_HOOKS=1`
-(they look for the hook's name in the Taker Node's, the Maker Node's or the
-Maker sidecar's executable). So a devnet for `regress.sh full` is built with
+`punish-nonce-thefts`, `claim-nonce-thefts`, `hold-claim-preparations` and
+`hold-claim-submissions` (counts, in the Maker's sidecar) and
+`fail-claim-submissions` (a count, in the sidecar of the role that sends a
+Bitcoin swap's LEZ claim). Without it none is built in, and
+`xmr-taker-clock-ahead`, `xmr-punish-replans`, `xmr-taker-cheats`,
+`xmr-kill-maker`, `zec-kill-maker-claim`, `zec-maker-claim-collision`,
+`zec-activate-after-expiry` and `claim-send-fails` fail at once, before any
+swap, naming `LEZ_TEST_HOOKS=1`
+(they look for the hook's name in the Taker Node's, the Maker Node's or a
+sidecar's executable). So a devnet for `regress.sh full` is built with
 `LEZ_TEST_HOOKS=1 deploy/scripts/from-scratch.sh`.
 
 No release has the hooks. The release workflows and the role packagers never
@@ -862,9 +928,12 @@ one. What the Monero side does about it, and what is left:
 - The Taker's tag 16 (the refund) is signed by the swap's own refund authority
   account, not the owner: it cannot collide with another swap's transaction.
 - The Maker's tag 17 (the punishment) is signed by the Maker's owner account
-  without coordination. The Maker Node's actor attempts run one at a time, so
-  two owner transactions collide only if the second is prepared before the
-  first is in a block. Until it is final the Node drives tag 17 again on every
+  and passes the Maker Node's account gate with its other LEZ transactions
+  ([ADR 0219](../docs/architecture/0219-one-gate-for-the-maker-accounts-lez-transactions.md)):
+  it is not sent while a Zcash follow-up LEZ claim of the Node is pending or
+  another LEZ lock of the Node is in flight (`lez_lock_waits_for_claim`,
+  `lez_lock_waits_for_lock`), so two owner transactions of the Node collide
+  only around a claim that arrives while tag 17 is on its way. Until it is final the Node drives tag 17 again on every
   attempt, and the sidecar sends the current bytes again unless the node
   already includes them; it answers with the same bytes unless the node has
   not included them while the owner's nonce is above theirs (they can then
@@ -909,18 +978,11 @@ run two at once (`ui:xmr:xmr-concurrent`), and show a punishment
 Maker's funding through the refund window, as in `node:xmr:xmr-punish`; the
 Maker desk opened shortly before the punish time watches its row reach
 "Punished", and the Taker desk, back up, shows the swap punished). All four
-are recorded in `docs/evidence/demos-0.4.0-2026-11-25-macos-arm64/` (the videos outside git). The
-darwin-arm64 packages carry the Monero programs and both roles take a Monero
-role on macOS, with a weaker effect custody for the Maker there
-(`docs/architecture/logos-native-packaging.md`, "The Node on macOS"). On
-2026-11-27, on an Apple-silicon Mac, four Monero swaps ran with one role's
-Node native from its darwin-arm64 0.4.1 package (CI-built from `2373e287`)
-and the other role in its container: with the Maker native, `xmr-happy`,
-`xmr-taker-refund` and `xmr-punish`; with the Taker native, `xmr-happy`;
-each passed on its first try
-(`docs/evidence/macos-native-0.4.1-2026-11-27/`). Not run with native macOS
-Nodes: a Monero swap with both Nodes native (one role's wallet-rpc per
-host), the other Monero scenarios and the Monero desk journeys. The Maker's systemd unit takes a Monero role from an optional
+are recorded in `docs/evidence/demos-0.4.0-2026-11-25-macos-arm64/` (the videos outside git). Not run with
+native macOS Nodes: the darwin-arm64 packages carry the Monero programs and
+both roles take a Monero role on macOS, with a weaker effect custody for the
+Maker there (`docs/architecture/logos-native-packaging.md`, "The Node on
+macOS"). The Maker's systemd unit takes a Monero role from an optional
 drop-in (`docs/maker-systemd-install.md`, "Monero"), checked statically and with
 stub programs, not run in the VM; the Taker unit has none.
 
@@ -1047,7 +1109,8 @@ A module that fails a check, answers unavailable or reports a price older than 3
 or publish closed; offers already out keep their price. The systemd package installs the worker as
 `/usr/bin/lez-logos-price-worker`; there the unit runs the same launcher, so the two
 `LEZ_LOGOS_PRICE_MODULE*` values go in `/etc/lez/maker/env` and the launcher passes the flags. No Logos price module exists yet: `node:btc:maker-price-module:TakerSellsForeign` runs
-the repository's TEST fixture (`tests/fixtures/logos_price_fixture.c`: 5 LEZ units per 2 sat). How to write and run a module: [docs/price-module-guide.md](../docs/price-module-guide.md).
+the repository's TEST fixture (`tests/fixtures/logos_price_fixture.c`: 5 LEZ units per 2 sat), and
+`node:btc:maker-price-module-stale:TakerSellsForeign` its build whose quote is older than the bound. How to write and run a module: [docs/price-module-guide.md](../docs/price-module-guide.md).
 
 ## Services
 
@@ -1058,10 +1121,10 @@ the repository's TEST fixture (`tests/fixtures/logos_price_fixture.c`: 5 LEZ uni
 | `btc-explorer` (profile `explorers`) | `images/btc-explorer` | btc-rpc-explorer 3.5.1 from its GitHub tag commit (npm stops at 3.4.0) on Node 24, patched for an exhausted regtest halving schedule (post-era subsidy is 0 and the homepage halving card is skipped; upstream 500s the homepage) |
 | `network` | `images/lez-network-module` | the LEZ v0.2 network in one headless Basecamp (the `basecamp-ui` image plus the indexer's r0vm): its LEZ Network desk starts `blockchain_module` 0.2.4 (the devnet's block producer; HTTP API on `:18080`, alias `bedrock`, state in `runtime/bedrock`) and `lez_indexer_module` (`indexer_service`'s JSON-RPC on `:8779`, alias `indexer`, published on loopback; the Basecamp user directory with its database in `runtime/indexer`). The desk's Re-index rebuilds the indexer's database while the node keeps running (`repair-indexer.sh`). Runs as the host user |
 | `sequencer` | `images/lez-services` | `sequencer_service` from the pinned `logos-execution-zone` v0.2.4, native rebuild + arm64 r0vm; a plain service (there is no sequencer module); runs as the host user, state in `runtime/sequencer` |
-| `zebra` | `images/zebra-module` | the ZEC pair's chain: Zebra 7.1.0 on Regtest, every upgrade through NU7 at height 1, in one headless Basecamp (the `basecamp-ui` image) hosting `zebrad_module` (logos-zebrad-module at its pinned commit, built by `from-scratch.sh --only build:zebrad-module` and checked against its sha256). Its Zcash Node desk configures the module from `runtime/zebra/zebrad-module.json` (`gen-config.sh`: the Maker's minted Zcash key as the miner address, the JSON-RPC on `:18232`, published on loopback) and starts it. The JSON-RPC requires Zebra's cookie, written owner-only to `/var/lib/zebra/regtest/.cookie` in its volume and new at every start: the container runs as the Nodes' uid 4713, both Nodes mount the volume read-only and their Zcash actors, the route health and the test payer read the cookie there (`LEZ_ZEBRA_COOKIE_FILE`); the harness and `zec-catalog-fixture.sh` read it with `docker exec` and keep it in memory. Each block is saved as it is accepted, so a stop or a kill loses none. The desk's Restart node stops and starts the node; its Reset chain deletes the Regtest chain and starts a new one (`zec-catalog-fixture.sh` and `node-e2e.py` press it for a worn chain or one on another consensus branch) |
+| `zebra` | `images/zebra-module` | the ZEC pair's chain: Zebra 7.1.0 on Regtest, every upgrade through NU7 at height 1, in one headless Basecamp (the `basecamp-ui` image) hosting `zebrad_module` (logos-zebrad-module at its pinned commit, built by `from-scratch.sh --only build:zebrad-module` and checked against its sha256). Its Zcash Node desk configures the module from `runtime/zebra/zebrad-module.json` (`gen-config.sh`: the Maker's minted Zcash key as the miner address, the JSON-RPC on `:18232`, published on loopback) and starts it. The JSON-RPC requires Zebra's cookie, written owner-only to `/var/lib/zebra/regtest/.cookie` in its volume and new at every start: the container runs as the Nodes' uid 4713, both Nodes mount the volume read-only and their Zcash actors, the route health and the test payer read the cookie there (`LEZ_ZEBRA_COOKIE_FILE`); the harness reads it with `docker exec` and keeps it in memory. Each block is saved as it is accepted, so a stop or a kill loses none. The desk's Restart node stops and starts the node; its Reset chain deletes the Regtest chain and starts a new one (`node-e2e.py` presses it for a worn chain) |
 | `lez-explorer` (profile `explorers`) | `images/lez-explorer` | zero-dependency Node proxy + UI over the indexer RPC (`getBlocks/…/getAccount`); search resolves every exported swap's transaction hashes (`runtime/evidence/`) |
 | `maker-node` | `images/maker-node` | the Maker's own Basecamp (the `basecamp-ui` image) on VNC `127.0.0.1:5901` with the Maker's Node package `lez_maker_node` installed in its user modules directory (`/var/lez/basecamp-maker-user/modules/lez_maker_node`; built by `scripts/package-role-node.sh`): the canonical Node, CLI, `lez-btc-maker-actor`, `lez-zec-maker-actor`, the LEZ v0.2 role sidecar program (spawned per swap), the health probe and the launcher `node-entrypoint.sh`, stripped; `/usr/local/bin/<tool>` link into the package. Nothing of the Node is copied into the image on its own. Its LEZ Maker desk opens at start, hosts the Maker's LEZ signer (`lez_core`), asks the package for its launcher (`LEZ_MAKER_NODE_LAUNCHER=package`) and has `lez_swap_node` launch and supervise the Node from it; the UI tests drive the same desk (`ui-tests/`, mounted). The launcher forwards loopback 18443/3040/8779 to Core, sequencer and indexer because the actor, wallet client and sidecars accept only literal-loopback endpoints. The image owns its state directories (a new named volume takes the image directory's owner and mode), so no init container runs |
-| `taker-node` | `images/taker-node` | the Taker's own Basecamp on VNC `127.0.0.1:5902`, as `maker-node`, with the Taker's package `lez_taker_node`: canonical Node, CLI, registry initializer, `lez-btc-taker-actor`, `lez-zec-taker-actor` (supervised by the Node itself: activation, the LEZ lock, the observation of the Maker's legs; its schedule lives in `taker-actor-schedule.sqlite3` beside the registry), the role sidecar, the health probe and the launcher; same loopback forwarders as the Maker. Beside the package: `zec-local-poc-identity` (gen-config.sh derives zebra's miner address with it), the test-only payer `zec-local-poc-transfer` (cargo feature `test-payer`; the harness funds the Taker's Zcash key with it; in the published image too) and, in the devnet's image only, the dealer test fixture's tools (`zec-local-poc-provision`, `-chat-draft`, `-chat-finalize`: `executables.json` class `fixture`, cargo feature `dealer-fixture`), run by the catalog tests' `tests/fixtures/zec-catalog-fixture.sh`; the published image does not carry them. No role package carries any of them |
+| `taker-node` | `images/taker-node` | the Taker's own Basecamp on VNC `127.0.0.1:5902`, as `maker-node`, with the Taker's package `lez_taker_node`: canonical Node, CLI, registry initializer, `lez-btc-taker-actor`, `lez-zec-taker-actor` (supervised by the Node itself: activation, the LEZ lock, the observation of the Maker's legs; its schedule lives in `taker-actor-schedule.sqlite3` beside the registry), the role sidecar, the health probe and the launcher; same loopback forwarders as the Maker. Beside the package: `zec-local-poc-identity` (gen-config.sh derives zebra's miner address with it), the test-only payer `zec-local-poc-transfer` (cargo feature `test-payer`; the harness funds the Taker's Zcash key with it), in the devnet's image and the published one alike. No role package carries either |
 | `heartbeat` (profile `heartbeat`) | `images/lez-wallet-module` | the LEZ finality heartbeat (above); `up.sh` starts it when `LEZ_HEARTBEAT_SECONDS` is not `0` |
 | `tools` (profile `tools`) | `images/lez-wallet-module` | one-shot only (`docker compose --profile tools run --rm tools '…'`): the escrow deployer, the vault claims through the LEZ wallet module (`lez-wallet-vault-claim`) and the identity tool for `start.sh`'s bootstrap; runs as the host user with the market root mounted, never as a service |
 | `basecamp-ui` (build only, `scale: 0`) | `images/basecamp-ui` | the base image of every Basecamp in the stack (`maker-node`, `taker-node`, `network`, `zebra`, through their `basecamp` build context); runs no container. Portable Basecamp 0.2.0-RC3 **inspector twin** + the release packages installed (desks, runtime modules) + qt-mcp; Xvfb/fluxbox/x11vnc |
@@ -1170,7 +1233,8 @@ LEZ identity (`runtime/lez/<role>`, the Maker is wallet `maker-munich-01`, the
 Taker `taker-zurich-01`; beside it `zcash.key`, the role's Zcash key that
 `gen-config.sh` mints once — the Maker's is also its Delivery signing key and
 the address zebra mines to, rendered into `runtime/zebra/zebrad-module.json`; the
-Taker's funds Zcash when it sells it), the Bitcoin RPC cookie and, once
+Taker's funds Zcash when it sells it; a launcher that is given no Zcash key
+creates the role's own on its first start and never replaces it), the Bitcoin RPC cookie and, once
 `market-bootstrap.sh` has recorded the escrow deployment in
 `runner-work/market/market-bootstrap.env`, the `btc-role.json` that names the
 Bitcoin network, endpoints, wallet, policy, LEZ chain identity and the sidecar

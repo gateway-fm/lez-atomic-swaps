@@ -1,8 +1,12 @@
 # Installing the Maker and Taker Nodes as systemd services
 
-Every command below except the Monero section ran as root in an Ubuntu 24.04 VM (systemd 255) under
+Every command below ran as root in an Ubuntu 24.04 VM (systemd 255) under
 `scripts/run-maker-node-systemd-vm.sh`, which also executed a Bitcoin and a Zcash swap between the
-two units against the devnet's chains; record: `docs/evidence/maker-systemd-2026-11-12/`.
+two units against the devnet's chains, and in a separate run installed the Monero drop-in and
+published a Monero offer without executing a Monero swap; record:
+`docs/evidence/maker-systemd-2026-11-28/`.
+This is the standalone mode; [maker-install.md](maker-install.md) describes it beside the Maker
+hosted by Logos core, and [cli-reference.md](cli-reference.md) lists every CLI command.
 
 ## Prerequisites
 
@@ -10,7 +14,11 @@ Linux with systemd 255 or later, as root; `jq` and `socat` (`apt install jq soca
 Core, the LEZ sequencer, the LEZ indexer and Zebra answering on `127.0.0.1:18443`, `:3040`, `:8779`
 and `:18232`
 (local nodes, or a loopback forward such as `socat TCP-LISTEN:18443,bind=127.0.0.1,fork
-TCP:<core>:18443`); a funded LEZ account and Core wallet per role. Binaries built from this
+TCP:<core>:18443`). `LEZ_SEQUENCER_URL` and `LEZ_INDEXER_URL` in the unit's environment file are
+literal-loopback HTTP with a port (`http://127.0.0.1:3040`, `http://127.0.0.1:8779`): a Node
+does not start with a host name there, `localhost` included, nor with credentials, a path or
+`https` (the `local` sequencer route; `crates/btc-role-lifecycle/src/lez_endpoint.rs`). A funded
+LEZ account and Core wallet per role. Binaries built from this
 checkout (`cargo build --locked -p lez-maker-node -p lez-taker-node --features
 lez-maker-node/pair-zec,lez-taker-node/pair-zec --bins`, `-p btc-reference-actor --bins`,
 `-p zec-reference-actor --bin lez-zec-maker-actor --bin lez-zec-taker-actor`,
@@ -34,20 +42,30 @@ units to `/usr/lib/systemd/system/`, `env.example` and an empty mode-0700 `crede
 `/etc/lez/<role>/`. Each unit runs the launcher, which renders the Node's configuration from
 `/etc/lez/<role>/env` and execs the Node.
 
+The install also leaves `/etc/lez/<role>/node.json.example`: the Node's own argument list, for a
+start without the launcher (`lez-maker-node --config /etc/lez/maker/node.json`). The Maker's
+example names the files the launcher writes under `/var/lib/lez/maker/` and the flags it passes
+for Bitcoin and Zcash, with the same claim key id, so a Maker moved from one start to the other
+opens the same state. Zcash is configured by `--zec-role-config` alone: each Zcash swap is agreed
+at take time, the Node takes no actor template at start, and a configuration that still names
+`--zec-source-maker-config` is refused at start as an unexpected argument.
+
 ## Keys and inputs
 
 Every role key reaches the Nodes as an encrypted credential, decrypted at each start into
 `/run/credentials/<unit>/` (root:root 0440, readable by `lez-swap` through an ACL) and read
 there by the Node, its sidecars and its Zcash actors; the one exception is the Taker's Zcash key
-(below). The Maker unit loads four, the Taker unit two:
+(below). The Maker unit loads three, the Taker unit two:
 
 ```sh
 head -c 32 /dev/urandom | systemd-creds encrypt --name=delivery-signing.key - /etc/lez/maker/credentials/delivery-signing.key.cred
 systemd-creds encrypt --name=lez-signer.key lez-signer.key /etc/lez/maker/credentials/lez-signer.key.cred
 ```
 
-(the same `head -c 32 …` for `maker-claim-recovery.key` and `maker-claim-preimage.key`, and the
-Taker's own `lez-signer.key` and `zcash.key` into `/etc/lez/taker/credentials/`). `lez-signer.key` is the role's
+(the same `head -c 32 …` for `maker-claim-recovery.key`, and the
+Taker's own `lez-signer.key` and `zcash.key` into `/etc/lez/taker/credentials/`). The Maker holds
+no claim preimage (the Taker holds the swap secret in both directions), so the unit loads none
+and the Node has no flag for one. `lez-signer.key` is the role's
 LEZ account key (64 lowercase hex). Without a TPM, `systemd-creds` binds them to
 `/var/lib/systemd/credential.secret` only. Per role, as run:
 
@@ -62,22 +80,36 @@ cp /etc/lez/maker/env.example /etc/lez/maker/env   # then set the wallet and LEZ
 `market-bootstrap.env` holds the LEZ escrow program id and genesis hash; the Core cookie copy
 must be renewed when Core restarts. In `env`, `LEZ_ZEC_STATE_DIR` (`/var/lib/lez/<role>/zec`) keeps
 the launcher's Zcash state inside the unit's state directory. For Zcash, the Maker's Zcash key
-is its Delivery key (the funder needs mature transparent outputs on it) and its long-lived
-claim-recovery key is the `maker-claim-recovery.key` credential.
+is its Delivery key and its long-lived claim-recovery key is the `maker-claim-recovery.key`
+credential. The Delivery key is also the Maker's Zcash funding key: when a Taker sells LEZ the
+Maker funds Zcash from a mature transparent output of it, so a freshly made key holds no coins
+until its address (`lez-maker-cli balances --zcash`) has been paid.
+
+The units supply every key as a credential, made by its own operator as above. A role started
+without one is not left without a Zcash key: the launcher creates the Taker's Zcash key
+(`zec/zcash.key`, when the environment names no `LEZ_ZCASH_KEY_SOURCE` and the identity
+directory holds no `zcash.key`) and the Maker's Delivery key (when
+`LEZ_DELIVERY_SIGNING_KEY_FILE` is unset and none exists) on the first start, owner-only, says so
+in the journal, and refuses to start rather than replace a key it created with one supplied
+later. No key of one role is ever needed on the other role's machine: only public keys cross
+between the Nodes, when a swap is agreed at take time.
 
 **What stays in plaintext for Zcash** (`lez-swap` mode 0600 under `/var/lib/lez/<role>/`): the
 Taker's Zcash key as one role-level copy, `zec/zcash.key` (32 raw bytes, written from its
 credential only when the key changes: every swap binds that file); and in each swap's
-`btc/swaps/<id>/zec/` the swap's own `claim-recovery.key` and the funder's `claim-preimage.key`,
-kept after completion (the Maker reads its own again for a replayed completion). No swap
-directory holds a role's long-lived key.
+`btc/swaps/<id>/zec/` the swap's own `claim-recovery.key` and, on the Taker only, the swap's
+`claim-preimage.key`, kept after completion (the Maker reads its `claim-recovery.key` again for a
+replayed completion). No swap directory holds a role's long-lived key.
 
 ## Monero (Maker only, optional)
 
 A packaging proof, not a production recipe: the role configuration accepts the
 `accelerated-regtest` and `public-stagenet` profiles and refuses Monero testnet and mainnet
-([Stagenet guide](monero-stagenet-guide.md)), and these steps were checked statically and with
-stub programs only, not in the VM. The Maker unit as installed has no
+([Stagenet guide](monero-stagenet-guide.md)). In the VM, against the devnet's regtest `monerod`
+and the Maker's `monero-wallet-rpc`, these steps gave the Maker unit its Monero role, the Monero
+route was reported available, and a Monero offer was published before and after a `kill -9` of
+the Node (`NRestarts=1`); no Monero swap ran under the unit
+(`docs/evidence/maker-systemd-2026-11-28/route-monero.log`). The Maker unit as installed has no
 Monero role. To give it one, with `monerod` on `127.0.0.1:18081` and the Maker's own
 `monero-wallet-rpc` on `127.0.0.1:18083` (loopback only: the Monero adapter refuses any other
 endpoint; a `socat` forward as above for a daemon elsewhere), its wallet named `maker` and
@@ -124,5 +156,9 @@ journalctl -u lez-maker-node
 
 ## Stop, start, upgrade
 
-`lez-maker-cli stop` / `start` (as root) drive `systemctl` on that unit only. Upgrade: stop,
-re-run the install scripts with the new binaries, `systemctl daemon-reload`, start; state is kept.
+`lez-maker-cli stop` / `start` (as root) drive `systemctl` on that unit only. Upgrade: before
+1.0.0 an upgrade between releases is made on a drained Node (issue #133): withdraw every offer,
+let each open swap reach `completed` or `refunded`, check that `taker_swap_list_v1` and
+`swap_history` show nothing open, stop both units, install the new release on fresh state
+(empty `/var/lib/lez/<role>/`) by re-running the install scripts with the new binaries,
+`systemctl daemon-reload`, start.

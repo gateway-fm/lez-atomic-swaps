@@ -1625,9 +1625,10 @@ impl BridgeRuntime {
     /// transaction absent and inside its own window. That is the XMR tag-13
     /// pair, tag 15, tag 16 and tag 17, the native escrow pair and its
     /// re-plans, the revealing claim and its re-plans (also the Maker's
-    /// follow-up claim) and the native refund (the ZEC `lez_refund` and the
-    /// BTC actor's witnessed refund alike). Identical bytes carry one
-    /// transaction id and one nonce and are included at most once.
+    /// follow-up claim), the BTC actor's completed witnessed claim and the
+    /// native refund (the ZEC `lez_refund` and the BTC actor's witnessed
+    /// refund alike). Identical bytes carry one transaction id and one nonce
+    /// and are included at most once.
     pub async fn submission_unknown_decided_again(&self, prepared: &PreparedTransaction) -> bool {
         self.submission_success_decided_again(prepared).await
             || self.planner.xmr_escrow_submission(prepared).await
@@ -1638,7 +1639,11 @@ impl BridgeRuntime {
     /// observed absent although accepted (a sequencer that admitted them and
     /// dropped them), and those whose nonce can be taken and re-planned. The
     /// native refund is one: replayed as accepted, a refund the sequencer
-    /// dropped would hold the LEZ in its escrow for good. The XMR tag-13 pair
+    /// dropped would hold the LEZ in its escrow for good. The BTC actor's
+    /// completed witnessed claim is another: the actor asks for it again only
+    /// when its own journal holds no acceptance and the claim is still
+    /// absent (a reply lost on the way back, or a stop mid-call), and an
+    /// acceptance replayed then would never reach the node. The XMR tag-13 pair
     /// is not: its supervisor submits it on every lock step until it is final
     /// without first finding it absent, so a decided-again acceptance would
     /// re-broadcast it in every send-to-inclusion gap, while one the
@@ -1648,6 +1653,7 @@ impl BridgeRuntime {
             || self.xmr_claim_submission(prepared).await
             || self.native_escrow_lineage_member(prepared).await
             || self.revealing_claim_lineage_member(prepared).await
+            || self.planner.witnessed_claim_submission(prepared).await
             || self.planner.native_refund_submission(prepared).await
     }
 
@@ -1663,13 +1669,20 @@ impl BridgeRuntime {
     /// or an unknown one-attempt submission outcome.
     /// [`BridgeRuntimeError::Unavailable`] comes only from the lookups before
     /// the send: the request journal tries such a request again.
+    #[cfg_attr(
+        feature = "test-hooks",
+        allow(
+            clippy::too_many_lines,
+            reason = "the devnet's test hooks add their branches to the one submission path"
+        )
+    )]
     pub async fn submit_transaction(
         &self,
         request: &SubmitTransactionRequest,
     ) -> Result<SubmitTransactionResult, BridgeRuntimeError> {
         let ownership = self.planner.validate_submission_request(request).await?;
         #[cfg(feature = "test-hooks")]
-        self.hold_claim_submission(&request.transaction).await;
+        self.claim_test_hooks(&request.transaction).await?;
         if let OwnedSubmission::XmrFunding { initialization } = &ownership
             && !self
                 .node
@@ -1769,6 +1782,10 @@ impl BridgeRuntime {
                     },
                 ));
             }
+            #[cfg(feature = "test-hooks")]
+            if crate::test_hooks::take("claim-nonce-thefts") {
+                return self.steal_claim_nonce(request).await;
+            }
         }
         self.node
             .submit_prepared_transaction(&request.transaction)
@@ -1797,6 +1814,31 @@ impl BridgeRuntime {
         }
     }
 
+    /// TEST-ONLY (feature `test-hooks`, the devnet's claim-send-fails
+    /// scenario): while `fail-claim-submissions` holds a count, the BTC
+    /// actor's completed witnessed claim is refused as unavailable before
+    /// anything is looked up or sent, as a sequencer that does not answer the
+    /// inclusion lookup refuses it.
+    #[cfg(feature = "test-hooks")]
+    async fn fail_witnessed_claim_submission(&self, prepared: &PreparedTransaction) -> bool {
+        self.planner.witnessed_claim_submission(prepared).await
+            && crate::test_hooks::take("fail-claim-submissions")
+    }
+
+    /// TEST-ONLY (feature `test-hooks`): the hooks a claim's submission meets
+    /// before anything is looked up or sent, the hold first, then the refusal.
+    #[cfg(feature = "test-hooks")]
+    async fn claim_test_hooks(
+        &self,
+        prepared: &PreparedTransaction,
+    ) -> Result<(), BridgeRuntimeError> {
+        self.hold_claim_submission(prepared).await;
+        if self.fail_witnessed_claim_submission(prepared).await {
+            return Err(BridgeRuntimeError::Unavailable);
+        }
+        Ok(())
+    }
+
     /// TEST-ONLY (feature `test-hooks`, the devnet's punish re-plan
     /// scenario): while `punish-nonce-thefts` holds a count, another
     /// transaction of the signer takes the punishment's nonce first and the
@@ -1810,6 +1852,38 @@ impl BridgeRuntime {
         let theft = self
             .planner
             .punish_nonce_theft(&request.transaction)
+            .await?;
+        self.node
+            .submit_prepared_transaction(&theft)
+            .await
+            .map_err(|_| BridgeRuntimeError::UnknownSubmissionOutcome)?;
+        for _ in 0..60 {
+            if self.node.prepared_transaction_is_included(&theft).await? {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
+        Ok(SubmitTransactionResult::new(
+            request.context.clone(),
+            request.transaction.transaction_id,
+            SubmissionOutcome::Accepted,
+        ))
+    }
+
+    /// TEST-ONLY (feature `test-hooks`, the devnet's
+    /// zec-maker-claim-collision scenario): while `claim-nonce-thefts` holds
+    /// a count, another transaction of the signer takes the owned LEZ claim's
+    /// nonce first and the claim itself is not sent, as when a competing
+    /// transaction of the account is included ahead of it; the next
+    /// submission is answered `Superseded` and the caller re-plans.
+    #[cfg(feature = "test-hooks")]
+    async fn steal_claim_nonce(
+        &self,
+        request: &SubmitTransactionRequest,
+    ) -> Result<SubmitTransactionResult, BridgeRuntimeError> {
+        let theft = self
+            .planner
+            .revealing_claim_nonce_theft(&request.transaction)
             .await?;
         self.node
             .submit_prepared_transaction(&theft)

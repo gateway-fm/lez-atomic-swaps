@@ -21,7 +21,7 @@ import unittest.mock
 SCRIPTS = pathlib.Path(__file__).resolve().parents[1] / 'scripts'
 RELEASE_ENV = '''# written by scripts/package-dist.sh; read by scripts/start.sh
 LEZ_IMAGE_PREFIX=ghcr.io/gateway-fm/lez-atomic-swaps/lez
-LEZ_IMAGE_TAG=v0.4.2
+LEZ_IMAGE_TAG=v0.5.0
 LEZ_ESCROW_PROGRAM_ID={program}
 LEZ_RELEASE_COMMIT=0123456789abcdef0123456789abcdef01234567
 '''.format(program='ab' * 32)
@@ -43,7 +43,7 @@ class ReleaseBundle(unittest.TestCase):
     def deploy_dir(self, release_env):
         tmp = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp)
-        deploy = tmp / 'lez-swap-stack-v0.4.2-arm64'
+        deploy = tmp / 'lez-swap-stack-v0.5.0-arm64'
         (deploy / 'scripts').mkdir(parents=True)
         for name in ('lane.sh', 'host.sh', 'release-env.sh'):
             shutil.copy(SCRIPTS / name, deploy / 'scripts')
@@ -60,8 +60,8 @@ class ReleaseBundle(unittest.TestCase):
 
     def test_a_bundle_resolves_the_release_images_and_never_builds(self):
         seen = self.probe(self.deploy_dir(RELEASE_ENV))
-        self.assertEqual(seen['image'], 'ghcr.io/gateway-fm/lez-atomic-swaps/lez-maker-node:v0.4.2')
-        self.assertEqual(seen['child'], 'ghcr.io/gateway-fm/lez-atomic-swaps/lez-taker-node:v0.4.2')
+        self.assertEqual(seen['image'], 'ghcr.io/gateway-fm/lez-atomic-swaps/lez-maker-node:v0.5.0')
+        self.assertEqual(seen['child'], 'ghcr.io/gateway-fm/lez-atomic-swaps/lez-taker-node:v0.5.0')
         self.assertEqual(seen['LEZ_ESCROW_PROGRAM_ID'], 'ab' * 32)
         self.assertEqual(seen['LEZ_RELEASE_COMMIT'], '0123456789abcdef0123456789abcdef01234567')
         self.assertEqual(seen['images'], 'pull')
@@ -69,7 +69,7 @@ class ReleaseBundle(unittest.TestCase):
 
     def test_a_bundle_of_local_images_uses_them_as_they_are(self):
         local = RELEASE_ENV.replace('LEZ_IMAGE_PREFIX=ghcr.io/gateway-fm/lez-atomic-swaps/lez', 'LEZ_IMAGE_PREFIX=lez') \
-                           .replace('LEZ_IMAGE_TAG=v0.4.2', 'LEZ_IMAGE_TAG=local')
+                           .replace('LEZ_IMAGE_TAG=v0.5.0', 'LEZ_IMAGE_TAG=local')
         seen = self.probe(self.deploy_dir(local))
         self.assertEqual(seen['image'], 'lez-maker-node:local')
         self.assertEqual(seen['images'], 'present')
@@ -107,7 +107,7 @@ bash -c 'printf "child=%s\\n" "${{LEZ_MARKET_ROOT:-}}"'
         self.assertIn('export LEZ_MARKET_ROOT="${LEZ_MARKET_ROOT:-$DEPLOY_ROOT/market}"',
                       (SCRIPTS / 'start.sh').read_text())
         deploy = self.deploy_dir(RELEASE_ENV)
-        for script in ('lane.sh', 'release-env.sh'):  # up.sh and the fixtures; gen-config.sh and regress.sh
+        for script in ('lane.sh', 'release-env.sh'):  # up.sh and the harness; gen-config.sh and regress.sh
             seen = self.market_probe(deploy, script)
             self.assertEqual(seen['market'], f'{deploy}/market', script)
             self.assertEqual(seen['identities'], f'{deploy}/market/identities', script)
@@ -141,7 +141,7 @@ bash -c 'printf "child=%s\\n" "${{LEZ_MARKET_ROOT:-}}"'
         # in a subshell (regress.sh) or only for a lane >= 2 (gen-config.sh).
         sources = {'regress.sh': 'source scripts/release-env.sh',
                    'gen-config.sh': 'source "$DEPLOY_ROOT/scripts/release-env.sh"'}
-        for name in ('up.sh', 'ui-e2e.sh', '../tests/fixtures/zec-catalog-fixture.sh', 'bootstrap-market.sh', 'start.sh',
+        for name in ('up.sh', 'ui-e2e.sh', 'bootstrap-market.sh', 'start.sh',
                      'reset-swaps.sh', 'regress.sh', 'gen-config.sh'):
             code = [line for line in (SCRIPTS / name).read_text().splitlines()
                     if not line.lstrip().startswith('#')]
@@ -281,7 +281,8 @@ class BundleStartBuildsNothing(unittest.TestCase):
 
 DEPLOY = SCRIPTS.parent
 REPO = DEPLOY.parent
-HOOK_CHECKS = ('require_sidecar_test_hooks(', 'xmr_require_test_hooks(', 'require_maker_node_test_hooks(')
+HOOK_CHECKS = ('require_sidecar_test_hooks(', 'xmr_require_test_hooks(', 'require_maker_node_test_hooks(',
+               'require_role_sidecar_test_hooks(')
 
 
 def bundle_tree(root):
@@ -295,7 +296,7 @@ def bundle_tree(root):
     assert self_check <= set(removed), removed
     listed = subprocess.run(['git', '-C', str(REPO), 'ls-files', '-z', '--cached', '--others', '--exclude-standard',
                              '--', 'deploy'], capture_output=True, check=True).stdout.decode().split('\0')
-    tree = root / 'lez-swap-stack-v0.4.2-arm64'
+    tree = root / 'lez-swap-stack-v0.5.0-arm64'
     for name in filter(None, listed):
         relative = pathlib.PurePosixPath(name).relative_to('deploy')
         if any(relative == pathlib.PurePosixPath(r) or pathlib.PurePosixPath(r) in relative.parents for r in removed):
@@ -363,9 +364,9 @@ class BundleRegressionEntryPoints(unittest.TestCase):
         harness, environment = self.load_harness(self.tree)
         self.assertTrue(harness.RELEASE_BUNDLE)
         self.assertEqual(harness.escrow_program_id(), 'ab' * 32)
-        # what it passes to compose, gen-config.sh and the fixtures it starts
+        # what it passes to compose and gen-config.sh
         self.assertEqual(environment['LEZ_IMAGE_PREFIX'], 'ghcr.io/gateway-fm/lez-atomic-swaps/lez')
-        self.assertEqual(environment['LEZ_IMAGE_TAG'], 'v0.4.2')
+        self.assertEqual(environment['LEZ_IMAGE_TAG'], 'v0.5.0')
         self.assertEqual(environment['LEZ_ESCROW_PROGRAM_ID'], 'ab' * 32)
         self.assertEqual(environment['LEZ_IMAGES'], 'present')
 
@@ -382,14 +383,14 @@ class BundleRegressionEntryPoints(unittest.TestCase):
         probe = ('set -euo pipefail; cd "$1"; source scripts/release-env.sh; '
                  'printf "%s\\n" "${LEZ_IMAGE_PREFIX:-lez}-network-module:${LEZ_IMAGE_TAG:-local}"')
         seen = self.run_in(self.tree, 'bash', '-c', probe, '-', str(self.tree))
-        self.assertEqual(seen.stdout.strip(), 'ghcr.io/gateway-fm/lez-atomic-swaps/lez-network-module:v0.4.2', seen.stderr)
+        self.assertEqual(seen.stdout.strip(), 'ghcr.io/gateway-fm/lez-atomic-swaps/lez-network-module:v0.5.0', seen.stderr)
 
     def release_unavailable(self, cwd, **extra):
         listed = self.run_in(cwd, sys.executable, '-I', 'scripts/node-e2e.py', 'release-unavailable', **extra)
         self.assertEqual(listed.returncode, 0, listed.stderr)
         return [tuple(line.split('\t', 1)) for line in listed.stdout.splitlines()]
 
-    def test_release_unavailable_names_every_scenario_that_needs_the_hooks_or_the_dealer(self):
+    def test_release_unavailable_names_every_scenario_that_needs_the_hooks_or_the_sources(self):
         entries = self.release_unavailable(self.tree)
         patterns = [pattern for pattern, _ in entries]
         harness, _ = self.load_harness(self.tree)
@@ -405,10 +406,13 @@ class BundleRegressionEntryPoints(unittest.TestCase):
         # scenario_xmr_kill_walk checks the hooks for the Maker's walk only
         self.assertEqual(hooked - {'xmr-kill-taker'}, {
             'xmr-taker-clock-ahead', 'xmr-punish-replans', 'xmr-taker-cheats', 'xmr-kill-maker',
-            'zec-kill-maker-claim', 'zec-activate-after-expiry'})
+            'zec-kill-maker-claim', 'zec-activate-after-expiry', 'zec-maker-cli-claim', 'claim-send-fails',
+            'zec-maker-claim-collision'})
         self.assertLessEqual(hooked - {'xmr-kill-taker'}, named)
-        self.assertLessEqual(harness.ZEC_CATALOG_SCENARIOS | harness.ZEC_DEALER_LAYOUT_SCENARIOS, named)
+        # agreed at take time by the two Nodes, these run from a bundle
+        self.assertFalse(named & {'zec-regenerated-config', 'zec-tampered-config', 'zec-maker-early-claim'}, named)
         self.assertIn('maker-price-module', named)
+        self.assertIn('maker-price-module-stale', named)
         # selling ZEC runs from a bundle: the Taker image carries the test payer
         self.assertFalse([p for p in patterns if p.endswith(':TakerSellsForeign')], patterns)
         for _, why in entries:
@@ -423,9 +427,16 @@ class BundleRegressionEntryPoints(unittest.TestCase):
         self.assertIn('The Zcash tests selling ZEC run from a bundle', section)
         self.assertIn('`zec-local-poc-transfer`', section)
 
-    def test_dealer_agreements_make_every_zcash_test_unavailable(self):
-        patterns = [p for p, _ in self.release_unavailable(self.tree, LEZ_ZEC_AGREEMENT='dealer')]
-        self.assertIn('*:zec:*:*', patterns)
+    def test_no_zcash_test_is_left_out_for_how_its_swap_is_agreed(self):
+        # Every Zcash swap is agreed by the two Nodes at take time, on release
+        # images as on the devnet's: no variable selects another way, and a
+        # Zcash test is left out of a bundle only for the devnet test hooks.
+        for extra in ({}, {'LEZ_ZEC_AGREEMENT': 'dealer'}):
+            entries = self.release_unavailable(self.tree, **extra)
+            self.assertFalse([p for p, _ in entries if p.split(':')[2] == '*'], entries)
+            for pattern, why in entries:
+                if pattern.split(':')[1] == 'zec':
+                    self.assertIn('LEZ_TEST_HOOKS=1', why, pattern)
 
     def regress_list(self, cwd, tier='full'):
         listed = self.run_in(cwd, 'bash', 'scripts/regress.sh', 'list', tier)
@@ -439,21 +450,26 @@ class BundleRegressionEntryPoints(unittest.TestCase):
         left_out = [t for t in everything if t not in kept]
         self.assertEqual(kept, [t for t in everything if t not in left_out])
         for test in ('node:zec:zec-kill-maker-claim:TakerSellsLez', 'node:zec:zec-activate-after-expiry:TakerSellsLez',
+                     'node:zec:zec-maker-claim-collision:TakerSellsLez',
                      'node:xmr:xmr-taker-cheats:TakerSellsLez', 'node:xmr:xmr-kill-maker:TakerSellsLez',
-                     'node:zec:zec-regenerated-catalog:TakerSellsLez', 'node:zec:zec-maker-early-claim:TakerSellsLez',
-                     'node:btc:maker-price-module:TakerSellsForeign'):
+                     'node:btc:maker-price-module:TakerSellsForeign',
+                     'node:btc:maker-price-module-stale:TakerSellsForeign',
+                     'node:zec:zec-maker-cli-claim:TakerSellsLez', 'node:btc:claim-send-fails:TakerSellsLez',
+                     'node:btc:claim-send-fails:TakerSellsForeign'):
             self.assertIn(test, left_out)
             line = next(line for line in said if f'=== {test}: ' in line)
             self.assertIn('not run on release images (', line)
         self.assertEqual(len(said), len(left_out))
-        # six need the hooks, five the dealer fixture (the two catalog tests in
-        # both directions and zec-maker-early-claim), one the repository
+        # ten need the hooks (claim-send-fails in both directions), two the repository
         self.assertEqual(len(left_out), 12, left_out)
         for test in ('node:zec:zec-happy:TakerSellsLez', 'node:btc:btc-custody-credit:TakerSellsForeign',
                      'node:zec:zec-custody-credit:TakerSellsLez', 'node:btc:regenerated-config:TakerSellsForeign',
                      'node:xmr:xmr-kill-taker:TakerSellsLez', 'ui:btc:happy:TakerSellsLez',
                      'node:zec:zec-happy:TakerSellsForeign', 'ui:zec:zec-happy:TakerSellsForeign',
-                     'node:zec:zec-custody-credit:TakerSellsForeign', 'node:zec:zec-claim-at-one-confirmation:TakerSellsForeign'):
+                     'node:zec:zec-custody-credit:TakerSellsForeign', 'node:zec:zec-claim-at-one-confirmation:TakerSellsForeign',
+                     'node:zec:zec-regenerated-config:TakerSellsLez', 'node:zec:zec-regenerated-config:TakerSellsForeign',
+                     'node:zec:zec-tampered-config:TakerSellsLez', 'node:zec:zec-tampered-config:TakerSellsForeign',
+                     'node:zec:zec-maker-early-claim:TakerSellsLez'):
             self.assertIn(test, kept)
         self.assertEqual(self.regress_list(self.tree, 'smoke')[0], self.regress_list(DEPLOY, 'smoke')[0])
 
@@ -472,15 +488,14 @@ class BundleRegressionEntryPoints(unittest.TestCase):
 def bundle_harness_files():
     removed = {'from-scratch.sh', 'stage-assets.sh', 'stage-basecamp-package.sh', 'package-dist.sh'}
     files = [p for p in sorted(SCRIPTS.iterdir()) if p.suffix in ('.sh', '.py') and p.name not in removed]
-    return files + sorted((DEPLOY / 'tests' / 'fixtures').glob('*.sh'))
+    return files
 
 
 class BundleHarnessBuildsNothing(unittest.TestCase):
     """No `docker compose up` the harness reaches builds, and none of its `compose
     run`s is of a service built on another service (#190). For those, compose builds
     before every up and every run; the bundle has no images/ to build from.
-    zec-catalog-fixture.sh recreated the Nodes without --no-build (its error went
-    to /dev/null), and ui-e2e.sh joined its videos with `compose run maker-node`."""
+    ui-e2e.sh joined its videos with `compose run maker-node`."""
 
     def commands(self, path):
         """The file's commands: comments and here-documents (a banner) dropped,

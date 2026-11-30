@@ -323,7 +323,34 @@ class Tiers(unittest.TestCase):
         self.assertNotIn('node:zec:zec-maker-early-claim:TakerSellsForeign', full)
         for tier in ('smoke', 'refunds'):
             self.assertFalse([test for test in self.tier(tier) if ':zec-maker-early-claim:' in test], tier)
-        self.assertEqual(len(full), 180)
+        self.assertEqual(len(full), 200)
+
+    def test_the_take_time_config_tests_carry_the_bitcoin_names(self):
+        full = self.tier('full')
+        for scenario in ('zec-regenerated-config', 'zec-tampered-config'):
+            for direction in ('TakerSellsLez', 'TakerSellsForeign'):
+                self.assertIn(f'node:zec:{scenario}:{direction}', full)
+                self.assertIn(f'node:btc:{scenario.removeprefix("zec-")}:{direction}', full)
+        self.assertFalse([test for test in full if 'catalog' in test])
+
+    def test_the_maker_early_claim_takes_under_the_refund_journeys_zec_profile(self):
+        # It ends in the Taker's LEZ refund and checks it runs under -v8, the
+        # selling-LEZ twin of -v6: the Nodes must take under that profile.
+        group = next(line for line in (SCRIPTS / 'regress.sh').read_text().splitlines()
+                     if 'echo zec-v6 ;; *) echo fast' in line)
+        self.assertIn('|zec-maker-early-claim)', group)
+        self.assertIn('zec-taker-refund|', group)
+
+    def test_full_has_the_early_zcash_refund_in_both_directions_on_the_node_and_the_desk(self):
+        # Issue #182: a refund asked for before the Maker's lock is refused
+        # (node) and the desk offers none (ui), and the swap completes: on the
+        # fast profile, so in `full` only.
+        full = self.tier('full')
+        for kind in ('node', 'ui'):
+            for direction in ('TakerSellsLez', 'TakerSellsForeign'):
+                self.assertIn(f'{kind}:zec:zec-early-refund:{direction}', full)
+        for tier in ('smoke', 'refunds'):
+            self.assertFalse([test for test in self.tier(tier) if ':zec-early-refund:' in test], tier)
 
     def test_full_has_the_maker_claim_kill_selling_lez_only(self):
         full = self.tier('full')
@@ -331,6 +358,20 @@ class Tiers(unittest.TestCase):
         self.assertNotIn('node:zec:zec-kill-maker-claim:TakerSellsForeign', full)
         for tier in ('smoke', 'refunds'):
             self.assertFalse([test for test in self.tier(tier) if ':zec-kill-maker-claim:' in test], tier)
+
+    def test_full_has_the_refused_claim_send_in_both_directions(self):
+        full = self.tier('full')
+        for direction in ('TakerSellsLez', 'TakerSellsForeign'):
+            self.assertIn(f'node:btc:claim-send-fails:{direction}', full)
+        for tier in ('smoke', 'refunds'):
+            self.assertFalse([test for test in self.tier(tier) if ':claim-send-fails:' in test], tier)
+
+    def test_full_has_the_maker_claim_collision_selling_lez_only(self):
+        full = self.tier('full')
+        self.assertIn('node:zec:zec-maker-claim-collision:TakerSellsLez', full)
+        self.assertNotIn('node:zec:zec-maker-claim-collision:TakerSellsForeign', full)
+        for tier in ('smoke', 'refunds'):
+            self.assertFalse([test for test in self.tier(tier) if ':zec-maker-claim-collision:' in test], tier)
 
     def test_full_has_the_activation_after_expiry_selling_lez_only(self):
         full = self.tier('full')

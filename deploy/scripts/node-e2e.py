@@ -17,8 +17,14 @@ under `runtime/e2e/<scenario>.json`, so CI can run them as separate jobs.
     node-e2e.py survivor         Taker Node stopped after its LEZ claim; Maker completes alone
     node-e2e.py late-claim-confirms  the revealing claim sent, the Taker stopped, the claim confirms while it is down
     node-e2e.py late-claim-unmined   the revealing claim sent but never mined until the refund path is open
+    node-e2e.py claim-send-fails     the LEZ claim's send refused in its owner's sidecar, then sent again (needs LEZ_TEST_HOOKS=1)
     node-e2e.py maker-cli        the happy swap with every Maker call made by lez-maker-cli; a non-owner is refused (U3)
     node-e2e.py maker-price-module  a route priced by the TEST Logos price module: quote, publish, a swap; then fail-closed (F8)
+    node-e2e.py maker-price-module-stale  the module's quote older than the Node's bound: quote and publish fail closed,
+                                 on the Bitcoin route and on a Zcash route priced by the module (F8)
+    node-e2e.py maker-cli-refund  maker-refund with every Maker call made by lez-maker-cli: `refund`, `monitor`, `history` (U3)
+    node-e2e.py taker-cli        the happy swap with the Taker driven by lez-taker-cli; list, health, balances; a non-owner is refused (U4)
+    node-e2e.py taker-cli-refund taker-refund with the Taker driven by lez-taker-cli (U4)
     node-e2e.py concurrent       two swaps interleaved end to end
     node-e2e.py concurrent-kill-maker  the same, the Maker SIGKILLed while both swaps are locked (R5)
     node-e2e.py mixed-pair       a Bitcoin and a Zcash swap in flight at once on the same two Nodes (R5)
@@ -26,7 +32,8 @@ under `runtime/e2e/<scenario>.json`, so CI can run them as separate jobs.
     node-e2e.py offline-after-lock  Chat and Delivery cut after the lock; the swap finishes on chain state alone (R2)
     node-e2e.py offline-after-second-lock / offline-after-claim  the same cut later, and the counterparty killed under it
     node-e2e.py taker-refund-offline  taker-refund with Chat and Delivery cut through the Taker's lock and refund (R2)
-    node-e2e.py outage-before-take  Chat and Delivery cut before the take: refused, no swap; the same take succeeds once back (R8)
+    node-e2e.py outage-before-take  Chat and Delivery cut before the take: refused, no swap; an offer published under the
+                                 cut is committed and reaches the Taker once they are back, where the same take succeeds (R8)
     node-e2e.py zebra-down       the lane's Zebra stopped: a Bitcoin swap completes, then a Zcash one once it is back (R3)
     node-e2e.py taker-refund     Maker stopped before funding; Taker refunds its Bitcoin
     node-e2e.py maker-refund     Taker never claims; Maker refunds LEZ, then Taker refunds Bitcoin
@@ -42,8 +49,9 @@ Maker's LEZ claim completes the swap; `--direction TakerSellsForeign`: the
 Taker funds the Zcash HTLC, the Maker locks LEZ, the Taker's LEZ claim reveals
 the secret and the Maker's Zcash claim completes the swap). In both directions
 the Taker holds the secret and claims the Maker-funded leg first, and the
-Maker-funded leg refunds first. A prepared corridor is provisioned with
-tests/fixtures/zec-catalog-fixture.sh --direction …, which also recreates both Nodes, then
+Maker-funded leg refunds first. No swap is prepared ahead: a scenario has the
+Maker's CLI publish an offer on its running Node, takes it, and the two Nodes
+agree the swap at take time (zec_reserve_v1), each with its own keys. Then
 
     node-e2e.py --pair Zcash zec-happy   take, the Taker Node drives its actor (activation,
                                          LEZ lock, observation), Maker funds Zcash, the
@@ -83,6 +91,11 @@ tests/fixtures/zec-catalog-fixture.sh --direction …, which also recreates both
                                          with its LEZ claim held in its sidecar, at its
                                          preparation and in flight; both swaps complete
                                          (issue #187; needs LEZ_TEST_HOOKS=1)
+    node-e2e.py --pair Zcash zec-maker-claim-collision (TakerSellsLez): the Maker's
+                                         follow-up LEZ claim loses its nonce six times to
+                                         other transactions of the Maker's account (a
+                                         sidecar test hook sends them), is re-planned each
+                                         time and lands (issue #176; needs LEZ_TEST_HOOKS=1)
     node-e2e.py --pair Zcash zec-activate-after-expiry (TakerSellsLez): an offer with a
                                          60 s TTL taken, the Maker's actor activation
                                          held by a test hook, the Maker Node stopped and
@@ -90,6 +103,20 @@ tests/fixtures/zec-catalog-fixture.sh --direction …, which also recreates both
                                          cleared; the Maker activates at its recorded
                                          acceptance and the swap completes (needs
                                          LEZ_TEST_HOOKS=1)
+    node-e2e.py --pair Zcash zec-maker-cli-refund (TakerSellsForeign): zec-maker-refund with
+                                         every Maker call made by lez-maker-cli; the Maker's
+                                         LEZ refund is asked for with `lez-maker-cli refund` (U3)
+    node-e2e.py --pair Zcash zec-maker-cli-claim (TakerSellsLez): the Maker's own LEZ claim
+                                         held in its sidecar, `lez-maker-cli claim` admitted
+                                         while it is, the hold cleared; the swap completes
+                                         once (U3; needs LEZ_TEST_HOOKS=1)
+    node-e2e.py --pair Zcash zec-taker-cli-refund  zec-taker-refund with the Taker driven by
+                                         lez-taker-cli (U4)
+    node-e2e.py --pair Zcash zec-kill-maker-refund / zec-kill-taker-refund  zec-maker-refund
+                                         with the role's container SIGKILLed while both
+                                         legs wait for the refund times and again once the
+                                         Taker's refund is admitted (R4)
+    node-e2e.py --pair Monero xmr-taker-cli  xmr-happy with the Taker driven by lez-taker-cli (U4)
     node-e2e.py --pair Zcash zec-claim-at-one-confirmation  zec-happy with the Claim
                                          pressed while the Zcash funding is one deep,
                                          below the pre-reveal gate (two): the Node
@@ -99,17 +126,20 @@ tests/fixtures/zec-catalog-fixture.sh --direction …, which also recreates both
                                          LEZ_ZEC_CLAIM_AT_ONE_CONFIRMATION=1 does to
                                          zec-happy)
 
-The ZEC refund windows come from the agreement, not the timing profile. Selling
-LEZ, the refund journeys provision their corridor under
-deterministic-local-devnet-v8 and every other ZEC scenario under -v7 (the
-Taker-reveals-first profiles: 16-block Zcash refund window, 120 s margin);
-selling ZEC, under -v6 and -v5 (zec-catalog-fixture.sh --profile; all four NU7, the
-devnet Zebra 7's branch). The LEZ refund opens the profile's LEZ refund delay
-(4 min under -v6, 8 min under -v8, 12 min under -v5/-v7) after the corridor was provisioned
-and the Zcash refund at an absolute zebra height (the anchor, tip at
-provisioning + 1, plus the profile's refund blocks: + 16 under -v7/-v8, + 8
-under -v5/-v6); the refund scenarios read those from the corridor and wait for
-them rather than guessing, so neither needs a BTC timing profile. Selling LEZ
+The ZEC refund windows come from the agreement, not the timing profile, and
+the agreement is made under the Nodes' one ZEC profile (LEZ_ZEC_PROFILE;
+selling LEZ its Taker-reveals-first twin). Selling LEZ, the refund journeys
+take under deterministic-local-devnet-v8 and every other ZEC scenario under
+-v7 (16-block Zcash refund window, 120 s margin); selling ZEC, under -v6 and
+-v5 (all four NU7, the devnet Zebra 7's branch): regress.sh starts the Nodes
+on -v6 for the refund journeys and on -v5 otherwise, and a scenario run by
+hand under the other profile says which one it needs. The LEZ refund opens
+the profile's LEZ refund delay (4 min under -v6, 8 min under -v8, 12 min
+under -v5/-v7) after the agreement's LEZ anchor and the Zcash refund at an
+absolute zebra height (the Maker's Zcash anchor plus the profile's refund
+blocks: + 16 under -v7/-v8, + 8 under -v5/-v6); the refund scenarios read
+those from the swap the Taker's Node recorded and wait for them rather than
+guessing, so neither needs a BTC timing profile. Selling LEZ
 the Taker claims Zcash only while its funding is two blocks deep, the tip is
 more than the profile's reveal margin (3 blocks) below the refund height and
 the LEZ refund time minus the margin has not passed; the harness mines no
@@ -129,9 +159,8 @@ directory with this host's curl, runs what it would run in a Node's container
 beside the Node (paths in the launcher's native layout under
 LEZ_E2E_NATIVE_HOME, by default the run root's parent), stops a Node with its
 supervisor's hold file (<home>/<role>.hold) and restarts it by ending it,
-reads its log from <home>/<role>.node.log, and provisions ZEC corridors with
-tests/fixtures/zec-catalog-fixture.sh --native-home. The scenarios that cut a loopback forward or
-the Chat socket inside a container are refused (NATIVE_REFUSED).
+reads its log from <home>/<role>.node.log. The scenarios that cut a loopback
+forward or the Chat socket inside a container are refused (NATIVE_REFUSED).
 
 With LEZ_CHAINS_RPC_ONLY=1, the chains are not containers on this host
 (they are another host's, reached over their RPC ports): the harness talks to
@@ -234,9 +263,6 @@ ROUTE = {"pair": "Bitcoin", "direction": "TakerSellsForeign"}  # --direction / -
 REVERSE = False  # True when the Taker sells LEZ (locks LEZ first, claims the foreign coin)
 FOREIGN_UNITS = 1_000_000
 LEZ_UNITS = 1_000
-# The ZEC corridor's template (zec-reference-actor local_poc.rs): 1 ZEC for 50 000 LEZ units.
-ZEC_FOREIGN_UNITS = 100_000_000
-ZEC_LEZ_UNITS = 50_000
 ZEBRA_URL = os.environ.get("LEZ_ZEBRA_URL", "http://127.0.0.1:18232/")  # Compose publishes zebra's RPC on the host loopback
 # The public Zcash Testnet lane (scripts/public-zec-testnet.sh): zebra is a
 # Testnet node or provider, so nothing is ever mined; a wait for blocks waits
@@ -244,6 +270,13 @@ ZEBRA_URL = os.environ.get("LEZ_ZEBRA_URL", "http://127.0.0.1:18232/")  # Compos
 # wait is LEZ_ZEC_TIMEOUT_SCALE times its devnet length. The route's credential
 # is a file (Zebra's .cookie, or a provider key sent as x-api-key), read per call.
 ZEC_PUBLIC = os.environ.get("LEZ_ZEC_PUBLIC_TESTNET") == "1"
+# The lot of a Zcash offer the harness publishes: 1 ZEC for 50 000 LEZ units
+# on the devnet; on the public lane LEZ_ZEC_TESTNET_PRINCIPAL_ZATOSHIS
+# (zec-public-testnet.env: 0.01 TAZ) for the same 50 000 LEZ units.
+ZEC_LEZ_UNITS = 50_000
+ZEC_FOREIGN_UNITS = int(os.environ.get("LEZ_ZEC_TESTNET_PRINCIPAL_ZATOSHIS", "1000000")) if ZEC_PUBLIC else 100_000_000
+if ZEC_FOREIGN_UNITS <= 0 or ZEC_FOREIGN_UNITS % ZEC_LEZ_UNITS:
+    raise SystemExit(f"LEZ_ZEC_TESTNET_PRINCIPAL_ZATOSHIS must be a positive multiple of {ZEC_LEZ_UNITS} zatoshis")
 ZEC_BLOCK_WAIT_SECONDS = int(os.environ.get("LEZ_ZEC_BLOCK_WAIT_SECONDS", "900"))
 ZEC_TIMEOUT_SCALE = int(os.environ.get("LEZ_ZEC_TIMEOUT_SCALE", "1")) if ZEC_PUBLIC else 1
 NODES = {"maker": (f"{PREFIX}-maker-node", "/run/lez/maker/node.sock"),
@@ -265,52 +298,45 @@ NATIVE_FILES = {role: {"hold": os.environ.get(f"LEZ_E2E_NATIVE_{role.upper()}_HO
 # Scenarios that cut a loopback forward or the Chat socket inside a Node's
 # container: a native Node reaches the chains directly, with nothing to cut.
 NATIVE_REFUSED = {"late-claim-confirms", "late-claim-unmined", "early-lock", "offline-after-lock",
-                  "refund-then-maker-lock", "zec-early-lock", "zec-refund-then-maker-lock", "zec-taker-refund",
+                  "refund-then-maker-lock", "zec-early-lock", "zec-early-refund", "zec-refund-then-maker-lock",
+                  "zec-taker-refund",
                   "zec-offline-after-lock", "zec-maker-early-claim", "zec-slow-funding", "zec-kill-maker-claim",
-                  "zec-activate-after-expiry",
+                  "zec-activate-after-expiry", "zec-maker-cli-claim", "claim-send-fails",
+                  "zec-maker-claim-collision",
                   # the XMR scenarios that write a Node's test hooks or switch,
                   # stop a wallet-rpc container or run the Maker's probe
                   "xmr-taker-refund", "xmr-taker-refund-kill", "xmr-taker-clock-ahead", "xmr-punish-replans",
                   "xmr-maker-claim-without-authorization", "xmr-maker-early-punish", "xmr-unfunded-punish",
                   "xmr-taker-cheats"}
 # What a release bundle cannot run: release images carry no devnet test hooks
-# (LEZ_TEST_HOOKS=1 is refused under LEZ_RELEASE_BUILD), the release Taker image
-# none of the Zcash dealer test fixture's tools (feature dealer-fixture, which a
-# release build does not compile; it does carry the test payer
-# zec-local-poc-transfer, feature test-payer), and a bundle neither tests/ nor
-# the repository's sources (package-dist.sh). Each entry is a pattern of regress.sh
+# (LEZ_TEST_HOOKS=1 is refused under LEZ_RELEASE_BUILD), and a bundle neither
+# tests/ nor the repository's sources (package-dist.sh). The release Taker
+# image does carry the test payer zec-local-poc-transfer (feature test-payer),
+# so every Zcash test that needs no hook runs. Each entry is a pattern of regress.sh
 # test ids (<node|ui>:<pair>:<scenario>:<direction>) and why. In a bundle
 # regress.sh leaves these out, saying so, and run() refuses them by name;
 # deploy/README.md ("Prebuilt images") lists the same set.
 RELEASE_HOOKS = "needs the devnet test hooks (LEZ_TEST_HOOKS=1), which no release image carries"
-RELEASE_DEALER = ("needs the Zcash dealer test fixture (tests/fixtures/zec-catalog-fixture.sh and the "
-                  "dealer tools of the devnet's Taker image), which a release bundle does not carry")
 RELEASE_UNAVAILABLE = (
     ("node:xmr:xmr-taker-clock-ahead:*", RELEASE_HOOKS),
     ("node:xmr:xmr-punish-replans:*", RELEASE_HOOKS),
     ("node:xmr:xmr-taker-cheats:*", RELEASE_HOOKS),
     ("node:xmr:xmr-kill-maker:*", RELEASE_HOOKS + " (its claim kill points hold the claim in the Maker's sidecar)"),
     ("node:zec:zec-kill-maker-claim:*", RELEASE_HOOKS),
+    ("node:btc:claim-send-fails:*", RELEASE_HOOKS),
+    ("node:zec:zec-maker-claim-collision:*", RELEASE_HOOKS),
     ("node:zec:zec-activate-after-expiry:*", RELEASE_HOOKS),
-    ("node:zec:zec-regenerated-catalog:*", RELEASE_DEALER),
-    ("node:zec:zec-tampered-catalog:*", RELEASE_DEALER),
-    ("node:zec:zec-maker-early-claim:*", RELEASE_DEALER),
     ("node:btc:maker-price-module:*", "compiles the repository's TEST price module (crates/logos-price-c-api), "
                                       "which a release bundle does not carry"),
+    ("node:btc:maker-price-module-stale:*", "compiles the repository's TEST price module (crates/logos-price-c-api), "
+                                            "which a release bundle does not carry"),
+    ("node:zec:zec-maker-cli-claim:*", RELEASE_HOOKS),
 )
-
-
-def release_unavailable_entries() -> list:
-    """RELEASE_UNAVAILABLE, and every Zcash test when the agreements are the dealer's."""
-    entries = list(RELEASE_UNAVAILABLE)
-    if os.environ.get("LEZ_ZEC_AGREEMENT", "take-time") == "dealer":
-        entries.append(("*:zec:*:*", "LEZ_ZEC_AGREEMENT=dealer " + RELEASE_DEALER))
-    return entries
 
 
 def release_unavailable(test_id: str) -> str | None:
     """Why a release bundle cannot run this regress.sh test, None when it can."""
-    return next((why for pattern, why in release_unavailable_entries() if fnmatch.fnmatchcase(test_id, pattern)), None)
+    return next((why for pattern, why in RELEASE_UNAVAILABLE if fnmatch.fnmatchcase(test_id, pattern)), None)
 
 
 HEALTH ={"maker": ("maker_health", {}), "taker": ("taker_health", {"schema_version": 1})}
@@ -366,12 +392,6 @@ def configured_file(variable: str) -> pathlib.Path:
     return pathlib.Path(value)
 
 
-def zec_current_run_id() -> str:
-    """The run id `runtime/zec/current` names, checked as one plain name."""
-    zec_root = LANE_RUNTIME / "zec"
-    run_id = (zec_root / "current").read_text().strip()
-    runtime_child(zec_root, run_id)
-    return run_id
 NOT_EXERCISED: list[str] = []
 
 
@@ -383,6 +403,8 @@ def rpc(role: str, method: str, params: object, timeout: int = 300) -> dict:
     """One owner-RPC call; returns the full JSON-RPC envelope."""
     if role == "taker" and TAKER_CLI:
         return taker_cli_rpc(method, params)
+    if role == "maker" and MAKER_CLI:
+        return maker_cli_rpc(method, params)
     container, socket = NODES[role]
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": [params]})
     # No -i: curl takes the body from --data and never reads stdin, while the
@@ -2257,24 +2279,98 @@ def maker_cli(*arguments: str) -> object:
     return json.loads(result.stdout)
 
 
+def assert_cli_health(role: str, reported: dict, degraded: bool) -> dict:
+    """`lez-<role>-cli health` as a script reads it (docs/cli-reference.md):
+    the Node answered ready, and with `degraded` false Delivery and Chat are
+    available and nothing is degraded, with it true both are unavailable and
+    the Node says degraded (the command still exits 0). The Maker lists the
+    scenario's route with a dependency state; the Taker names the methods it
+    serves and a capability row for the scenario's pair and direction."""
+    want = "unavailable" if degraded else "available"
+    problems = [f"{field} {reported.get(field)!r}, expected {expected!r}" for field, expected in
+                (("schema_version", 1), ("ready", True), ("degraded", degraded), ("delivery", want), ("chat", want))
+                if reported.get(field) != expected or type(reported.get(field)) is not type(expected)]
+    if role == "maker":
+        listed = [entry.get("state") for entry in reported.get("routes") or [] if entry.get("route") == ROUTE]
+        if len(listed) != 1 or listed[0] not in {"disabled", "available"}:
+            problems.append(f"routes names {ROUTE} as {listed}, expected once, disabled or available")
+    else:
+        methods = reported.get("registered_methods") or {}
+        missing = [name for name in ("health", "offer_list", "swap_list", "initiate", "monitor", "claim", "refund", "lock")
+                   if methods.get(name) is not True]
+        if missing:
+            problems.append(f"registered_methods lacks {missing}")
+        capabilities = reported.get("pair_capabilities") or []
+        if not any(row.get("pair") == ROUTE["pair"] and row.get("supported_direction") == ROUTE["direction"]
+                   for row in capabilities):
+            problems.append(f"pair_capabilities has no row for {ROUTE}")
+    if problems:
+        raise Failure(f"lez-{role}-cli health is not as documented: {'; '.join(problems)}: {json.dumps(reported)[:400]}")
+    log(f"  lez-{role}-cli health: ready, degraded {str(degraded).lower()}, delivery and chat {want}")
+    return reported
+
+
+def assert_cli_balances(role: str, read) -> dict:
+    """`lez-<role>-cli balances` (`read` runs it): schema 1, the Core wallet
+    and the LEZ owner account each with a state and exact integer amounts, an
+    available wallet named, and the LEZ balance the one the indexer holds for
+    that account (finalized state on both sides; read again for up to 30 s
+    while a block lands between the two reads)."""
+    deadline = time.time() + 30
+    while True:
+        view = read()
+        bitcoin, lez = view.get("bitcoin") or {}, view.get("lez") or {}
+        whole = lambda value: isinstance(value, int) and not isinstance(value, bool) and value >= 0
+        problems = []
+        if view.get("schema_version") != 1:
+            problems.append(f"schema_version {view.get('schema_version')!r}")
+        if bitcoin.get("state") not in {"available", "unavailable", "disabled"} or lez.get("state") != "available":
+            problems.append(f"states bitcoin {bitcoin.get('state')!r}, lez {lez.get('state')!r}")
+        if bitcoin.get("state") == "available" and not (isinstance(bitcoin.get("wallet"), str) and bitcoin["wallet"]):
+            problems.append("an available Core wallet without a name")
+        problems += [f"{name} {amount!r} is not a whole number" for name, amount in
+                     (*((key, bitcoin.get(key)) for key in ("trusted_sat", "untrusted_pending_sat", "immature_sat")),
+                      *((key, lez.get(key)) for key in ("balance_atomic_units", "nonce"))) if not whole(amount)]
+        if not (isinstance(lez.get("owner_account_base58"), str) and lez["owner_account_base58"]):
+            problems.append("no LEZ owner account")
+        if problems:
+            raise Failure(f"lez-{role}-cli balances is not as documented: {'; '.join(problems)}: {json.dumps(view)[:400]}")
+        indexed = lez_account_balance(lez["owner_account_base58"])
+        if indexed == lez["balance_atomic_units"]:
+            break
+        if time.time() >= deadline:
+            raise Failure(f"lez-{role}-cli balances reads {lez['balance_atomic_units']} LEZ units for "
+                          f"{lez['owner_account_base58']}, the indexer {indexed}")
+        time.sleep(3)
+    log(f"  lez-{role}-cli balances: Core wallet {bitcoin.get('wallet')} ({bitcoin['state']}, {bitcoin['trusted_sat']} sat "
+        f"trusted), LEZ {lez['balance_atomic_units']} units as the indexer holds")
+    return view
+
+
 def scenario_maker_cli(stamp: str) -> dict:
     """U3/F9: the happy swap with every Maker call made by the operator CLI the
     role image ships (`docker exec <maker> lez-maker-cli`), the Taker's as
     always. The CLI has no command for maker_local_route_save_v1, which the
     other scenarios use to save the pair and its price at once, so the route is
-    configured with configure-pair, then set-local-price, each against the
-    revision `pairs` and `prices` list; then publish-offer, offers, monitor
-    until the Maker reports the swap completed and terminal, and history. The
-    owner boundary: the same CLI as another user (nobody, 65534) is refused
+    configured with configure-pair (disabled), set-local-price, then
+    configure-pair (enabled), each against the revision `pairs` and `prices`
+    list, so the test does not need an earlier test's price on its lane; then publish-offer, offers, monitor
+    until the Maker reports the swap completed and terminal, and history;
+    health and balances answer the documented fields (assert_cli_health,
+    assert_cli_balances: the LEZ balance is the indexer's). The owner boundary: the same CLI as another user (nobody, 65534) is refused
     connecting to the Node's 0600 socket, so no request is made."""
     route = ["--pair", "bitcoin", "--direction", "taker-sells-lez" if REVERSE else "taker-sells-foreign"]
     revision = lambda records: next((["--expected-revision", str(r["revision"])] for r in records
                                      if r["value"]["route"] == ROUTE), [])
-    maker_cli("configure-pair", "--request-id", f"e2e-cli-pair-{stamp}", *revision(maker_cli("pairs")), *route,
-              "--enabled", "true", "--price-source", "local", "--minimum-foreign-units", str(FOREIGN_UNITS),
-              "--maximum-foreign-units", str(FOREIGN_UNITS), "--offer-ttl-seconds", "3600")
-    maker_cli("set-local-price", "--request-id", f"e2e-cli-price-{stamp}", *revision(maker_cli("prices")), *route,
-              "--lez-units-per-lot", "1", "--foreign-units-per-lot", "1000")
+    # A route is enabled only once it has a local price, and a lane's Maker has
+    # none for this route until a test saved one: disabled, priced, enabled.
+    for step, enabled in (("off", "false"), ("on", "true")):
+        maker_cli("configure-pair", "--request-id", f"e2e-cli-pair-{stamp}-{step}", *revision(maker_cli("pairs")), *route,
+                  "--enabled", enabled, "--price-source", "local", "--minimum-foreign-units", str(FOREIGN_UNITS),
+                  "--maximum-foreign-units", str(FOREIGN_UNITS), "--offer-ttl-seconds", "3600")
+        if step == "off":
+            maker_cli("set-local-price", "--request-id", f"e2e-cli-price-{stamp}", *revision(maker_cli("prices")), *route,
+                      "--lez-units-per-lot", "1", "--foreign-units-per-lot", "1000")
     offer_id = f"offer-e2e-cli-{stamp}"
     maker_cli("publish-offer", "--request-id", f"e2e-cli-publish-{stamp}", "--offer-id", offer_id, *route)
     listed = [record for record in maker_cli("offers") if record["offer"]["id"] == offer_id]
@@ -2299,6 +2395,8 @@ def scenario_maker_cli(stamp: str) -> dict:
     if [entry["phase"] for entry in history] != ["Completed"]:
         raise Failure(f"lez-maker-cli history does not list {swap_id[:12]} Completed: {history}")
     log(f"  lez-maker-cli monitor reports {swap_id[:12]} completed and terminal; history lists it Completed")
+    owner_reads = {"health": assert_cli_health("maker", maker_cli("health"), degraded=False),
+                   "balances": assert_cli_balances("maker", lambda: maker_cli("balances"))}
     owner_before = {"pairs": maker_cli("pairs"), "prices": maker_cli("prices"), "history": maker_cli("history")}
     denied = wrong_owner_matrix("maker", MAKER_CLI_OWNER_COMMANDS, {"stamp": stamp, "swap": swap_id, "offer": offer_id})
     # What the refused writes would have left, read back as the owner: nothing.
@@ -2308,7 +2406,8 @@ def scenario_maker_cli(stamp: str) -> dict:
         raise Failure(f"a refused command left a trace in the Maker Node: offers {stray}, pairs/prices/history "
                       f"{'changed' if owner_after != owner_before else 'unchanged'}")
     log("  as the owner afterwards: no offer, pair, price or swap from the refused commands")
-    return {"swap_id": swap_id, "offer_id": offer_id, "history": history, "wrong_owner": denied}
+    return {"swap_id": swap_id, "offer_id": offer_id, "history": history, "owner_reads": owner_reads,
+            "wrong_owner": denied}
 
 
 # Every lez-maker-cli / lez-taker-cli command that calls its Node's owner RPC, with
@@ -2332,6 +2431,7 @@ MAKER_CLI_OWNER_COMMANDS = (
     ("monitor", "--id", "{swap}"),
     ("claim", "--id", "{swap}", "--request-id", "e2e-other-claim-{stamp}", "--expected-generation", "0"),
     ("refund", "--id", "{swap}", "--request-id", "e2e-other-refund-{stamp}", "--expected-generation", "0"),
+    ("balances",),
 )
 TAKER_CLI_OWNER_COMMANDS = (
     ("health",), ("balances",), ("swap", "offers"), ("swap", "list"),
@@ -2368,17 +2468,32 @@ def wrong_owner_matrix(role: str, commands: tuple, values: dict) -> list[dict]:
 
 
 def scenario_taker_cli(stamp: str) -> dict:
-    """The happy swap with the Taker driven by lez-taker-cli (through_taker_cli),
+    """The happy swap with the Taker driven by lez-taker-cli (through_taker_cli);
+    then, as the owner, `swap list` (the swap completed, the row the owner RPC
+    answers), `health` and `balances` (assert_cli_health, assert_cli_balances);
     then the Taker's wrong-owner table (TAKER_CLI_OWNER_COMMANDS)."""
     summary = through_taker_cli(scenario_happy)(stamp)
     offer = next(swap.get("offer_id") for swap in call("taker", "taker_swap_list_v1", {"schema_version": 1})["swaps"]
                  if swap["swap_id"] == summary["swap_id"])
     swaps_before = call("taker", "taker_swap_list_v1", {"schema_version": 1})["swaps"]
+    listed = taker_cli("swap", "list")
+    rows = [swap for swap in listed.get("swaps") or [] if swap.get("swap_id") == summary["swap_id"]]
+    # what identifies the swap and its end, not the fields a later read may refresh
+    facts = lambda swap: {key: swap.get(key) for key in ("swap_id", "offer_id", "route", "state", "progress_generation")}
+    if listed.get("schema_version") != 1 or len(rows) != 1 or rows[0].get("state") != "completed" \
+            or rows[0].get("route") != ROUTE or facts(rows[0]) not in [facts(swap) for swap in swaps_before]:
+        raise Failure(f"lez-taker-cli swap list does not list {summary['swap_id'][:12]} completed on {ROUTE} as the "
+                      f"owner RPC does: {json.dumps(rows)[:300]}")
+    log(f"  lez-taker-cli swap list: {summary['swap_id'][:12]} completed, the owner RPC's row, among "
+        f"{len(listed['swaps'])} swap(s)")
+    owner_reads = {"swap_list_row": rows[0],
+                   "health": assert_cli_health("taker", taker_cli("health"), degraded=False),
+                   "balances": assert_cli_balances("taker", lambda: taker_cli("balances"))}
     denied = wrong_owner_matrix("taker", TAKER_CLI_OWNER_COMMANDS,
                                 {"stamp": stamp, "swap": summary["swap_id"], "offer": offer})
     if call("taker", "taker_swap_list_v1", {"schema_version": 1})["swaps"] != swaps_before:
         raise Failure("a refused command changed the Taker Node's swap list")
-    return {**summary, "wrong_owner": denied}
+    return {**summary, "owner_reads": owner_reads, "wrong_owner": denied}
 
 
 # ---- the Taker's side through its operator CLI (taker-cli) --------------------------
@@ -2408,11 +2523,34 @@ def taker_cli_arguments(method: str, params: dict) -> list[str]:
     if method in ("taker_swap_claim_v1", "taker_swap_refund_v1"):
         return ["swap", method.split("_")[2], "--swap-id", params["swap_id"], "--request-id", params["request_id"],
                 "--expected-generation", str(params["expected_generation"])]
-    commands = {"taker_swap_list_v1": ["swap", "list"], "taker_wallet_balances_v1": ["balances"],
-                "taker_health": ["health"]}
+    if method == "taker_wallet_balances_v1":
+        # the Zcash funder's outputs and the Monero role wallet are asked for by flag
+        return ["balances"] + [f"--{chain}" for chain in ("zcash", "monero") if params.get(chain)]
+    commands = {"taker_swap_list_v1": ["swap", "list"], "taker_health": ["health"]}
     if method not in commands:
         raise Failure(f"lez-taker-cli has no command for {method}")
     return commands[method]
+
+
+def cli_reply(cli: str, result: subprocess.CompletedProcess) -> dict:
+    """What one CLI command printed, as rpc() answers: its JSON as the result,
+    or the `local RPC error <code>: <message> <data>` both CLIs print on
+    stderr as the error (lez-maker-cli after `Error: `); anything else that
+    failed (no socket, a refused argument, the CLI's own timeout) is code -1,
+    as a transport failure is."""
+    if result.returncode == 0:
+        return {"result": json.loads(result.stdout)}
+    printed = re.search(r"local RPC error (-?\d+): (.*)", result.stderr)
+    if printed is None:
+        return {"error": {"code": -1, "message": f"{cli}: {result.stderr.strip()[-300:]}"}}
+    code, text = int(printed.group(1)), printed.group(2).strip()
+    # the server's data follows the message as compact JSON
+    for at in (i for i in range(len(text)) if text.startswith(" {", i)):
+        try:
+            return {"error": {"code": code, "message": text[:at], "data": json.loads(text[at + 1:])}}
+        except ValueError:
+            continue
+    return {"error": {"code": code, "message": text}}
 
 
 def taker_cli_rpc(method: str, params: dict) -> dict:
@@ -2426,19 +2564,7 @@ def taker_cli_rpc(method: str, params: dict) -> dict:
     if arguments[0] == "swap" and arguments[1] not in TAKER_CLI_READS:
         log(f"  lez-taker-cli {' '.join(arguments[:2])}: exit {result.returncode} after {time.time() - started:.0f} s"
             + (f": {result.stderr.strip()[-300:]}" if result.returncode else ""))
-    if result.returncode == 0:
-        return {"result": json.loads(result.stdout)}
-    printed = re.search(r"local RPC error (-?\d+): (.*)", result.stderr)
-    if printed is None:
-        return {"error": {"code": -1, "message": f"lez-taker-cli: {result.stderr.strip()[-300:]}"}}
-    code, text = int(printed.group(1)), printed.group(2).strip()
-    # the server's data follows the message as compact JSON
-    for at in (i for i in range(len(text)) if text.startswith(" {", i)):
-        try:
-            return {"error": {"code": code, "message": text[:at], "data": json.loads(text[at + 1:])}}
-        except ValueError:
-            continue
-    return {"error": {"code": code, "message": text}}
+    return cli_reply("lez-taker-cli", result)
 
 
 def through_taker_cli(scenario):
@@ -2451,6 +2577,186 @@ def through_taker_cli(scenario):
         finally:
             TAKER_CLI = False
     return run
+
+
+def taker_cli(*arguments: str) -> object:
+    """One lez-taker-cli command in the Taker's container, as the Node's owner
+    (the container's user); its JSON answer (the words it adds for Monero rows
+    go to stderr)."""
+    result = subprocess.run(["docker", "exec", NODES["taker"][0], "lez-taker-cli", *arguments],
+                            capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL, timeout=600)
+    if result.returncode != 0:
+        raise Failure(f"lez-taker-cli {' '.join(arguments[:2])} failed ({result.returncode}): "
+                      f"{result.stderr.strip()[-300:]}")
+    return json.loads(result.stdout)
+
+
+# ---- the Maker's side through its operator CLI (maker-cli-refund, zec-maker-cli-*) ----
+# With MAKER_CLI set, every owner call a scenario makes to the Maker Node is a
+# `docker exec <maker> lez-maker-cli` command instead (maker_cli_rpc), so the
+# scenario's Maker side is what an operator types; the Taker's is unchanged.
+MAKER_CLI = False
+# The CLI's commands that change something; each one's outcome is logged.
+MAKER_CLI_WRITES = {"publish-offer", "withdraw-offer", "claim", "refund"}
+
+
+def maker_cli_route(route: dict) -> list[str]:
+    """A route as both CLIs take it: --pair and --direction."""
+    return ["--pair", route["pair"].lower(),
+            "--direction", "taker-sells-lez" if route["direction"] == "TakerSellsLez" else "taker-sells-foreign"]
+
+
+def maker_cli_arguments(method: str, params: dict) -> list[str]:
+    """The lez-maker-cli command for one Maker owner RPC (docs/cli-reference.md).
+    A method the CLI has no command for, or parameters its command cannot
+    carry (a filtered list), fails the scenario instead of going around the CLI."""
+    if method == "maker_offer_publish":
+        return ["publish-offer", "--request-id", params["request_id"], "--offer-id", params["offer_id"],
+                *maker_cli_route(params["route"])]
+    if method == "maker_offer_withdraw":
+        return ["withdraw-offer", "--request-id", params["request_id"], "--offer-id", params["offer_id"],
+                "--expected-revision", str(params["expected_revision"])]
+    if method == "maker_price_quote":
+        return ["quote", *maker_cli_route(params["route"])]
+    if method in ("maker_actor_monitor_v1", "swap_status"):
+        return ["monitor" if method == "maker_actor_monitor_v1" else "status", "--id", params["id"]]
+    if method in ("maker_actor_claim_v1", "maker_actor_refund_v1"):
+        return [method.split("_")[2], "--id", params["id"], "--request-id", params["request_id"],
+                "--expected-generation", str(params["expected_generation"])]
+    if method == "maker_wallet_balances_v1":
+        return ["balances"] + (["--zcash"] if params.get("zcash") else [])
+    commands = {"maker_pair_list": ["pairs"], "maker_local_price_list": ["prices"], "maker_health": ["health"],
+                "maker_offer_list": ["offers"], "swap_history": ["history"]}
+    if method not in commands or params:
+        raise Failure(f"lez-maker-cli has no command for {method}{' with ' + json.dumps(params) if params else ''}")
+    return commands[method]
+
+
+def maker_cli_reply(arguments: list[str]) -> dict:
+    """One lez-maker-cli command as the Node's owner, answered as rpc() answers
+    (cli_reply). The CLI waits 30 s for the Node's reply."""
+    result = subprocess.run(["docker", "exec", NODES["maker"][0], "lez-maker-cli", *arguments],
+                            capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL, timeout=120)
+    return cli_reply("lez-maker-cli", result)
+
+
+def maker_cli_save_route(request: dict) -> dict:
+    """maker_local_route_save_v1 through the CLI, which has no command for it:
+    the route's policy and its price are two commands there, and a price
+    needs its route saved while an enabled route needs its price. So the
+    route is saved disabled (configure-pair), priced (set-local-price) and
+    then saved as asked, each against the revision `pairs` and `prices` list
+    at that moment, as an operator reads them. The request ids are the
+    request's own with the step's name."""
+    configuration, price = request["configuration"], request["price"]
+    if configuration.get("price_source") != "local":
+        raise Failure(f"maker_local_route_save_v1 saves a local price; got source {configuration.get('price_source')}")
+    route = maker_cli_route(configuration["route"])
+
+    def revision(command: str) -> list[str]:
+        return next((["--expected-revision", str(record["revision"])] for record in maker_cli(command)
+                     if record["value"]["route"] == configuration["route"]), [])
+
+    def configure(step: str, enabled: bool) -> dict:
+        return maker_cli_reply(["configure-pair", "--request-id", f"{request['request_id']}-{step}", *revision("pairs"),
+                                *route, "--enabled", "true" if enabled else "false", "--price-source", "local",
+                                "--minimum-foreign-units", str(configuration["minimum_foreign_units"]),
+                                "--maximum-foreign-units", str(configuration["maximum_foreign_units"]),
+                                "--offer-ttl-seconds", str(configuration["offer_ttl_seconds"])])
+
+    saved = configure("pair-off", False)
+    if "error" in saved:
+        return saved
+    priced = maker_cli_reply(["set-local-price", "--request-id", f"{request['request_id']}-price", *revision("prices"),
+                              *route, "--lez-units-per-lot", str(price["lez_units_per_lot"]),
+                              "--foreign-units-per-lot", str(price["foreign_units_per_lot"])])
+    if "error" in priced:
+        return priced
+    if configuration["enabled"]:
+        saved = configure("pair-on", True)
+        if "error" in saved:
+            return saved
+    return {"result": {"pair": saved["result"], "price": priced["result"]}}
+
+
+def maker_cli_rpc(method: str, params: dict) -> dict:
+    """One Maker owner call through lez-maker-cli, answered as rpc() answers."""
+    if method == "maker_local_route_save_v1":
+        return maker_cli_save_route(params)
+    arguments = maker_cli_arguments(method, params)
+    started = time.time()
+    reply = maker_cli_reply(arguments)
+    if arguments[0] in MAKER_CLI_WRITES:
+        log(f"  lez-maker-cli {arguments[0]}: {'ok' if 'result' in reply else 'refused'} after "
+            f"{time.time() - started:.0f} s" + (f": {json.dumps(reply['error'])[:300]}" if "error" in reply else ""))
+    return reply
+
+
+def through_maker_cli(scenario):
+    """`scenario` with the Maker driven by lez-maker-cli (MAKER_CLI)."""
+    def run(stamp: str) -> dict:
+        global MAKER_CLI
+        MAKER_CLI = True
+        try:
+            return scenario(stamp)
+        finally:
+            MAKER_CLI = False
+    return run
+
+
+def pascal(snake: str) -> str:
+    """`maker_leg_refunded` as swap_history names the phase: `MakerLegRefunded`."""
+    return "".join(word.capitalize() for word in snake.split("_"))
+
+
+def maker_cli_action_evidence(swap_id: str, request_id: str, action: str, phases: set[str]) -> dict:
+    """What an operator reads after a manual claim or refund, with
+    `lez-maker-cli monitor` and `history`: the swap's actor is terminal at one
+    of `phases`, its latest owner action is this request and is `completed`
+    (the attempt that ended the swap carried it), and history lists the swap
+    at the same phase."""
+    wait = Wait(f"lez-maker-cli monitor to report {swap_id[:12]} terminal", 900)
+    while wait.running():
+        view = maker_cli("monitor", "--id", swap_id)
+        phase = ((view.get("progress") or {}).get("observation") or {}).get("phase")
+        if view.get("schedule_state") == "terminal":
+            break
+        wait.note((phase, view.get("schedule_state")), f"maker {phase} (schedule {view.get('schedule_state')})")
+        time.sleep(3)
+    else:
+        raise wait.failure()
+    if phase not in phases:
+        raise Failure(f"lez-maker-cli monitor reports {swap_id[:12]} terminal at {phase}, not {sorted(phases)}")
+    requested = view.get("manual_action") or {}
+    if (requested.get("request_id"), requested.get("action"), requested.get("state")) != (request_id, action, "completed"):
+        raise Failure(f"lez-maker-cli monitor does not show the {action} request {request_id} completed: {requested}")
+    history = [entry for entry in maker_cli("history") if entry.get("id") == swap_id]
+    if [entry["phase"] for entry in history] != [pascal(phase)]:
+        raise Failure(f"lez-maker-cli history does not list {swap_id[:12]} {pascal(phase)}: {history}")
+    log(f"  lez-maker-cli monitor: {swap_id[:12]} terminal at {phase}, the {action} request {request_id} completed; "
+        f"history lists it {pascal(phase)}")
+    return {"phase": phase, "manual_action": requested, "history": history[0]}
+
+
+MAKER_REFUNDED_PHASES = {"refunded", "maker_leg_refunded", "taker_leg_refunded"}
+
+
+def scenario_maker_cli_refund(stamp: str) -> dict:
+    """U3, "manual claims/refunds": maker-refund with every Maker call made by
+    the operator CLI (through_maker_cli). The route is saved and the offer
+    published with configure-pair, set-local-price and publish-offer, the
+    Maker's refund is asked for with `lez-maker-cli refund` at the
+    `lease_generation` `lez-maker-cli monitor` reads, and monitor and history
+    say how it ended (maker_cli_action_evidence). Both chains' balances must
+    fit a refunded swap."""
+    def refund_through_the_cli(stamp: str) -> dict:
+        before = party_balances()
+        summary = scenario_maker_refund(stamp)
+        swap_id = summary["swap_id"]
+        read = maker_cli_action_evidence(swap_id, f"e2e-maker-refund-{stamp}", "refund", MAKER_REFUNDED_PHASES)
+        settled = assert_settled_consistently(before, taker_view(swap_id)["state"], read["phase"])
+        return {**summary, "maker_cli": read, **settled}
+    return through_maker_cli(refund_through_the_cli)(stamp)
 
 
 # The Maker's state volume holds the TEST price modules: a directory of the
@@ -2573,15 +2879,217 @@ def scenario_maker_price_module(stamp: str) -> dict:
         subprocess.run(["docker", "exec", NODES["maker"][0], "rm", "-rf", PRICE_MODULE_DIR], check=False)
 
 
+# What the Maker answers when its price source's answer fails validation: a
+# quote older than --logos-price-max-age-seconds (30 s on the devnet: the
+# launcher does not set it) makes the worker exit non-zero ("quote is stale",
+# crates/logos-price-c-api/src/lib.rs), which the Maker reports as
+# PriceSourceError::InvalidSource (docs/price-module-guide.md, section 4).
+PRICE_SOURCE_INVALID = "external price source failed validation"
+PRICE_MODULE_ZEC_ROUTE = {"pair": "Zcash", "direction": "TakerSellsLez"}
+
+
+def taker_lists_offer(offer_id: str, route: dict, timeout: int = 60) -> dict:
+    """The Taker's authenticated offer list for `route` names `offer_id`; its row."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        for entry in call("taker", "taker_offer_list_v1", {"schema_version": 1, "route": route})["offers"]:
+            if entry["offer"]["id"] == offer_id:
+                return entry
+        time.sleep(2)
+    raise Failure(f"the Taker does not list {offer_id} on {route} within {timeout}s")
+
+
+def configure_pair_arguments(request_id: str, value: dict) -> list[str]:
+    """configure-pair for one pair configuration as `pairs` prints it, against
+    the route's current revision."""
+    revision = next((["--expected-revision", str(record["revision"])] for record in maker_cli("pairs")
+                     if record["value"]["route"] == value["route"]), [])
+    return ["configure-pair", "--request-id", request_id, *revision, *maker_cli_route(value["route"]),
+            "--enabled", "true" if value["enabled"] else "false",
+            "--price-source", "local" if value["price_source"] == "local" else "logos-c-api",
+            "--minimum-foreign-units", str(value["minimum_foreign_units"]),
+            "--maximum-foreign-units", str(value["maximum_foreign_units"]),
+            "--offer-ttl-seconds", str(value["offer_ttl_seconds"])]
+
+
+def scenario_maker_price_module_stale(stamp: str) -> dict:
+    """F8, the staleness bound, and a second pair priced by the module. The
+    Maker runs the repository's TEST price module (as maker-price-module
+    does); configure-pair selects the logos-c-api source for the Bitcoin route
+    and for Zcash TakerSellsLez; each route's quote is the module's (5 LEZ
+    units per 2 foreign units, observed 5 s before its revision) and one offer
+    is published on each at that price under the module's sha256, which the
+    Taker lists. Then the Maker runs the fixture's STALE build, whose quote is
+    61 s old, past the Node's 30 s bound: quote and publish-offer on both
+    routes fail closed with -32603 "external price source failed validation",
+    no offer is left by a refused publish, and the two offers already out
+    stay active at their price and listed by the Taker. With the first build
+    back the quote answers again. No swap is made here: maker-price-module
+    completes one on a module-priced offer. The Zcash route is put back as it
+    was and the Maker goes back to no price module however the scenario ends."""
+    global FOREIGN_UNITS, LEZ_UNITS
+    kept_units = FOREIGN_UNITS, LEZ_UNITS
+    FOREIGN_UNITS, LEZ_UNITS = 200_000, 500_000  # the fixture's 5 LEZ units per 2 sat
+    routes = {"bitcoin": (dict(ROUTE), FOREIGN_UNITS), "zcash": (PRICE_MODULE_ZEC_ROUTE, ZEC_FOREIGN_UNITS)}
+    zcash_before = next((record["value"] for record in maker_cli("pairs")
+                         if record["value"]["route"] == PRICE_MODULE_ZEC_ROUTE), None)
+
+    def module_quote(route: dict) -> dict:
+        quote = maker_cli("quote", *maker_cli_route(route))
+        if (quote["price"]["lez_units_per_lot"], quote["price"]["foreign_units_per_lot"],
+                quote["source_revision"] - quote["observed_at_unix_seconds"]) != (5, 2, 5):
+            raise Failure(f"the quote on {route} is not the module's 5/2 observed 5 s before its revision: {quote}")
+        return quote
+
+    def record_of(offer_id: str) -> dict | None:
+        return next((record for record in maker_cli("offers") if record["offer"]["id"] == offer_id), None)
+
+    try:
+        module, module_sha256 = install_test_price_module("")
+        recreate_maker_with_price_module(module, module_sha256)
+        offers, quotes = {}, {}
+        for name, (route, units) in routes.items():
+            maker_cli(*configure_pair_arguments(f"e2e-stale-pair-{name}-{stamp}", {
+                "route": route, "enabled": True, "price_source": "logos_c_api", "minimum_foreign_units": units,
+                "maximum_foreign_units": units, "offer_ttl_seconds": 3600}))
+            quotes[name] = module_quote(route)
+            offer_id = f"offer-e2e-stale-{name}-{stamp}"
+            maker_cli("publish-offer", "--request-id", f"e2e-stale-publish-{name}-{stamp}", "--offer-id", offer_id,
+                      *maker_cli_route(route))
+            offer = record_of(offer_id)["offer"]
+            identity = offer.get("price_source_identity_sha256")
+            identity = bytes(identity).hex() if isinstance(identity, list) else identity
+            if identity != module_sha256 or offer["price"] != quotes[name]["price"]:
+                raise Failure(f"{offer_id} is not at the module's price under its identity: {offer}")
+            listed = taker_lists_offer(offer_id, route)
+            if listed["offer"]["price"] != quotes[name]["price"]:
+                raise Failure(f"the Taker lists {offer_id} at {listed['offer']['price']}, not the module's price")
+            offers[name] = offer_id
+            log(f"  {route['pair']} {route['direction']}: quote 5/2 at revision {quotes[name]['source_revision']}; "
+                f"{offer_id} published under identity {module_sha256[:16]}… and listed by the Taker")
+
+        stale, stale_sha256 = install_test_price_module("STALE")
+        recreate_maker_with_price_module(stale, stale_sha256)
+        refused = {}
+        for name, (route, _) in routes.items():
+            late = f"offer-e2e-stale-{name}-late-{stamp}"
+            refused[name] = {
+                "quote": maker_cli_reply(["quote", *maker_cli_route(route)]),
+                "publish": maker_cli_reply(["publish-offer", "--request-id", f"e2e-stale-publish-{name}-late-{stamp}",
+                                            "--offer-id", late, *maker_cli_route(route)])}
+            for command, reply in refused[name].items():
+                error = reply.get("error") or {}
+                if "result" in reply or error.get("code") != -32603 or error.get("message") != PRICE_SOURCE_INVALID:
+                    raise Failure(f"{command} on {route} with a 61 s old quote did not fail closed with -32603 "
+                                  f"{PRICE_SOURCE_INVALID!r}: {json.dumps(reply)[:300]}")
+            if record_of(late) is not None:
+                raise Failure(f"the refused publish left {late} behind")
+            kept = record_of(offers[name])
+            if kept["status"] != "active" or kept["offer"]["price"] != quotes[name]["price"]:
+                raise Failure(f"{offers[name]} did not stay active at its price with the module stale: {kept}")
+            taker_lists_offer(offers[name], route)
+            log(f"  {route['pair']} {route['direction']}, the module's quote 61 s old: quote and publish-offer answer "
+                f"-32603 {PRICE_SOURCE_INVALID!r}; no offer left; {offers[name]} still active and listed by the Taker")
+
+        recreate_maker_with_price_module(module, module_sha256)
+        again = module_quote(routes["bitcoin"][0])
+        if again["source_revision"] <= quotes["bitcoin"]["source_revision"]:
+            raise Failure(f"the quote after the stale build did not move on: revision {again['source_revision']} after "
+                          f"{quotes['bitcoin']['source_revision']}")
+        log(f"  the first build back: the quote answers again, revision {again['source_revision']}")
+        for name, offer_id in offers.items():
+            maker_cli("withdraw-offer", "--request-id", f"e2e-stale-withdraw-{name}-{stamp}", "--offer-id", offer_id,
+                      "--expected-revision", str(record_of(offer_id)["revision"]))
+        return {"offers": offers, "module_sha256": module_sha256, "quotes": quotes,
+                "stale": {"module_sha256": stale_sha256,
+                          **{name: {command: reply["error"] for command, reply in replies.items()}
+                             for name, replies in refused.items()}},
+                "quote_after": again}
+    finally:
+        FOREIGN_UNITS, LEZ_UNITS = kept_units
+        recreate_maker_with_price_module()
+        # The Zcash route as it was before (the Zcash scenarios save it with the
+        # local source themselves); one this scenario created is left disabled.
+        restored = zcash_before or {"route": PRICE_MODULE_ZEC_ROUTE, "enabled": False, "price_source": "local",
+                                    "minimum_foreign_units": ZEC_FOREIGN_UNITS,
+                                    "maximum_foreign_units": ZEC_FOREIGN_UNITS, "offer_ttl_seconds": 3600}
+        try:
+            maker_cli(*configure_pair_arguments(f"e2e-stale-pair-zcash-back-{stamp}", restored))
+        except Failure as failure:
+            log(f"  could not put the Zcash route back: {failure}")
+        subprocess.run(["docker", "exec", NODES["maker"][0], "rm", "-rf", PRICE_MODULE_DIR], check=False)
+
+
+# What the Maker's Delivery adapter answers for a directory whose mode is not
+# 0700 (RunLocalDeliveryError::InsecureDirectory, crates/node-common/src/
+# run_local_delivery.rs), which the cut's `chmod 0000` makes it.
+DELIVERY_REFUSED_DIRECTORY = "Delivery directory must be an owner-owned non-symlink directory with mode 0700"
+
+
+def publish_under_outage(stamp: str) -> dict:
+    """R8, the Maker's side of the outage (docs/delivery-chat-outage.md,
+    section 3): `lez-maker-cli publish-offer` under the cut fails with -32603
+    and the Delivery adapter's message, after the Node has committed the offer:
+    `lez-maker-cli offers` lists it active. No Taker can discover it: the
+    Taker's offer list is refused as `authenticated_delivery_unavailable`."""
+    request = {"request_id": f"e2e-outage-publish-{stamp}", "offer_id": f"offer-e2e-outage-{stamp}", "route": dict(ROUTE)}
+    reply = maker_cli_reply(maker_cli_arguments("maker_offer_publish", request))
+    error = reply.get("error") or {}
+    if "result" in reply or error.get("code") != -32603 or error.get("message") != DELIVERY_REFUSED_DIRECTORY:
+        raise Failure(f"publish-offer under the outage did not fail with -32603 and the Delivery adapter's message: "
+                      f"{json.dumps(reply)[:300]}")
+    recorded = [record for record in maker_cli("offers") if record["offer"]["id"] == request["offer_id"]]
+    if [record["status"] for record in recorded] != ["active"]:
+        raise Failure(f"after the failed publish the Maker does not list {request['offer_id']} once, active: {recorded}")
+    listing = rpc("taker", "taker_offer_list_v1", {"schema_version": 1, "route": ROUTE})
+    refusal = listing.get("error") or {}
+    category = (refusal.get("data") or {}).get("category") if isinstance(refusal.get("data"), dict) else None
+    if "result" in listing or refusal.get("code") != -32010 or category != "authenticated_delivery_unavailable":
+        raise Failure(f"the Taker's offer list under the outage was not refused as authenticated_delivery_unavailable: "
+                      f"{json.dumps(listing)[:300]}")
+    log(f"  publish-offer under the outage: -32603 {error['message']!r}; the Maker lists {request['offer_id']} active "
+        f"(revision {recorded[0]['revision']}); the Taker's offer list is refused ({category})")
+    return {"request": request, "error": error, "status": recorded[0]["status"], "revision": recorded[0]["revision"],
+            "taker_offer_list": {"code": refusal.get("code"), "category": category}}
+
+
+def assert_outage_offer_recovered(published: dict) -> dict:
+    """After the restore: the offer published under the outage reaches the
+    Taker with no second publish (the Maker writes the missing file at its
+    next health call, RunLocalDelivery::reconcile; assert_restored has made
+    several), its record is the one committed under the outage, and the same
+    publish request now answers was_replay. The offer is then withdrawn: the
+    scenario's swap is on the offer it took."""
+    request = published["request"]
+    entry = discover(request["offer_id"], timeout=120)
+    record = next(record for record in maker_cli("offers") if record["offer"]["id"] == request["offer_id"])
+    if (record["status"], record["revision"]) != (published["status"], published["revision"]):
+        raise Failure(f"{request['offer_id']} is {record['status']} at revision {record['revision']} after the restore, "
+                      f"not as committed under the outage ({published['status']}, {published['revision']})")
+    replay = maker_cli("publish-offer", "--request-id", request["request_id"], "--offer-id", request["offer_id"],
+                       *maker_cli_route(request["route"]))
+    if replay.get("was_replay") is not True or replay.get("revision") != published["revision"]:
+        raise Failure(f"the publish repeated after the restore is not a replay of the committed offer: {replay}")
+    maker_cli("withdraw-offer", "--request-id", request["request_id"].replace("publish", "withdraw"),
+              "--offer-id", request["offer_id"], "--expected-revision", str(record["revision"]))
+    log(f"  restored, {request['offer_id']} reached the Taker with no second publish; the repeated publish is a "
+        "replay; withdrawn")
+    return {"discovered_envelope_sha256": entry.get("signed_envelope_sha256"), "replay": replay}
+
+
 def take_after_outage(offer_id: str, stamp: str) -> tuple[str, dict]:
     """R8: Logos Chat and Delivery cut before the take (cut_delivery_and_chat,
     proven from the Taker's container; both Nodes report both unavailable and
-    are degraded). The Taker's take of an offer it discovered before the cut
+    are degraded, which `lez-maker-cli health` and `lez-taker-cli health` say
+    too, exiting 0). The Taker's take of an offer it discovered before the cut
     is refused as dependency-unavailable with its own category,
     `authenticated_delivery_unavailable` (it cannot confirm the offer is still
     live); afterwards no swap names the offer in the Taker's list, the Maker's
     offer record and swap history are as they were, and no Chat connection
-    reached the Maker. Once both are restored the same request, with the same
+    reached the Maker. Under the same cut the Maker publishes another offer
+    (publish_under_outage): committed, the command failed, not discoverable.
+    Once both are restored that offer reaches the Taker with no second publish
+    (assert_outage_offer_recovered) and the same take request, with the same
     request id, takes the offer."""
     entry = discover(offer_id)
     request = take_request(offer_id, entry, f"e2e-take-{stamp}")
@@ -2592,6 +3100,9 @@ def take_after_outage(offer_id: str, stamp: str) -> tuple[str, dict]:
     watch = None
     try:
         watch = cut_delivery_and_chat()
+        cli_health = {"maker": assert_cli_health("maker", maker_cli("health"), degraded=True),
+                      "taker": assert_cli_health("taker", taker_cli("health"), degraded=True)}
+        published = publish_under_outage(stamp)
         reply = rpc("taker", "taker_swap_initiate_v1", request, timeout=420)
         error = reply.get("error") or {}
         category = (error.get("data") or {}).get("category") if isinstance(error.get("data"), dict) else None
@@ -2618,13 +3129,18 @@ def take_after_outage(offer_id: str, stamp: str) -> tuple[str, dict]:
             watch.stop()
         restore_delivery_and_chat()
     assert_restored()
+    recovered = assert_outage_offer_recovered(published)
     result = initiate(request)
     swap_id = result["swap"]["swap_id"]
     log(f"  restored, the same request {request['request_id']} took {offer_id}: swap {swap_id[:12]} "
         f"({result['swap']['state']}, replay={result.get('was_replay')})")
     return swap_id, {"refused": {"code": error.get("code"), "category": category}, "cut": held,
                      "maker_offer_status": offer_before["status"], "maker_offer_revision": offer_before["revision"],
-                     "request_id": request["request_id"]}
+                     "request_id": request["request_id"],
+                     "cli_health_under_cut": {role: {key: reported.get(key) for key in ("ready", "degraded", "delivery", "chat")}
+                                              for role, reported in cli_health.items()},
+                     "publish_under_cut": {key: value for key, value in published.items() if key != "request"},
+                     "published_offer_id": published["request"]["offer_id"], "publish_after_restore": recovered}
 
 
 def scenario_outage_before_take(stamp: str) -> dict:
@@ -3303,10 +3819,10 @@ def scenario_tampered_config(stamp: str) -> dict:
 
 
 # ---- ZEC↔LEZ ------------------------------------------------------------------------
-# A ZEC swap is prepared, not composed: the Taker takes a Zcash offer only from a
-# static prepared_zec catalog entry, built from live chain facts by
-# tests/fixtures/zec-catalog-fixture.sh (which publishes the offer, writes the catalog and
-# recreates both Nodes). The Taker Node supervises its ZEC actor itself (the
+# A ZEC swap is agreed by the two Nodes when the Taker takes the Maker's offer
+# (zec_reserve_v1): the Taker's Node makes the swap secret and sends its
+# digest, each Node contributes its own Zcash key and writes its own half
+# into the swap's directory. The Taker Node supervises its ZEC actor itself (the
 # activation, the first LEZ lock and every observation up to claim_available);
 # the harness only polls the Nodes and reads the actor's phase with
 # `lez-zec-taker-actor … status`. Zebra has no miner: blocks are generated here, one
@@ -3429,11 +3945,11 @@ def zec_refund_profile() -> str | None:
     """The ZEC profile of the refund journeys (zec-swap-sdk profile.rs): nobody
     claims there, so the LEZ refund delay only has to outlast provisioning, the
     take and both first locks. Selling LEZ that is the Taker-reveals-first -v8,
-    selling ZEC -v6; every other scenario keeps zec-catalog-fixture.sh's default for
+    selling ZEC -v6; every other scenario runs under the devnet's default for
     its direction (-v7, -v5). All are NU7 profiles: the devnet's Zebra 7 runs
     NU7 from height 1. The public lane has one profile per direction for every
-    scenario (zec-catalog-fixture.sh --zcash-network test: public-testnet-v3 selling
-    LEZ, public-testnet-v2 selling ZEC), refund journeys included."""
+    scenario (the Nodes' LEZ_ZEC_PROFILE=public-testnet-v2: public-testnet-v3
+    selling LEZ, public-testnet-v2 selling ZEC), refund journeys included."""
     if ZEC_PUBLIC:
         return None
     return "deterministic-local-devnet-v8" if zec_taker_sells_lez() else "deterministic-local-devnet-v6"
@@ -3446,151 +3962,38 @@ ZEC_NU7_PROFILES = {"deterministic-local-devnet-v5", "deterministic-local-devnet
                     "public-testnet-v2", "public-testnet-v3"}
 
 
-# How a Zcash scenario's agreement is made, read here only (LEZ_ZEC_AGREEMENT):
-# `dealer`, zec-catalog-fixture.sh signs it for both parties and recreates the Nodes;
-# `take-time`, the Maker publishes an offer on its running Node and the Nodes
-# compose the agreement when the scenario takes it (zec_reserve_v1). What the
-# take-time path cannot serve stays on the dealer, and the log says why: the
-# public lane and the scenarios that test the static catalog itself. A
-# refund-profile corridor needs the Nodes on that profile (LEZ_ZEC_PROFILE,
-# regress.sh's ZEC profile group).
-ZEC_AGREEMENT = os.environ.get("LEZ_ZEC_AGREEMENT", "take-time")
 # LEZ_ZEC_CLAIM_AT_ONE_CONFIRMATION=1 (issue #130): zec-happy presses the Claim
 # while the Zcash funding is one deep, below the actor's pre-reveal gate (two),
 # expects the Node to report the claim queued with both counts, and only then
 # mines the missing confirmation. Unset, the harness mines it before the press.
 # The scenario zec-claim-at-one-confirmation does the same without the variable.
 ZEC_CLAIM_AT_ONE = os.environ.get("LEZ_ZEC_CLAIM_AT_ONE_CONFIRMATION") == "1"
-ZEC_CATALOG_SCENARIOS = {"zec-regenerated-catalog", "zec-tampered-catalog"}
-# zec-maker-early-claim reads the dealer's corridor layout (the Taker's half,
-# the Maker's corridor signer and agreement); the take-time product path's
-# Maker holding no preimage is covered by zec_reserve_process.rs.
-ZEC_DEALER_LAYOUT_SCENARIOS = {"zec-maker-early-claim"}
-SCENARIO = ""  # the scenario run() is running
-
-
-def zec_current_refund_delay() -> int:
-    """The LEZ refund delay of the corridor the Nodes run with (runtime/zec/current)."""
-    run_id = zec_current_run_id()
-    spec = json.loads((runtime_child(LANE_RUNTIME / "zec", run_id) / "spec.json").read_text())
-    return zec_profile_refund_delay(spec.get("profile", "deterministic-local-v1"))
 
 
 def zec_provision(swaps: int = 1, swap_id: str | None = None, add: bool = False, profile: str | None = None) -> dict:
-    """One fresh corridor run: zec-catalog-fixture.sh end to end, Nodes recreated. With
-    `swaps` 2 the run holds two prepared entries at one Zcash anchor; with `add`
-    a second corridor ("-b": its own root, agreement, offer, sidecar ports,
-    funder output and Zcash anchor) is provisioned beside the live one and the
-    catalog lists both — the concurrent fixture, whose second swap needs a
-    refund window of its own. `profile` names the agreement's ZEC profile
-    (zec-catalog-fixture.sh --profile; its default when None). Returns the first entry's corridor facts, or the
-    entry of `swap_id` when the corridor is reused; every entry is kept in
-    ZEC_CORRIDORS.
+    """What a Zcash scenario takes: `swaps` offers the Maker's CLI publishes on
+    its running Node (zec_take_time_offers), each a corridor whose agreement
+    facts are filled in after the scenario's own take (zec_taker_actor_config),
+    when the two Nodes agree the swap. With `add` the offer joins the ones
+    already published. `profile` names the ZEC profile the scenario needs its
+    swap agreed under: the Nodes take under one profile (LEZ_ZEC_PROFILE,
+    selling LEZ its twin), so a scenario that needs another one fails here and
+    says how the Nodes are started for it. Returns the first corridor; every
+    corridor is kept in ZEC_CORRIDORS.
 
-    With LEZ_ZEC_AGREEMENT=take-time the corridor is an offer the Maker
-    publishes on its running Node (zec_take_time_offers); its agreement facts
-    are filled in after the scenario's own take (zec_taker_actor_config)."""
-    reuse = os.environ.get("LEZ_ZEC_REUSE_CORRIDOR") == "1"
-    if reuse and swap_id and (runtime_child(LANE_RUNTIME / "zec" / "take-time", f"{swap_id}.json").is_file()
-                              or taker_has_take_time_swap(swap_id)):
-        # A swap agreed at take time (a desk's Zcash offer) has no corridor: its
-        # facts are in the Taker's swap directory.
+    With LEZ_ZEC_REUSE_CORRIDOR=1 nothing is published: the facts of the
+    taken swap `swap_id` are read from the Taker's swap directory (the desk
+    journeys' host steps and the evidence export)."""
+    if os.environ.get("LEZ_ZEC_REUSE_CORRIDOR") == "1":
+        if not swap_id:
+            raise Failure("LEZ_ZEC_REUSE_CORRIDOR=1 reads a swap the Taker already took: it needs its swap id")
         return zec_dynamic_corridor(swap_id, "")
-    if not reuse and ZEC_AGREEMENT == "take-time":
-        why = ("the public lane" if ZEC_PUBLIC else
-               f"{SCENARIO} tests the static catalog" if SCENARIO in ZEC_CATALOG_SCENARIOS else
-               f"{SCENARIO} reads the dealer's corridor layout" if SCENARIO in ZEC_DEALER_LAYOUT_SCENARIOS else
-               f"the Nodes take under {zec_dynamic_profile()}, not {profile}" if profile and profile != zec_dynamic_profile()
-               else None)
-        if why is None:
-            return zec_take_time_offers(swaps, add)
-        log(f"  take-time agreement not used here ({why}): the dealer provisions this corridor")
-    if reuse:
-        # The corridor the Nodes already run with (runtime/zec/current), for a
-        # run that must not recreate them; its catalog entry must be untaken.
-        log("  reusing the provisioned corridor the Nodes already loaded (LEZ_ZEC_REUSE_CORRIDOR=1)")
-        # A corridor from before the devnet's Zebra moved to NU7 names NU6.2
-        # and outputs of a chain that is gone: say so instead of a stuck swap.
-        live_run = zec_current_run_id()
-        live_profile = json.loads((runtime_child(LANE_RUNTIME / "zec", live_run) / "spec.json").read_text()).get(
-            "profile", "deterministic-local-v1")
-        if live_profile not in ZEC_NU7_PROFILES:
-            raise Failure(f"the live corridor {live_run} was provisioned under {live_profile} (NU6.2), but the "
-                          "devnet's Zebra runs NU7: provision a new one (run without LEZ_ZEC_REUSE_CORRIDOR)")
-    else:
-        log(f"  provisioning a ZEC corridor {'beside the live one' if add else f'with {swaps} prepared swap(s)'} "
-            "(zec-catalog-fixture.sh; this recreates both Nodes)")
-        result = subprocess.run(["bash", str(DEPLOY_ROOT / "tests" / "fixtures" / "zec-catalog-fixture.sh"), "--skip-chain-check",
-                                 "--direction", ROUTE["direction"], "--swaps", str(swaps), *(["--add"] if add else []),
-                                 *(["--profile", profile] if profile else []),
-                                 *(["--zcash-network", "test"] if ZEC_PUBLIC else []),
-                                 *(["--native-home", str(NATIVE_HOME)] if NATIVE_RUN_ROOT else [])],
-                                capture_output=True, text=True, check=False, cwd=DEPLOY_ROOT, stdin=subprocess.DEVNULL)
-        for line in result.stdout.strip().splitlines()[-6:]:
-            log(f"    {line}")
-        if result.returncode == 3:
-            # The provisioner cannot build a corridor for this network: not a
-            # failed swap, a missing capability (public-zec-testnet.sh: blocked).
-            log(f"  zec-catalog-fixture.sh: blocked: {result.stderr.strip()[-400:]}")
-            raise SystemExit(3)
-        if result.returncode != 0:
-            raise Failure(f"zec-catalog-fixture.sh failed: {result.stderr.strip()[-300:] or result.stdout.strip()[-300:]}")
-    run_id = zec_current_run_id()
-    out = runtime_child(LANE_RUNTIME / "zec", run_id)
-    entries = json.loads((out / "prepared.json").read_text())
-    corridors = []
-    for index, entry in enumerate(entries):
-        # Entry k of the run: its files under runtime/zec/<run>/ (k = 0) or
-        # runtime/zec/<run>/b/, its corridor root corridor/ or corridor-b/.
-        entry_out = out if index == 0 else out / "b"
-        corridor_root = "/var/lib/lez/zec/corridor" + ("" if index == 0 else "-b")
-        if (out / "zec-root").is_file():   # native Nodes: where zec-catalog-fixture.sh --native-home wrote it
-            corridor_root = (out / "zec-root").read_text().strip() + "/corridor" + ("" if index == 0 else "-b")
-        summary = json.loads((entry_out / "provision-summary.json").read_text())
-        # The Zcash funder's actor config names the outpoint its funding spends
-        # (the Maker's coinbase when the Taker sells LEZ, the Taker's paid output
-        # when it sells ZEC); it is the one fact that lets the scenario find the
-        # funding and its spend on zebra. The summary says which role funds.
-        funder = summary.get("zcash_candidate_owner", "maker")
-        reader = (f"import json,sys; c=json.load(open(sys.argv[1] + '/{funder}/actor-config.json'));"
-                  " print(json.dumps(c['zcash_funding_outpoints']))")
-        read = subprocess.run(node_command(funder, ["python3", "-c", reader, corridor_root]),
-                              capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL)
-        # A desk journey may have the funder's Node stopped (zec-taker-refund):
-        # the outpoint read once is kept beside the run's summaries and reused.
-        cached = entry_out / "funding-outpoints.json"
-        if read.returncode == 0 and read.stdout.strip():
-            cached.write_text(read.stdout)
-        elif cached.is_file():
-            read = subprocess.CompletedProcess(read.args, 0, cached.read_text(), "")
-        else:
-            raise Failure(f"could not read the {funder}'s funding outpoint for entry {index}: {read.stderr.strip()[:200]}")
-        spec = json.loads((entry_out / "spec.json").read_text())
-        profile = spec.get("profile", "deterministic-local-v1")
-        corridors.append({"run_id": run_id, "entry": index, "offer_id": entry["offer_id"], "catalog_swap_id": entry["swap_id"],
-                          "profile": profile,
-                          # zec-swap-sdk profile.rs: the only parameter the devnet profile changes.
-                          "lez_refund_delay_seconds": zec_profile_refund_delay(profile),
-                          "required_margin_seconds": zec_profile_margin(profile),
-                          "zcash_reveal_margin_blocks": zec_profile_reveal_margin_blocks(profile),
-                          "receipt_output": entry["receipt_output"], "actor_root": entry["actor_root"],
-                          "zebra_tip_at_provisioning": int(summary["zebra_tip_height"]),
-                          "zcash_refund_height": int(summary["zcash_refund_height"]),
-                          "funding_outpoints": json.loads(read.stdout)})
-    for corridor in corridors:
-        log(f"  corridor {run_id} entry {corridor['entry']} ({corridor['profile']}): offer {corridor['offer_id']}, "
-            f"zebra tip {corridor['zebra_tip_at_provisioning']}, Zcash refund height {corridor['zcash_refund_height']}")
-    ZEC_CORRIDORS.clear()
-    ZEC_CORRIDORS.extend(corridors)
-    corridor = corridors[0]
-    if swap_id is not None:
-        matching = [c for c in corridors if c["catalog_swap_id"] == swap_id]
-        if not matching:
-            raise Failure(f"swap {swap_id[:12]} is not an entry of corridor {run_id} ({[c['catalog_swap_id'] for c in corridors]})")
-        corridor = matching[0]
-    ZEC_CORRIDOR.clear()
-    ZEC_CORRIDOR.update(corridor)
-    return corridor
+    if profile and profile != zec_dynamic_profile():
+        nodes = next((own for own, twin in ZEC_SELLING_LEZ_TWIN.items() if twin == profile), profile)
+        raise Failure(f"this scenario takes under {profile}, the Nodes under {zec_dynamic_profile()}: start them with "
+                      f"LEZ_ZEC_PROFILE={nodes} (up.sh; regress.sh does it for the tests that need it) and run "
+                      "the harness with the same variable")
+    return zec_take_time_offers(swaps, add)
 
 
 def zec_taker_actor_config(receipt_output: str) -> str:
@@ -3668,7 +4071,7 @@ def zec_actor_phase(config: str) -> str | None:
 
 
 def zec_take_or_resume(offer_id: str, stamp: str, suffix: str = "") -> str:
-    """A prepared entry is one take: when this offer was already taken (a rerun
+    """An offer is one take: when this offer was already taken (a rerun
     after a harness failure), the existing swap is resumed instead. `suffix`
     keeps the take request ids of one scenario's several takes apart."""
     for swap in call("taker", "taker_swap_list_v1", {"schema_version": 1})["swaps"]:
@@ -4218,14 +4621,18 @@ def zec_claim_queued_at_one_confirmation(swap_id: str, corridor: dict) -> None:
 
 # The profile the Nodes take under: node-entrypoint.sh's zec-role.json, from
 # LEZ_ZEC_PROFILE (compose.yaml; regress.sh's zec-v6 group switches it).
-ZEC_DYNAMIC_PROFILE = os.environ.get("LEZ_ZEC_PROFILE", "deterministic-local-devnet-v5")
+# On the public lane the Nodes run with public-testnet-v2 (selling LEZ its
+# twin public-testnet-v3).
+ZEC_DYNAMIC_PROFILE = os.environ.get("LEZ_ZEC_PROFILE", "public-testnet-v2" if ZEC_PUBLIC else "deterministic-local-devnet-v5")
 ZEC_PROFILE_REFUND_BLOCKS = {"deterministic-local-devnet-v5": 8, "deterministic-local-devnet-v6": 8,
-                             "deterministic-local-devnet-v7": 16, "deterministic-local-devnet-v8": 16}
+                             "deterministic-local-devnet-v7": 16, "deterministic-local-devnet-v8": 16,
+                             "public-testnet-v2": 3_700, "public-testnet-v3": 95}
 # Each ZEC profile admits one direction (ADR 0216): selling LEZ the Nodes take
 # under the Taker-reveals-first twin of the profile they run with
 # (local_poc.rs LocalPocProfile::for_direction).
 ZEC_SELLING_LEZ_TWIN = {"deterministic-local-devnet-v5": "deterministic-local-devnet-v7",
-                        "deterministic-local-devnet-v6": "deterministic-local-devnet-v8"}
+                        "deterministic-local-devnet-v6": "deterministic-local-devnet-v8",
+                        "public-testnet-v2": "public-testnet-v3"}
 
 
 def zec_dynamic_profile() -> str:
@@ -4243,12 +4650,40 @@ def zec_dynamic_profile_facts() -> dict:
             "zcash_reveal_margin_blocks": zec_profile_reveal_margin_blocks(profile)}
 
 
+# What the Zcash funder's output must cover beside the lot: the funding fee
+# and the smallest change (local_poc.rs FUNDING_FEE_ZATOSHIS, MINIMUM_CHANGE_ZATOSHIS).
+ZEC_FUNDING_OVERHEAD_ZATOSHIS = 11_000
+
+
+def zec_public_taker_funds() -> dict:
+    """The public lane moves no coins between the parties' keys: selling ZEC
+    the Taker funds from its own Zcash key, which its owner paid. The Node
+    says what that key can fund from (taker_wallet_balances_v1 {zcash: true});
+    without a mature output that covers the lot the lane stops here and names
+    the address to pay."""
+    view = call("taker", "taker_wallet_balances_v1", {"schema_version": 1, "zcash": True}).get("zcash") or {}
+    need = ZEC_FOREIGN_UNITS + ZEC_FUNDING_OVERHEAD_ZATOSHIS
+    usable = [o for o in view.get("outputs") or []
+              if o.get("mature") and not o.get("committed") and int(o.get("value_zatoshis", 0)) >= need]
+    if not usable:
+        raise Failure(f"the Taker's own Zcash key ({view.get('address') or 'its address is unread'}, funder search "
+                      f"{view.get('state', 'unanswered')}) holds no mature, uncommitted output of at least {need} "
+                      "zatoshis: its owner pays that address first; the public lane pays no key from another")
+    log(f"  the Taker's own Zcash key {view.get('address')} holds {len(usable)} output(s) that can fund the "
+        f"{ZEC_FOREIGN_UNITS}-zatoshi lot")
+    return view
+
+
 def zec_dynamic_fund_taker() -> None:
     """Selling ZEC the Taker funds from its own key. Zebra mines to the Maker's,
     so the Maker's key pays the Taker's once (zec-local-poc-transfer in the
     Taker's container, the Maker key there only for the payment), and 100
     blocks make the payment a funder output (local_poc.rs: every Regtest
-    candidate waits out coinbase maturity)."""
+    candidate waits out coinbase maturity). On the public lane nothing is
+    paid: the Taker's key must already hold the lot (zec_public_taker_funds)."""
+    if ZEC_PUBLIC:
+        zec_public_taker_funds()
+        return
     container = NODES["taker"][0]
     # The test payer (feature test-payer) is in every Taker image, a release
     # one too: an image without it is older than that, or built by hand.
@@ -4280,14 +4715,6 @@ def zec_dynamic_fund_taker() -> None:
     zebra_mine(100, "the Taker's payment matures into a funder output")
 
 
-def taker_has_take_time_swap(swap_id: str) -> bool:
-    """Whether the Taker Node agreed `swap_id` at take time (zec_reserve_v1)."""
-    found = subprocess.run(node_command("taker", ["sh", "-c",
-                            f"grep -l '\"{swap_id}\"' /var/lib/lez/taker/btc/swaps/*/zec-taker-prepared.json"]),
-                           capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL)
-    return found.returncode == 0 and bool(found.stdout.strip())
-
-
 def zec_dynamic_corridor(swap_id: str, offer_id: str) -> dict:
     """The facts zec_happy_after_take reads from a corridor, here from the Taker's
     take-time swap directory: its receipt path, the funder's committed outpoint
@@ -4317,7 +4744,7 @@ def zec_dynamic_corridor(swap_id: str, offer_id: str) -> dict:
     funding = response["maker_funding"] or facts["taker_funding"]
     anchor = int(response["zcash_anchor_height"])
     corridor = {"run_id": f"take-time-{response['lez_anchor_unix_seconds']}", "entry": 0,
-                "offer_id": offer_id or facts["offer_id"], "catalog_swap_id": swap_id,
+                "offer_id": offer_id or facts["offer_id"], "swap_id": swap_id,
                 **zec_dynamic_profile_facts(),
                 "receipt_output": facts["receipt_output"],
                 "zebra_tip_at_provisioning": anchor - 1,
@@ -4351,26 +4778,25 @@ def zec_dynamic_publish(stamp: str, offers: list[tuple[str, str]], offer_ttl_sec
                       str(ZEC_FOREIGN_UNITS // ZEC_LEZ_UNITS))
     for request_id, offer_id in offers:
         maker_cli("publish-offer", "--request-id", request_id, "--offer-id", offer_id, *route)
-        log(f"  Maker CLI published {offer_id} on its running Node (no corridor)")
+        log(f"  Maker CLI published {offer_id} on its running Node")
 
 
 # Regtest coinbases halve every 816 blocks (2.08, 1.04, 0.52 ZEC …) and a lane's
 # Zebra outlives the LEZ chains: past this height the Maker's key is no longer
-# mined outputs a 1 ZEC lot can be funded from, nor the dealer's 2 ZEC payment
-# to the Taker. Such a chain is reset: the same genesis, a new chain.
+# mined outputs a 1 ZEC lot can be funded from, nor the payment to the Taker's
+# key. Such a chain is reset: the same genesis, a new chain.
 ZEBRA_WORN_HEIGHT = 1500
 
 
 def zec_renew_worn_zebra() -> None:
     """Between tests (never beside a live swap): a lane's worn Zcash chain reset
     by its Zcash Node desk (Reset chain: zebrad_module stopped, its chain
-    deleted, started again) and mined past coinbase maturity, as
-    zec-catalog-fixture.sh does."""
+    deleted, started again) and mined past coinbase maturity."""
     if ZEC_PUBLIC:
         return
     height = int(zebra("getblockcount"))
     if height < ZEBRA_WORN_HEIGHT:
-        # a renewed chain (here or by zec-catalog-fixture.sh) mined past maturity
+        # a renewed chain mined past maturity
         if height < 110:
             zebra_mine(110 - height, "coinbase maturity on a new chain")
         return
@@ -4400,11 +4826,11 @@ def zec_fund() -> None:
 
 
 def zec_take_time_offers(swaps: int, add: bool) -> dict:
-    """zec_provision's take-time path: the funder made able to fund (selling
-    ZEC, one payment to the Taker's key per offer) and `swaps` offers published,
-    each a corridor whose agreement facts zec_taker_actor_config fills in after
-    the scenario's own take. The first publication's request id is the dealer's
-    (zec-devnet-publish-<run stamp>), which zec-replay and zec-wrong-inputs reuse.
+    """zec_provision's offers: the funder made able to fund (selling ZEC, one
+    payment to the Taker's key per offer) and `swaps` offers published, each a
+    corridor whose agreement facts zec_taker_actor_config fills in after the
+    scenario's own take. The first publication's request id is
+    zec-devnet-publish-<run stamp>, which zec-replay and zec-wrong-inputs reuse.
     With `add` the offer joins the live corridors."""
     stamp = str(int(time.time())) + (f"{int(os.environ['LEZ_LANE']):02d}" if os.environ.get("LEZ_LANE", "1") != "1" else "")
     if not add:
@@ -4414,7 +4840,7 @@ def zec_take_time_offers(swaps: int, add: bool) -> dict:
     offers = [(f"zec-devnet-publish-{stamp}{'-' + str(index) if index else ''}",
                f"offer-e2e-zectt-{stamp}{'-' + str(index) if index else ''}") for index in range(swaps)]
     zec_dynamic_publish(stamp, offers)
-    corridors = [{"run_id": f"take-time-{stamp}", "entry": index, "offer_id": offer_id, "catalog_swap_id": None,
+    corridors = [{"run_id": f"take-time-{stamp}", "entry": index, "offer_id": offer_id, "swap_id": None,
                   **zec_dynamic_profile_facts(),
                   "receipt_output": f"take-time:{offer_id}", "funding_outpoints": []}
                  for index, (_, offer_id) in enumerate(offers)]
@@ -4425,7 +4851,7 @@ def zec_take_time_offers(swaps: int, add: bool) -> dict:
 
 
 def scenario_zec_dynamic_happy(stamp: str) -> dict:
-    """F9/U5: a Zcash swap with no dealer and no Node recreation. The Maker's
+    """F9/U5: a Zcash swap driven through both CLIs, no Node recreated. The Maker's
     CLI configures the Zcash route, sets its price and publishes an offer on
     the running Node; the Taker's CLI lists and takes it; the Nodes compose
     the agreement at take time over Chat (zec_reserve_v1), each with its own
@@ -4436,7 +4862,73 @@ def scenario_zec_dynamic_happy(stamp: str) -> dict:
     zec_dynamic_publish(stamp, [(f"e2e-zecdyn-publish-{stamp}", offer_id)])
     swap_id = zec_take_or_resume(offer_id, stamp)
     corridor = zec_dynamic_corridor(swap_id, offer_id)
-    return {**zec_happy_after_take(stamp, since, swap_id, corridor), "take_time_agreement": True}
+    custody = zec_take_time_secret_custody(swap_id)
+    return {**zec_happy_after_take(stamp, since, swap_id, corridor), "take_time_agreement": True,
+            "secret_custody": custody}
+
+
+# Runs in the Taker's container: what its reservation request (the one message
+# of the take that carries secret material, zec-taker-reserve.json) holds,
+# against the preimage in the Taker's own half. The preimage never leaves the
+# container; the reply carries digests and booleans only.
+ZEC_RESERVE_REQUEST_READER = r'''
+import hashlib, json, sys
+swap = sys.argv[1]
+record = json.load(open(swap + "/zec-taker-reserve.json"))
+request = record["request"]
+preimage = open(swap + "/zec/claim-preimage.key", "rb").read()
+def byte_fields(value):
+    if isinstance(value, list) and value and all(isinstance(item, int) for item in value):
+        yield bytes(item & 255 for item in value)
+    elif isinstance(value, list):
+        for item in value:
+            yield from byte_fields(item)
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from byte_fields(item)
+text = json.dumps(record)
+carried = any(preimage in field for field in byte_fields(record)) or any(
+    spelling in text for spelling in (preimage.hex(), preimage.hex().upper()))
+digest = request.get("taker_secret_digest")
+print(json.dumps({"request_fields": sorted(request), "preimage_bytes": len(preimage),
+                  "preimage_sha256": hashlib.sha256(preimage).hexdigest(),
+                  "request_digest": bytes(digest).hex() if isinstance(digest, list) else None,
+                  "record_carries_preimage": carried}))
+'''
+
+
+def zec_take_time_secret_custody(swap_id: str) -> dict:
+    """After a take-time take (ADR 0216): the Taker's Node made the swap secret
+    and its reservation request carried the digest alone; the Maker's swap
+    directory holds its half of the agreement and no claim preimage (the file
+    names are those crates/maker-node/tests/zec_reserve_process.rs checks)."""
+    taker_swap, maker_swap = (zec_swap_directory(role, swap_id) for role in ("taker", "maker"))
+    read = subprocess.run(node_command("taker", ["python3", "-c", ZEC_RESERVE_REQUEST_READER, taker_swap]),
+                          capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL)
+    if read.returncode != 0 or not read.stdout.strip():
+        raise Failure(f"the Taker's reservation record of swap {swap_id[:12]} is unreadable: {read.stderr.strip()[-300:]}")
+    taker = json.loads(read.stdout.strip().splitlines()[-1])
+    if taker["preimage_bytes"] != 32 or taker["request_digest"] != taker["preimage_sha256"]:
+        raise Failure(f"the Taker's reservation request does not carry the SHA-256 of its own preimage: {taker}")
+    if taker["record_carries_preimage"]:
+        raise Failure("the Taker's reservation record carries the preimage itself, not only its digest")
+    lister = ("import json, os, sys; root = sys.argv[1] + '/zec'; "
+              "print(json.dumps(sorted(os.listdir(root)) if os.path.isdir(root) else None))")
+    listed = subprocess.run(node_command("maker", ["python3", "-c", lister, maker_swap]),
+                            capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL)
+    if listed.returncode != 0 or not listed.stdout.strip():
+        raise Failure(f"the Maker's swap directory {maker_swap} is unreadable: {listed.stderr.strip()[-300:]}")
+    maker_files = json.loads(listed.stdout.strip().splitlines()[-1])
+    if maker_files is None or "actor-config.json" not in maker_files:
+        raise Failure(f"the Maker's half of swap {swap_id[:12]} is not at {maker_swap}/zec ({maker_files}): "
+                      "the Maker's layout has moved and the check proves nothing")
+    if "claim-preimage.key" in maker_files:
+        raise Failure(f"the Maker's swap directory {maker_swap}/zec holds a claim-preimage.key (ADR 0216)")
+    log(f"  secret custody: the Taker's reservation request carried the digest {taker['request_digest'][:16]}… "
+        f"(SHA-256 of the preimage in its own {taker_swap}/zec) and no preimage; the Maker's {maker_swap}/zec "
+        f"holds {maker_files} and no claim-preimage.key")
+    return {"taker_request_fields": taker["request_fields"], "secret_digest": taker["request_digest"],
+            "taker_record_carries_preimage": False, "maker_swap_files": maker_files, "maker_holds_preimage": False}
 
 
 def zec_wait_all_until(swaps: list[tuple[str, str, dict]], states: set[str], timeout: int, describe: str = "") -> dict[str, dict]:
@@ -4476,8 +4968,8 @@ def zec_wait_all_until(swaps: list[tuple[str, str, dict]], states: set[str], tim
 
 
 def scenario_zec_concurrent(stamp: str, kill: bool = False) -> dict:
-    """ZEC analogue of `concurrent`, in the BTC shape: two prepared entries of
-    one corridor run (`--swaps 2`), both taken together, both Taker actors
+    """ZEC analogue of `concurrent`, in the BTC shape: two offers of one run,
+    both taken together, each agreed at its own take, both Taker actors
     driven by the Taker Node with their LEZ steps interleaving on the same role accounts,
     two Maker fundings from distinct coinbase outputs, two Taker claims (selling
     LEZ the revealing Zcash claims, each followed by the Maker's LEZ claim), both
@@ -4488,7 +4980,7 @@ def scenario_zec_concurrent(stamp: str, kill: bool = False) -> dict:
     zec_provision(swaps=2)
     corridors = list(ZEC_CORRIDORS)
     if len(corridors) != 2:
-        raise Failure(f"expected two prepared entries, the corridor has {len(corridors)}")
+        raise Failure(f"expected two offers, the run has {len(corridors)}")
     swaps = []
     for index, corridor in enumerate(corridors):
         swap_id = zec_take_or_resume(corridor["offer_id"], stamp, "-ab"[index:index + 1].join(["-", ""]))
@@ -4857,9 +5349,9 @@ def scenario_zec_claim_collision(stamp: str) -> dict:
     try:
         zec_provision(add=True)
         corridors = list(ZEC_CORRIDORS)
-        if len(corridors) != 2 or corridors[0]["catalog_swap_id"] != swap_a:
-            raise Failure(f"expected the live entry {swap_a} plus one added, the catalog lists "
-                          f"{[c['catalog_swap_id'] for c in corridors]}")
+        if len(corridors) != 2 or corridors[0]["swap_id"] != swap_a:
+            raise Failure(f"expected the taken offer of {swap_a} plus one added, the run lists "
+                          f"{[c['swap_id'] for c in corridors]}")
         view_a = taker_view(swap_a)
         if view_a["state"] != "claim_available":
             raise Failure(f"after the Nodes were recreated with corridor C, {swap_a[:12]} reads {view_a['state']}")
@@ -4900,20 +5392,20 @@ def scenario_zec_claim_collision(stamp: str) -> dict:
 
 
 def scenario_zec_concurrent_staggered(stamp: str) -> dict:
-    """Two prepared entries of one corridor run, taken together and settled side
-    by side: two agreements, two Maker fundings from distinct coinbase outputs,
+    """Two offers, taken one after the other and settled side by side: two
+    agreements, two Maker fundings from distinct coinbase outputs,
     two Taker claims; both Nodes list both swaps completed.
 
     The two swaps are staggered, for two reasons found on the devnet
     (2026-10-29). Each role signs its LEZ transactions with one account: a first
     lock (or a Maker claim) prepared while the other swap's is still unfinalised
     goes out with a stale nonce, is rejected by the sequencer at execution
-    ("Nonce mismatch") and is never re-planned by the actor. And two corridors
-    provisioned at one Zcash anchor share one four-block refund window, which
-    two fundings, their depth and two claims do not fit. So swap A is provisioned,
-    taken and brought to claim_available by the Nodes; then corridor B is added
-    beside it with its own anchor (zec-catalog-fixture.sh --add, Nodes recreated with
-    both), taken and brought there likewise.
+    ("Nonce mismatch") and is never re-planned by the actor. And two swaps
+    agreed at one Zcash anchor share one refund window, which two fundings,
+    their depth and two claims may not fit. So swap A's offer is published,
+    taken and brought to claim_available by the Nodes; then offer B is
+    published beside it, taken (its agreement has its own anchor) and brought
+    there likewise.
 
     A's claim waits at claim_available while B is set up, then both are
     claimed. Selling LEZ the two Taker Zcash claims reveal close together, so
@@ -4928,9 +5420,9 @@ def scenario_zec_concurrent_staggered(stamp: str) -> dict:
                                      describe=f"({swap_a}: {zec_flow()[1:-1]})")}
     zec_provision(add=True)
     corridors = list(ZEC_CORRIDORS)
-    if len(corridors) != 2 or corridors[0]["catalog_swap_id"] != swap_a:
-        raise Failure(f"expected the live entry {swap_a} plus one added, the catalog lists "
-                      f"{[c['catalog_swap_id'] for c in corridors]}")
+    if len(corridors) != 2 or corridors[0]["swap_id"] != swap_a:
+        raise Failure(f"expected the taken offer of {swap_a} plus one added, the run lists "
+                      f"{[c['swap_id'] for c in corridors]}")
     second = corridors[1]
     swap_b = zec_take_or_resume(second["offer_id"], stamp, "-b")
     config_b = zec_taker_actor_config(second["receipt_output"])
@@ -5123,7 +5615,10 @@ def scenario_zec_restart(stamp: str, role: str) -> dict:
         if role == "maker":
             restart_point = "maker_down_across_the_takers_reveal"
     else:
-        zec_wait_until(swap_id, config, {"refund_available"}, timeout=1200, corridor=corridor,
+        # The first lock final reads awaiting_second_lock until the Maker
+        # locks, which can be within one poll: claim_available is then the
+        # same point, before the Taker's claim.
+        zec_wait_until(swap_id, config, {"awaiting_second_lock", "claim_available"}, timeout=1200, corridor=corridor,
                         describe="(Taker first lock final)")
     container, _ = NODES[role]
     restarted_at = time.time()
@@ -5162,8 +5657,8 @@ def scenario_zec_restart(stamp: str, role: str) -> dict:
 
 # The Zcash Taker's points between the take and a terminal state: the Taker Node
 # sends its first lock itself, so the take and the lock in flight are one point;
-# the first lock final reads awaiting_second_lock, or refund_available where the
-# Taker may refund its leg (the restart scenario's point). The refund path has no
+# the first lock final reads awaiting_second_lock (the restart scenario's point;
+# refund_available only once the claim window closed). The refund path has no
 # take-time point here (zec-taker-refund runs under the refund profile group).
 ZEC_KILL_POINTS = (
     ("taken", {"not_activated", "awaiting_first_lock"}),
@@ -5293,15 +5788,16 @@ def scenario_zec_survivor(stamp: str) -> dict:
     return {"swap_id": swap_id, "corridor": corridor["run_id"], "claim_confirmed_while_stopped": confirmed_while_stopped}
 
 
-def scenario_zec_regenerated_catalog(stamp: str) -> dict:
-    """ZEC analogue of `regenerated-config`: a swap taken under one rendering of
-    the live role configuration (which carries the prepared ZEC catalog)
-    survives a re-render and a Taker Node restart, reloads against its own
-    receipt and stays actionable to completion."""
+def scenario_zec_regenerated_config(stamp: str) -> dict:
+    """ZEC analogue of `regenerated-config`: a swap agreed at take time under one
+    rendering of the Node's configuration survives a re-render (gen-config.sh)
+    and a Taker Node restart: the Node reloads it from the swap's own directory
+    (zec-taker-prepared.json, its receipt and its copy of the actor
+    configuration) and it stays actionable to completion."""
     corridor = zec_provision()
     swap_id = zec_take_or_resume(corridor["offer_id"], stamp)
     config = zec_taker_actor_config(corridor["receipt_output"])
-    zec_wait_until(swap_id, config, {"refund_available"}, timeout=1200, corridor=corridor,
+    zec_wait_until(swap_id, config, {"awaiting_second_lock", "claim_available"}, timeout=1200, corridor=corridor,
                     describe="(Taker first lock final)")
     regenerate_runtime_config()
     log("  restarting the Taker Node onto the re-rendered configuration")
@@ -5315,21 +5811,30 @@ def scenario_zec_regenerated_catalog(stamp: str) -> dict:
     return {"swap_id": swap_id, "corridor": corridor["run_id"], "reloaded_state": listed[0]["state"]}
 
 
-def scenario_zec_tampered_catalog(stamp: str) -> dict:
-    """ZEC analogue of `tampered-config`: the actor configuration a swap was
-    taken under (the swap's own copy, pinned by its receipt) is altered; after
-    a Taker Node restart the swap is not actionable and a claim is refused.
-    The catalog source itself is not altered: its sha256 is pinned at the
-    Node's start and a mismatch keeps the whole catalog out, which the
-    entrypoint already reports."""
-    corridor = zec_provision()
-    swap_id = zec_take_or_resume(corridor["offer_id"], stamp)
-    config = zec_taker_actor_config(corridor["receipt_output"])
+def scenario_zec_tampered_config(stamp: str) -> dict:
+    """ZEC analogue of `tampered-config`: two swaps are agreed at take time; the
+    actor configuration the first one runs under (the swap's own copy, pinned
+    by its receipt) is altered by one byte. After a Taker Node restart that
+    swap is not actionable and a claim on it is refused, while the Node
+    starts, reports healthy and carries the second swap, whose files nobody
+    touched, to completion: one swap's altered file fails that swap closed and
+    nothing else."""
+    zec_provision(swaps=2)
+    corridors = list(ZEC_CORRIDORS)
+    if len(corridors) != 2:
+        raise Failure(f"expected two offers, the run has {len(corridors)}")
+    swaps = []
+    for index, corridor in enumerate(corridors):
+        swap_id = zec_take_or_resume(corridor["offer_id"], stamp, "-ab"[index:index + 1].join(["-", ""]))
+        swaps.append((swap_id, zec_taker_actor_config(corridor["receipt_output"]), corridor))
+    (swap_id, config, corridor), (other_id, other_config, other_corridor) = swaps
     node_run("taker", "sh", "-c", f"printf '\n' >> {config}")
-    log("  appended one byte to the swap's copied actor-config.json")
+    log(f"  appended one byte to the actor configuration of swap {swap_id[:12]} ({config}); "
+        f"swap {other_id[:12]} is left as it was taken")
     node_restart("taker")
     wait_healthy("taker")
-    listed = [s for s in call("taker", "taker_swap_list_v1", {"schema_version": 1})["swaps"] if s["swap_id"] == swap_id]
+    listing = call("taker", "taker_swap_list_v1", {"schema_version": 1})["swaps"]
+    listed = [s for s in listing if s["swap_id"] == swap_id]
     state = listed[0]["state"] if listed else "absent"
     reply = rpc("taker", "taker_swap_claim_v1", {"schema_version": 1, "request_id": f"e2e-tampered-{stamp}",
                                                  "swap_id": swap_id, "expected_generation": 0}, timeout=120)
@@ -5339,7 +5844,13 @@ def scenario_zec_tampered_catalog(stamp: str) -> dict:
         raise Failure(f"the altered swap still lists as {state} instead of attention_required")
     category = (reply["error"].get("data") or {}).get("category") if isinstance(reply["error"].get("data"), dict) else None
     log(f"  swap {swap_id[:12]} after the tamper: {state}; claim refused ({category or reply['error'].get('message')})")
-    return {"swap_id": swap_id, "corridor": corridor["run_id"], "state_after_tamper": state, "claim_refusal": category}
+    other = [s for s in listing if s["swap_id"] == other_id]
+    if len(other) != 1 or other[0]["state"] in TERMINAL:
+        raise Failure(f"the untouched swap {other_id[:12]} did not reload beside the altered one: {other}")
+    log(f"  the untouched swap {other_id[:12]} reloaded as {other[0]['state']}; carrying it to completion")
+    zec_finish(other_id, other_config, other_corridor, stamp, "-b")
+    return {"swap_id": swap_id, "corridor": corridor["run_id"], "state_after_tamper": state, "claim_refusal": category,
+            "untouched_swap_id": other_id, "untouched_reloaded_state": other[0]["state"], "untouched_completed": True}
 
 
 def zec_export_tool(swap_id: str) -> bool:
@@ -5442,9 +5953,9 @@ def zec_drive_tool(swap_id: str, until: str, timeout: int, mine_pending_only: bo
     config = zec_taker_actor_config(corridor["receipt_output"])
     try:
         if until_phase:
-            # The Node reads refund_available from the Taker's confirmed LEZ lock
-            # on; a refund journey has to stop at the actor's phase instead,
-            # once the Maker's Zcash funding is in (both legs locked).
+            # A refund journey stops at the actor's phase, once the Maker's
+            # Zcash funding is in (both legs locked): the Node's state there
+            # is claim_available, which the journey must not act on.
             view = zec_wait_until_phase(swap_id, config, set(until_phase.split("|")), timeout, corridor,
                                          mine_pending_only=mine_pending_only, describe=f"(zec-drive to phase {until_phase})")
         else:
@@ -5461,8 +5972,10 @@ def zec_drive_tool(swap_id: str, until: str, timeout: int, mine_pending_only: bo
 def zec_wait_until_phase(swap_id: str, config: str, phases: set[str], timeout: int, corridor: dict,
                          mine_pending_only: bool, describe: str = "") -> dict:
     """Polls until the Taker actor's own durable phase is in `phases` (the Node
-    reads refund_available from the confirmed LEZ lock on, so a refund
-    journey stops at the phase instead). With `mine_pending_only` a zebra
+    reads awaiting_second_lock from the Taker's confirmed lock until the
+    Maker's lock or the close of the claim window, so a journey that has to
+    stop at both legs locked waits for the phase instead). With
+    `mine_pending_only` a zebra
     block is generated only to include what waits in the mempool, never for
     depth: that keeps the Maker's funding at one confirmation, below the
     pre-reveal gate."""
@@ -5495,10 +6008,22 @@ def zec_wait_until_phase(swap_id: str, config: str, phases: set[str], timeout: i
 
 # (swap id, request id) -> the generation the Taker admitted that refund request at.
 ZEC_REFUND_REQUESTS: dict[tuple[str, str], int] = {}
+# zec-kill-<role>-refund (R4): the refund path's two kill points, on one
+# zec-maker-refund swap (scenario_zec_maker_refund's kill_role), as kill-<role>
+# has them for Bitcoin. They are tests of their own because the refund journeys
+# are agreed under the refund profiles (zec_refund_profile; regress.sh's zec-v6
+# group), not the ones zec-kill-<role> walks under. At the first point both legs
+# are locked and nothing is claimed or refunded: the Taker's Node reads
+# claim_available, or, selling LEZ with the Maker's funding kept one deep,
+# still awaiting_second_lock or refund_available.
+ZEC_REFUND_KILL_POINTS = ("both legs locked, refund times running", "refund admitted")
+ZEC_REFUND_LOCKED_STATES = {"awaiting_second_lock", "refund_available", "claim_available"}
+ZEC_REFUND_ADMITTED_STATES = {"refund_available", "refund_in_progress"}
 
 
 def zec_refund_until_terminal(swap_id: str, stamp: str, timeout: int,
-                              until: frozenset[str] = frozenset({"refunded"}), mine_pending: bool = False) -> dict:
+                              until: frozenset[str] = frozenset({"refunded"}), mine_pending: bool = False,
+                              kill_role: str | None = None, killed: list | None = None) -> dict:
     """The Taker's LEZ refund as an operator action, repeated with one request id:
     the Node answers taker_action_execution_unavailable until the actor's recovery
     checks pass (lock confirmed, maker lock proven absent or the deadline gone),
@@ -5511,7 +6036,9 @@ def zec_refund_until_terminal(swap_id: str, stamp: str, timeout: int,
     (mine to the refund height, queue the Maker's refund) asks for either and
     comes back for `refunded`. With `mine_pending` zebra is generated for
     whatever waits in its mempool (the Taker's own Zcash refund when it sold
-    ZEC): a LEZ refund needs no block from here."""
+    ZEC): a LEZ refund needs no block from here. With `kill_role` that role's
+    container is killed once the refund is admitted (kill_at, appended to
+    `killed`); the same request is then replayed as before."""
     wait = Wait(f"the Taker's refund of {swap_id[:12]} to reach {'/'.join(sorted(until))}", timeout)
     attempt = 0
     request_id = f"e2e-refund-{stamp}"
@@ -5537,6 +6064,8 @@ def zec_refund_until_terminal(swap_id: str, stamp: str, timeout: int,
             if not reply["result"].get("was_replay") or attempt % 4 == 1:
                 log(f"  refund request {'replayed' if reply['result'].get('was_replay') else 'admitted'} "
                     f"(attempt {attempt}, taker {view['state']} | maker: {maker_phase(swap_id)})")
+            if kill_role and not reply["result"].get("was_replay"):
+                killed.append(kill_at(kill_role, swap_id, ZEC_REFUND_KILL_POINTS[1], ZEC_REFUND_ADMITTED_STATES))
         else:
             category = (reply["error"].get("data") or {}).get("category")
             if category not in {"taker_action_execution_unavailable", "taker_action_conflict", "taker_action_unavailable"}:
@@ -5773,7 +6302,7 @@ def zec_maker_zcash_refund_first(swap_id: str, stamp: str, corridor: dict, fundi
     raise wait.failure()
 
 
-def scenario_zec_maker_refund(stamp: str) -> dict:
+def scenario_zec_maker_refund(stamp: str, kill_role: str | None = None) -> dict:
     """Selling LEZ, both legs locked and the Taker never claims: the Maker's
     Zcash funding is kept at one confirmation (below the Taker's pre-reveal
     gate), so no secret is revealed. The Maker-funded leg refunds first: once
@@ -5781,9 +6310,14 @@ def scenario_zec_maker_refund(stamp: str) -> dict:
     the profile's margin) zebra is mined to the agreement's refund height and
     the Maker Node refunds its Zcash on its own, with no operator action; at
     the LEZ refund time the Taker refunds its LEZ, and both Nodes end
-    `refunded`."""
+    `refunded`. With `kill_role` (zec-kill-<role>-refund, R4) that role's
+    container is killed with SIGKILL at each of ZEC_REFUND_KILL_POINTS: while
+    both legs wait for the refund times, and again once the Taker's refund is
+    admitted; both legs must still refund and no LEZ may have moved
+    (assert_lez_settled)."""
     if not zec_taker_sells_lez():
-        return scenario_zec_maker_refund_foreign(stamp)
+        return scenario_zec_maker_refund_foreign(stamp, kill_role)
+    before = lez_balances() if kill_role else None
     corridor = zec_provision(profile=zec_refund_profile())
     swap_id = zec_take_or_resume(corridor["offer_id"], stamp)
     config = zec_taker_actor_config(corridor["receipt_output"])
@@ -5796,6 +6330,7 @@ def scenario_zec_maker_refund(stamp: str) -> dict:
     if funding is None:
         raise Failure("the Taker observed the Maker's lock, but no zebra block spends the provisioned outpoint")
     log(f"  Maker's Zcash funding {funding[0]} is in zebra block {funding[1]}; the Taker never claims")
+    killed = [kill_at(kill_role, swap_id, ZEC_REFUND_KILL_POINTS[0], ZEC_REFUND_LOCKED_STATES)] if kill_role else []
     opens = stamp_time(corridor["run_id"]) + corridor["lez_refund_delay_seconds"]
     # No operator action: the Maker Node's own supervisor refunds its earlier
     # Zcash leg (ObserveThenRecover); the desk journey queues it by hand.
@@ -5806,7 +6341,7 @@ def scenario_zec_maker_refund(stamp: str) -> dict:
     if refunded_at >= opens:
         raise Failure("the Maker's Zcash refund landed after the agreement's LEZ refund time")
     wait_until(opens + 15, "for the agreement's LEZ refund time (the profile's delay after provisioning)")
-    taker = zec_refund_until_terminal(swap_id, stamp, timeout=1800)
+    taker = zec_refund_until_terminal(swap_id, stamp, timeout=1800, kill_role=kill_role, killed=killed)
     log(f"  the Taker refunded its LEZ escrow; Taker ended {taker['state']}")
     maker_terminal = wait_maker_terminal(swap_id, timeout=900, describe="(observing the Taker's LEZ refund)")
     if maker_terminal not in {"refunded", "maker_leg_refunded", "taker_leg_refunded"}:
@@ -5816,16 +6351,31 @@ def scenario_zec_maker_refund(stamp: str) -> dict:
             "zcash_refund": {"transaction_id": refund_tx[0], "height": refund_tx[1]},
             "zcash_refund_height": corridor["zcash_refund_height"],
             "zcash_refund_before_lez_refund_time": refunded_at < opens,
-            "maker_terminal_phase": maker_terminal, "taker_terminal_state": taker["state"]}
+            "maker_terminal_phase": maker_terminal, "taker_terminal_state": taker["state"],
+            **zec_refund_kills_settled(kill_role, killed, before, taker["state"], maker_terminal)}
 
 
-def scenario_zec_maker_refund_foreign(stamp: str) -> dict:
+def zec_refund_kills_settled(kill_role: str | None, killed: list, before: dict | None, taker_state: str,
+                             maker_terminal: str) -> dict:
+    """zec-kill-<role>-refund's end: the role was killed at both refund points
+    and the swap's LEZ leg is back where it was (assert_lez_settled, refunded);
+    {} without `kill_role`."""
+    if not kill_role:
+        return {}
+    if [kill["point"] for kill in killed] != list(ZEC_REFUND_KILL_POINTS):
+        raise Failure(f"the refund swap was killed at {[kill['point'] for kill in killed]}, not at both refund points")
+    return {"role": kill_role, "kill": killed, **assert_lez_settled(before, taker_state, maker_terminal)}
+
+
+def scenario_zec_maker_refund_foreign(stamp: str, kill_role: str | None = None) -> dict:
     """TakerSellsForeign: the Taker funds the Zcash HTLC, the Maker locks LEZ,
     the Taker's LEZ claim is offered and never pressed; at the agreement's LEZ
     refund time the Maker refunds its LEZ escrow (the queued recovery, as the
     desk's Refund would), then zebra is mined to the Zcash refund height and
     the Taker refunds its HTLC; both Nodes end `refunded`. The LEZ refund
-    comes first and the Zcash refund outlives it (F4)."""
+    comes first and the Zcash refund outlives it (F4). `kill_role` as in
+    scenario_zec_maker_refund."""
+    before = lez_balances() if kill_role else None
     corridor = zec_provision(profile=zec_refund_profile())
     swap_id = zec_take_or_resume(corridor["offer_id"], stamp)
     config = zec_taker_actor_config(corridor["receipt_output"])
@@ -5836,6 +6386,7 @@ def scenario_zec_maker_refund_foreign(stamp: str) -> dict:
     if funding is None:
         raise Failure("the Taker's claim is offered, but no zebra block spends the provisioned outpoint")
     log(f"  Taker's Zcash funding {funding[0]} is in zebra block {funding[1]}; the Taker never claims")
+    killed = [kill_at(kill_role, swap_id, ZEC_REFUND_KILL_POINTS[0], {"claim_available"})] if kill_role else []
     opens = stamp_time(corridor["run_id"]) + corridor["lez_refund_delay_seconds"]
     wait_until(opens + 15, "for the agreement's LEZ refund time (the profile's delay after provisioning)")
     if maker_view(swap_id).get("schedule_state") != "terminal":
@@ -5852,7 +6403,8 @@ def scenario_zec_maker_refund_foreign(stamp: str) -> dict:
     height = int(zebra("getblockcount"))
     if height < corridor["zcash_refund_height"]:
         zebra_mine(corridor["zcash_refund_height"] - height, "Zcash refund height")
-    taker = zec_refund_until_terminal(swap_id, stamp, timeout=1800, mine_pending=True)
+    taker = zec_refund_until_terminal(swap_id, stamp, timeout=1800, mine_pending=True, kill_role=kill_role,
+                                      killed=killed)
     refund_tx = zec_spend_of((funding[0], 0), funding[1])
     if refund_tx is None:
         raise Failure("no zebra block spends the Taker's funding output: the Taker did not refund Zcash")
@@ -5864,7 +6416,8 @@ def scenario_zec_maker_refund_foreign(stamp: str) -> dict:
             "zcash_funding": {"transaction_id": funding[0], "height": funding[1]},
             "zcash_refund": {"transaction_id": refund_tx[0], "height": refund_tx[1]},
             "zcash_refund_height": corridor["zcash_refund_height"], "maker_terminal_phase": maker_terminal,
-            "taker_terminal_state": taker["state"]}
+            "taker_terminal_state": taker["state"],
+            **zec_refund_kills_settled(kill_role, killed, before, taker["state"], maker_terminal)}
 
 
 # ---- BTC/ZEC parity (REVIEW 21:08Z): early-lock, offline-after-lock, refund-then-maker-lock ----
@@ -6005,6 +6558,137 @@ def scenario_zec_early_lock(stamp: str) -> dict:
     zec_finish(swap_id, config, corridor, stamp)
     return {"swap_id": swap_id, "corridor": corridor["run_id"], "profile": corridor["profile"],
             "held_seconds": held, "second_leg_withheld": True, "seen_in_block": seen_in_block}
+
+
+# How long the Taker's row is watched for a Refund it must not offer, and for
+# the refusal of a refund asked for anyway (issue #182).
+ZEC_EARLY_REFUND_WATCH_SECONDS = int(os.environ.get("LEZ_ZEC_EARLY_REFUND_WATCH_SECONDS", "45"))
+# What the Node may answer for a moment instead of the refusal itself: its
+# supervisor holds the actor (a drive in flight) or moved the row meanwhile.
+ZEC_EARLY_REFUND_NOT_YET = {"taker_action_execution_unavailable", "progress_generation_conflict",
+                            "taker_monitor_unavailable"}
+
+
+# The Maker's forwarders whose loss keeps it from locking its leg while it is
+# still in time to: selling LEZ the indexer, its only source of LEZ finality
+# (it never sees the Taker's LEZ lock final, so it does not fund Zcash);
+# selling ZEC the indexer and the sequencer (it sees the Taker's Zcash funding
+# in zebra and cannot lock LEZ). Restoring both is right in either direction.
+ZEC_MAKER_LEZ_ROUTES = ("indexer", "sequencer")
+
+
+def zec_withhold_maker_lock(swap_id: str, config: str, corridor: dict, timeout: int) -> None:
+    """Cuts the Maker's view of LEZ and waits for the Taker's own first lock
+    to be confirmed with no Maker lock: the Taker actor at
+    taker_lock_confirmed. The caller restores the routes
+    (`zec_restore_routes("maker", *ZEC_MAKER_LEZ_ROUTES)`)."""
+    sells_lez = zec_taker_sells_lez()
+    routes = ZEC_MAKER_LEZ_ROUTES[:1] if sells_lez else ZEC_MAKER_LEZ_ROUTES
+    log(f"  cutting the Maker's {' and '.join(routes)} forwarder{'s' if len(routes) > 1 else ''}: "
+        "it cannot lock its leg, and its time to do so has not run out")
+    zec_cut_routes("maker", *routes)
+    wait_lez_view("maker", restored=False)
+    zec_wait_until_phase(swap_id, config, ZEC_PAST_FIRST_LOCK, timeout=timeout, corridor=corridor,
+                         mine_pending_only=sells_lez,
+                         describe="(the Taker's first lock confirmed, the Maker's lock withheld)")
+    if zec_actor_phase(config) not in ZEC_FIRST_LOCK_CONFIRMED:
+        raise Failure(f"the Taker actor is at {zec_actor_phase(config)}: the Maker locked without its LEZ view")
+
+
+def zec_row_before_maker_lock(swap_id: str) -> dict | None:
+    """The Taker's row between its lock and the Maker's: the view once it
+    reads awaiting_second_lock with no action, None while it still shows the
+    supervisor's last snapshot from before the lock was confirmed. A row that
+    offers an action there, or reads as a refund, fails at once (issue #182)."""
+    view = taker_view(swap_id)
+    if view.get("available_action") is not None or view["state"] in {"refund_available", "refund_in_progress"}:
+        raise Failure(f"between the Taker's lock and the Maker's the Taker's row reads {view['state']} offering "
+                      f"{view.get('available_action')}, not awaiting_second_lock with no action (#182)")
+    return view if view["state"] == "awaiting_second_lock" else None
+
+
+def zec_refund_refused_before_maker_lock(swap_id: str, stamp: str, config: str) -> dict:
+    """With the Taker's lock confirmed, no Maker lock and the Maker still in
+    time to fund, the Taker's row offers no action and a refund asked for
+    anyway is refused as `taker_action_unavailable`, by its first request and
+    by a replay of it; nothing is admitted and the actor stays where it was
+    (issue #182: the row used to read refund_available with Refund, and the
+    request was admitted and waited for its time)."""
+    request_id = f"e2e-early-refund-{stamp}"
+    refusals = []
+    deadline = time.time() + ZEC_EARLY_REFUND_WATCH_SECONDS
+    wait = Wait(f"the Taker to refuse a refund of {swap_id[:12]} before the Maker's lock",
+                ZEC_EARLY_REFUND_WATCH_SECONDS + 120)
+    while wait.running():
+        phase = zec_actor_phase(config)
+        if phase not in ZEC_FIRST_LOCK_CONFIRMED:
+            raise Failure(f"the Taker actor left taker_lock_confirmed ({phase}) while the Maker's lock was withheld")
+        view = zec_row_before_maker_lock(swap_id)
+        if view is None:
+            wait.note("snapshot", "the Taker's row has not caught up with its confirmed lock yet")
+            time.sleep(3)
+            continue
+        reply = rpc("taker", "taker_swap_refund_v1", {"schema_version": 1, "request_id": request_id,
+                                                     "swap_id": swap_id,
+                                                     "expected_generation": view["progress_generation"]}, timeout=300)
+        if "result" in reply:
+            raise Failure(f"the Taker admitted a refund while the Maker was still in time to fund (#182): "
+                          f"{json.dumps(reply['result'])[:200]}")
+        error = reply["error"]
+        category = (error.get("data") or {}).get("category")
+        if category == "taker_action_unavailable":
+            refusals.append({"generation": view["progress_generation"], "code": error.get("code"), "category": category})
+            if len(refusals) == 1:
+                log(f"  refund refused at generation {view['progress_generation']} ({error.get('code')} {category}); "
+                    f"the row reads {view['state']} with no action")
+            # The first refusal and one replay of the same request, then the
+            # row watched to the end of the window.
+            if len(refusals) >= 2 and time.time() >= deadline:
+                break
+        elif category not in ZEC_EARLY_REFUND_NOT_YET:
+            raise Failure(f"the early refund was not refused as taker_action_unavailable: {json.dumps(error)[:300]}")
+        wait.note(category, f"refund answered {category}; taker {view['state']}")
+        time.sleep(5)
+    else:
+        raise wait.failure()
+    after = taker_view(swap_id)
+    if after.get("available_action") is not None or after["state"] != "awaiting_second_lock":
+        raise Failure(f"after the refused refund the Taker's row reads {after['state']} offering "
+                      f"{after.get('available_action')}, not awaiting_second_lock with no action (#182)")
+    log(f"  the refund was refused {len(refusals)} times over {ZEC_EARLY_REFUND_WATCH_SECONDS}s and admitted never; "
+        f"the row still reads {after['state']} with no action")
+    return {"refusals": len(refusals), "first_refusal": refusals[0], "state": after["state"],
+            "generation": after["progress_generation"]}
+
+
+def scenario_zec_early_refund(stamp: str) -> dict:
+    """Issue #182: a refund asked for between the Taker's lock and the Maker's,
+    with the Maker still in time to fund, is refused and has no effect, and
+    the swap then completes. The Maker's lock is withheld as in zec-early-lock,
+    by cutting the Maker's view of LEZ: selling LEZ its indexer forwarder (it
+    cannot see the Taker's LEZ lock final, so it does not fund Zcash), selling
+    ZEC its indexer and sequencer forwarders (it sees the Taker's Zcash
+    funding in zebra and cannot lock LEZ). The Taker's lock is confirmed (its
+    actor at taker_lock_confirmed); its row must read awaiting_second_lock
+    with no action, and taker_swap_refund_v1 must answer
+    taker_action_unavailable. The Maker's view is restored, the Maker locks,
+    the Taker claims and both Nodes end completed."""
+    corridor = zec_provision()
+    swap_id = zec_take_or_resume(corridor["offer_id"], stamp)
+    config = zec_taker_actor_config(corridor["receipt_output"])
+    try:
+        zec_withhold_maker_lock(swap_id, config, corridor, timeout=1500)
+        refusal = zec_refund_refused_before_maker_lock(swap_id, stamp, config)
+    finally:
+        zec_restore_routes("maker", *ZEC_MAKER_LEZ_ROUTES)
+    wait_lez_view("maker", restored=True)
+    log("  the Maker can read LEZ again; it locks its leg and the swap goes on")
+    zec_finish(swap_id, config, corridor, stamp)
+    final = taker_view(swap_id)
+    if final["state"] != "completed":
+        raise Failure(f"after the refused refund the swap ended {final['state']}, not completed")
+    return {"swap_id": swap_id, "corridor": corridor["run_id"], "profile": corridor["profile"],
+            "early_refund": refusal, "taker_terminal_state": final["state"]}
 
 
 def scenario_zec_offline_after_lock(stamp: str, at: str = "first lock") -> dict:
@@ -6160,17 +6844,27 @@ def scenario_zec_refund_then_maker_lock(stamp: str) -> dict:
 
 # ---- TM-0030: the Maker cannot claim the Taker's LEZ with what it holds ----
 
-# The corridor entry 0 as both Node containers mount it (zec-catalog-fixture.sh):
-# shared/ (the signed agreement), and each role's own half.
-ZEC_CORRIDOR_ROOT = "/var/lib/lez/zec/corridor"
-# The Maker's files: its Node's swap store and state (maker_state), and its
-# ZEC volume (zec_maker: the corridor template and agreement, the per-swap
-# actor roots under actors/, the sidecar state and log), and its run directory.
+# Where a Node keeps the swaps it agreed at take time (zec_reserve_v1): one
+# directory per swap under the role's swaps root, named by the reservation id
+# both Nodes derive from the take; its zec/ holds the role's own half (the
+# actor template, the draft and, for the Taker only, claim-preimage.key).
+ZEC_SWAPS_ROOT = {"maker": "/var/lib/lez/maker/btc/swaps", "taker": "/var/lib/lez/taker/btc/swaps"}
+# The Maker's files: its Node's swap store and state (maker_state: the swap
+# directories with the Maker's half of each agreement), its ZEC volume
+# (zec_maker: the per-swap actor roots under actors/, each with the
+# countersigned agreement), and its run directory.
 ZEC_MAKER_SEARCH_ROOTS = ("/var/lib/lez/maker", "/var/lib/lez/zec", "/run/lez/maker")
 # Files the search must have read, or the Maker's layout has moved and the
-# search proves nothing: the Node's swap store and the signed agreement.
-ZEC_MAKER_REQUIRED_FILES = ("/var/lib/lez/maker/maker.sqlite3", f"{ZEC_CORRIDOR_ROOT}/shared/agreement-v2.borsh")
+# search proves nothing: the Node's swap store, the Maker's half of this swap
+# (its actor template) and the countersigned agreement of an actor root.
+ZEC_MAKER_REQUIRED_FILES = ("/var/lib/lez/maker/maker.sqlite3",)
 ZEC_MAKER_ACTOR_ROOT = "/var/lib/lez/zec/actors/"
+ZEC_MAKER_AGREEMENT_SUFFIX = "/shared/agreement-v2.borsh"
+# The Maker's LEZ key as compose mounts it (runtime/lez/maker at
+# /run-lez-identity/maker): the claimant key of the swap's escrow. The probe
+# reads an owner-private copy of it.
+ZEC_MAKER_OWNER_KEY = "/run-lez-identity/maker/lez-signer.key"
+ZEC_PROBE_SIGNER = "/tmp/zec-probe-lez-signer.key"
 # The test-only probe the devnet Maker image carries beside its package
 # (compat/lez-v0_2-sidecar/src/bin/lez-v02-escrow-claim-probe.rs).
 ZEC_ESCROW_CLAIM_PROBE = "/usr/local/bin/lez-v02-escrow-claim-probe"
@@ -6233,11 +6927,26 @@ def zec_secret_search(role: str, roots: tuple[str, ...], preimage: bytes, digest
     return json.loads(result.stdout.strip().splitlines()[-1])
 
 
-def zec_taker_claim_preimage() -> bytes:
-    """The swap's preimage from the Taker's half of the preparation
-    (local_poc.rs material_paths: <corridor>/taker/claim-preimage.key, the 32
-    raw bytes). It stays in this process; the log carries its SHA-256 only."""
-    path = f"{ZEC_CORRIDOR_ROOT}/taker/claim-preimage.key"
+def zec_swap_directory(role: str, swap_id: str) -> str:
+    """The role's directory of a swap agreed at take time. The Taker's holds
+    zec-taker-prepared.json, which names the swap; the Maker's has the same
+    name (the reservation id both derive from the take)."""
+    found = subprocess.run(node_command("taker", ["sh", "-c",
+                            f"grep -l '\"{swap_id}\"' {ZEC_SWAPS_ROOT['taker']}/*/zec-taker-prepared.json"]),
+                           capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL)
+    paths = found.stdout.split()
+    if found.returncode != 0 or len(paths) != 1:
+        raise Failure(f"the Taker holds {len(paths)} take-time directories for swap {swap_id[:12]}, not one: "
+                      f"{found.stderr.strip()[-200:]}")
+    reservation = paths[0].rsplit("/", 2)[-2]
+    return f"{ZEC_SWAPS_ROOT[role]}/{reservation}"
+
+
+def zec_taker_claim_preimage(swap_id: str) -> bytes:
+    """The swap's preimage, which the Taker's Node made at take time and keeps
+    in its own half of the swap (<swap directory>/zec/claim-preimage.key, the
+    32 raw bytes). It stays in this process; the log carries its SHA-256 only."""
+    path = f"{zec_swap_directory('taker', swap_id)}/zec/claim-preimage.key"
     reader = "import sys; sys.stdout.write(open(sys.argv[1], 'rb').read().hex())"
     result = subprocess.run(node_command("taker", ["python3", "-c", reader, path]), capture_output=True, text=True,
                             check=False, stdin=subprocess.DEVNULL)
@@ -6245,36 +6954,38 @@ def zec_taker_claim_preimage() -> bytes:
         raise Failure(f"the Taker's preimage file {path} is unreadable: {result.stderr.strip()[-200:]}")
     raw = bytes.fromhex(result.stdout.strip())
     if len(raw) != 32:
-        text = raw.decode(errors="replace").strip()
-        if len(text) != 64:
-            raise Failure(f"the Taker's preimage file {path} holds {len(raw)} bytes, neither 32 raw bytes nor 64 hex characters")
-        raw = bytes.fromhex(text)
+        raise Failure(f"the Taker's preimage file {path} holds {len(raw)} bytes, not 32")
     return raw
 
 
-def zec_maker_escrow_program_id() -> str:
-    """The escrow program the Maker's corridor template names (the entrypoint
-    checks it against the chain's before it starts the Maker's sidecar)."""
+def zec_maker_escrow_program_id(swap_id: str) -> str:
+    """The escrow program the Maker's half of the swap names (its actor
+    template, written when the Maker accepted the agreement)."""
+    template = f"{zec_swap_directory('maker', swap_id)}/zec/actor-config.json"
     reader = "import json, sys; print(json.load(open(sys.argv[1]))['bridge']['runtime']['escrow_program_id'])"
-    result = subprocess.run(node_command("maker", ["python3", "-c", reader, f"{ZEC_CORRIDOR_ROOT}/maker/actor-config.json"]),
+    result = subprocess.run(node_command("maker", ["python3", "-c", reader, template]),
                             capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL)
     if result.returncode != 0 or len(result.stdout.strip()) != 64:
-        raise Failure(f"the Maker's corridor template names no escrow program: {result.stderr.strip()[-200:]}")
+        raise Failure(f"the Maker's actor template {template} names no escrow program: {result.stderr.strip()[-200:]}")
     return result.stdout.strip()
 
 
 def zec_escrow_claim_probe(label: str, onchain_swap_id: str, program_id: str, preimage_hex: str) -> dict:
-    """One claim_native signed by the Maker's claimant key (the Maker's half of
-    the preparation: <corridor>/maker/lez-signer.key) with `preimage_hex`,
+    """One claim_native signed by the Maker's claimant key (the Maker's own LEZ
+    key, an owner-private copy of the lane identity's) with `preimage_hex`,
     submitted from inside the Maker's container over its sequencer route by the
     test-only probe. Logs the probe's whole evidence and fails unless the
     escrow kept the custody: still Funded, custody balance unchanged."""
+    node_run("maker", "install", "-m", "0600", ZEC_MAKER_OWNER_KEY, ZEC_PROBE_SIGNER)
     argv = [ZEC_ESCROW_CLAIM_PROBE, "--sequencer-url", "http://127.0.0.1:3040/", "--escrow-program-id", program_id,
-            "--swap-id", onchain_swap_id, "--private-key-file", f"{ZEC_CORRIDOR_ROOT}/maker/lez-signer.key",
+            "--swap-id", onchain_swap_id, "--private-key-file", ZEC_PROBE_SIGNER,
             "--preimage-hex", preimage_hex, "--observe-seconds", "30"]
     log(f"  claim_native as the Maker with {label}: {' '.join(argv)}")
-    result = subprocess.run(node_command("maker", argv), capture_output=True, text=True, check=False,
-                            stdin=subprocess.DEVNULL, timeout=300)
+    try:
+        result = subprocess.run(node_command("maker", argv), capture_output=True, text=True, check=False,
+                                stdin=subprocess.DEVNULL, timeout=300)
+    finally:
+        subprocess.run(node_command("maker", ["rm", "-f", ZEC_PROBE_SIGNER]), check=False, capture_output=True)
     for line in result.stderr.strip().splitlines():
         log(f"    probe stderr: {line}")
     if not result.stdout.strip():
@@ -6439,11 +7150,13 @@ def scenario_zec_maker_early_claim(stamp: str) -> dict:
     Maker (which held the preimage) could. Under the refund journeys' profile
     (-v8): the Taker's LEZ lock is taken to finality with the Maker's zebra
     route cut, as in zec-taker-refund, so the Maker observes the lock and
-    cannot fund Zcash. With the Maker's Node up, its files (swap store, ZEC
-    actor roots, corridor template and agreement, sidecar state) are searched
-    for the preimage read from the Taker's half of the preparation: no file
-    holds it, the agreement holds its digest; the same search over the Taker's
-    files finds it, so the search can find it. Then two claim_native
+    cannot fund Zcash. The swap is agreed at take time (zec_reserve_v1): the
+    Taker's Node made the preimage and sent its digest. With the Maker's Node
+    up, its files (swap store, its half of the swap, ZEC actor roots with the
+    countersigned agreement, sidecar state) are searched for the preimage read
+    from the Taker's own swap directory: no file holds it, the agreement holds
+    its digest; the same search over the Taker's swap directory finds it, so
+    the search can find it. Then two claim_native
     transactions signed by the Maker's claimant key go to the escrow from the
     Maker's container, one with a zero preimage and one with the digest as the
     preimage: the escrow stays Funded with its custody, and neither pays the
@@ -6455,7 +7168,7 @@ def scenario_zec_maker_early_claim(stamp: str) -> dict:
                       "the Taker is the LEZ claimant and the Maker holds no LEZ claim to attempt")
     corridor = zec_provision(profile=zec_refund_profile())
     if corridor["profile"] != "deterministic-local-devnet-v8":
-        raise Failure(f"the corridor runs under {corridor['profile']}, not deterministic-local-devnet-v8")
+        raise Failure(f"the swap would be agreed under {corridor['profile']}, not deterministic-local-devnet-v8")
     lez_accounts = {role: lez_owner_account(role) for role in ("maker", "taker")}
     lez_before = {role: lez_account_balance(account) for role, account in lez_accounts.items()}
     log(f"  LEZ accounts before the take: {lez_before}")
@@ -6490,9 +7203,10 @@ def scenario_zec_maker_early_claim(stamp: str) -> dict:
             "zebra's mempool empty")
 
         # (iii) what the Maker holds.
-        preimage = zec_taker_claim_preimage()
+        preimage = zec_taker_claim_preimage(swap_id)
         digest = hashlib.sha256(preimage).digest()
-        log(f"  the swap's preimage is read from the Taker's half ({ZEC_CORRIDOR_ROOT}/taker/claim-preimage.key, "
+        taker_swap, maker_swap = (zec_swap_directory(role, swap_id) for role in ("taker", "maker"))
+        log(f"  the swap's preimage is read from the Taker's own half ({taker_swap}/zec/claim-preimage.key, "
             f"32 bytes, kept in the harness and never logged); its SHA-256 is {digest.hex()}")
         log("  searching the Maker's files for the preimage (raw, hex, HEX, base64) and the digest (raw, hex, HEX)")
         found = zec_secret_search("maker", ZEC_MAKER_SEARCH_ROOTS, preimage, digest)
@@ -6504,10 +7218,17 @@ def scenario_zec_maker_early_claim(stamp: str) -> dict:
         for key, paths in sorted(found["hits"].items()):
             log(f"    {key}: {len(paths)} file(s){': ' + ', '.join(paths) if paths else ''}")
         searched = {path for path, _ in found["files"]}
-        missing = [path for path in ZEC_MAKER_REQUIRED_FILES if path not in searched]
-        if missing or not any(path.startswith(ZEC_MAKER_ACTOR_ROOT) for path in searched):
-            raise Failure(f"the search did not read the Maker's swap store, agreement and actor state "
-                          f"(missing {missing or [ZEC_MAKER_ACTOR_ROOT]}): the Maker's layout has moved")
+        missing = [path for path in (*ZEC_MAKER_REQUIRED_FILES, f"{maker_swap}/zec/actor-config.json")
+                   if path not in searched]
+        if not any(path.startswith(ZEC_MAKER_ACTOR_ROOT) and path.endswith(ZEC_MAKER_AGREEMENT_SUFFIX)
+                   for path in searched):
+            missing.append(f"{ZEC_MAKER_ACTOR_ROOT}*{ZEC_MAKER_AGREEMENT_SUFFIX}")
+        if missing:
+            raise Failure(f"the search did not read the Maker's swap store, its half of the swap and an actor "
+                          f"root's agreement (missing {missing}): the Maker's layout has moved")
+        if f"{maker_swap}/zec/claim-preimage.key" in searched:
+            raise Failure(f"the Maker's half of the swap holds a claim-preimage.key ({maker_swap}/zec): "
+                          "only the Taker's does (TM-0030)")
         if found["unreadable"]:
             raise Failure(f"the search could not read {len(found['unreadable'])} of the Maker's paths")
         leaked = sorted({path for key, paths in found["hits"].items() if key.startswith("preimage") for path in paths})
@@ -6517,16 +7238,16 @@ def scenario_zec_maker_early_claim(stamp: str) -> dict:
         if not digest_files:
             raise Failure("no Maker file holds the digest either: the search did not see the agreement it read")
         log(f"  the Maker's files hold the digest ({len(digest_files)} file(s)) and never the preimage")
-        control = zec_secret_search("taker", ("/var/lib/lez/zec",), preimage, digest)
+        control = zec_secret_search("taker", (taker_swap,), preimage, digest)
         control_hits = sorted({path for key, paths in control["hits"].items() if key.startswith("preimage") for path in paths})
-        log(f"  control: the same search over the Taker's /var/lib/lez/zec ({len(control['files'])} files, "
+        log(f"  control: the same search over the Taker's {taker_swap} ({len(control['files'])} files, "
             f"{control['bytes']} bytes) finds the preimage in {control_hits}")
         if not control_hits:
             raise Failure("the search does not find the preimage in the Taker's half either: it proves nothing")
 
         # (iv) a claim with what the Maker holds.
         onchain_swap_id = hashlib.sha256(LEZ_SWAP_ID_V1_DOMAIN + swap_id.encode()).hexdigest()
-        program_id = zec_maker_escrow_program_id()
+        program_id = zec_maker_escrow_program_id(swap_id)
         log(f"  the escrow of swap {swap_id}: on-chain swap id {onchain_swap_id} (derive_lez_swap_id_v1), "
             f"program {program_id}")
         probes = {}
@@ -6573,8 +7294,10 @@ def scenario_zec_maker_early_claim(stamp: str) -> dict:
             "zcash_funding_outpoint_unspent": True, "lez_balances_before": lez_before, "lez_balances_after": lez_after}
 
 
-ZEC_STEPS = ("maker-down-after-first-lock", "refund-point", "maker-up-reconcile", "maker-completes", "maker-lez-refund",
-             "claim-window-closed", "maker-zcash-refund", "taker-claim-broadcast", "maker-read-reveal")
+ZEC_STEPS = ("maker-down-after-first-lock", "refund-point", "lez-refund-time", "maker-up-reconcile", "maker-completes",
+             "maker-lez-refund",
+             "claim-window-closed", "maker-zcash-refund", "taker-claim-broadcast", "maker-read-reveal",
+             "maker-lock-withheld", "maker-lock-released")
 
 
 def zec_step_tool(swap_id: str, step: str, timeout: int) -> bool:
@@ -6587,6 +7310,8 @@ def zec_step_tool(swap_id: str, step: str, timeout: int) -> bool:
       then is stopped, so it never locks its own leg (zec-taker-refund);
     - refund-point: the Taker's refund is due: the LEZ refund time selling LEZ,
       the Zcash refund height (mined) selling ZEC;
+    - lez-refund-time: the agreement's LEZ refund time has passed, in either
+      direction (the swap's LEZ anchor plus its profile's delay; maker-refund);
     - maker-up-reconcile: the Maker is started again, its refund queued (the
       operator action the Maker desk has no button for), and it ends terminal;
     - maker-completes: zebra is mined for whatever waits in the mempool until
@@ -6604,22 +7329,38 @@ def zec_step_tool(swap_id: str, step: str, timeout: int) -> bool:
       in zebra's mempool, unmined (restart-taker, survivor);
     - maker-read-reveal: selling LEZ, the Taker's Zcash claim is mined and the
       Maker has read the preimage from it (claim_evidence_available) before
-      its LEZ claim is final (restart-maker)."""
+      its LEZ claim is final (restart-maker);
+    - maker-lock-withheld: the Maker's view of LEZ is cut so it cannot lock
+      its leg while it is still in time to; the Taker's own lock is confirmed
+      and its Node's row reads awaiting_second_lock with no action
+      (zec-early-refund, issue #182);
+    - maker-lock-released: the Maker's view of LEZ is restored (also run when
+      the journey ends early)."""
     os.environ["LEZ_ZEC_REUSE_CORRIDOR"] = "1"
     # The corridor read asks the Zcash funder's container for its outpoint:
     # selling LEZ that is the Maker, which these steps may find stopped.
     if step == "maker-up-reconcile":
         node_start("maker")
         wait_healthy("maker")
-    if step == "refund-point" and zec_taker_sells_lez():
-        if taker_has_take_time_swap(swap_id):
+    if step == "maker-lock-released":
+        # No corridor read: this also runs from the journey's exit trap.
+        zec_restore_routes("maker", *ZEC_MAKER_LEZ_ROUTES)
+        try:
+            wait_lez_view("maker", restored=True)
+        except Failure as failure:
+            log(f"FAILED: {failure}")
+            return False
+        log("  the Maker can read LEZ again; it may now lock its leg")
+        return True
+    if step == "lez-refund-time" or (step == "refund-point" and zec_taker_sells_lez()):
+        try:
             taken = zec_dynamic_corridor(swap_id, "")
-            opens = stamp_time(taken["run_id"]) + taken["lez_refund_delay_seconds"]
-        else:
-            run_id = zec_current_run_id()
-            opens = stamp_time(run_id) + zec_current_refund_delay()
-        wait_until(opens + 15, "for the agreement's LEZ refund time (the profile's delay after provisioning)")
-        log("  the Taker's refund is due")
+        except Failure as failure:
+            log(f"FAILED: {failure}")
+            return False
+        opens = stamp_time(taken["run_id"]) + taken["lez_refund_delay_seconds"]
+        wait_until(opens + 15, "for the agreement's LEZ refund time (the profile's delay after its LEZ anchor)")
+        log("  the agreement's LEZ refund time has passed" if step == "lez-refund-time" else "  the Taker's refund is due")
         return True
     corridor = zec_provision(swap_id=swap_id)
     stamp = corridor["run_id"].rsplit("-", 1)[1]
@@ -6642,6 +7383,19 @@ def zec_step_tool(swap_id: str, step: str, timeout: int) -> bool:
                 raise Failure(f"the Maker locked its leg although its route was cut (Taker at {zec_actor_phase(config)})")
             log("  the Maker observed the Taker's first lock; stopping the Maker Node")
             node_stop("maker")
+        elif step == "maker-lock-withheld":
+            config = zec_taker_actor_config(corridor["receipt_output"])
+            zec_withhold_maker_lock(swap_id, config, corridor, timeout=timeout)
+            wait = Wait(f"the Taker's row of {swap_id[:12]} to read awaiting_second_lock", 120)
+            while wait.running():
+                view = zec_row_before_maker_lock(swap_id)
+                if view is not None:
+                    break
+                wait.note("snapshot", "the Taker's row has not caught up with its confirmed lock yet")
+                time.sleep(3)
+            else:
+                raise wait.failure()
+            log(f"  the Taker's lock is confirmed, the Maker's withheld; the Taker's row reads {view['state']} with no action")
         elif step == "refund-point":
             if zec_taker_sells_lez():
                 wait_until(opens + 15, "for the agreement's LEZ refund time (the profile's delay after provisioning)")
@@ -6977,9 +7731,8 @@ def scenario_zec_bitcoin_down(stamp: str) -> dict:
     neither Node reaches Core), both Nodes restarted, a Zcash happy swap in
     the test's direction completes on both Nodes, both ready in health
     throughout; Core and the miner started again, a Bitcoin happy swap
-    completes in the same direction. The corridor is provisioned before the
-    stop: zec-catalog-fixture.sh recreates both Nodes, and a Node's first start reads
-    Bitcoin's genesis block (node-entrypoint.sh keeps it for later starts)."""
+    completes in the same direction. The Zcash offer is published before the
+    stop."""
     chain = [f"{PREFIX}-btc-miner", f"{PREFIX}-bitcoin-core"]
     corridor = zec_provision()
     seen = []
@@ -8709,6 +9462,113 @@ def zec_kill_maker_claim_point(stamp: str, point: str, hook: str) -> dict:
             "kill": {**at, **killed}, "maker_claim_operations": maker_claims, **settled}
 
 
+# ---- zec-maker-claim-collision: the Maker's follow-up LEZ claim loses its nonce (issue #176) ----
+#
+# The mirror of zec-claim-collision for the Maker's side. Selling LEZ, the
+# Maker's last step is its follow-up LEZ claim, signed by the account that
+# signs its LEZ locks of other swaps and its other LEZ transactions. The Maker
+# Node holds its own locks back while a claim is pending (ADR 0219), so a
+# lock of this Node cannot be made to take one claim's nonce six times; the
+# collisions are made by the Maker's sidecar instead: with the test hook
+# claim-nonce-thefts set to N, each of the next N submissions of an owned LEZ
+# claim sends another transaction of the Maker's account at the claim's nonce
+# (one unit to the escrow's depositor) and not the claim, as when a competing
+# transaction is included first. Each time the claim is answered Superseded
+# on its next submission and re-planned at the live nonce, one re-plan an
+# attempt, across the Node's requeues; past five re-plans the actor reports
+# lez_claim_nonce_contention and goes on; the claim sent after the last theft
+# lands and the swap completes on both Nodes.
+ZEC_CLAIM_NONCE_THEFT_HOOK = "claim-nonce-thefts"
+ZEC_CLAIM_NONCE_THEFTS = 6
+
+
+def scenario_zec_maker_claim_collision(stamp: str) -> dict:
+    """Issue #176 on the devnet: the Maker's follow-up LEZ claim superseded
+    ZEC_CLAIM_NONCE_THEFTS times (more than the five re-plans the protocol
+    allowed before issue #172) by other transactions of its account, re-planned
+    through the actor and the Node's requeue each time, and landing."""
+    if not zec_taker_sells_lez():
+        raise Failure("zec-maker-claim-collision is a selling-LEZ scenario: the Maker claims the Taker's LEZ last")
+    hook = ZEC_CLAIM_NONCE_THEFT_HOOK
+    require_sidecar_test_hooks(hook)
+    # A count an earlier run could not clear would take this run's nonces early.
+    maker_test_hook(hook, None)
+    since = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    before = lez_balances()
+    corridor = zec_provision()
+    swap_id = zec_take_or_resume(corridor["offer_id"], stamp)
+    config = zec_taker_actor_config(corridor["receipt_output"])
+    view = zec_wait_until(swap_id, config, {"claim_available"}, timeout=2400, corridor=corridor,
+                          describe=zec_flow())
+    maker_owner = lez_owner_account("maker")
+    nonce_before = lez_account_nonce(maker_owner)
+    maker_test_hook(hook, str(ZEC_CLAIM_NONCE_THEFTS))
+    try:
+        result = call("taker", "taker_swap_claim_v1", {"schema_version": 1, "request_id": f"e2e-claim-{stamp}",
+                                                       "swap_id": swap_id,
+                                                       "expected_generation": view["progress_generation"]},
+                      timeout=300)
+        log(f"  Taker claimed {zec_taker_claims()} (replay={result.get('was_replay')}); the Maker's LEZ claim "
+            f"is to lose its nonce {ZEC_CLAIM_NONCE_THEFTS} times")
+        zec_wait_until(swap_id, config, {"completed"}, timeout=900, corridor=corridor,
+                       describe="(the Maker's re-planned LEZ claim)")
+        wait = Wait(f"the Maker to land its re-planned LEZ claim of {swap_id[:12]} and complete", 900)
+        while wait.running():
+            maker = maker_view(swap_id)
+            phase = maker_phase(swap_id)
+            if maker.get("schedule_state") == "terminal":
+                break
+            wait.note((phase, maker.get("schedule_state"), maker_test_hook_value(hook)),
+                      lambda: f"maker {maker_phase(swap_id)}, {maker_test_hook_value(hook)} thefts left")
+            time.sleep(5)
+        else:
+            raise wait.failure()
+        thefts_left = maker_test_hook_value(hook)
+    finally:
+        maker_test_hook(hook, None)
+    if maker_phase(swap_id) != "completed":
+        raise Failure(f"the Maker ended {swap_id[:12]} {maker_phase(swap_id)}, not completed: its LEZ claim "
+                      "did not land after its nonce was taken")
+    wait_completed(swap_id, timeout=300)
+    if thefts_left != "0":
+        raise Failure(f"the Maker completed {swap_id[:12]} with {thefts_left} of {ZEC_CLAIM_NONCE_THEFTS} nonce "
+                      "thefts left: its claim's nonce was not taken that often")
+    node_log = node_log_since("maker", since)
+    superseded = [line.strip() for line in node_log.splitlines() if "follow-up LEZ claim superseded" in line]
+    contention = [line.strip() for line in node_log.splitlines() if "lez_claim_nonce_contention" in line]
+    for line in superseded + contention[:1]:
+        log(f"  node: {line[:260]}")
+    if len(superseded) < ZEC_CLAIM_NONCE_THEFTS:
+        raise Failure(f"the Maker's log shows {len(superseded)} superseded follow-up LEZ claims, "
+                      f"{ZEC_CLAIM_NONCE_THEFTS} nonces were taken")
+    if not contention:
+        raise Failure(f"the Maker's claim was re-planned {len(superseded)} times and its actor never reported "
+                      "lez_claim_nonce_contention")
+    maker_claims = zec_maker_claim_operations(swap_id, since)
+    if "lez_followup_claim" not in maker_claims:
+        raise Failure(f"both Nodes completed, but the Maker's actor logged {maker_claims or 'no claim'}, "
+                      "not its LEZ follow-up claim")
+    # The indexer's nonce follows finality, a few blocks behind the inclusion
+    # both Nodes have just reported: wait for it rather than read it once.
+    wait = Wait(f"the indexer to show the Maker's account nonce moved by {ZEC_CLAIM_NONCE_THEFTS + 1}", 180)
+    while wait.running():
+        nonce_moved = lez_account_nonce(maker_owner) - nonce_before
+        if nonce_moved >= ZEC_CLAIM_NONCE_THEFTS + 1:
+            break
+        wait.note(nonce_moved, lambda: f"moved by {nonce_moved}")
+        time.sleep(2)
+    else:
+        raise Failure(f"the Maker's account nonce moved by {nonce_moved}; {ZEC_CLAIM_NONCE_THEFTS} thefts and the "
+                      f"claim move it by {ZEC_CLAIM_NONCE_THEFTS + 1}")
+    # Each theft paid one unit from the Maker's account to the escrow's depositor, the Taker.
+    settled = assert_lez_settled(before, taker_view(swap_id)["state"], maker_phase(swap_id),
+                                 surplus={"maker": -ZEC_CLAIM_NONCE_THEFTS, "taker": ZEC_CLAIM_NONCE_THEFTS})
+    return {"swap_id": swap_id, "corridor": corridor["run_id"], "profile": corridor["profile"],
+            "claim_nonce_thefts": ZEC_CLAIM_NONCE_THEFTS, "maker_account_nonce_moved": nonce_moved,
+            "claim_supersessions": superseded,
+            "claim_nonce_contention": contention[0], "maker_claim_operations": maker_claims, **settled}
+
+
 def scenario_zec_kill_maker_claim(stamp: str) -> dict:
     """Issue #187 on the devnet: the Maker killed at each of ZEC_CLAIM_HOLDS
     while its LEZ follow-up claim is held in its sidecar, one fresh swap per
@@ -8724,6 +9584,286 @@ def scenario_zec_kill_maker_claim(stamp: str) -> dict:
               for index, (point, hook) in enumerate(ZEC_CLAIM_HOLDS)]
     log("  the Maker killed at " + "; ".join(f"{w['kill']['point']} → completed" for w in walked))
     return {"points": walked}
+
+
+# ---- the Zcash swaps an operator drives with the CLIs (zec-maker-cli-*, zec-taker-cli-refund) ----
+
+def zec_refunded_through(wrap, scenario):
+    """A Zcash refund journey `scenario` run with one role driven by its CLI
+    (`wrap`: through_maker_cli or through_taker_cli); it must end refunded on
+    both Nodes with no LEZ moved (assert_lez_settled)."""
+    def run(stamp: str) -> dict:
+        before = lez_balances()
+        summary = wrap(scenario)(stamp)
+        swap_id = summary["swap_id"]
+        return {**summary, **assert_lez_settled(before, taker_view(swap_id)["state"], maker_phase(swap_id))}
+    return run
+
+
+def scenario_zec_maker_cli_refund(stamp: str) -> dict:
+    """U3, "manual claims/refunds", on Zcash: zec-maker-refund selling ZEC with
+    every Maker call made by lez-maker-cli. This is the direction in which the
+    Maker has a refund to ask for: its LEZ escrow, at the agreement's LEZ
+    refund time, with `lez-maker-cli refund` at the generation `monitor`
+    reads (selling LEZ the Maker Node refunds its Zcash by itself and nothing
+    is asked). Then the Taker refunds its Zcash; monitor and history say how
+    the Maker ended (maker_cli_action_evidence) and no LEZ has moved."""
+    if zec_taker_sells_lez():
+        raise Failure("zec-maker-cli-refund is a selling-ZEC scenario (--direction TakerSellsForeign): selling LEZ the "
+                      "Maker Node refunds its Zcash by itself and no refund is requested")
+
+    def refund_through_the_cli(stamp: str) -> dict:
+        summary = scenario_zec_maker_refund(stamp)
+        read = maker_cli_action_evidence(summary["swap_id"], f"e2e-zec-maker-refund-{stamp}", "refund",
+                                         MAKER_REFUNDED_PHASES)
+        return {**summary, "maker_cli": read}
+    return zec_refunded_through(through_maker_cli, refund_through_the_cli)(stamp)
+
+
+# zec-maker-cli-claim: how many of the Maker's claim attempts the hook holds
+# while the operator acts; the hold is cleared right after the request.
+ZEC_CLI_CLAIM_HOLD_COUNT = 100
+MANUAL_ACTION_PENDING = "already has a pending manual action"
+
+
+def zec_maker_cli_claim_point(stamp: str, point: str, hook: str) -> dict:
+    """One fresh swap selling LEZ: the Maker's own LEZ claim held at `hook`
+    in its sidecar, the operator's `lez-maker-cli claim` admitted while it is
+    held, the hold cleared, the swap completed once on both Nodes."""
+    since = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    before = lez_balances()
+    corridor = zec_provision()
+    swap_id = zec_take_or_resume(corridor["offer_id"], stamp)
+    config = zec_taker_actor_config(corridor["receipt_output"])
+    view = zec_wait_until(swap_id, config, {"claim_available"}, timeout=2400, corridor=corridor,
+                          describe=zec_flow())
+    request_id = f"e2e-cli-claim-{stamp}"
+    maker_test_hook(hook, str(ZEC_CLI_CLAIM_HOLD_COUNT))
+    try:
+        result = call("taker", "taker_swap_claim_v1", {"schema_version": 1, "request_id": f"e2e-claim-{stamp}",
+                                                       "swap_id": swap_id,
+                                                       "expected_generation": view["progress_generation"]},
+                      timeout=300)
+        log(f"  Taker claimed {zec_taker_claims()} (replay={result.get('was_replay')}); the Maker's LEZ claim "
+            f"is to wait in its sidecar's {hook}")
+        held = lambda: ZEC_CLI_CLAIM_HOLD_COUNT - int(maker_test_hook_value(hook) or ZEC_CLI_CLAIM_HOLD_COUNT)
+        wait = Wait(f"the Maker's sidecar to take the hold {hook} on {swap_id[:12]}", 900)
+        while wait.running():
+            if held() > 0:
+                break
+            if maker_phase(swap_id) == "completed":
+                raise Failure(f"the Maker completed {swap_id[:12]} with {hook} set: its LEZ claim was never held")
+            wait.note(maker_phase(swap_id), lambda: f"maker {maker_phase(swap_id)}, hook {maker_test_hook_value(hook)}")
+            time.sleep(3)
+        else:
+            raise wait.failure()
+        pending = maker_view(swap_id)
+        log(f"  the Maker's own LEZ claim waits in its sidecar ({point}); lez-maker-cli monitor: schedule "
+            f"{pending.get('schedule_state')}, generation {pending.get('lease_generation')}, maker {maker_phase(swap_id)}")
+        admitted = maker_action_with_fresh_generation("maker_actor_claim_v1", swap_id, request_id)
+        if (admitted.get("action"), admitted.get("was_replay")) != ("claim", False):
+            raise Failure(f"lez-maker-cli claim was not admitted as a new claim request: {admitted}")
+        generation = admitted["requested_after_generation"]
+        replay = call("maker", "maker_actor_claim_v1", {"request_id": request_id, "id": swap_id,
+                                                        "expected_generation": generation})
+        if replay.get("was_replay") is not True or replay.get("requested_after_generation") != generation:
+            raise Failure(f"the same lez-maker-cli claim repeated is not a replay of its admission: {replay}")
+        # One owner action is open per swap: a second claim under another
+        # request id is refused while this one waits for the held attempt.
+        for _ in range(5):
+            second = rpc("maker", "maker_actor_claim_v1", {"request_id": f"{request_id}-second", "id": swap_id,
+                                                           "expected_generation": maker_view(swap_id)["lease_generation"]})
+            if STALE_GENERATION not in str((second.get("error") or {}).get("message", "")):
+                break
+            time.sleep(1)
+        error = second.get("error") or {}
+        if "result" in second or error.get("code") != -32009 or MANUAL_ACTION_PENDING not in str(error.get("message")):
+            raise Failure(f"a second claim request while the first is open was not refused as pending (-32009): "
+                          f"{json.dumps(second)[:300]}")
+        open_action = maker_view(swap_id).get("manual_action") or {}
+        if open_action.get("request_id") != request_id or open_action.get("state") not in {"queued", "leased"}:
+            raise Failure(f"lez-maker-cli monitor does not show the claim request open: {open_action}")
+        if maker_phase(swap_id) == "completed":
+            raise Failure(f"the Maker completed {swap_id[:12]} with {hook} still set")
+        at = {"point": point, "hook": hook, "claim_attempts_held": held(), "admitted": admitted,
+              "second_request": error, "manual_action_while_held": open_action,
+              "taker_state": taker_view(swap_id)["state"], "maker_phase": maker_phase(swap_id)}
+        log(f"  lez-maker-cli claim admitted after generation {generation} with the Maker's claim held "
+            f"({at['claim_attempts_held']} attempt(s) held so far); its repeat is a replay, a second request is "
+            f"refused: {error.get('message')}; clearing the hold")
+    finally:
+        maker_test_hook(hook, None)
+    # The Taker holds the Zcash; the Maker's attempt held last ends at its
+    # timeout, and the next one, which carries the operator's request, claims.
+    zec_wait_until(swap_id, config, {"completed"}, timeout=900, corridor=corridor, describe="(claim inclusion)")
+    phase = wait_maker_terminal(swap_id, timeout=900, describe="(the claim the operator asked for)")
+    if phase != "completed":
+        raise Failure(f"with the hold cleared the Maker ended {swap_id[:12]} {phase}, not completed")
+    wait_completed(swap_id, timeout=300)
+    read = maker_cli_action_evidence(swap_id, request_id, "claim", {"completed"})
+    maker_claims = zec_maker_claim_operations(swap_id, since)
+    if "lez_followup_claim" not in maker_claims:
+        raise Failure(f"both Nodes completed, but the Maker's actor logged {maker_claims or 'no claim'}, "
+                      "not its LEZ follow-up claim")
+    settled = assert_lez_settled(before, taker_view(swap_id)["state"], maker_phase(swap_id))
+    late = rpc("maker", "maker_actor_claim_v1", {"request_id": f"{request_id}-late", "id": swap_id,
+                                                 "expected_generation": maker_view(swap_id)["lease_generation"]})
+    if "result" in late or (late.get("error") or {}).get("code") != -32602:
+        raise Failure(f"a claim request on the completed swap was not refused (-32602): {json.dumps(late)[:300]}")
+    log(f"  {swap_id[:12]} completed once: the LEZ lot moved to the Maker to the unit, and a further claim request "
+        f"is refused: {late['error'].get('message')}")
+    return {"swap_id": swap_id, "corridor": corridor["run_id"], "profile": corridor["profile"], "held": at,
+            "maker_cli": read, "maker_claim_operations": maker_claims, "claim_after_completion": late["error"], **settled}
+
+
+def scenario_zec_maker_cli_claim(stamp: str) -> dict:
+    """U3, "manual claims", selling LEZ: at each of ZEC_CLAIM_HOLDS, one fresh
+    swap each, the Maker's own LEZ follow-up claim is pending (held in its
+    sidecar by the devnet test hook, every attempt of it, for as long as the
+    hook is set) when the operator asks for the claim with `lez-maker-cli
+    claim` at the generation `lez-maker-cli monitor` reads. The request is
+    admitted and never spliced into the attempt that is running; its repeat
+    is a replay; a second request is refused while it is open. With the hold
+    cleared, the attempt that carries the request claims: the swap completes
+    on both Nodes, the LEZ lot moves to the Maker to the unit (once), monitor
+    shows the request completed and a claim request after that is refused.
+
+    What this does not show: a claim the Node would not have made. The Maker's
+    supervisor runs the same `claim` command by itself whenever the actor's
+    next action is the claim (parse_status and manual_effect_command,
+    crates/maker-node/src/actor_supervisor/runtime.rs), so the request decides
+    when and under whose name the claim runs, not whether."""
+    if not zec_taker_sells_lez():
+        raise Failure("zec-maker-cli-claim is a selling-LEZ scenario: the Maker claims the Taker's LEZ last")
+    for _, hook in ZEC_CLAIM_HOLDS:
+        require_sidecar_test_hooks(hook)
+    # A hold an earlier run could not clear would park this run's claims.
+    for _, hook in ZEC_CLAIM_HOLDS:
+        maker_test_hook(hook, None)
+
+    def claim_through_the_cli(stamp: str) -> dict:
+        walked = [zec_maker_cli_claim_point(f"{stamp}c{index}", point, hook)
+                  for index, (point, hook) in enumerate(ZEC_CLAIM_HOLDS)]
+        log("  lez-maker-cli claim admitted at " + "; ".join(f"{w['held']['point']} → completed" for w in walked))
+        return {"points": walked}
+    return through_maker_cli(claim_through_the_cli)(stamp)
+
+
+# ---- claim-send-fails: a LEZ claim refused before its send, then sent again (issue #174) ----
+# A Bitcoin swap's LEZ claim is one exact transaction its owner's actor sends
+# through the swap's LEZ sidecar: the Taker's revealing claim when it sells
+# Bitcoin, the Maker's follow-up claim when the Taker sells LEZ. The owner's
+# sidecar refuses that claim's submission as unavailable before anything is
+# looked up or sent, CLAIM_SEND_FAILURES times (test hook
+# fail-claim-submissions, a count, a devnet built with LEZ_TEST_HOOKS=1): what
+# a sequencer that does not answer the inclusion lookup does. The actor's
+# journal holds the claim as sent with an unknown outcome, and nothing is on
+# the chain to observe. Each next drive that still finds the claim absent
+# must send the same bytes again, so the swap completes on both Nodes once
+# the refusals are used up; an actor that only observed from there would
+# leave the claim unsent until the refunds open.
+CLAIM_SEND_FAILURE_HOOK = "fail-claim-submissions"
+CLAIM_SEND_FAILURES = 2
+CLAIM_TRANSIENT_CATEGORY = "taker_action_execution_unavailable"
+
+
+def lez_claim_owner() -> str:
+    """Whose actor sends the swap's LEZ claim in this direction."""
+    return "maker" if REVERSE else "taker"
+
+
+def role_sidecar_test_hook(role: str, name: str, value: str | None) -> None:
+    """Sets (`value`) or clears (None) one test hook of the role's LEZ
+    sidecars, read on its next use (no restart)."""
+    node_run(role, "sh", "-c", TEST_HOOK_SCRIPT, "hook", f"{XMR_NODE_STATE[role]}/test-hooks", name, value or "")
+    log(f"  {role} test hook {name}: {value if value is not None else 'cleared'}")
+
+
+def role_sidecar_test_hook_value(role: str, name: str) -> str | None:
+    """What one test hook of the role holds now, None when it is unset."""
+    result = subprocess.run(node_command(role, ["cat", f"{XMR_NODE_STATE[role]}/test-hooks/{name}"]),
+                            capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL)
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def require_role_sidecar_test_hooks(role: str, hook: str) -> None:
+    """Fails the scenario at once, before any swap, unless the role's LEZ
+    sidecar was built with the devnet test hooks (from-scratch.sh with
+    LEZ_TEST_HOOKS=1): without them the hook file is ignored and no
+    submission is refused."""
+    result = subprocess.run(node_command(role, ["grep", "-qa", hook, ZEC_SIDECAR_PROGRAM]),
+                            capture_output=True, check=False, stdin=subprocess.DEVNULL)
+    if result.returncode != 0:
+        raise Failure(f"the {role}'s {ZEC_SIDECAR_PROGRAM.rsplit('/', 1)[-1]} has no devnet test hooks: this scenario "
+                      "needs the devnet built with LEZ_TEST_HOOKS=1 (deploy/scripts/from-scratch.sh)")
+
+
+def claim_admitted_or_refused_in_execution(swap_id: str, stamp: str) -> str:
+    """The Taker's claim while its sidecar refuses the LEZ claim's send: the
+    admission is durable either way, and the request answers with the commit
+    or with the transient execution refusal (-32010,
+    taker_action_execution_unavailable) when the first drive met the refusal.
+    The Node's observer drives the admitted claim from there; nothing is
+    pressed again. Returns which of the two the request answered."""
+    view = wait_taker(swap_id, {"claim_available"}, timeout=1500, describe="(Maker funding)")
+    reply = rpc("taker", "taker_swap_claim_v1", {"schema_version": 1, "request_id": f"e2e-claim-{stamp}",
+                                                 "swap_id": swap_id,
+                                                 "expected_generation": view["progress_generation"]}, timeout=300)
+    if "result" in reply:
+        log(f"  Taker's claim admitted and driven (replay={reply['result'].get('was_replay')})")
+        return "committed"
+    error = reply.get("error") or {}
+    if error.get("code") == -32010 and (error.get("data") or {}).get("category") == CLAIM_TRANSIENT_CATEGORY:
+        log("  Taker's claim admitted; its first drive was refused in execution (the sidecar refused the send)")
+        return CLAIM_TRANSIENT_CATEGORY
+    raise Failure(f"taker taker_swap_claim_v1 failed: {json.dumps(error)[:300]}")
+
+
+def scenario_claim_send_fails(stamp: str) -> dict:
+    """Issue #174 on the devnet: the LEZ claim's submission refused before its
+    send CLAIM_SEND_FAILURES times in its owner's sidecar; the swap must still
+    complete on both Nodes, the claim sent again by its owner's next drives."""
+    owner = lez_claim_owner()
+    hook = CLAIM_SEND_FAILURE_HOOK
+    require_role_sidecar_test_hooks(owner, hook)
+    # A count an earlier run could not clear would refuse this run's claim more often.
+    role_sidecar_test_hook(owner, hook, None)
+    offer_id = publish_offer(stamp)
+    swap_id, _ = take(offer_id, stamp)
+    lock(swap_id)
+    wait_taker(swap_id, {"claim_available"}, timeout=1500, describe="(Maker funding)")
+    role_sidecar_test_hook(owner, hook, str(CLAIM_SEND_FAILURES))
+    try:
+        # Selling Bitcoin the Taker's claim is the LEZ claim itself; selling LEZ
+        # it is the Bitcoin claim, and the Maker's follow-up claim meets the hook.
+        if REVERSE:
+            claim(swap_id, stamp)
+            answered = "committed"
+        else:
+            answered = claim_admitted_or_refused_in_execution(swap_id, stamp)
+        wait = Wait(f"the {owner}'s sidecar to refuse the LEZ claim of {swap_id[:12]} {CLAIM_SEND_FAILURES} times", 900)
+        while wait.running():
+            left = role_sidecar_test_hook_value(owner, hook)
+            if left == "0":
+                break
+            state = taker_view(swap_id)["state"]
+            if state == "completed":
+                raise Failure(f"{swap_id[:12]} completed with {hook} at {left}: the {owner}'s LEZ claim was not "
+                              f"refused {CLAIM_SEND_FAILURES} times before it landed")
+            if state in TERMINAL:
+                raise Failure(f"{swap_id[:12]} ended {state} while the {owner}'s LEZ claim was being refused")
+            wait.note((left, state), lambda: f"hook {left}, taker {state}, maker {maker_phase(swap_id)}")
+            time.sleep(3)
+        else:
+            raise wait.failure()
+        log(f"  the {owner}'s sidecar refused the LEZ claim's send {CLAIM_SEND_FAILURES} times; "
+            f"taker {taker_view(swap_id)['state']}, maker {maker_phase(swap_id)}")
+    finally:
+        role_sidecar_test_hook(owner, hook, None)
+    # Nothing of the claim is on the chain: only a resend completes the swap.
+    wait_completed(swap_id)
+    return {"swap_id": swap_id, "lez_claim_owner": owner, "refused_sends": CLAIM_SEND_FAILURES,
+            "taker_claim_answer": answered, "bitcoin_claim": assert_cooperative_claim_is_key_path(swap_id)}
 
 
 # ---- zec-activate-after-expiry: the Maker's actor activated after its offer expired ----
@@ -9092,6 +10232,7 @@ XMR_SCENARIOS = {
     "xmr-taker-cheats": scenario_xmr_taker_cheats,
     "xmr-shared-address-dust": scenario_xmr_shared_address_dust,
     "mixed-three-pair": scenario_mixed_three_pair,
+    "xmr-taker-cli": through_taker_cli(scenario_xmr_happy),
 }
 
 
@@ -9099,6 +10240,7 @@ ZEC_SCENARIOS = {
     "zec-happy": scenario_zec_happy,
     "zec-slow-funding": scenario_zec_slow_funding,
     "zec-kill-maker-claim": scenario_zec_kill_maker_claim,
+    "zec-maker-claim-collision": scenario_zec_maker_claim_collision,
     "zec-activate-after-expiry": scenario_zec_activate_after_expiry,
     "zec-claim-at-one-confirmation": scenario_zec_claim_at_one_confirmation,
     "zec-taker-refund": scenario_zec_taker_refund,
@@ -9109,6 +10251,7 @@ ZEC_SCENARIOS = {
     "zec-concurrent-staggered": scenario_zec_concurrent_staggered,
     "zec-claim-collision": scenario_zec_claim_collision,
     "zec-early-lock": scenario_zec_early_lock,
+    "zec-early-refund": scenario_zec_early_refund,
     "zec-offline-after-lock": scenario_zec_offline_after_lock,
     "zec-offline-after-second-lock": lambda stamp: scenario_zec_offline_after_lock(stamp, "both legs locked"),
     "zec-offline-after-claim": lambda stamp: scenario_zec_offline_after_lock(stamp, "claim sent"),
@@ -9123,12 +10266,17 @@ ZEC_SCENARIOS = {
     "zec-kill-taker": lambda stamp: scenario_zec_kill_walk(stamp, "taker"),
     "zec-kill-maker": lambda stamp: scenario_zec_kill_walk(stamp, "maker"),
     "zec-survivor": scenario_zec_survivor,
-    "zec-regenerated-catalog": scenario_zec_regenerated_catalog,
-    "zec-tampered-catalog": scenario_zec_tampered_catalog,
+    "zec-regenerated-config": scenario_zec_regenerated_config,
+    "zec-tampered-config": scenario_zec_tampered_config,
     "zec-balance-refusal": scenario_zec_balance_refusal,
     "zec-bitcoin-down": scenario_zec_bitcoin_down,
     "zec-taker-cli": through_taker_cli(scenario_zec_happy),
     "zec-dynamic-happy": through_taker_cli(scenario_zec_dynamic_happy),
+    "zec-taker-cli-refund": zec_refunded_through(through_taker_cli, scenario_zec_taker_refund),
+    "zec-maker-cli-refund": scenario_zec_maker_cli_refund,
+    "zec-maker-cli-claim": scenario_zec_maker_cli_claim,
+    "zec-kill-maker-refund": lambda stamp: scenario_zec_maker_refund(stamp, kill_role="maker"),
+    "zec-kill-taker-refund": lambda stamp: scenario_zec_maker_refund(stamp, kill_role="taker"),
 }
 
 
@@ -9145,6 +10293,7 @@ SCENARIOS = {
     "survivor": scenario_survivor,
     "late-claim-confirms": scenario_late_claim_confirms,
     "late-claim-unmined": scenario_late_claim_unmined,
+    "claim-send-fails": scenario_claim_send_fails,
     "concurrent": scenario_concurrent,
     "concurrent-kill-maker": lambda stamp: scenario_concurrent(stamp, kill=True),
     "mixed-pair": scenario_mixed_pair,
@@ -9162,6 +10311,8 @@ SCENARIOS = {
     "zebra-down": scenario_zebra_down,
     "maker-cli": scenario_maker_cli,
     "maker-price-module": scenario_maker_price_module,
+    "maker-price-module-stale": scenario_maker_price_module_stale,
+    "maker-cli-refund": scenario_maker_cli_refund,
 }
 
 # The custody-credit scenarios (TM-0032), defined with their helpers above.
@@ -9356,11 +10507,9 @@ def keep_node_logs(directory: pathlib.Path) -> list[str]:
 def run(name: str) -> bool:
     stamp = str(int(time.time()))
     # Ids made from the stamp reach the one LEZ chain the lanes share
-    # (zec-catalog-fixture.sh does the same): no two lanes may make the same one.
+    # (zec_take_time_offers does the same): no two lanes may make the same one.
     if os.environ.get("LEZ_LANE", "1") != "1":
         stamp += f"{int(os.environ['LEZ_LANE']):02d}"
-    global SCENARIO
-    SCENARIO = name
     log(f"=== {name} (stamp {stamp})")
     started = time.time()
     summary = {"scenario": name, "pair": ROUTE["pair"], "direction": ROUTE["direction"], "stamp": stamp,
@@ -9417,14 +10566,14 @@ def main() -> int:
                         help="which side the Taker sells; TakerSellsLez locks LEZ first and claims the foreign coin "
                              "(Bitcoin defaults to TakerSellsForeign, Zcash to TakerSellsLez)")
     parser.add_argument("--pair", choices=["Bitcoin", "Zcash", "Monero"], default="Bitcoin",
-                        help="Zcash runs the zec-* scenarios on a prepared corridor, in either direction; "
+                        help="Zcash runs the zec-* scenarios (swaps agreed at take time), in either direction; "
                              "Monero the xmr-* scenarios, the Taker selling LEZ")
     args = parser.parse_args()
     global REVERSE, FOREIGN_UNITS, LEZ_UNITS
     if args.scenario == "release-unavailable":
         # What a release bundle cannot run (regress.sh leaves it out there):
         # one "<test id pattern>\t<why>" per line.
-        for pattern, why in release_unavailable_entries():
+        for pattern, why in RELEASE_UNAVAILABLE:
             print(f"{pattern}\t{why}")
         return 0
     if args.scenario == "node-logs":

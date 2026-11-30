@@ -118,7 +118,7 @@ required unless marked optional. `null` revisions on insertion are intentional.
 | `swap_history` | `{}` | Array of `{id, pair, direction, phase, requires_attention, pending_alerts, highest_alert_severity}`. Use each opaque `id` to monitor its actor. |
 | `maker_actor_monitor_v1` | `{id}` | Actor snapshot with `schema_version`, `swap_id`, `actor_kind`, `lease_generation`, `schedule_state`, `attempt_count`, `last_failure_class` (why the supervisor last backed off or gave up; a `failed` actor is never polled again until an action is queued), `last_outcome` (the supervisor's last attempt and what it waits for, as on the Taker's view: [The actor's last outcome](#the-actors-last-outcome)), `attention_reason` (why the row needs the owner, when the actor said so by name: `lez_depositor_balance_insufficient` while the Node's account holds less LEZ than a Zcash swap's lot; the next attempt funds the escrow by itself once the account is funded; or `lez_revealing_claim_held_near_refund` (a stable identifier; the held claim is the Maker's follow-up LEZ claim of a swap in which the Taker sells LEZ, [ADR 0216](../architecture/0216-zec-taker-reveals-first-in-both-directions.md)) with `revealing_claim_held_by` naming the swap whose LEZ claim is in flight: the Node sends one LEZ claim at a time until it is final, the earliest LEZ refund first, and a held swap within a third of its LEZ refund delay of its own refund time (4 minutes on the devnet profile, 10 under a 30-minute delay) says so; it claims by itself once the holder's claim is final. To find the actor's marker the Node re-reads and re-hashes the actor's pinned configuration on every poll of a Zcash swap; fine on a devnet, a cached read on a busy Node), `progress`, `manual_action` and, once the Node holds the countersigned BTC agreement, `terms` (see below). See the linked DTO for complete fields. This method can reconcile a terminal actor into the operator projection. |
 | `maker_actor_claim_v1`, `maker_actor_refund_v1` | `{request_id, id, expected_generation}` | `{schema_version, swap_id, action, requested_after_generation, was_replay}`. Use the monitor’s `lease_generation` as `expected_generation`. Admission is generation-fenced; it requests node-owned actor work, not arbitrary transaction construction. |
-| `maker_actor_repin_v1` | `{request_id, id, expected_generation}` | `{schema_version, swap_id, actor_program_sha256, was_replay}`. Each swap pins the SHA-256 of the actor executable it was created with, so a changed binary never acts on it unnoticed; after a Node upgrade an open swap therefore stops as `failed: actor_deployment_invalid`. This is the owner's explicit decision to move that one swap to the actor the Node runs now, and it queues the swap again. Refused while the actor is leased or terminal. Recorded in the Maker's mutation journal under its `request_id`. |
+| `maker_actor_repin_v1` | `{request_id, id, expected_generation}` | `{schema_version, swap_id, actor_program_sha256, was_replay}`. Each swap pins the SHA-256 of the actor executable it was created with, so a changed binary never acts on it unnoticed; when the actor executable changes while the swap is open, the swap stops as `failed: actor_deployment_invalid`. An upgrade between releases is made on a drained Node before 1.0.0 (issue #133); this method does not make one with open swaps supported. This is the owner's explicit decision to move that one swap to the actor the Node runs now, and it queues the swap again. Refused while the actor is leased or terminal. Recorded in the Maker's mutation journal under its `request_id`. |
 
 `configuration` has `route`, `enabled` (boolean), `price_source` (`"local"`
 for strategy decisions), `minimum_foreign_units`, `maximum_foreign_units`,
@@ -218,7 +218,10 @@ feed and a strategy transform inside the node.
 
 Both health methods carry `lez_chain` once the Node runs the Node-owned
 lifecycle, read from the indexer and sequencer its sidecars use (`lez.indexer_url`,
-`lez.sequencer_url` of the role configuration). It is an additive field of
+`lez.sequencer_url` of the role configuration, both checked against
+`lez.sequencer_route` when the configuration is loaded: literal-loopback HTTP
+under `local`, and under `official_public` the sequencer exactly
+`https://testnet.lez.logos.co/` with a loopback indexer). It is an additive field of
 schema 1: absent on a Node without the lifecycle and on older Nodes, and a
 client that does not know it ignores it.
 
@@ -354,7 +357,7 @@ not reached, offer no Resubmit.
 | `taker_health` | `{schema_version:1}` | Health, registered methods and per-route capability rows, plus `lez_chain` with the Node-owned lifecycle ([LEZ chain progress](#lez-chain-progress-in-health)), which also sets `degraded`, and with `--route-health-config` (the Maker's format) `routes`: `[{route, state}]`, `available` or `unavailable` per probed route; an unavailable one sets `degraded` and a new take on it answers -32010 `chain_unavailable` with its `pair`. Check them before depending on initiation/monitoring/actions. |
 | `taker_wallet_balances_v1` | `{schema_version:1}`; optional `zcash:true`, `monero:true` | What this Taker's own wallets hold, the same shape as `maker_wallet_balances_v1`: its Core wallet (`bitcoin`) and its LEZ owner account (`lez`), and with `zcash:true` its Zcash role's `zcash`; with `monero:true`, on a Node whose Monero role is configured, its Monero role wallet's `monero`: `{state:"available", address, balance_piconero, unlocked_piconero, daemon_height}` or `{state:"unavailable"}` while its wallet-rpc or monerod does not answer (absent without a Monero role). Registered with the BTC lifecycle. |
 | `taker_offer_list_v1` | `{schema_version:1, route:null}` or an exact route | `{schema_version:1, offers:[{offer, maker_identity, signed_envelope_sha256}]}` from the node's authenticated discovery source. |
-| `taker_swap_initiate_v1` | `{schema_version:1, request_id, offer_id, route, maker_identity, signed_envelope_sha256, foreign_units, expected_lez_units}`; optional `logos_offer_announcement_base64`, `funding_transaction_hex` | `{schema_version:1, swap, was_replay}`. Revalidates selected offer and exact amounts; BTC dynamic configuration drives reservation, preparation, ceremony and actor activation. It can reserve capital/prepare signing state; it is not a dry-run quote. |
+| `taker_swap_initiate_v1` | `{schema_version:1, request_id, offer_id, route, maker_identity, signed_envelope_sha256, foreign_units, expected_lez_units}`; optional `logos_offer_announcement_base64`, `funding_transaction_hex` | `{schema_version:1, swap, was_replay}`. Revalidates selected offer and exact amounts; BTC dynamic configuration drives reservation, preparation, ceremony and actor activation. A Zcash or Monero offer is agreed with the Maker during this call (`zec_reserve_v1`, `xmr_reserve_v1` and the signing rounds): for Zcash the Taker's Node makes the swap secret and sends the Maker its SHA-256, and each Node uses its own Zcash key. The Node reads no swap from its startup configuration; one that names `initiation.prepared_zec` is refused at load by that name. The Maker Node likewise takes no Zcash actor template at start (`--zec-source-maker-config` is refused as an unexpected argument) and signs only a draft it answered a `zec_reserve_v1` with. It can reserve capital/prepare signing state; it is not a dry-run quote. |
 | `taker_swap_list_v1` | `{schema_version:1}` | `{schema_version:1, swaps:[...]}`; includes recoverable persisted swaps. A swap whose own state cannot be read while others' can (its monitor answers `taker_monitor_unavailable`) is listed as `attention_required` with that `attention_reason` instead of failing the list. |
 | `taker_swap_monitor_v1` | `{schema_version:1, swap_id}` | One `swap` projection as defined below. |
 | `taker_swap_lock_v1` | `{schema_version:1, swap_id}` | `{schema_version:1, swap_id, chain, transaction_id, was_replay}`. Executes the role's first lock: selling Bitcoin (`TakerSellsForeign`) it broadcasts the funding transaction planned at reservation (`chain: "bitcoin"`); selling LEZ (`TakerSellsLez`) it has the swap's sidecar prepare the escrow and submits its initialization and funding at once (`chain: "lez"`, the funding transaction id). Both Bitcoin directions are capability rows of `taker_health`. This method uses the per-swap durable lock state; it takes **no request ID or generation**. |
@@ -399,7 +402,17 @@ locked) and `punished` (a Monero swap whose refund window closed with the LEZ
 still locked) are terminal. `awaiting_second_lock` carries
 `available_action: "refund"` only once the Maker's second-lock cutoff
 (`terms.maker_second_lock_cutoff_unix_seconds`) has passed; before it the
-Maker's lock is still awaited and no action is offered. `both_legs_locked` with no
+Maker's lock is still awaited and no action is offered. A Zcash swap reads
+`awaiting_second_lock` with no action from the Taker's confirmed lock until
+the Maker's lock is observed or the Taker's claim window closes (the
+agreement's LEZ refund time minus the profile's required margin; after it no
+claim of the Maker's leg can land, and selling LEZ the Maker no longer
+funds). From then on, with no Maker lock, the row reads `refund_available`
+with `available_action: "refund"`. A `taker_swap_refund_v1` sent before that
+is refused with `-32016` (`taker_action_unavailable`): nothing is admitted,
+the Node keeps observing for the Maker's lock, and the swap can still
+complete. The admitted refund is sent at its own deadline: the LEZ refund
+time selling LEZ, the Zcash refund height selling ZEC. `both_legs_locked` with no
 `available_action` means the claim window has closed (the earlier refund's
 deadline passed): a claim can no longer be included, the Node follows the
 Maker's refund and then offers `refund`; an earlier admitted `claim` no longer
@@ -420,7 +433,8 @@ Registration and errors:
 
 Taker CLI: `lez-taker-cli [--socket /run/lez/taker/node.sock]` calls one method
 per command, prints its JSON result, and on an error prints its code, message and
-`data`. `swap take` fills the offer's route, identity, digest and exact quote from
+`data` and exits 2. Every command and flag of both CLIs is in the
+[CLI reference](../cli-reference.md). `swap take` fills the offer's route, identity, digest and exact quote from
 the Node's listing; when offers of two Makers share the id it refuses until
 `--maker-public-key` names the one reviewed. A timed-out step is safe to repeat
 with the same arguments.
@@ -656,8 +670,11 @@ half over: refund now, or from the punish time the Maker takes your LEZ and the
 Monero stays locked`, and `detail: …` when the Node gives one. `swap lock` on a
 Monero swap fails and says that the Taker Node locks the LEZ by itself right
 after the take. The CLIs' Monero rows are covered by unit tests in
-`lez-taker-cli.rs`; the devnet scenarios publish through `lez-maker-cli` and
-drive the Taker over its owner RPC, not through `lez-taker-cli`.
+`lez-taker-cli.rs`. The Monero devnet scenarios publish through `lez-maker-cli`
+and drive the Taker over its owner RPC. The devnet drives Bitcoin and Zcash
+swaps through `lez-taker-cli` in the scenarios `taker-cli`, `taker-cli-refund`,
+`zec-taker-cli` and `zec-dynamic-happy`, and a Bitcoin swap's Maker side through
+`lez-maker-cli` in `maker-cli`.
 
 ## Retries, errors, and observation limits
 

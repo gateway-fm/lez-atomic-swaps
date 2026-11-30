@@ -202,7 +202,11 @@ direction's agreements are byte-identical to those signed before.
   earliest LEZ refund first, and the number of open `TakerSellsLez` ZEC
   swaps a Maker accepts is capped so that the queue fits in the margin
   (3 under the devnet profiles, 1 under `deterministic-local-v3` and
-  `public-testnet-v3`; [SDK guide](../sdk-lez-zec.md)). The Maker funds
+  `public-testnet-v3`; [SDK guide](../sdk-lez-zec.md);
+  [ADR 0219](0219-one-gate-for-the-maker-accounts-lez-transactions.md) puts
+  the account's locks behind the same gate and bounds a submitted claim's
+  hold, [ADR 0220](0220-an-unfunded-zec-swap-gives-its-place-up.md) says
+  which swaps count). The Maker funds
   Zcash only while the claim window is open, `tip + R + C < H_z`, and, under
   a profile with a slowest pace (`public-testnet-v3`), `H_z` can still be
   reached before `T_lez − M` at that pace: `(H_z − tip) × slow ≤ T_lez − M − now`.
@@ -215,7 +219,16 @@ direction's agreements are byte-identical to those signed before.
   Taker's Zcash claim is seen: its store has no claim material and no claim
   intent after the Taker's lock or after its own funding, the first preimage
   it stores is the one read from the Taker's claim, and the Maker's Node and
-  actor refuse material that carries one. The prepared ZEC setup is single-operator: the preparation ceremony (`zec-provision.sh`, `local_poc.rs`) signs the template agreement with both roles' keys and holds both halves, the preimage included, while it runs. It is safe only where the preparer is trusted by the Taker (a devnet, a Testnet acceptance run by one owner). Node-side take-time preparation, in which the Taker's Node creates the secret and each Node its own Zcash key, is tracked in issue #162 for M5.
+  actor refuse material that carries one.
+- The swap is agreed by the two Nodes when the Taker takes the offer
+  (`zec_reserve_v1`, issue #162): the Taker's Node creates the swap secret
+  and sends only its SHA-256, each Node contributes the public key of its
+  own Zcash key, the Maker recomposes its template around the Taker's
+  digest, and each signs the agreement with its own key. No party and no
+  tool holds both halves. When this ADR was accepted a ZEC swap was still
+  prepared by one operator, whose ceremony signed the agreement with both
+  roles' keys and held the preimage while it ran; that ceremony, its tools
+  and the prepared catalog it filled are removed.
 - The LEZ escrow program is unchanged (ImageID unchanged). It still pays
   whoever signs as the stored claimant and presents the preimage; safety in
   `TakerSellsLez` rests on the first locker holding the secret, as it does in
