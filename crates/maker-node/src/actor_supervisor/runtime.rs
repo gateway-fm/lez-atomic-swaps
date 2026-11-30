@@ -3692,7 +3692,7 @@ mod prepared_bitcoin_lock_tests {
         let (foreign, kind) = match pair {
             Pair::Bitcoin => (Chain::Bitcoin, MakerActorKindV1::Bitcoin),
             Pair::Zcash => (Chain::Zcash, MakerActorKindV1::Zcash),
-            _ => unreachable!("the gate's two pairs here"),
+            Pair::Monero => unreachable!("the gate's two pairs here"),
         };
         store
             .save(&SwapCoordinator::new_with_direction(
