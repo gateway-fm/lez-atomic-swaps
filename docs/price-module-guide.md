@@ -30,6 +30,15 @@ revision and an observation time. There are two implementations:
 Each route chooses its source in its pair configuration (`lez-maker-cli configure-pair …
 --price-source local|logos-c-api`; default `local`).
 
+A new kind of source written in Rust, as opposed to a new module behind the C ABI, is a change
+to the Maker's code: a variant of the enum `MakerPriceSourceKind`
+(`crates/swap-store/src/maker_application.rs`), an implementation of `PriceSource`, and an arm
+for the variant in every match on the enum: `quote_selected_price_source` and `publish_offer` in
+`crates/maker-node/src/lib.rs`, the offer's observation-time check in
+`crates/swap-store/src/maker_offer.rs`, and the CLI's `--price-source` values
+(`PriceSourceArgument` in `crates/maker-node/src/bin/lez-maker-cli.rs`). The rest of this page
+is about modules, which need none of that.
+
 The Maker consults the source at two moments only (`crates/maker-node/src/lib.rs`):
 
 - `maker_price_quote` (`lez-maker-cli quote`), through `quote_selected_price_source`. It only
