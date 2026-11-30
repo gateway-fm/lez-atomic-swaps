@@ -144,7 +144,8 @@ checklist and the traceability matrix file them there.
 | Fuzz harness against the swap-coordinator state machine using `cargo-fuzz` or equivalent | [`fuzz/fuzz_targets/coordinator.rs`](../fuzz/fuzz_targets/coordinator.rs) and [`coordinator_store.rs`](../fuzz/fuzz_targets/coordinator_store.rs), nine seeds each, replayed on stable in the ordinary test run; [`scripts/run-fuzz.sh`](../scripts/run-fuzz.sh); the weekly [`fuzz.yml`](../.github/workflows/fuzz.yml) | Included. The runs of 2026-11-28 found no crash, timeout or out-of-memory in any of the six targets ([`fuzz-0.5.0-2026-11-28`](../docs/evidence/fuzz-0.5.0-2026-11-28/README.md)): 20 minutes for each coordinator target, 5 for each decoder. The earlier one-hour run is [`coordinator-fuzz-2026-11-12`](../docs/evidence/coordinator-fuzz-2026-11-12/README.md) |
 | Added by issue #162 and the reviewer's comment on rfp#125, under the swap-coordinator deliverable: ZEC swaps prepared by the two Nodes at take time | The rounds `zec_reserve_v1`, `zec_chat_propose_v1`, `zec_chat_complete_v1`: the Taker's Node makes the secret and sends only its SHA-256, each Node signs with its own Zcash key; the prepared catalog, its fixture, the dealer tools and the options that named a prepared swap are removed ([`docs/sdk-lez-zec.md`](../docs/sdk-lez-zec.md)) | Included. The devnet's `gen-config.sh` still mints both lane-1 Zcash keys; the Maker's Zcash key is also its Delivery key and funding key; the public Zcash lane has not run on a public network |
 
-The full tier holds 200 tests at 0.5.0, twenty more than at 0.4.0. The full
+The full tier holds 200 tests at 0.5.0, twenty more than at 0.4.0: twenty are new
+and four were renamed. The full
 regression of the tree at `6ad741bf` ran on 2026-11-27 on an x86_64 Linux
 host, three lanes:
 [`regression-0.5.0-2026-11-27-linux-x86_64`](../docs/evidence/regression-0.5.0-2026-11-27-linux-x86_64/README.md).

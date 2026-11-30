@@ -3,7 +3,7 @@
 This is the full regression of release 0.5.0, and the first full regression on an x86_64 Linux
 host. Its tier holds 200 tests, against the 180 of
 [regression-0.4.0-2026-11-25-macos-arm64-zebra-module](../regression-0.4.0-2026-11-25-macos-arm64-zebra-module/).
-Twenty-four tests are new:
+Twenty tests are new and four were renamed:
 
 - `claim-send-fails` (issue #174), `zec-maker-claim-collision` (#176), `zec-kill-maker-refund`
   and `zec-kill-taker-refund` (#178), and `zec-early-refund` as a Node scenario and as a desk
@@ -12,9 +12,9 @@ Twenty-four tests are new:
   `zec-maker-cli-claim` and `zec-maker-cli-refund`;
 - `outage-before-take` and `zec-outage-before-take` (Delivery and Chat outages), and
   `maker-price-module-stale` (the price source);
-- `zec-regenerated-config` and `zec-tampered-config`, which replace the four
-  `zec-regenerated-catalog` and `zec-tampered-catalog` tests. A Zcash swap is now agreed at take
-  time, and no prepared catalog exists to regenerate or tamper with.
+- renamed: the four `zec-regenerated-catalog` and `zec-tampered-catalog` tests are now
+  `zec-regenerated-config` and `zec-tampered-config`. A Zcash swap is now agreed at take time,
+  and no prepared catalog exists to regenerate or tamper with.
 
 Every test of `deploy/scripts/regress.sh full` (200: `regress.sh list full`) ran on the Docker
 devnet, with the Monero regtest chain up (`LEZ_MONERO=1`) and the devnet test hooks built in
