@@ -415,8 +415,10 @@ The daemon and its installation:
 - Under Logos core the Maker desk starts the Node when it loads and has no
   control that stops or restarts it. Its view calls `health`, `btcMarket`,
   `btcPublishOffer`, `btcWithdrawOffer`, `btcSwapAction`, `chatStatus` and
-  `resetChat`; history, monitor, claim and refund exist on its backend only,
-  and the operator uses the CLI for them
+  `resetChat`; its swap list, with finished swaps under the DONE filter, is
+  read from `swap_history` and `maker_actor_monitor_v1` through `btcMarket`.
+  The slots `history`, `monitor`, `claim` and `refund` exist on its backend
+  only, and the operator uses the CLI for a manual claim or refund
   ([`docs/maker-install.md`](../docs/maker-install.md#what-the-maker-desk-controls)).
 - No swap has run on Linux under `logosctl` without a Basecamp. The headless
   evidence is the module's start, stop and status on Linux
