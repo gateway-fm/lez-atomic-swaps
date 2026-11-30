@@ -83,7 +83,7 @@ release that superseded each.
 ## M4 — XMR/LEZ leg
 
 Upstream: [logos-co/rfp#124](https://github.com/logos-co/rfp/issues/124).
-Version 0.4.0. One direction, the Taker sells LEZ; Node-driven swaps on
+Version 0.4.1. One direction, the Taker sells LEZ; Node-driven swaps on
 Monero 0.18.5.1 regtest and the private LEZ devnet, and on public Monero
 Stagenet once (a completed, a refunded and a punished swap); why the pair keeps its own order, and where
 it departs from RFP-003 F5 and F6, is
