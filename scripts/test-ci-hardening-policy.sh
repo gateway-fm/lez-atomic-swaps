@@ -519,6 +519,8 @@ for required in \
   'if: failure()'; do
   require_fixed "$required" "$fuzz_workflow"
 done
+# RUSTSEC-2026-0620: the nightly fuzz build must not compile curve25519-dalek's AVX-512 backend.
+require_fixed "--env RUSTFLAGS='--cfg curve25519_dalek_backend=\"serial\"'" scripts/run-fuzz.sh
 ! rg -q -e '^  (pull_request|pull_request_target|push):' -e 'secrets\.' -e 'write' "$fuzz_workflow" \
   || fail "$fuzz_workflow must stay scheduled, read-only and secret-free"
 ! rg -Fq -e 'run-fuzz.sh' -e 'cargo fuzz' -e 'nightly' "$ci_workflow" "$quality_runner" \

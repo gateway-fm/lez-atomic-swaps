@@ -18,6 +18,9 @@ ignore = [
     # lez-btc-swap-sdk; the fixed 0.7.6 line needs the k256 0.14 pre-release.
     # Re-check when k256 0.14 is released.
     { id = "RUSTSEC-2026-0387", reason = "dev-dependency only (k256 0.13 test fixtures); no 0.5.x fix exists" },
+    # curve25519-dalek 4.1.3 (RUSTSEC-2026-0620, wrong scalar multiplication on the
+    # nightly-only AVX-512 backend) comes through monero 0.22.0; the fix is 5.1.0.
+    { id = "RUSTSEC-2026-0620", reason = "Scalar multiplication on the AVX-512 backend can return wrong Edwards or Ristretto results. monero 0.22.0, which lez-xmr-swap-sdk uses for Monero keys and addresses, forces curve25519-dalek 4.1.3 (every monero release requires ^4); curve25519-dalek 4.1.3 is the last 4.x release and the fix is 5.1.0, so no lockfile-only update exists. In 4.0.0 to 4.1.3 the affected AVX-512 backend is compiled only by a nightly rustc (the crate's build script gates it on cfg(nightly)); this graph builds only with the stable 1.96.0 pinned in rust-toolchain.toml, CI and the builder image, so that backend is absent and the serial or AVX2 backend runs. Re-audit before any toolchain change and remove when monero moves to curve25519-dalek 5.1." },
 ]
 
 [licenses]
