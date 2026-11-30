@@ -9,7 +9,8 @@ Verified: the example module in section 6 was compiled with `cc` on an Ubuntu 24
 13.3) and run through the `lez-logos-price-worker` shipped in the `lez-maker-node:local` image on
 2026-11-13 (outputs below are from that run), as were the repository fixture's failure modes. The
 Maker-side behaviour (the Node's checks, error codes, the quote history) is from reading the code
-and from the stack scenario named in section 8; it was not re-run for this page.
+and from the two stack scenarios named in section 8, both of which passed at `6ad741bf` in the
+full regression of 0.5.0 ([regression-0.5.0-2026-11-27-linux-x86_64](evidence/regression-0.5.0-2026-11-27-linux-x86_64/)).
 
 ## 1. What a price source is
 

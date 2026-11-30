@@ -9,8 +9,10 @@ in this tree does; each statement names the crate, type, test or scenario it com
 decisions behind it are in the ADRs under [`architecture/`](architecture/), linked where they
 apply.
 
-Verified by reading the code and the tests named below. No test or devnet scenario was run for
-this page; the recorded runs are in `requirements-traceability.md`, rows R4 and R5.
+Verified by reading the code and the tests named below. Every devnet scenario named here passed
+at `6ad741bf` in the full regression of 0.5.0
+([regression-0.5.0-2026-11-27-linux-x86_64](evidence/regression-0.5.0-2026-11-27-linux-x86_64/)); the other
+recorded runs are in `requirements-traceability.md`, rows R4 and R5.
 
 | Crate | Path | What it holds |
 | --- | --- | --- |
