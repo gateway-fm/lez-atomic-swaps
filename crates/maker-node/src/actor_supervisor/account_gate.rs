@@ -64,7 +64,8 @@ impl LocksInFlight {
     }
 
     /// Whether `swap_id`'s own lock is recorded in flight at `now`.
-    pub(super) fn in_flight(&self, swap_id: &str, now: Instant) -> bool {
+    #[cfg(test)]
+    fn in_flight(&self, swap_id: &str, now: Instant) -> bool {
         self.locks
             .get(swap_id)
             .is_some_and(|lock| now < lock.hold_until)
