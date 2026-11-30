@@ -41,7 +41,11 @@ All four runs exited 0, each on its first try with the script as committed at `0
 The devnet stack of
 [regression-0.5.0-2026-11-27-linux-x86_64](../regression-0.5.0-2026-11-27-linux-x86_64/PROVENANCE.md),
 on its images of `6ad741bf` (the transcripts list the image ids), after that regression had
-ended, with lane 1 idle. The stack runs under the prefix `lezm5`. The VM reaches the chains
+ended, with lane 1 idle. The transcripts' line `stack: f98908ec…` is the commit the stack's
+checkout stood at (the script prints `git rev-parse HEAD` of `LEZ_STACK_DEPLOY_DIR`); the
+regression had moved that checkout from `6ad741bf` to `f98908ec` for its second invocation
+without rebuilding the images, whose ids are the ones in its PROVENANCE.md and whose build source
+reads `6ad741bf`. The stack runs under the prefix `lezm5`. The VM reaches the chains
 through QEMU `guestfwd` from a container on the stack's network: `bitcoin-core:18443`,
 `sequencer:3040`, `indexer:8779` and `zebra:18232`, and for the Monero run `monerod:18081` and
 `maker-xmr-wallet:18083`. Identities, Core wallets, cookies, market constants and timing profile

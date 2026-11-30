@@ -6,13 +6,19 @@ checkpoint; they do not widen the current claim.
 
 ## Review status
 
-- Upstream issues [#121](https://github.com/logos-co/rfp/issues/121),
-  [#123](https://github.com/logos-co/rfp/issues/123), and
-  [#126](https://github.com/logos-co/rfp/issues/126) remain open and their
-  deliverable checkboxes remain unchecked as of 2026-08-26.
-- This branch is **submitted for review**. `Included`, `passed`, and historical
-  repository-owner approval do not mean Logos has formally accepted a
-  milestone.
+- Logos accepted M1 at `v0.2.5`
+  ([rfp#121](https://github.com/logos-co/rfp/issues/121#issuecomment-5906648947)),
+  M2 at `v0.3.6`
+  ([rfp#122](https://github.com/logos-co/rfp/issues/122#issuecomment-7136329275))
+  and M3 at `v0.2.6`
+  ([rfp#123](https://github.com/logos-co/rfp/issues/123#issuecomment-6079909704)).
+  M4, submitted at `v0.4.1` ([rfp#124](https://github.com/logos-co/rfp/issues/124)),
+  M5 ([rfp#125](https://github.com/logos-co/rfp/issues/125)) and M6
+  ([rfp#126](https://github.com/logos-co/rfp/issues/126)) are not accepted.
+  On 2026-11-30 all six issues are open; only #123 has its deliverable
+  checkboxes checked.
+- `Included`, `passed`, and historical repository-owner approval do not mean
+  Logos has formally accepted a milestone.
 
 ## Environment and product boundary
 
@@ -422,8 +428,10 @@ The daemon and its installation:
 - Under Logos core the Maker desk starts the Node when it loads and has no
   control that stops or restarts it. Its view calls `health`, `btcMarket`,
   `btcPublishOffer`, `btcWithdrawOffer`, `btcSwapAction`, `chatStatus` and
-  `resetChat`; history, monitor, claim and refund exist on its backend only,
-  and the operator uses the CLI for them
+  `resetChat`; its swap list, with finished swaps under the DONE filter, is
+  read from `swap_history` and `maker_actor_monitor_v1` through `btcMarket`.
+  The slots `history`, `monitor`, `claim` and `refund` exist on its backend
+  only, and the operator uses the CLI for a manual claim or refund
   ([`docs/maker-install.md`](../docs/maker-install.md#what-the-maker-desk-controls)).
 - No swap has run on Linux under `logosctl` without a Basecamp. The headless
   evidence is the module's start, stop and status on Linux
@@ -432,7 +440,9 @@ The daemon and its installation:
   ([`darwin-native-node-2026-11-12-b`](../docs/evidence/darwin-native-node-2026-11-12-b/)),
   both from before 0.4.0.
 - Under systemd, Monero is packaged for the Maker only, as an optional
-  drop-in checked statically; Monero for the Taker's unit is not packaged.
+  drop-in; in the VM it gave the Maker its Monero route and an offer
+  published across a `kill -9`, and no Monero swap ran under the unit.
+  Monero for the Taker's unit is not packaged.
   A swap in which the Taker sells ZEC has not run under the units.
 
 The CLIs:
@@ -455,6 +465,11 @@ The CLIs:
 
 The coordinator and the three fixes:
 
+- Upgrading a Node with open swaps is not supported before 1.0.0 (issue
+  #133): the operator drains it and installs the new release on fresh
+  state. The store's schema migrations are crate-tested on older schemas the
+  tests build; no test opens a store written by an earlier release, and no
+  upgrade with open swaps has run on the stack.
 - **#174, ADR 0218.** A claim the node accepted and the sequencer later
   dropped is not sent again by the Bitcoin actor: once accepted, the row is
   only observed. The actor does not bound a claim's first send in time; a

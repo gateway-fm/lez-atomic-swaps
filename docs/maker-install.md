@@ -31,7 +31,7 @@ both.
 | Stop and start | the role's hold file, or `stop_node` and `start_node` of `lez_swap_node`; `lez-maker-cli stop` does not apply | `lez-maker-cli stop` and `start` as root, or `systemctl` |
 | Logs | the file named by `LEZ_MAKER_NODE_LOG` (in the role container, the container's log) | the journal: `journalctl -u lez-maker-node` |
 | Remote control | the Maker desk, and anything else that opens the owner socket | anything that opens the owner socket; no desk |
-| Pairs the packaging carries | Bitcoin, Zcash and Monero: the package holds all three actors and the Monero effect tools | Bitcoin and Zcash as installed; Monero through an optional drop-in that was checked statically and with stub programs, not run in the VM |
+| Pairs the packaging carries | Bitcoin, Zcash and Monero: the package holds all three actors and the Monero effect tools | Bitcoin and Zcash as installed; Monero through an optional drop-in, installed in the VM with the Monero route available and an offer published across a `kill -9`; no Monero swap ran under the unit |
 | Platforms | Linux (amd64, arm64) and macOS on Apple silicon | Linux with systemd 255 or later |
 | Sandbox | the host's user, no extra confinement | the unit's hardening (`ProtectSystem=strict`, no capabilities, a system-call filter) |
 
@@ -167,6 +167,9 @@ Four slots exist on the backend and are not called by the desk's view: `history`
 (`swap_history`), `monitor` (`maker_actor_monitor_v1`), `claim` (`maker_actor_claim_v1`) and
 `refund` (`maker_actor_refund_v1`). The desk has no button for a manual claim or refund; use
 `lez-maker-cli claim` and `refund` ([CLI reference](cli-reference.md#manual-claims-and-refunds)).
+The swaps `btcMarket` reads include finished ones, listed under the desk's DONE filter. The
+Maker mini-app's monitoring and history panels are U5, milestone M6
+([rfp#126](https://github.com/logos-co/rfp/issues/126)).
 
 Lifecycle: the desk starts the signer and the Node when it loads (`serve_signer`,
 `start_node`) and reads `node_status` to show the launcher's refusal under "Node unavailable".
@@ -183,10 +186,12 @@ It has no control that stops or restarts the Node and does not call `stop_node` 
   `start_node` supervises it again.
 - **Stop everything.** Quit Basecamp or stop the `logosctl` daemon: the Node ends with its
   host. In the Compose stack `docker stop lez-maker-node` stops desk, signer and Node.
-- **Upgrade.** Install the new packages and load the modules again. The Node's state is kept.
-  Each open swap pins the SHA-256 of the actor program it was created with, so after an
-  upgrade that changes the actor an open swap is moved to the new one with
-  `maker_actor_repin_v1` ([owner API](api/README.md#maker-method-reference)).
+- **Upgrade.** Before 1.0.0 an upgrade between releases is made on a drained Node (issue #133):
+  withdraw every offer, let each open swap reach `completed` or `refunded`, check that
+  `taker_swap_list_v1` and `swap_history` show nothing open, then install the new release on
+  fresh state. Each open swap pins the SHA-256 of the actor program it was created with; when
+  the actor program changes while a swap is open, `maker_actor_repin_v1` moves that one swap to
+  the program the Node runs now ([owner API](api/README.md#maker-method-reference)).
 
 Basecamp does not reload a module host that crashed. After such a crash the Node stays down,
 with nothing left running, until the module is loaded again.
@@ -195,9 +200,10 @@ with nothing left running, until the module is loaded again.
 
 [maker-systemd-install.md](maker-systemd-install.md) is the guide: prerequisites, the install
 scripts, the three credentials, the environment file, the optional Monero drop-in, start,
-check, stop and upgrade. Every command in it except the Monero section ran in an Ubuntu 24.04
-VM with a Bitcoin and a Zcash swap between the Maker and Taker units
-(`scripts/run-maker-node-systemd-vm.sh`). In short:
+check, stop and upgrade. Every command in it ran in an Ubuntu 24.04 VM
+(`scripts/run-maker-node-systemd-vm.sh`), with a Bitcoin and a Zcash swap between the Maker and
+Taker units; the Monero drop-in ran there too, as far as the Monero route available and an offer
+published across a `kill -9`, with no Monero swap. In short:
 
 ```sh
 useradd --system --no-create-home --shell /usr/sbin/nologin lez-swap

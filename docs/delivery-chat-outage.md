@@ -15,8 +15,9 @@ In short:
 - When the transport returns, both Nodes leave `degraded` without a restart. Offers the Maker
   published keep their state in its store; an offer's expiry time is not extended by an outage.
 
-Everything here is read from the code and the tests named in section 9. Nothing was re-run for
-this page.
+Everything here is read from the code and the tests named in section 9. Every devnet scenario of
+section 9 passed at `6ad741bf` in the full regression of 0.5.0
+([regression-0.5.0-2026-11-27-linux-x86_64](evidence/regression-0.5.0-2026-11-27-linux-x86_64/)).
 
 ## 1. Two transports, and which one a statement is about
 

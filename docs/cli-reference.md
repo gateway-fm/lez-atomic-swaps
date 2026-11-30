@@ -456,8 +456,9 @@ request id when `health` reads available again
 
 Sends the Taker's first lock of a Bitcoin swap. Calls `taker_swap_lock_v1`. Prints the swap's
 view. Flag: `--swap-id` (required). Repeating it returns the swap's one recorded lock; it does
-not lock twice. A Zcash or Monero swap needs no `swap lock`: the Node sends the Taker's LEZ
-lock itself after the take. On a Monero swap the command fails and the CLI adds why: "a Monero
+not lock twice. A Zcash or Monero swap needs no `swap lock`: the Node sends the Taker's first
+lock itself after the take, the Zcash funding when the Taker sells ZEC and the LEZ lock when the
+Taker sells LEZ. On a Monero swap the command fails and the CLI adds why: "a Monero
 swap has no `swap lock`: the Taker Node locks your LEZ by itself right after the take".
 
 ### Progress monitoring

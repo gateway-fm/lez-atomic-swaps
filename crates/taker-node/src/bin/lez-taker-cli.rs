@@ -275,7 +275,8 @@ enum SwapCommand {
         swap_id: String,
     },
     /// Send the Taker's first lock of a Bitcoin swap (`taker_swap_lock_v1`);
-    /// a Zcash or Monero swap's LEZ lock is sent by the Node itself.
+    /// on a Zcash or Monero swap the Node sends the Taker's first lock itself:
+    /// the Zcash funding when the Taker sells ZEC, the LEZ lock when it sells LEZ.
     Lock {
         #[arg(long)]
         swap_id: String,
