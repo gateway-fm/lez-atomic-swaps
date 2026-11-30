@@ -452,6 +452,11 @@ The CLIs:
 
 The coordinator and the three fixes:
 
+- Upgrading a Node with open swaps is not supported before 1.0.0 (issue
+  #133): the operator drains it and installs the new release on fresh
+  state. The store's schema migrations are crate-tested on older schemas the
+  tests build; no test opens a store written by an earlier release, and no
+  upgrade with open swaps has run on the stack.
 - **#174, ADR 0218.** A claim the node accepted and the sequencer later
   dropped is not sent again by the Bitcoin actor: once accepted, the row is
   only observed. The actor does not bound a claim's first send in time; a
