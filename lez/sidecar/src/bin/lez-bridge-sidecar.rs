@@ -1,3 +1,14 @@
+//! lez-bridge-sidecar — one role's LEZ v0.4.1 bridge sidecar: the durable
+//! planner, the bridge runtime over one sequencer and one indexer, and the
+//! authenticated loopback bridge server the role's actor calls.
+//!
+//! It signs with a key file (the role account's 32-byte secret as 64
+//! lowercase hex characters) or through the LEZ wallet module's signer
+//! socket. Before it binds, the server checks that the sequencer is the
+//! runtime descriptor's chain (channel, zone, pinned immutable escrow
+//! program) and that the indexer's finalized chain starts at the
+//! descriptor's genesis block.
+
 #![forbid(unsafe_code)]
 
 use std::{
@@ -6,25 +17,23 @@ use std::{
     net::SocketAddr,
     os::unix::fs::{MetadataExt as _, PermissionsExt as _},
     path::{Path, PathBuf},
-    str::FromStr as _,
     sync::Arc,
 };
 
-use anyhow::{Context as _, Result, bail, ensure};
+use anyhow::{Context as _, Result, ensure};
 use clap::{Parser, ValueEnum};
+use lee::AccountId;
 use lez_bridge_protocol::{
     Hex32, MessageContext, RequestId, RunId, RuntimeDescriptor, XmrNativeEscrowTermsV3,
 };
-use lez_v0_2_sidecar::{
+use lez_sidecar::{
     BridgeRuntime, BridgeServerCapability, BridgeServerConfig, NativeEscrowPlanner,
     OfficialIndexerRpc, OfficialNodeRpc, StateDirectoryLease, m4_tag13_state_present,
     message_signer::{KeyFileSigner, MessageSigner, WalletModuleSigner},
-    program_id_from_hex, read_genesis_bound_finalized_clock, start_bridge_server,
-    validate_loopback_http_endpoint, verify_m4_tag13_bridge_handoff,
+    read_genesis_bound_finalized_clock, start_bridge_server, validate_loopback_http_endpoint,
+    verify_m4_tag13_bridge_handoff,
 };
-use nssa::{AccountId, PrivateKey};
 use serde::Serialize;
-use tokio::io::{AsyncBufReadExt as _, BufReader};
 use zeroize::{Zeroize as _, Zeroizing};
 
 const MAX_PUBLIC_CONFIG_BYTES: u64 = 16 * 1024;
@@ -73,7 +82,7 @@ impl NodeRouteProfile {
     }
 }
 
-/// Run one role-isolated exact-LEZ-v0.2 bridge against a selected node route.
+/// Run one role-isolated LEZ v0.4.1 bridge sidecar against a selected node route.
 #[derive(Debug, Parser)]
 #[command(version, about)]
 struct Arguments {
@@ -108,7 +117,8 @@ struct Arguments {
     /// Owner-only file containing the bridge bearer capability.
     #[arg(long)]
     capability_file: PathBuf,
-    /// Owner-only file containing one lowercase-hex 32-byte LEZ private key.
+    /// Owner-only file containing the role account's 32-byte LEZ secret as
+    /// 64 lowercase hex characters.
     #[arg(
         long,
         required_unless_present = "wallet_signer_socket",
@@ -128,9 +138,6 @@ struct Arguments {
     /// Optional owner-private receipt required when this is adopted tag-13 state.
     #[arg(long)]
     tag13_handoff_receipt: Option<PathBuf>,
-    /// Checked authenticated-transfer program ID as 64 lowercase hex characters.
-    #[arg(long)]
-    authenticated_transfer_program_id: String,
     /// Stop after one line is read from standard input (process-harness mode).
     #[arg(long)]
     shutdown_on_stdin: bool,
@@ -163,7 +170,7 @@ struct Readiness<'a> {
 #[tokio::main]
 async fn main() {
     if let Err(error) = execute(Arguments::parse()).await {
-        eprintln!("LEZ v0.2 bridge PoC failed: {error:#}");
+        eprintln!("LEZ bridge sidecar failed: {error:#}");
         std::process::exit(1);
     }
 }
@@ -176,16 +183,7 @@ async fn execute(arguments: Arguments) -> Result<()> {
     validate_arguments(&arguments)?;
     let state_lease = acquire_state_directory_lease(&arguments.state_directory)?;
     let run_id = RunId::new(arguments.run_id.clone()).context("invalid run ID")?;
-    let authenticated_transfer_program = parse_nonzero_hex(
-        &arguments.authenticated_transfer_program_id,
-        "authenticated-transfer program ID",
-    )?;
-    let runtime = load_runtime_before_secrets(
-        &arguments,
-        &state_lease,
-        &run_id,
-        authenticated_transfer_program,
-    )?;
+    let runtime = load_runtime_before_secrets(&arguments, &state_lease, &run_id)?;
     let activated_xmr_terms =
         load_activated_xmr_terms(arguments.terms_file.as_deref(), &run_id, &runtime)?;
     let mut capability = read_secret_text(&arguments.capability_file)?;
@@ -212,10 +210,6 @@ async fn execute(arguments: Arguments) -> Result<()> {
         runtime.signer_account_id == Hex32::from_bytes(signer_account_id.into_value()),
         "runtime signer does not match the isolated private key"
     );
-    ensure!(
-        authenticated_transfer_program != runtime.escrow_program_id,
-        "escrow and authenticated-transfer programs must be distinct"
-    );
     let node = Arc::new(
         arguments
             .node_profile
@@ -239,8 +233,7 @@ async fn execute(arguments: Arguments) -> Result<()> {
     let planner = Arc::new(NativeEscrowPlanner::new_durable_with_signer(
         runtime.sidecar_role,
         signer,
-        program_id_from_hex(runtime.escrow_program_id),
-        program_id_from_hex(authenticated_transfer_program),
+        AccountId::new(*runtime.escrow_program_id.as_bytes()),
         runtime.clone(),
         Arc::clone(&node),
         &arguments.state_directory,
@@ -268,7 +261,7 @@ async fn execute(arguments: Arguments) -> Result<()> {
             runtime: &runtime,
             node_profile: arguments.node_profile.as_str(),
             indexer_profile: arguments.indexer_route().as_str(),
-            sequencer_observation: "bounded_canonical_inclusion_and_same_tip_accounts",
+            sequencer_observation: "receipt_classified_inclusion_and_same_tip_accounts",
             indexer_health: "stable_finalized_tip_bound_to_runtime_genesis",
             finality: "exact_genesis_bound_finalized_indexer_clock_available",
         },
@@ -278,11 +271,14 @@ async fn execute(arguments: Arguments) -> Result<()> {
     io::stdout().flush().context("flush readiness")?;
 
     if arguments.shutdown_on_stdin {
-        let mut line = String::new();
-        BufReader::new(tokio::io::stdin())
-            .read_line(&mut line)
-            .await
-            .context("read shutdown signal")?;
+        // One blocking read on its own thread: the server keeps serving.
+        let mut line = tokio::task::spawn_blocking(|| {
+            let mut line = String::new();
+            io::stdin().read_line(&mut line).map(|_| line)
+        })
+        .await
+        .context("wait for the shutdown signal")?
+        .context("read shutdown signal")?;
         line.zeroize();
     } else {
         tokio::signal::ctrl_c()
@@ -327,19 +323,26 @@ fn load_activated_xmr_terms(
     })
     .transpose()
 }
+/// The runtime descriptor, read before any secret or RPC: from the tag-13
+/// handoff, which revalidates its receipt and every fixed file against the
+/// runtime file's escrow program, when this is adopted tag-13 state.
 fn load_runtime_before_secrets(
     arguments: &Arguments,
     state_lease: &StateDirectoryLease,
     run_id: &RunId,
-    authenticated_transfer_program_id: Hex32,
 ) -> Result<RuntimeDescriptor> {
     if let Some(receipt) = arguments.tag13_handoff_receipt.as_ref() {
+        let named: RuntimeDescriptor = serde_json::from_slice(&read_public_file(
+            &arguments.runtime_file,
+            MAX_PUBLIC_CONFIG_BYTES,
+        )?)
+        .context("invalid runtime descriptor")?;
         return verify_m4_tag13_bridge_handoff(
             state_lease,
             receipt,
             &arguments.runtime_file,
             run_id,
-            authenticated_transfer_program_id,
+            named.escrow_program_id,
         )
         .map(|verified| verified.runtime().clone())
         .context("revalidate exact tag-13 receipt and state before secrets or RPCs");
@@ -454,24 +457,18 @@ fn secret_files_distinct(arguments: &Arguments) -> bool {
         .all(|(index, file)| files[index + 1..].iter().all(|other| other != file))
 }
 
-fn read_private_key(path: &Path) -> Result<PrivateKey> {
+fn read_private_key(path: &Path) -> Result<Zeroizing<[u8; 32]>> {
     let encoded = read_secret_text(path)?;
     ensure!(
         encoded.len() == 64
             && encoded
                 .bytes()
                 .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)),
-        "private key must be exactly 64 lowercase hex characters"
+        "the account secret must be exactly 64 lowercase hex characters"
     );
-    PrivateKey::from_str(encoded.as_str()).context("invalid private key")
-}
-
-fn parse_nonzero_hex(value: &str, name: &str) -> Result<Hex32> {
-    let value = Hex32::from_hex(value).with_context(|| format!("invalid {name}"))?;
-    if value.as_bytes() == &[0; 32] {
-        bail!("{name} must be nonzero");
-    }
-    Ok(value)
+    let mut secret = Zeroizing::new([0_u8; 32]);
+    hex::decode_to_slice(encoded.as_str(), &mut *secret).context("invalid account secret")?;
+    Ok(secret)
 }
 
 #[cfg(test)]
@@ -634,15 +631,12 @@ mod tests {
             signer_account_id: None,
             state_directory: directory.path().to_path_buf(),
             tag13_handoff_receipt: None,
-            authenticated_transfer_program_id:
-                "0101010101010101010101010101010101010101010101010101010101010101".to_owned(),
             shutdown_on_stdin: true,
         };
         let error = load_runtime_before_secrets(
             &arguments,
             &lease,
             &RunId::new("m4-tag13-direct-cli-test").expect("run"),
-            Hex32::from_bytes([1; 32]),
         )
         .expect_err("receipt omission must fail before missing runtime or secrets");
         assert!(format!("{error:#}").contains("receipt is required"));
@@ -677,7 +671,7 @@ mod tests {
                 .expect("owner-only state directory");
             let descriptor = RuntimeDescriptor::new(
                 role,
-                RuntimeCompatibility::LeeV0_2_0,
+                RuntimeCompatibility::LeeV0_4_1,
                 Hex32::from_bytes([40; 32]),
                 Hex32::from_bytes([41; 32]),
                 Hex32::from_bytes([42; 32]),
@@ -705,8 +699,6 @@ mod tests {
                 signer_account_id: None,
                 state_directory: state.path().to_path_buf(),
                 tag13_handoff_receipt: None,
-                authenticated_transfer_program_id:
-                    "0101010101010101010101010101010101010101010101010101010101010101".to_owned(),
                 shutdown_on_stdin: true,
             };
             let lease = acquire_state_directory_lease(state.path()).expect("state lease");
@@ -720,7 +712,6 @@ mod tests {
                         &arguments,
                         &lease,
                         &RunId::new("swap-m4-restart-test").expect("run"),
-                        Hex32::from_bytes([1; 32]),
                     )
                     .unwrap_or_else(|error| panic!("{role:?} start with {file}: {error:#}")),
                     descriptor

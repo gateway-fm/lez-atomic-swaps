@@ -11,7 +11,7 @@ use clap::Parser;
 use lez_bridge_client::{BridgeClient, BridgeClientConfig, SidecarCapability};
 use lez_bridge_protocol::{
     ChainClock, Hex32, MessageContext, ObserveFinalizedClockRequest, Participant,
-    PrepareCurrentProfileClockRequest, RequestId, RunId, RuntimeDescriptor,
+    PrepareCurrentProfileClockRequest, RequestId, RunId, RuntimeDescriptor, SubmissionOutcome,
     SubmitTransactionRequest, VerifyCurrentProfileClockRequest, XmrNativeEscrowTermsV3,
 };
 use serde_json::Value;
@@ -130,6 +130,16 @@ async fn main() -> Result<()> {
         ))
         .await
         .context("submit exact local current-profile clock transaction")?;
+    // A clock transaction included and reverted moved no clock forward for
+    // the escrow's parties and is never sent again: stop by name.
+    ensure!(
+        matches!(
+            submission.outcome,
+            SubmissionOutcome::Accepted | SubmissionOutcome::AlreadyKnown
+        ),
+        "the local clock transaction was not accepted: {:?}",
+        submission.outcome
+    );
     let verification_request_id =
         clock_request_id(b"verify", preparation.transaction.transaction_id.as_bytes())?;
     let result = client

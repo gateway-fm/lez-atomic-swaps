@@ -1,6 +1,7 @@
-//! lez-v02-heartbeat — the devnet finality heartbeat (Part C). Every
-//! `--interval-seconds` it sends one authenticated transfer of one LEZ unit from
-//! its own funded account to a second one (`lez_v0_2_sidecar::heartbeat`),
+//! lez-heartbeat — the devnet finality heartbeat (Part C). Every
+//! `--interval-seconds` it sends one signed native transfer of one LEZ unit
+//! from its own funded account to a second one (`lez_sidecar::heartbeat`),
+//! signed in the zone the sequencer serves (`getZoneId`),
 //! then samples the sequencer tip and the indexer's finalized height and
 //! prints one line. When the finalized height has not moved for
 //! `--stall-seconds` while the tip has, it declares a stall: one loud line
@@ -18,12 +19,15 @@ use std::{
 
 use anyhow::{Context as _, Result, bail, ensure};
 use clap::Parser;
+use lee::AccountId;
 use lez_bridge_protocol::Hex32;
-use lez_v0_2_sidecar::{
-    FinalizedIndexerApi as _, OfficialIndexerRpc, OfficialNodeRpc,
-    heartbeat::prepare_unit_transfer, program_id_from_hex,
+use lez_sidecar::{
+    FinalizedIndexerApi as _, HealthProbe as _, NonceSource as _, OfficialIndexerRpc,
+    OfficialNodeRpc,
+    heartbeat::prepare_unit_transfer,
+    message_signer::{KeyFileSigner, MessageSigner as _},
+    sequencer_client::TransactionInclusion,
 };
-use nssa::{AccountId, PrivateKey, PublicKey};
 use serde::Serialize;
 use zeroize::Zeroizing;
 
@@ -44,15 +48,12 @@ struct Arguments {
     /// Literal-loopback indexer HTTP endpoint.
     #[arg(long)]
     indexer_url: String,
-    /// Owner-only file with the sender's LEZ private key (64 hex characters).
+    /// Owner-only file with the sender's 32-byte LEZ account secret (64 hex characters).
     #[arg(long)]
     private_key_file: PathBuf,
-    /// The recipient account id (64 hex characters); a funded devnet account, never a role's.
+    /// The recipient account id (64 hex characters); an existing devnet account, never a role's.
     #[arg(long)]
     recipient_account_id: String,
-    /// The authenticated transfer program id (64 hex characters, from market-bootstrap.env).
-    #[arg(long)]
-    authenticated_transfer_program_id: String,
     /// Seconds between ticks.
     #[arg(long, default_value_t = 20)]
     interval_seconds: u64,
@@ -78,6 +79,8 @@ struct Status {
     stalled_since_unix: Option<u64>,
     last_transaction_id: Option<String>,
     last_transaction_included: Option<bool>,
+    /// Whether the included transaction's receipt reports failure.
+    last_transaction_reverted: Option<bool>,
     /// Submit to inclusion, when it was included within the wait.
     last_inclusion_ms: Option<u64>,
     sender_balance: Option<u128>,
@@ -88,6 +91,7 @@ struct Status {
 struct Sent {
     transaction_id: Option<String>,
     included: Option<bool>,
+    reverted: Option<bool>,
     inclusion_ms: Option<u64>,
     sender_balance: Option<u128>,
 }
@@ -120,7 +124,7 @@ async fn main() -> Result<()> {
         "stall threshold must be 30..=3600 seconds"
     );
     let signer = read_private_key(&arguments.private_key_file)?;
-    let sender = AccountId::from(&PublicKey::new_from_private_key(&signer));
+    let sender = signer.account_id();
     // Identity files print account ids in upper-case hex; the protocol's
     // Hex32 wants lower-case.
     let recipient = AccountId::new(
@@ -131,14 +135,6 @@ async fn main() -> Result<()> {
     ensure!(
         sender != recipient,
         "the recipient must differ from the sender"
-    );
-    let program = program_id_from_hex(
-        Hex32::from_hex(
-            &arguments
-                .authenticated_transfer_program_id
-                .to_ascii_lowercase(),
-        )
-        .context("invalid authenticated transfer program id")?,
     );
     let node = OfficialNodeRpc::connect_local(&arguments.sequencer_url)
         .context("invalid sequencer endpoint")?;
@@ -167,8 +163,6 @@ async fn main() -> Result<()> {
             &node,
             &indexer,
             &signer,
-            program,
-            sender,
             recipient,
             &mut clockwork,
         )
@@ -179,20 +173,17 @@ async fn main() -> Result<()> {
 
 /// One tick: the transaction, the two heights, the stall detector, the line
 /// and the status file.
-#[allow(clippy::too_many_arguments)]
 async fn tick(
     arguments: &Arguments,
     node: &OfficialNodeRpc,
     indexer: &OfficialIndexerRpc,
-    signer: &PrivateKey,
-    program: [u32; 8],
-    sender: AccountId,
+    signer: &KeyFileSigner,
     recipient: AccountId,
     clockwork: &mut Clockwork,
 ) {
     let stall_after = Duration::from_secs(arguments.stall_seconds);
     clockwork.tick += 1;
-    let sent = send_one(node, signer, program, sender, recipient).await;
+    let sent = send_one(node, signer, recipient).await;
     let tip = node.sequencer_tip().await.ok();
     let finalized = indexer.last_finalized_block_id().await.ok().flatten();
     let now = Instant::now();
@@ -238,6 +229,7 @@ async fn tick(
         clockwork.tick,
         sent.transaction_id.as_deref().unwrap_or("-"),
         match (sent.included, sent.inclusion_ms) {
+            (Some(true), _) if sent.reverted == Some(true) => "included and reverted".to_owned(),
             (Some(true), Some(ms)) => format!("included in {ms} ms"),
             (Some(true), None) => "included".to_owned(),
             (Some(false), _) => format!("not included within {} s", INCLUSION_WAIT.as_secs()),
@@ -264,6 +256,7 @@ async fn tick(
         stalled_since_unix: clockwork.stalled_since.map(|(_, unix)| unix),
         last_transaction_id: sent.transaction_id,
         last_transaction_included: sent.included,
+        last_transaction_reverted: sent.reverted,
         last_inclusion_ms: sent.inclusion_ms,
         sender_balance: sent.sender_balance,
     };
@@ -272,26 +265,22 @@ async fn tick(
     }
 }
 
-/// One tick's transaction: the sender's nonce and balance from the sequencer,
-/// one signed unit transfer, one submission and a bounded wait for inclusion
-/// (submit → included is the tick's latency). Nothing retries inside a tick:
-/// a rejected submit or a nonce the chain has moved past is one line, and the
-/// next tick reads a fresh nonce.
-async fn send_one(
-    node: &OfficialNodeRpc,
-    signer: &PrivateKey,
-    program: [u32; 8],
-    sender: AccountId,
-    recipient: AccountId,
-) -> Sent {
-    let account = match node.native_account(sender).await {
-        Ok(account) => account,
+/// One tick's transaction: the sender's nonce, signing key and balance from
+/// the sequencer, one signed unit transfer in the sequencer's zone, one
+/// submission and a bounded wait for inclusion (submit → included is the
+/// tick's latency). A transfer included and reverted still moved finality;
+/// it is reported as such. Nothing retries inside a tick: a rejected submit
+/// or a nonce the chain has moved past is one line, and the next tick reads
+/// a fresh nonce.
+async fn send_one(node: &OfficialNodeRpc, signer: &KeyFileSigner, recipient: AccountId) -> Sent {
+    let sender = signer.account_id();
+    let balance = match node.native_balance(sender).await {
+        Ok(balance) => balance,
         Err(error) => {
             eprintln!("heartbeat: sender account unavailable: {error}");
             return Sent::default();
         }
     };
-    let balance = account.balance;
     let mut sent = Sent {
         sender_balance: Some(balance),
         ..Sent::default()
@@ -300,13 +289,21 @@ async fn send_one(
         eprintln!("heartbeat: the sender holds no LEZ; sampling without a transaction");
         return sent;
     }
-    let prepared = match prepare_unit_transfer(
-        signer,
-        program,
-        sender,
-        recipient,
-        u128::from(account.nonce),
-    ) {
+    let (nonce, stored_key) = match node.account_signing_state(sender).await {
+        Ok(state) => state,
+        Err(error) => {
+            eprintln!("heartbeat: sender signing state unavailable: {error}");
+            return sent;
+        }
+    };
+    let zone = match node.check_health().await {
+        Ok(health) => *health.zone_id(),
+        Err(error) => {
+            eprintln!("heartbeat: sequencer zone unavailable: {error}");
+            return sent;
+        }
+    };
+    let prepared = match prepare_unit_transfer(signer, &zone, recipient, nonce, stored_key) {
         Ok(prepared) => prepared,
         Err(error) => {
             eprintln!("heartbeat: transfer could not be prepared: {error}");
@@ -316,23 +313,21 @@ async fn send_one(
     sent.transaction_id = Some(hex::encode(prepared.transaction_id.as_bytes()));
     let submitted_at = Instant::now();
     if let Err(error) = node.submit_prepared_transaction(&prepared).await {
-        eprintln!(
-            "heartbeat: submit refused (nonce {}): {error}; a fresh nonce next tick",
-            u128::from(account.nonce)
-        );
+        eprintln!("heartbeat: submit refused (nonce {nonce}): {error}; a fresh nonce next tick");
         sent.included = Some(false);
         return sent;
     }
     sent.included = Some(false);
     while submitted_at.elapsed() < INCLUSION_WAIT {
-        match node.prepared_transaction_is_included(&prepared).await {
-            Ok(true) => {
+        match node.prepared_transaction_inclusion(&prepared).await {
+            Ok(TransactionInclusion::NotFound) => {}
+            Ok(included) => {
                 sent.included = Some(true);
+                sent.reverted = Some(matches!(included, TransactionInclusion::Reverted { .. }));
                 sent.inclusion_ms =
                     Some(u64::try_from(submitted_at.elapsed().as_millis()).unwrap_or(u64::MAX));
                 break;
             }
-            Ok(false) => {}
             Err(error) => {
                 eprintln!("heartbeat: inclusion read failed: {error}");
                 break;
@@ -352,7 +347,7 @@ fn write_status(path: &Path, status: &Status) -> Result<()> {
     Ok(())
 }
 
-fn read_private_key(path: &Path) -> Result<PrivateKey> {
+fn read_private_key(path: &Path) -> Result<KeyFileSigner> {
     let metadata = fs::symlink_metadata(path).context("private key file is unavailable")?;
     ensure!(metadata.is_file(), "private key must be a regular file");
     ensure!(
@@ -368,7 +363,6 @@ fn read_private_key(path: &Path) -> Result<PrivateKey> {
     if encoded.len() != 64 {
         bail!("private key file must contain exactly 64 hex characters");
     }
-    let mut bytes = Zeroizing::new([0_u8; 32]);
-    hex::decode_to_slice(encoded, bytes.as_mut_slice()).context("private key is not hex")?;
-    PrivateKey::try_new(*bytes).map_err(|_| anyhow::anyhow!("private key is not valid"))
+    KeyFileSigner::from_key_file_content(encoded.as_bytes())
+        .map_err(|_| anyhow::anyhow!("private key is not 32 bytes of hex"))
 }

@@ -72,13 +72,21 @@ xmr-reference-actor = { version = "=0.1.0", path = "../../crates/xmr-reference-a
 xmr-reference-actor = { version = "=0.1.0", path = "../../crates/xmr-reference-actor", default-features = false, features = ["sessions"] }
 
 # STAGE-2 (observers) and STAGE-3 (bridge runtime, server, m4) add a [[test]]
-name = "bridge_chain_identity"
-path = "tests/bridge_chain_identity.rs"
-
-[[test]]
 # entry for each test file under tests/ they port, STAGE-4 a [[bin]] entry for
 # each binary under src/bin/ and an [[example]] entry for each example; the
 # files not listed here are not built.
+[[bin]]
+name = "lez-bridge-sidecar"
+path = "src/bin/lez-bridge-sidecar.rs"
+
+[[bin]]
+name = "lez-heartbeat"
+path = "src/bin/lez-heartbeat.rs"
+
+[[bin]]
+name = "lez-local-clock-driver"
+path = "src/bin/lez-local-clock-driver.rs"
+
 [[bin]]
 name = "lez-custody-credit-probe"
 path = "src/bin/lez-custody-credit-probe.rs"
@@ -134,6 +142,10 @@ path = "examples/lez-local-actor-identity.rs"
 [[test]]
 name = "actor_identity_provisioner"
 path = "tests/actor_identity_provisioner.rs"
+
+[[test]]
+name = "bridge_chain_identity"
+path = "tests/bridge_chain_identity.rs"
 
 [[test]]
 name = "bridge_native_refund"
