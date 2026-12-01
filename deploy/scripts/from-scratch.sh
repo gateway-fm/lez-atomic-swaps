@@ -429,10 +429,13 @@ builder_run() { # builder_run [docker run flags...] -- <bash script>
   # linux/arm64 and linux/amd64: .github/workflows/builder-image.yml).
   case "$(uname -m)" in x86_64|amd64) triple=x86_64-linux-gnu ;; esac
   # LEZ_BUILD_CPUS caps the build container's CPUs, as for the Nix builds.
+  # No incremental state and no debug info: a build directory stays a fraction
+  # of its size, and none of these builds is rebuilt incrementally.
   [[ -z "${LEZ_BUILD_CPUS:-}" ]] || flags+=(--cpus "$LEZ_BUILD_CPUS")
   docker run --rm -v "$REPO_ROOT:/workspace" -v "$LEZ_SOURCE:/lez-source" -v "$PROVISION:/provision" \
     -v lez-build-cargo:/cache/cargo -v lez-build-target:/cache/target \
     -e CARGO_HOME=/cache/cargo -e CARGO_TARGET_DIR=/cache/target/workspace \
+    -e CARGO_INCREMENTAL=0 -e CARGO_PROFILE_DEV_DEBUG=0 -e CARGO_PROFILE_TEST_DEBUG=0 \
     -e RAPIDSNARK_LIB_DIR=/provision/rapidsnark-arm \
     -e BINDGEN_EXTRA_CLANG_ARGS="-I/usr/lib/gcc/$triple/13/include" \
     -w /workspace "${flags[@]}" "$BUILDER_IMAGE" bash -c "set -euo pipefail; $*"
