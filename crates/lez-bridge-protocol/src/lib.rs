@@ -98,37 +98,34 @@ pub const METHOD_SUPERSEDE_NATIVE_ESCROW_PREPARE: &str =
 /// sidecar's durable lineage and never submitted again.
 pub const METHOD_SUPERSEDE_REVEALING_CLAIM: &str = "lez_bridge.v1.supersede_revealing_claim";
 
-/// Additive v2 method for preparing witnessed-asset escrow effects (native only).
+/// v2 method for preparing witnessed-asset escrow effects (native only).
 pub const METHOD_PREPARE_WITNESSED_ASSET_ESCROW_V2: &str =
     "lez_bridge.v2.prepare_witnessed_asset_escrow";
-/// Additive v2 method for observing exact prepared witnessed-asset effects.
+/// v2 method for observing exact prepared witnessed-asset effects.
 pub const METHOD_OBSERVE_WITNESSED_ASSET_ESCROW_V2: &str =
     "lez_bridge.v2.observe_witnessed_asset_escrow";
-/// Additive v2 method for reserving a witnessed-asset claim transcript.
+/// v2 method for reserving a witnessed-asset claim transcript.
 pub const METHOD_PREPARE_WITNESSED_ASSET_CLAIM_V2: &str =
     "lez_bridge.v2.prepare_witnessed_asset_claim";
-/// Additive v2 method for completing a witnessed-asset claim with an aggregate signature.
+/// v2 method for completing a witnessed-asset claim with an aggregate signature.
 pub const METHOD_COMPLETE_WITNESSED_ASSET_CLAIM_V2: &str =
     "lez_bridge.v2.complete_witnessed_asset_claim";
-/// Additive v2 method for observing one exact finalized witnessed-asset claim.
+/// v2 method for observing one exact finalized witnessed-asset claim.
 pub const METHOD_OBSERVE_FINALIZED_WITNESSED_ASSET_CLAIM_V2: &str =
     "lez_bridge.v2.observe_finalized_witnessed_asset_claim";
-/// Additive v2 method for preparing a fixed-destination witnessed-asset refund.
+/// v2 method for preparing a fixed-destination witnessed-asset refund.
 pub const METHOD_PREPARE_WITNESSED_ASSET_REFUND_V2: &str =
     "lez_bridge.v2.prepare_witnessed_asset_refund";
-/// Additive v2 method for observing witnessed-asset state and refund evidence.
+/// v2 method for observing witnessed-asset state and refund evidence.
 pub const METHOD_OBSERVE_WITNESSED_ASSET_REFUND_V2: &str =
     "lez_bridge.v2.observe_witnessed_asset_refund";
-/// Additive v2 method for classifying exact finalized witnessed-asset initialization.
+/// v2 method for classifying exact finalized witnessed-asset initialization.
 pub const METHOD_CLASSIFY_FINALIZED_WITNESSED_ASSET_INITIALIZATION_V2: &str =
     "lez_bridge.v2.classify_finalized_witnessed_asset_initialization";
-/// Additive v2 method for classifying token custody-ATA creation presence.
-pub const METHOD_CLASSIFY_FINALIZED_WITNESSED_ASSET_CUSTODY_CREATION_V2: &str =
-    "lez_bridge.v2.classify_finalized_witnessed_asset_custody_creation";
-/// Additive v2 method for classifying finalized witnessed-asset funding presence.
+/// v2 method for classifying finalized witnessed-asset funding presence.
 pub const METHOD_CLASSIFY_FINALIZED_WITNESSED_ASSET_FUNDING_V2: &str =
     "lez_bridge.v2.classify_finalized_witnessed_asset_funding";
-/// Additive v2 method for classifying finalized witnessed-asset claim presence.
+/// v2 method for classifying finalized witnessed-asset claim presence.
 pub const METHOD_CLASSIFY_FINALIZED_WITNESSED_ASSET_CLAIM_V2: &str =
     "lez_bridge.v2.classify_finalized_witnessed_asset_claim";
 
@@ -167,8 +164,6 @@ pub const MAX_RPC_BODY_BYTES: u32 = 5_500_000;
 
 pub use messages::{
     ClassifyFinalizedWitnessedAssetClaimV2Request, ClassifyFinalizedWitnessedAssetClaimV2Result,
-    ClassifyFinalizedWitnessedAssetCustodyCreationV2Request,
-    ClassifyFinalizedWitnessedAssetCustodyCreationV2Result,
     ClassifyFinalizedWitnessedAssetFundingV2Request,
     ClassifyFinalizedWitnessedAssetFundingV2Result,
     ClassifyFinalizedWitnessedAssetInitializationV2Request,
@@ -178,17 +173,16 @@ pub use messages::{
     CompleteWitnessedAssetClaimV2Result, CompleteWitnessedClaimRequest,
     CompleteWitnessedClaimResult, DescribeRuntimeRequest, DescribeRuntimeResult,
     EscrowMetadataFacts, EscrowObservationTarget, EscrowState, FinalizedBlockIdentity,
-    FinalizedWitnessedAssetClaimFactsV2, FinalizedWitnessedAssetCustodyCreationFactsV2,
-    FinalizedWitnessedAssetFundingFactsV2, FinalizedWitnessedAssetInitializationFactsV2,
-    FinalizedWitnessedAssetScanOutcomeV2, FinalizedWitnessedAssetTransactionTargetV2,
-    FinalizedWitnessedAssetUnavailableReasonV2, FinalizedWitnessedClaimFacts,
-    FinalizedWitnessedClaimObservationTarget, FinalizedWitnessedClaimScanOutcome,
-    FinalizedWitnessedFundingFacts, FinalizedWitnessedFundingObservationTarget,
-    FinalizedWitnessedFundingScanOutcome, FinalizedWitnessedInitializationFacts,
-    FinalizedWitnessedInitializationScanOutcome, FundingFoundFacts, FundingObservation,
-    InitializationFoundFacts, InitializationObservation, MAX_NATIVE_ESCROW_REPLANS,
-    MAX_REVEALING_CLAIM_REPLANS, NativeClaimInstructionFacts, NativeCustodyFacts,
-    NativeEscrowAccountFacts, NativeEscrowAccountObservation, NativeEscrowStep,
+    FinalizedWitnessedAssetClaimFactsV2, FinalizedWitnessedAssetFundingFactsV2,
+    FinalizedWitnessedAssetInitializationFactsV2, FinalizedWitnessedAssetScanOutcomeV2,
+    FinalizedWitnessedAssetTransactionTargetV2, FinalizedWitnessedAssetUnavailableReasonV2,
+    FinalizedWitnessedClaimFacts, FinalizedWitnessedClaimObservationTarget,
+    FinalizedWitnessedClaimScanOutcome, FinalizedWitnessedFundingFacts,
+    FinalizedWitnessedFundingObservationTarget, FinalizedWitnessedFundingScanOutcome,
+    FinalizedWitnessedInitializationFacts, FinalizedWitnessedInitializationScanOutcome,
+    FundingFoundFacts, FundingObservation, InitializationFoundFacts, InitializationObservation,
+    MAX_NATIVE_ESCROW_REPLANS, MAX_REVEALING_CLAIM_REPLANS, NativeClaimInstructionFacts,
+    NativeCustodyFacts, NativeEscrowAccountFacts, NativeEscrowAccountObservation, NativeEscrowStep,
     NativeFundInstructionFacts, NativeInitializeInstructionFacts, NativeRefundFoundFacts,
     NativeRefundInstructionFacts, NativeRefundMetadataFacts, NativeRefundObservation,
     NativeRefundObservationTarget, NativeRefundTerms, ObserveCurrentClockRequest,
@@ -212,7 +206,7 @@ pub use messages::{
     RevealingClaimObservation, RevealingClaimObservationTarget, RuntimeCompatibility,
     RuntimeDescriptor, SubmissionOutcome, SubmitTransactionRequest, SubmitTransactionResult,
     SupersedeNativeEscrowPrepareRequest, SupersedeNativeEscrowPrepareResult,
-    SupersedeRevealingClaimRequest, SupersedeRevealingClaimResult, TokenHoldingFactsV2,
+    SupersedeRevealingClaimRequest, SupersedeRevealingClaimResult,
     WitnessedAssetClaimInstructionFactsV2, WitnessedAssetCustodyFactsV2,
     WitnessedAssetEffectInstructionFactsV2, WitnessedAssetInitializationCustodyFactsV2,
     WitnessedAssetObservedPrepareEffectV2, WitnessedAssetPrepareStepV2,
@@ -229,7 +223,7 @@ pub use primitives::{
     Participant, ProtocolValueError, RequestId, RevealingPreimage, RunId, SchemaVersion,
     TransactionId, WITNESSED_LEZ_ASSET_TERMS_VERSION, WitnessedLezAssetTermsV2,
     WitnessedLezAssetV2, WitnessedNativeEscrowTerms, WitnessedNativeEscrowTermsInput,
-    WitnessedTokenEscrowTermsV2, WitnessedTokenEscrowTermsV2Input, reservation_id_serde,
+    reservation_id_serde,
 };
 pub use xmr_v3::{
     ClassifyFinalizedNativeXmrEffectV3Request, ClassifyFinalizedNativeXmrEffectV3Result,

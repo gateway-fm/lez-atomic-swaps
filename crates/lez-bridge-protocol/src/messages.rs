@@ -4,8 +4,7 @@ use crate::{
     AccountIds, AggregateBip340Signature, ChainClock, ChainPosition, ChainTip, DiscoveryWindow,
     ESCROW_STATE_VERSION, ErrorCode, ErrorMessage, ExactMessageBytes, ExactTransactionBytes, Hex32,
     MessageContext, NativeAmount, NativeEscrowTerms, Participant, ProtocolValueError,
-    RevealingPreimage, TransactionId, WitnessedLezAssetTermsV2, WitnessedLezAssetV2,
-    WitnessedNativeEscrowTerms, WitnessedTokenEscrowTermsV2,
+    RevealingPreimage, TransactionId, WitnessedLezAssetTermsV2, WitnessedNativeEscrowTerms,
 };
 
 /// Exact LEZ runtime the sidecar is built against.
@@ -948,35 +947,6 @@ impl WitnessedEscrowMetadataFacts {
             asset_program_id: terms.authenticated_transfer_program_id(),
             custody_program_id: terms.authenticated_transfer_program_id(),
             asset_definition: Hex32::from_bytes([0; 32]),
-            amount: terms.amount(),
-            refund_at_ms: terms.refund_at_ms(),
-            status,
-        }
-    }
-
-    /// Builds the exact witnessed custom-token metadata shape emitted by the pinned guest.
-    pub const fn from_witnessed_token_terms(
-        account_id: Hex32,
-        owner_program_id: Hex32,
-        terms: &WitnessedTokenEscrowTermsV2,
-        status: EscrowState,
-    ) -> Self {
-        Self {
-            account_id,
-            owner_program_id,
-            version: ESCROW_STATE_VERSION,
-            swap_id: terms.swap_id(),
-            terms_hash: terms.terms_hash(),
-            aggregate_authority_account_id: terms.aggregate_authority_account_id(),
-            aggregate_x_only_public_key: terms.aggregate_x_only_public_key(),
-            depositor_account_id: terms.depositor_owner_account_id(),
-            depositor_asset_account_id: terms.depositor_ata_account_id(),
-            claimant_account_id: terms.claimant_owner_account_id(),
-            claimant_asset_account_id: terms.claimant_ata_account_id(),
-            custody_account_id: terms.custody_ata_account_id(),
-            asset_program_id: terms.token_program_id(),
-            custody_program_id: terms.ata_program_id(),
-            asset_definition: terms.token_definition_account_id(),
             amount: terms.amount(),
             refund_at_ms: terms.refund_at_ms(),
             status,
@@ -3393,27 +3363,25 @@ impl ProtocolErrorReply {
     }
 }
 
-/// Asset-specific transaction step in one additive v2 witnessed escrow plan.
+/// Transaction step in one v2 witnessed escrow plan: `[initialize, fund]`.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 #[must_use]
 pub enum WitnessedAssetPrepareStepV2 {
-    /// `InitializeNativeWitnessed` or `InitializeTokenWitnessed`.
+    /// `InitializeNativeWitnessed`, signed by the depositor.
     InitializeWitnessed,
-    /// Permissionless creation of exact `ATA(metadata, definition)` custody.
-    CreateCustodyAta,
-    /// `FundNative` or `FundToken` under depositor authority.
+    /// `FundNative`, signed by the depositor.
     Fund,
 }
 
-/// One exact prepared transaction in an asset-specific ordered plan.
+/// One exact prepared transaction in the ordered plan.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 #[must_use]
 pub struct WitnessedAssetPreparedEffectV2 {
     /// Required semantic position in the plan.
     pub step: WitnessedAssetPrepareStepV2,
-    /// Exact official transaction identity and bytes.
+    /// Exact transaction identity and bytes.
     pub transaction: PreparedTransaction,
 }
 
@@ -3424,7 +3392,7 @@ impl WitnessedAssetPreparedEffectV2 {
     }
 }
 
-/// Requests one complete ordered native or custom-token witnessed escrow plan.
+/// Requests one complete ordered witnessed escrow plan.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 #[must_use]
@@ -3433,7 +3401,7 @@ pub struct PrepareWitnessedAssetEscrowV2Request {
     pub context: MessageContext,
     /// Expected LEZ v0.4.0 runtime identity.
     pub runtime: RuntimeDescriptor,
-    /// Explicit v2 native-or-token terms.
+    /// Explicit v2 asset terms.
     pub terms: WitnessedLezAssetTermsV2,
 }
 
@@ -3452,7 +3420,7 @@ impl PrepareWitnessedAssetEscrowV2Request {
     }
 }
 
-/// Exact ordered native or custom-token witnessed escrow preparation.
+/// Exact ordered witnessed escrow preparation.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 #[must_use]
@@ -3461,7 +3429,7 @@ pub struct PrepareWitnessedAssetEscrowV2Result {
     pub context: MessageContext,
     /// Exact asset terms used to prepare every transaction.
     pub terms: WitnessedLezAssetTermsV2,
-    /// Native `[initialize, fund]` or token `[initialize, create_custody_ata, fund]`.
+    /// Exactly `[initialize_witnessed, fund]`.
     pub effects: Vec<WitnessedAssetPreparedEffectV2>,
 }
 
@@ -3470,13 +3438,13 @@ impl PrepareWitnessedAssetEscrowV2Result {
     ///
     /// # Errors
     ///
-    /// Rejects missing, extra, duplicated, or reordered asset-specific effects.
+    /// Rejects missing, extra, duplicated, or reordered effects.
     pub fn new(
         context: MessageContext,
         terms: WitnessedLezAssetTermsV2,
         effects: Vec<WitnessedAssetPreparedEffectV2>,
     ) -> Result<Self, ProtocolValueError> {
-        validate_prepare_steps(&terms, effects.iter().map(|effect| effect.step))?;
+        validate_prepare_steps(effects.iter().map(|effect| effect.step))?;
         Ok(Self {
             context,
             terms,
@@ -3503,47 +3471,24 @@ impl<'de> Deserialize<'de> for PrepareWitnessedAssetEscrowV2Result {
     }
 }
 
-/// Primitive custom-token holding facts returned by the official decoder.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-#[must_use]
-pub struct TokenHoldingFactsV2 {
-    /// Exact ATA identity.
-    pub account_id: Hex32,
-    /// Node-reported Token program owner.
-    pub owner_program_id: Hex32,
-    /// Fungible definition decoded from the holding.
-    pub token_definition_account_id: Hex32,
-    /// Full-width decoded fungible balance.
-    pub balance: NativeAmount,
-}
-
-impl TokenHoldingFactsV2 {
-    /// Creates exact primitive custom-token holding facts.
-    pub const fn new(
-        account_id: Hex32,
-        owner_program_id: Hex32,
-        token_definition_account_id: Hex32,
-        balance: u128,
-    ) -> Self {
-        Self {
-            account_id,
-            owner_program_id,
-            token_definition_account_id,
-            balance: NativeAmount::new(balance),
-        }
-    }
-}
-
-/// Native custody or custom-token ATA holding facts for additive v2 observations.
+/// Custody facts for v2 observations.
+///
+/// The adjacently tagged shape `{"kind":"native","facts":{...}}` is kept;
+/// `native` is the only kind.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", content = "facts", rename_all = "snake_case")]
 #[must_use]
 pub enum WitnessedAssetCustodyFactsV2 {
-    /// Native authenticated-transfer custody.
+    /// The escrow account's native balance.
     Native(NativeCustodyFacts),
-    /// Custom-token custody ATA holding.
-    CustomToken(TokenHoldingFactsV2),
+}
+
+impl WitnessedAssetCustodyFactsV2 {
+    /// Returns the native custody facts: the only kind there is.
+    pub const fn native(&self) -> &NativeCustodyFacts {
+        let Self::Native(facts) = self;
+        facts
+    }
 }
 
 #[derive(Deserialize)]
@@ -3553,30 +3498,10 @@ enum NativeCustodyKindV2 {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum CustomTokenCustodyKindV2 {
-    CustomToken,
-}
-
-#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NativeCustodyV2Wire {
     kind: NativeCustodyKindV2,
     facts: NativeCustodyFacts,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct CustomTokenCustodyV2Wire {
-    kind: CustomTokenCustodyKindV2,
-    facts: TokenHoldingFactsV2,
-}
-
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum WitnessedAssetCustodyFactsV2Wire {
-    Native(NativeCustodyV2Wire),
-    CustomToken(CustomTokenCustodyV2Wire),
 }
 
 impl<'de> Deserialize<'de> for WitnessedAssetCustodyFactsV2 {
@@ -3584,31 +3509,27 @@ impl<'de> Deserialize<'de> for WitnessedAssetCustodyFactsV2 {
     where
         D: Deserializer<'de>,
     {
-        match WitnessedAssetCustodyFactsV2Wire::deserialize(deserializer)? {
-            WitnessedAssetCustodyFactsV2Wire::Native(wire) => {
-                let NativeCustodyKindV2::Native = wire.kind;
-                Ok(Self::Native(wire.facts))
-            }
-            WitnessedAssetCustodyFactsV2Wire::CustomToken(wire) => {
-                let CustomTokenCustodyKindV2::CustomToken = wire.kind;
-                Ok(Self::CustomToken(wire.facts))
-            }
-        }
+        let wire = NativeCustodyV2Wire::deserialize(deserializer)?;
+        let NativeCustodyKindV2::Native = wire.kind;
+        Ok(Self::Native(wire.facts))
     }
 }
 
-/// One observed transaction plus decoded top-level escrow instruction accounts.
+/// One observed transaction plus the decoded escrow message's role accounts.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 #[must_use]
 pub struct WitnessedAssetObservedPrepareEffectV2 {
-    /// Expected semantic position in the asset-specific plan.
+    /// Expected semantic position in the plan.
     pub step: WitnessedAssetPrepareStepV2,
     /// Canonical transaction bytes, ID, signers, and chain position.
     pub transaction: ObservedTransactionFacts,
-    /// Escrow program targeted by the decoded instruction.
+    /// Escrow program account id the message is sent to.
     pub program_id: Hex32,
-    /// Exact decoded instruction account order.
+    /// Role-ordered account ids; the metadata and custody entries are both
+    /// the escrow account id: `InitializeWitnessed` `[metadata, custody,
+    /// depositor, claimant, aggregate_authority]`, `Fund` `[metadata, custody,
+    /// depositor]`.
     pub ordered_account_ids: AccountIds,
 }
 
@@ -3638,9 +3559,9 @@ pub struct ObserveWitnessedAssetEscrowV2Request {
     pub context: MessageContext,
     /// Expected LEZ v0.4.0 runtime identity.
     pub runtime: RuntimeDescriptor,
-    /// Exact v2 native-or-token terms.
+    /// Exact v2 asset terms.
     pub terms: WitnessedLezAssetTermsV2,
-    /// Exact prepared bytes/IDs in required asset-specific order.
+    /// Exact prepared bytes/IDs in the required order.
     pub prepared_effects: Vec<WitnessedAssetPreparedEffectV2>,
     /// Inclusive bounded range to scan for every prepared effect.
     pub window: DiscoveryWindow,
@@ -3651,7 +3572,7 @@ impl ObserveWitnessedAssetEscrowV2Request {
     ///
     /// # Errors
     ///
-    /// Rejects a prepared transaction order inconsistent with the selected asset.
+    /// Rejects a prepared transaction order other than `[initialize, fund]`.
     pub fn new(
         context: MessageContext,
         runtime: RuntimeDescriptor,
@@ -3659,7 +3580,7 @@ impl ObserveWitnessedAssetEscrowV2Request {
         prepared_effects: Vec<WitnessedAssetPreparedEffectV2>,
         window: DiscoveryWindow,
     ) -> Result<Self, ProtocolValueError> {
-        validate_prepare_steps(&terms, prepared_effects.iter().map(|effect| effect.step))?;
+        validate_prepare_steps(prepared_effects.iter().map(|effect| effect.step))?;
         Ok(Self {
             context,
             runtime,
@@ -3708,11 +3629,11 @@ pub struct ObserveWitnessedAssetEscrowV2Result {
     pub terms: WitnessedLezAssetTermsV2,
     /// Tip immediately before the canonical reads.
     pub tip_before: ChainTip,
-    /// Exact observed effects in required asset-specific order.
+    /// Exact observed effects in the required order.
     pub effects: Vec<WitnessedAssetObservedPrepareEffectV2>,
     /// Funded metadata read at the stable bracketed tip.
     pub metadata: WitnessedEscrowMetadataFacts,
-    /// Exact funded native custody or token holding.
+    /// Funded native custody: the escrow account's native balance.
     pub custody: WitnessedAssetCustodyFactsV2,
     /// Tip immediately after the canonical reads.
     pub tip_after: ChainTip,
@@ -3723,7 +3644,8 @@ impl ObserveWitnessedAssetEscrowV2Result {
     ///
     /// # Errors
     ///
-    /// Rejects definition, ATA, authority, program, metadata, custody, or order drift.
+    /// Rejects authority, program, metadata, custody, or order drift, a custody
+    /// account other than the escrow account, and a reverted transaction.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         context: MessageContext,
@@ -3785,7 +3707,7 @@ impl<'de> Deserialize<'de> for ObserveWitnessedAssetEscrowV2Result {
     }
 }
 
-/// Reserves one exact witnessed native-or-token claim transcript.
+/// Reserves one exact witnessed-asset claim transcript.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 #[must_use]
@@ -3794,7 +3716,7 @@ pub struct PrepareWitnessedAssetClaimV2Request {
     pub context: MessageContext,
     /// Expected LEZ v0.4.0 runtime identity.
     pub runtime: RuntimeDescriptor,
-    /// Exact v2 native-or-token agreement terms.
+    /// Exact v2 asset agreement terms.
     pub terms: WitnessedLezAssetTermsV2,
     /// Exact funding transaction whose escrow is being claimed.
     pub funding_transaction_id: TransactionId,
@@ -3854,7 +3776,7 @@ pub struct CompleteWitnessedAssetClaimV2Request {
     pub context: MessageContext,
     /// Expected LEZ v0.4.0 runtime identity.
     pub runtime: RuntimeDescriptor,
-    /// Exact v2 native-or-token agreement terms.
+    /// Exact v2 asset agreement terms.
     pub terms: WitnessedLezAssetTermsV2,
     /// Exact prepared transcript that was externally signed.
     pub claim: PreparedWitnessedClaim,
@@ -3890,7 +3812,7 @@ pub struct CompleteWitnessedAssetClaimV2Result {
     pub context: MessageContext,
     /// Exact terms bound to the completed transaction.
     pub terms: WitnessedLezAssetTermsV2,
-    /// Canonical signed public transaction prepared by the official sidecar.
+    /// Signed public transaction prepared by the sidecar.
     pub claim: PreparedTransaction,
 }
 
@@ -3918,7 +3840,7 @@ pub struct ObserveFinalizedWitnessedAssetClaimV2Request {
     pub context: MessageContext,
     /// Expected LEZ v0.4.0 runtime identity.
     pub runtime: RuntimeDescriptor,
-    /// Exact v2 native-or-token agreement terms.
+    /// Exact v2 asset agreement terms.
     pub terms: WitnessedLezAssetTermsV2,
     /// Exact unsigned transcript completed by the observed transaction.
     pub claim: PreparedWitnessedClaim,
@@ -3969,14 +3891,15 @@ impl ObserveFinalizedWitnessedAssetClaimV2Request {
     }
 }
 
-/// Exact decoded witnessed native-or-token claim instruction facts.
+/// Exact decoded witnessed-asset claim message facts.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 #[must_use]
 pub struct WitnessedAssetClaimInstructionFactsV2 {
     /// Runtime escrow program targeted by the claim.
     pub program_id: Hex32,
-    /// Exact native or custom-token claim account order.
+    /// Role-ordered `[metadata, custody, claimant, aggregate_authority]`; the
+    /// first two entries are both the escrow account id.
     pub ordered_account_ids: AccountIds,
     /// Swap identifier encoded by the witnessed claim.
     pub swap_id: Hex32,
@@ -4001,7 +3924,7 @@ impl WitnessedAssetClaimInstructionFactsV2 {
     }
 }
 
-/// Complete facts proving one witnessed native-or-token claim in a finalized block.
+/// Complete facts proving one witnessed-asset claim in a finalized block.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 #[must_use]
@@ -4016,7 +3939,7 @@ pub struct FinalizedWitnessedAssetClaimFactsV2 {
     pub containing_block: FinalizedBlockIdentity,
     /// Terminal metadata read at the containing finalized block.
     pub metadata: WitnessedEscrowMetadataFacts,
-    /// Empty native custody or custom-token holding at that block.
+    /// Native custody at that block, after the claim paid out the amount.
     pub custody: WitnessedAssetCustodyFactsV2,
 }
 
@@ -4061,7 +3984,7 @@ impl ObserveFinalizedWitnessedAssetClaimV2Result {
     ///
     /// # Errors
     ///
-    /// Rejects definition, destination, authority, program, state, or order drift.
+    /// Rejects destination, authority, program, state, or order drift.
     pub fn new(
         context: MessageContext,
         terms: WitnessedLezAssetTermsV2,
@@ -4105,7 +4028,7 @@ impl<'de> Deserialize<'de> for ObserveFinalizedWitnessedAssetClaimV2Result {
     }
 }
 
-/// Requests one fixed-destination witnessed native-or-token refund transaction.
+/// Requests one fixed-destination witnessed-asset refund transaction.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 #[must_use]
@@ -4114,7 +4037,7 @@ pub struct PrepareWitnessedAssetRefundV2Request {
     pub context: MessageContext,
     /// Expected LEZ v0.4.0 runtime identity.
     pub runtime: RuntimeDescriptor,
-    /// Exact v2 native-or-token agreement terms.
+    /// Exact v2 asset agreement terms.
     pub terms: WitnessedLezAssetTermsV2,
 }
 
@@ -4142,7 +4065,7 @@ pub struct PrepareWitnessedAssetRefundV2Result {
     pub context: MessageContext,
     /// Exact terms bound to the prepared transaction.
     pub terms: WitnessedLezAssetTermsV2,
-    /// Canonical refund transaction prepared by the official sidecar.
+    /// Refund transaction prepared by the sidecar.
     pub refund: PreparedTransaction,
 }
 
@@ -4170,7 +4093,7 @@ pub struct ObserveWitnessedAssetRefundV2Request {
     pub context: MessageContext,
     /// Expected LEZ v0.4.0 runtime identity.
     pub runtime: RuntimeDescriptor,
-    /// Exact v2 native-or-token agreement terms.
+    /// Exact v2 asset agreement terms.
     pub terms: WitnessedLezAssetTermsV2,
     /// Account-only, exact-ID, or terms-discovery observation mode.
     pub target: NativeRefundObservationTarget,
@@ -4193,14 +4116,15 @@ impl ObserveWitnessedAssetRefundV2Request {
     }
 }
 
-/// Exact decoded witnessed native-or-token refund instruction facts.
+/// Exact decoded witnessed-asset refund message facts.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 #[must_use]
 pub struct WitnessedAssetRefundInstructionFactsV2 {
     /// Runtime escrow program targeted by the refund.
     pub program_id: Hex32,
-    /// Exact native or custom-token refund account order.
+    /// Role-ordered `[metadata, custody, depositor]`; the first two entries
+    /// are both the escrow account id.
     pub ordered_account_ids: AccountIds,
     /// Swap identifier encoded by the refund instruction.
     pub swap_id: Hex32,
@@ -4311,7 +4235,7 @@ pub struct ObserveWitnessedAssetRefundV2Result {
     pub clock_before: ChainClock,
     /// Current metadata read at the stable bracketed clock.
     pub metadata: WitnessedEscrowMetadataFacts,
-    /// Current native custody or custom-token holding.
+    /// Current native custody: the escrow account's native balance.
     pub custody: WitnessedAssetCustodyFactsV2,
     /// Explicit refund lookup state and any complete found facts.
     pub refund: WitnessedAssetRefundObservationV2,
@@ -4324,7 +4248,7 @@ impl ObserveWitnessedAssetRefundV2Result {
     ///
     /// # Errors
     ///
-    /// Rejects definition, destination, program, state, or account-order drift.
+    /// Rejects destination, program, state, or account-order drift.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         context: MessageContext,
@@ -4390,23 +4314,13 @@ impl<'de> Deserialize<'de> for ObserveWitnessedAssetRefundV2Result {
 }
 
 fn validate_prepare_steps(
-    terms: &WitnessedLezAssetTermsV2,
     actual: impl Iterator<Item = WitnessedAssetPrepareStepV2>,
 ) -> Result<(), ProtocolValueError> {
-    const NATIVE: [WitnessedAssetPrepareStepV2; 2] = [
+    const EXPECTED: [WitnessedAssetPrepareStepV2; 2] = [
         WitnessedAssetPrepareStepV2::InitializeWitnessed,
         WitnessedAssetPrepareStepV2::Fund,
     ];
-    const TOKEN: [WitnessedAssetPrepareStepV2; 3] = [
-        WitnessedAssetPrepareStepV2::InitializeWitnessed,
-        WitnessedAssetPrepareStepV2::CreateCustodyAta,
-        WitnessedAssetPrepareStepV2::Fund,
-    ];
-    let expected = match terms.asset() {
-        WitnessedLezAssetV2::Native(_) => NATIVE.as_slice(),
-        WitnessedLezAssetV2::CustomToken(_) => TOKEN.as_slice(),
-    };
-    if actual.eq(expected.iter().copied()) {
+    if actual.eq(EXPECTED) {
         Ok(())
     } else {
         Err(ProtocolValueError::InvalidWitnessedAssetPrepareEffects)
@@ -4414,10 +4328,7 @@ fn validate_prepare_steps(
 }
 
 fn asset_amount(terms: &WitnessedLezAssetTermsV2) -> NativeAmount {
-    match terms.asset() {
-        WitnessedLezAssetV2::Native(terms) => terms.amount(),
-        WitnessedLezAssetV2::CustomToken(terms) => terms.amount(),
-    }
+    terms.asset().native().amount()
 }
 
 fn validate_asset_state(
@@ -4434,18 +4345,12 @@ fn validate_asset_state(
         ensure(metadata.status == status, "metadata status")?;
     }
 
-    match (terms.asset(), custody) {
-        (WitnessedLezAssetV2::Native(terms), WitnessedAssetCustodyFactsV2::Native(custody)) => {
-            validate_native_asset_state(terms, metadata, custody, minimum_balance)
-        }
-        (
-            WitnessedLezAssetV2::CustomToken(terms),
-            WitnessedAssetCustodyFactsV2::CustomToken(custody),
-        ) => validate_token_asset_state(terms, metadata, custody, minimum_balance),
-        _ => Err(ProtocolValueError::WitnessedAssetFactsMismatch(
-            "asset kind",
-        )),
-    }
+    validate_native_asset_state(
+        terms.asset().native(),
+        metadata,
+        custody.native(),
+        minimum_balance,
+    )
 }
 
 fn validate_native_asset_state(
@@ -4507,110 +4412,33 @@ fn validate_native_asset_state(
     Ok(())
 }
 
-fn validate_token_asset_state(
-    terms: &WitnessedTokenEscrowTermsV2,
-    metadata: &WitnessedEscrowMetadataFacts,
-    custody: &TokenHoldingFactsV2,
-    minimum_balance: Option<NativeAmount>,
-) -> Result<(), ProtocolValueError> {
-    ensure(metadata.swap_id == terms.swap_id(), "swap id")?;
-    ensure(metadata.terms_hash == terms.terms_hash(), "terms hash")?;
-    ensure(
-        metadata.aggregate_authority_account_id == terms.aggregate_authority_account_id(),
-        "aggregate authority account",
-    )?;
-    ensure(
-        metadata.aggregate_x_only_public_key == terms.aggregate_x_only_public_key(),
-        "aggregate public key",
-    )?;
-    ensure(
-        metadata.depositor_account_id == terms.depositor_owner_account_id()
-            && metadata.depositor_asset_account_id == terms.depositor_ata_account_id(),
-        "token depositor accounts",
-    )?;
-    ensure(
-        metadata.claimant_account_id == terms.claimant_owner_account_id()
-            && metadata.claimant_asset_account_id == terms.claimant_ata_account_id(),
-        "token claimant accounts",
-    )?;
-    ensure(
-        metadata.custody_account_id == terms.custody_ata_account_id()
-            && custody.account_id == terms.custody_ata_account_id(),
-        "token custody ATA",
-    )?;
-    ensure(
-        metadata.asset_program_id == terms.token_program_id()
-            && custody.owner_program_id == terms.token_program_id(),
-        "token program",
-    )?;
-    ensure(
-        metadata.custody_program_id == terms.ata_program_id(),
-        "ATA program",
-    )?;
-    ensure(
-        metadata.asset_definition == terms.token_definition_account_id()
-            && custody.token_definition_account_id == terms.token_definition_account_id(),
-        "token definition",
-    )?;
-    ensure(metadata.amount == terms.amount(), "token amount")?;
-    ensure(
-        metadata.refund_at_ms == terms.refund_at_ms(),
-        "token refund time",
-    )?;
-    if let Some(balance) = minimum_balance {
-        ensure(custody.balance >= balance, "token custody balance")?;
-    }
-    Ok(())
-}
-
 fn validate_observed_prepare_effects(
     terms: &WitnessedLezAssetTermsV2,
     effects: &[WitnessedAssetObservedPrepareEffectV2],
     metadata: &WitnessedEscrowMetadataFacts,
 ) -> Result<(), ProtocolValueError> {
-    validate_prepare_steps(terms, effects.iter().map(|effect| effect.step))?;
+    validate_prepare_steps(effects.iter().map(|effect| effect.step))?;
     for effect in effects {
         ensure(
             effect.program_id == metadata.owner_program_id,
             "prepare program",
         )?;
     }
-    let expected: Vec<Vec<Hex32>> = match terms.asset() {
-        WitnessedLezAssetV2::Native(terms) => vec![
-            vec![
-                metadata.account_id,
-                metadata.custody_account_id,
-                terms.depositor_account_id(),
-                terms.claimant_account_id(),
-                terms.aggregate_authority_account_id(),
-            ],
-            vec![
-                metadata.account_id,
-                metadata.custody_account_id,
-                terms.depositor_account_id(),
-            ],
+    let terms = terms.asset().native();
+    let expected: [Vec<Hex32>; 2] = [
+        vec![
+            metadata.account_id,
+            metadata.custody_account_id,
+            terms.depositor_account_id(),
+            terms.claimant_account_id(),
+            terms.aggregate_authority_account_id(),
         ],
-        WitnessedLezAssetV2::CustomToken(terms) => vec![
-            vec![
-                metadata.account_id,
-                terms.depositor_owner_account_id(),
-                terms.claimant_owner_account_id(),
-                terms.token_definition_account_id(),
-                terms.aggregate_authority_account_id(),
-            ],
-            vec![
-                metadata.account_id,
-                terms.token_definition_account_id(),
-                terms.custody_ata_account_id(),
-            ],
-            vec![
-                metadata.account_id,
-                terms.depositor_owner_account_id(),
-                terms.depositor_ata_account_id(),
-                terms.custody_ata_account_id(),
-            ],
+        vec![
+            metadata.account_id,
+            metadata.custody_account_id,
+            terms.depositor_account_id(),
         ],
-    };
+    ];
     ensure(
         effects
             .iter()
@@ -4630,21 +4458,13 @@ fn validate_claim_facts(
         "claim program",
     )?;
     ensure(instruction.swap_id == metadata.swap_id, "claim swap id")?;
-    let expected = match terms.asset() {
-        WitnessedLezAssetV2::Native(terms) => vec![
-            metadata.account_id,
-            metadata.custody_account_id,
-            terms.claimant_account_id(),
-            terms.aggregate_authority_account_id(),
-        ],
-        WitnessedLezAssetV2::CustomToken(terms) => vec![
-            metadata.account_id,
-            terms.custody_ata_account_id(),
-            terms.claimant_owner_account_id(),
-            terms.claimant_ata_account_id(),
-            terms.aggregate_authority_account_id(),
-        ],
-    };
+    let terms = terms.asset().native();
+    let expected = [
+        metadata.account_id,
+        metadata.custody_account_id,
+        terms.claimant_account_id(),
+        terms.aggregate_authority_account_id(),
+    ];
     ensure(
         instruction.ordered_account_ids.as_slice() == expected,
         "claim account order",
@@ -4661,18 +4481,11 @@ fn validate_refund_facts(
         "refund program",
     )?;
     ensure(instruction.swap_id == metadata.swap_id, "refund swap id")?;
-    let expected = match terms.asset() {
-        WitnessedLezAssetV2::Native(terms) => vec![
-            metadata.account_id,
-            metadata.custody_account_id,
-            terms.depositor_account_id(),
-        ],
-        WitnessedLezAssetV2::CustomToken(terms) => vec![
-            metadata.account_id,
-            terms.custody_ata_account_id(),
-            terms.depositor_ata_account_id(),
-        ],
-    };
+    let expected = [
+        metadata.account_id,
+        metadata.custody_account_id,
+        terms.asset().native().depositor_account_id(),
+    ];
     ensure(
         instruction.ordered_account_ids.as_slice() == expected,
         "refund account order",
@@ -4771,7 +4584,7 @@ pub struct WitnessedAssetEffectInstructionFactsV2 {
     pub step: WitnessedAssetPrepareStepV2,
     /// Runtime escrow program targeted by the instruction.
     pub program_id: Hex32,
-    /// Exact native or custom-token instruction account order.
+    /// Role-ordered account ids, as on [`WitnessedAssetObservedPrepareEffectV2`].
     pub ordered_account_ids: AccountIds,
     /// Swap identifier encoded by the instruction.
     pub swap_id: Hex32,
@@ -4795,19 +4608,19 @@ impl WitnessedAssetEffectInstructionFactsV2 {
 }
 
 /// Historical custody state immediately after finalized initialization.
+///
+/// The internally tagged shape `{"kind":"native","facts":{...}}` is kept;
+/// `native` is the only kind.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[must_use]
 pub enum WitnessedAssetInitializationCustodyFactsV2 {
-    /// Native initialization created exact zero-balance custody.
+    /// The escrow account's native balance at the initialization block.
+    /// Initialization moves nothing; the balance is whatever the account was
+    /// credited before, normally zero.
     Native {
         /// Exact historical native custody facts.
         facts: NativeCustodyFacts,
-    },
-    /// Token initialization precedes permissionless custody-ATA creation.
-    CustomTokenAtaAbsent {
-        /// Exact custody ATA whose historical absence was observed.
-        expected_account_id: Hex32,
     },
 }
 
@@ -4815,13 +4628,6 @@ impl WitnessedAssetInitializationCustodyFactsV2 {
     /// Wraps exact historical native custody facts.
     pub const fn native(facts: NativeCustodyFacts) -> Self {
         Self::Native { facts }
-    }
-
-    /// Records historical absence of the exact future custom-token custody ATA.
-    pub const fn custom_token_ata_absent(expected_account_id: Hex32) -> Self {
-        Self::CustomTokenAtaAbsent {
-            expected_account_id,
-        }
     }
 }
 
@@ -4838,7 +4644,7 @@ pub struct FinalizedWitnessedAssetInitializationFactsV2 {
     pub containing_block: FinalizedBlockIdentity,
     /// Empty historical metadata at that exact block.
     pub metadata: WitnessedEscrowMetadataFacts,
-    /// Native zero custody or exact historical token-ATA absence.
+    /// Native custody of the escrow account at that block.
     pub custody: WitnessedAssetInitializationCustodyFactsV2,
 }
 
@@ -4874,7 +4680,7 @@ pub struct FinalizedWitnessedAssetFundingFactsV2 {
     pub containing_block: FinalizedBlockIdentity,
     /// Funded historical metadata at that exact block.
     pub metadata: WitnessedEscrowMetadataFacts,
-    /// Exact funded native custody or custom-token holding.
+    /// Funded native custody: the escrow account's native balance.
     pub custody: WitnessedAssetCustodyFactsV2,
 }
 
@@ -4906,7 +4712,7 @@ pub struct ClassifyFinalizedWitnessedAssetInitializationV2Request {
     pub context: MessageContext,
     /// Expected LEZ v0.4.0 runtime identity.
     pub runtime: RuntimeDescriptor,
-    /// Exact v2 native-or-token agreement terms.
+    /// Exact v2 asset agreement terms.
     pub terms: WitnessedLezAssetTermsV2,
     /// Exact persisted transaction or terms-based peerless discovery.
     pub target: FinalizedWitnessedAssetTransactionTargetV2,
@@ -5092,7 +4898,7 @@ pub struct ClassifyFinalizedWitnessedAssetFundingV2Request {
     pub context: MessageContext,
     /// Expected LEZ v0.4.0 runtime identity.
     pub runtime: RuntimeDescriptor,
-    /// Exact v2 native-or-token agreement terms.
+    /// Exact v2 asset agreement terms.
     pub terms: WitnessedLezAssetTermsV2,
     /// Exact persisted transaction or terms-based peerless discovery.
     pub target: FinalizedWitnessedAssetTransactionTargetV2,
@@ -5277,7 +5083,7 @@ pub struct ClassifyFinalizedWitnessedAssetClaimV2Request {
     pub context: MessageContext,
     /// Expected LEZ v0.4.0 runtime identity.
     pub runtime: RuntimeDescriptor,
-    /// Exact v2 native-or-token agreement terms.
+    /// Exact v2 asset agreement terms.
     pub terms: WitnessedLezAssetTermsV2,
     /// Exact immutable unsigned claim transcript.
     pub claim: PreparedWitnessedClaim,
@@ -5657,45 +5463,14 @@ fn validate_initialization_state(
     terms: &WitnessedLezAssetTermsV2,
     facts: &FinalizedWitnessedAssetInitializationFactsV2,
 ) -> Result<(), ProtocolValueError> {
-    match (terms.asset(), &facts.custody) {
-        (
-            WitnessedLezAssetV2::Native(_),
-            WitnessedAssetInitializationCustodyFactsV2::Native { facts: custody },
-        ) => validate_asset_state(
-            terms,
-            &facts.metadata,
-            &WitnessedAssetCustodyFactsV2::Native(custody.clone()),
-            Some(EscrowState::Empty),
-            Some(NativeAmount::new(0)),
-        ),
-        (
-            WitnessedLezAssetV2::CustomToken(token),
-            WitnessedAssetInitializationCustodyFactsV2::CustomTokenAtaAbsent {
-                expected_account_id,
-            },
-        ) => {
-            ensure(
-                *expected_account_id == token.custody_ata_account_id(),
-                "initial token custody ATA",
-            )?;
-            let expected = WitnessedAssetCustodyFactsV2::CustomToken(TokenHoldingFactsV2::new(
-                token.custody_ata_account_id(),
-                token.token_program_id(),
-                token.token_definition_account_id(),
-                0,
-            ));
-            validate_asset_state(
-                terms,
-                &facts.metadata,
-                &expected,
-                Some(EscrowState::Empty),
-                None,
-            )
-        }
-        _ => Err(ProtocolValueError::WitnessedAssetFactsMismatch(
-            "initial custody kind",
-        )),
-    }
+    let WitnessedAssetInitializationCustodyFactsV2::Native { facts: custody } = &facts.custody;
+    validate_asset_state(
+        terms,
+        &facts.metadata,
+        &WitnessedAssetCustodyFactsV2::Native(custody.clone()),
+        Some(EscrowState::Empty),
+        Some(NativeAmount::new(0)),
+    )
 }
 
 fn validate_asset_effect_instruction(
@@ -5713,46 +5488,20 @@ fn validate_asset_effect_instruction(
         instruction.swap_id == metadata.swap_id,
         "asset effect swap id",
     )?;
-    let expected = match (terms.asset(), expected_step) {
-        (WitnessedLezAssetV2::Native(terms), WitnessedAssetPrepareStepV2::InitializeWitnessed) => {
-            vec![
-                metadata.account_id,
-                metadata.custody_account_id,
-                terms.depositor_account_id(),
-                terms.claimant_account_id(),
-                terms.aggregate_authority_account_id(),
-            ]
-        }
-        (WitnessedLezAssetV2::Native(terms), WitnessedAssetPrepareStepV2::Fund) => vec![
+    let terms = terms.asset().native();
+    let expected = match expected_step {
+        WitnessedAssetPrepareStepV2::InitializeWitnessed => vec![
+            metadata.account_id,
+            metadata.custody_account_id,
+            terms.depositor_account_id(),
+            terms.claimant_account_id(),
+            terms.aggregate_authority_account_id(),
+        ],
+        WitnessedAssetPrepareStepV2::Fund => vec![
             metadata.account_id,
             metadata.custody_account_id,
             terms.depositor_account_id(),
         ],
-        (
-            WitnessedLezAssetV2::CustomToken(terms),
-            WitnessedAssetPrepareStepV2::InitializeWitnessed,
-        ) => vec![
-            metadata.account_id,
-            terms.depositor_owner_account_id(),
-            terms.claimant_owner_account_id(),
-            terms.token_definition_account_id(),
-            terms.aggregate_authority_account_id(),
-        ],
-        (
-            WitnessedLezAssetV2::CustomToken(terms),
-            WitnessedAssetPrepareStepV2::CreateCustodyAta,
-        ) => vec![
-            metadata.account_id,
-            terms.token_definition_account_id(),
-            terms.custody_ata_account_id(),
-        ],
-        (WitnessedLezAssetV2::CustomToken(terms), WitnessedAssetPrepareStepV2::Fund) => vec![
-            metadata.account_id,
-            terms.depositor_owner_account_id(),
-            terms.depositor_ata_account_id(),
-            terms.custody_ata_account_id(),
-        ],
-        _ => return Err(ProtocolValueError::InvalidWitnessedAssetPrepareEffects),
     };
     ensure(
         instruction.ordered_account_ids.as_slice() == expected,
@@ -5764,10 +5513,7 @@ fn validate_depositor_signer(
     terms: &WitnessedLezAssetTermsV2,
     transaction: &ObservedTransactionFacts,
 ) -> Result<(), ProtocolValueError> {
-    let expected = match terms.asset() {
-        WitnessedLezAssetV2::Native(terms) => terms.depositor_account_id(),
-        WitnessedLezAssetV2::CustomToken(terms) => terms.depositor_owner_account_id(),
-    };
+    let expected = terms.asset().native().depositor_account_id();
     ensure(
         transaction.signer_account_ids.as_slice() == [expected],
         "depositor signer",
@@ -5778,336 +5524,9 @@ fn validate_authority_signer(
     terms: &WitnessedLezAssetTermsV2,
     transaction: &ObservedTransactionFacts,
 ) -> Result<(), ProtocolValueError> {
-    let expected = match terms.asset() {
-        WitnessedLezAssetV2::Native(terms) => terms.aggregate_authority_account_id(),
-        WitnessedLezAssetV2::CustomToken(terms) => terms.aggregate_authority_account_id(),
-    };
+    let expected = terms.asset().native().aggregate_authority_account_id();
     ensure(
         transaction.signer_account_ids.as_slice() == [expected],
         "aggregate authority signer",
     )
-}
-
-/// Complete finalized token custody-ATA creation evidence at its containing block.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-#[must_use]
-pub struct FinalizedWitnessedAssetCustodyCreationFactsV2 {
-    /// Canonical transaction bytes, identity, signers, and position.
-    pub transaction: ObservedTransactionFacts,
-    /// Exact decoded custody-creation program, accounts, and swap identity.
-    pub instruction: WitnessedAssetEffectInstructionFactsV2,
-    /// Explicit identity and timestamp of the containing finalized block.
-    pub containing_block: FinalizedBlockIdentity,
-    /// Empty token metadata at that exact block.
-    pub metadata: WitnessedEscrowMetadataFacts,
-    /// Exact zero-balance custody ATA created by the effect.
-    pub custody: TokenHoldingFactsV2,
-}
-
-impl FinalizedWitnessedAssetCustodyCreationFactsV2 {
-    /// Creates one complete finalized custody-creation fact bundle.
-    pub const fn new(
-        transaction: ObservedTransactionFacts,
-        instruction: WitnessedAssetEffectInstructionFactsV2,
-        containing_block: FinalizedBlockIdentity,
-        metadata: WitnessedEscrowMetadataFacts,
-        custody: TokenHoldingFactsV2,
-    ) -> Self {
-        Self {
-            transaction,
-            instruction,
-            containing_block,
-            metadata,
-            custody,
-        }
-    }
-}
-
-/// Requests token-only finalized classification of custody-ATA creation.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-#[must_use]
-pub struct ClassifyFinalizedWitnessedAssetCustodyCreationV2Request {
-    /// Version, isolation, correlation, and destination-role fields.
-    pub context: MessageContext,
-    /// Expected LEZ v0.4.0 runtime identity.
-    pub runtime: RuntimeDescriptor,
-    /// Exact v2 custom-token agreement terms; native is rejected.
-    pub terms: WitnessedLezAssetTermsV2,
-    /// Exact persisted transaction or terms-based peerless discovery.
-    pub target: FinalizedWitnessedAssetTransactionTargetV2,
-    /// Inclusive bounded range that must be entirely finalized and scanned.
-    pub window: DiscoveryWindow,
-}
-
-impl ClassifyFinalizedWitnessedAssetCustodyCreationV2Request {
-    /// Creates one exact persisted custody-creation classification request.
-    ///
-    /// # Errors
-    ///
-    /// Rejects native terms because native initialization creates custody itself.
-    pub fn new(
-        context: MessageContext,
-        runtime: RuntimeDescriptor,
-        terms: WitnessedLezAssetTermsV2,
-        custody_creation: PreparedTransaction,
-        window: DiscoveryWindow,
-    ) -> Result<Self, ProtocolValueError> {
-        ensure_custom_token_terms(&terms)?;
-        Ok(Self {
-            context,
-            runtime,
-            terms,
-            target: FinalizedWitnessedAssetTransactionTargetV2::exact(custody_creation),
-            window,
-        })
-    }
-
-    /// Creates one peerless token custody-creation discovery request.
-    ///
-    /// # Errors
-    ///
-    /// Rejects native terms because native has no separate custody-ATA effect.
-    pub fn discover_by_terms(
-        context: MessageContext,
-        runtime: RuntimeDescriptor,
-        terms: WitnessedLezAssetTermsV2,
-        window: DiscoveryWindow,
-    ) -> Result<Self, ProtocolValueError> {
-        ensure_custom_token_terms(&terms)?;
-        Ok(Self {
-            context,
-            runtime,
-            terms,
-            target: FinalizedWitnessedAssetTransactionTargetV2::DiscoverByTerms {},
-            window,
-        })
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ClassifyFinalizedWitnessedAssetCustodyCreationV2RequestWire {
-    context: MessageContext,
-    runtime: RuntimeDescriptor,
-    terms: WitnessedLezAssetTermsV2,
-    target: FinalizedWitnessedAssetTransactionTargetV2,
-    window: DiscoveryWindow,
-}
-
-impl<'de> Deserialize<'de> for ClassifyFinalizedWitnessedAssetCustodyCreationV2Request {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let wire =
-            ClassifyFinalizedWitnessedAssetCustodyCreationV2RequestWire::deserialize(deserializer)?;
-        ensure_custom_token_terms(&wire.terms).map_err(serde::de::Error::custom)?;
-        Ok(Self {
-            context: wire.context,
-            runtime: wire.runtime,
-            terms: wire.terms,
-            target: wire.target,
-            window: wire.window,
-        })
-    }
-}
-
-/// Validated token-only finalized classification of custody-ATA creation.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-#[must_use]
-pub struct ClassifyFinalizedWitnessedAssetCustodyCreationV2Result {
-    /// Echoed request context.
-    pub context: MessageContext,
-    /// Exact custom-token terms validated against any found facts.
-    pub terms: WitnessedLezAssetTermsV2,
-    /// Echoed exact or terms-based classification target.
-    pub target: FinalizedWitnessedAssetTransactionTargetV2,
-    /// Exact presence, affirmative absence, uncertainty, or unavailable coverage.
-    pub outcome:
-        FinalizedWitnessedAssetScanOutcomeV2<FinalizedWitnessedAssetCustodyCreationFactsV2>,
-}
-
-impl ClassifyFinalizedWitnessedAssetCustodyCreationV2Result {
-    /// Creates and validates exact found custody-creation evidence.
-    ///
-    /// # Errors
-    ///
-    /// Rejects native terms or any byte, ID, block, definition, ATA, or order drift.
-    pub fn found(
-        context: MessageContext,
-        terms: WitnessedLezAssetTermsV2,
-        target: FinalizedWitnessedAssetTransactionTargetV2,
-        finalized_clock: ChainClock,
-        scanned_window: DiscoveryWindow,
-        facts: FinalizedWitnessedAssetCustodyCreationFactsV2,
-    ) -> Result<Self, ProtocolValueError> {
-        let result = Self {
-            context,
-            terms,
-            target,
-            outcome: FinalizedWitnessedAssetScanOutcomeV2::Found {
-                finalized_clock,
-                scanned_window,
-                facts: Box::new(facts),
-            },
-        };
-        validate_custody_creation_result(&result)?;
-        Ok(result)
-    }
-
-    /// Creates affirmative custody-creation absence after stable complete coverage.
-    ///
-    /// # Errors
-    ///
-    /// Rejects native terms or an incompletely covered window.
-    pub fn absent(
-        context: MessageContext,
-        terms: WitnessedLezAssetTermsV2,
-        target: FinalizedWitnessedAssetTransactionTargetV2,
-        finalized_clock: ChainClock,
-        scanned_window: DiscoveryWindow,
-    ) -> Result<Self, ProtocolValueError> {
-        ensure_custom_token_terms(&terms)?;
-        validate_scan_coverage(finalized_clock, scanned_window)?;
-        Ok(Self {
-            context,
-            terms,
-            target,
-            outcome: FinalizedWitnessedAssetScanOutcomeV2::Absent {
-                finalized_clock,
-                scanned_window,
-            },
-        })
-    }
-
-    /// Creates conservative uncertainty after stable finalized absence.
-    ///
-    /// # Errors
-    ///
-    /// Rejects native terms or an incompletely covered window.
-    pub fn uncertain(
-        context: MessageContext,
-        terms: WitnessedLezAssetTermsV2,
-        target: FinalizedWitnessedAssetTransactionTargetV2,
-        finalized_clock: ChainClock,
-        scanned_window: DiscoveryWindow,
-    ) -> Result<Self, ProtocolValueError> {
-        ensure_custom_token_terms(&terms)?;
-        validate_scan_coverage(finalized_clock, scanned_window)?;
-        Ok(Self {
-            context,
-            terms,
-            target,
-            outcome: FinalizedWitnessedAssetScanOutcomeV2::Uncertain {
-                finalized_clock,
-                scanned_window,
-            },
-        })
-    }
-
-    /// Creates explicit unavailable token custody-creation coverage.
-    ///
-    /// # Errors
-    ///
-    /// Rejects native terms because they have no separate custody-creation effect.
-    pub fn unavailable(
-        context: MessageContext,
-        terms: WitnessedLezAssetTermsV2,
-        target: FinalizedWitnessedAssetTransactionTargetV2,
-        reason: FinalizedWitnessedAssetUnavailableReasonV2,
-    ) -> Result<Self, ProtocolValueError> {
-        ensure_custom_token_terms(&terms)?;
-        Ok(Self {
-            context,
-            terms,
-            target,
-            outcome: FinalizedWitnessedAssetScanOutcomeV2::Unavailable { reason },
-        })
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ClassifyFinalizedWitnessedAssetCustodyCreationV2ResultWire {
-    context: MessageContext,
-    terms: WitnessedLezAssetTermsV2,
-    target: FinalizedWitnessedAssetTransactionTargetV2,
-    outcome: FinalizedWitnessedAssetScanOutcomeV2<FinalizedWitnessedAssetCustodyCreationFactsV2>,
-}
-
-impl<'de> Deserialize<'de> for ClassifyFinalizedWitnessedAssetCustodyCreationV2Result {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let wire =
-            ClassifyFinalizedWitnessedAssetCustodyCreationV2ResultWire::deserialize(deserializer)?;
-        let result = Self {
-            context: wire.context,
-            terms: wire.terms,
-            target: wire.target,
-            outcome: wire.outcome,
-        };
-        validate_custody_creation_result(&result).map_err(serde::de::Error::custom)?;
-        Ok(result)
-    }
-}
-
-fn ensure_custom_token_terms(terms: &WitnessedLezAssetTermsV2) -> Result<(), ProtocolValueError> {
-    ensure(
-        matches!(terms.asset(), WitnessedLezAssetV2::CustomToken(_)),
-        "custom-token-only effect",
-    )
-}
-
-fn validate_custody_creation_result(
-    result: &ClassifyFinalizedWitnessedAssetCustodyCreationV2Result,
-) -> Result<(), ProtocolValueError> {
-    ensure_custom_token_terms(&result.terms)?;
-    match &result.outcome {
-        FinalizedWitnessedAssetScanOutcomeV2::Found {
-            finalized_clock,
-            scanned_window,
-            facts,
-        } => {
-            validate_scan_coverage(*finalized_clock, *scanned_window)?;
-            validate_finalized_placement(
-                &facts.transaction,
-                facts.containing_block,
-                *finalized_clock,
-                *scanned_window,
-            )?;
-            validate_exact_target(&result.target, &facts.transaction)?;
-            let custody = WitnessedAssetCustodyFactsV2::CustomToken(facts.custody.clone());
-            validate_asset_state(
-                &result.terms,
-                &facts.metadata,
-                &custody,
-                Some(EscrowState::Empty),
-                Some(NativeAmount::new(0)),
-            )?;
-            validate_asset_effect_instruction(
-                &result.terms,
-                &facts.metadata,
-                &facts.instruction,
-                WitnessedAssetPrepareStepV2::CreateCustodyAta,
-            )?;
-            ensure(
-                facts.transaction.signer_account_ids.as_slice().is_empty(),
-                "permissionless custody signer",
-            )
-        }
-        FinalizedWitnessedAssetScanOutcomeV2::Absent {
-            finalized_clock,
-            scanned_window,
-        }
-        | FinalizedWitnessedAssetScanOutcomeV2::Uncertain {
-            finalized_clock,
-            scanned_window,
-        } => validate_scan_coverage(*finalized_clock, *scanned_window),
-        FinalizedWitnessedAssetScanOutcomeV2::Unavailable { .. } => Ok(()),
-    }
 }
