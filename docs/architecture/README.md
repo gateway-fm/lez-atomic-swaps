@@ -37,7 +37,7 @@ flowchart TB
 | [0009](0009-bitcoin-refund-path.md) | Taproot key-path cooperative claim with script-path CSV refund | Accepted, M3 validation pending |
 | [0010](0010-typed-cross-chain-deadlines.md) | Typed consensus clocks plus conservative cross-chain safety bounds | Accepted for deadline legs; XMR superseded by 0011 |
 | [0011](0011-event-gated-recovery.md) | Recovery uses typed deadlines or canonical events; XMR has no native timelock | Accepted and represented in core/RPC/CLI |
-| [0012](0012-lez-escrow-custody.md) | Split metadata PDA from native vault or required custom-token ATA | Accepted, M2 validation pending |
+| [0012](0012-lez-escrow-custody.md) | Split metadata PDA from native vault or required custom-token ATA | Superseded by ADR 0221 (LEZ v0.4.1) |
 | [0013](0013-sdk-layering.md) | Deterministic common core plus complete per-pair async facades | Accepted for Logos review |
 
 ## Submission series
@@ -61,11 +61,11 @@ here.
 | [0218](0218-resend-an-exact-lez-claim-that-did-not-land.md) | A BTC swap's exact LEZ claim still absent after a failed or ambiguous send is sent again as the same bytes, the revealing claim only inside its claim window; amends the no-rearm rule of ADRs 0033 and 0036 for that one effect (issue #174) |
 | [0219](0219-one-gate-for-the-maker-accounts-lez-transactions.md) | One gate for every LEZ transaction of the Maker's account: follow-up claims first and never behind a lock, locks one at a time, a submitted claim's hold bounded, the capacity as the queue bound |
 | [0220](0220-an-unfunded-zec-swap-gives-its-place-up.md) | An accepted ZEC `TakerSellsLez` swap whose Taker has not locked gives its place up after the Taker-lock window; a late lock is funded only while a place is free |
-| [0221](0221-one-escrow-actor-per-swap-with-its-custody.md) | LEZ v0.4.0: one escrow actor per swap on the program-derived account of the program address and the swap id, with the native custody on the same account; funding is one transaction with the depositor's lent grant; the program is identified by an immutable header of the pinned image id (replaces ADR 0012) |
+| [0221](0221-one-escrow-actor-per-swap-with-its-custody.md) | LEZ v0.4.1: one escrow actor per swap on the program-derived account of the program address and the swap id, with the native custody on the same account; funding is one transaction with the depositor's lent grant; the program is identified by an immutable header of the pinned image id (replaces ADR 0012) |
 | [0222](0222-hand-written-escrow-messages-and-encoders.md) | The escrow's interface is a hand-written borsh message enum in one crate that every consumer uses; SPEL, the IDL and the generated client are removed |
 | [0223](0223-aggregate-signed-escrow-transactions-pay-their-own-fee.md) | An aggregate-signed claim or refund is signed by the aggregate account alone at nonce 0 and pays its own fee from a constant budget that funding moves from the depositor; it is never sent speculatively |
 | [0224](0224-devnet-accounts-are-funded-at-genesis.md) | Devnet accounts are funded by genesis `supply_account` actions from their initial keys; the vault claim is removed everywhere; funding a role on a public network is the operator's bridge deposit |
-| [0225](0225-all-three-pairs-move-to-lez-v0-4-together.md) | BTC, ZEC and XMR move to LEZ v0.4.0 in one change with the claim-authority families unchanged; the escrow holds native LEZ only; the v0.1.2 and v0.2.0 lanes are removed |
+| [0225](0225-all-three-pairs-move-to-lez-v0-4-together.md) | BTC, ZEC and XMR move to LEZ v0.4.1 in one change with the claim-authority families unchanged; the escrow holds native LEZ only; the v0.1.2 and v0.2.0 lanes are removed |
 | [0226](0226-the-wallet-signs-a-transaction-message.md) | The role's wallet signs a LEZ transaction message whose only signer is the role account and recomputes the signed value itself; it no longer signs a caller's hash. The patched `lez_core` is still carried and any same-user process can still reach the signer (issue #197) |
 
 The [system architecture](system-architecture.md) and
