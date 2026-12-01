@@ -130,7 +130,7 @@ class PackagesWorkflow(unittest.TestCase):
         self.assertNotIn('lez_network', script.split('set -euo pipefail', 1)[1])
         # the verify step asks every published package for darwin-arm64 but these two
         linux_only = re.search(r'case "\$name" in ([a-z_|]+)\) requested="\$LINUX"', self.PACKAGES).group(1)
-        self.assertEqual(set(linux_only.split('|')), {'lez_network', 'lez_indexer_module'})
+        self.assertEqual(set(linux_only.split('|')), {'lez_network'})
         self.assertIn("ALL: '[\"darwin-arm64\",\"linux-amd64\",\"linux-arm64\"]'", self.PACKAGES)
 
     def test_the_lgx_that_verifies_reads_versioned_dependencies(self):
