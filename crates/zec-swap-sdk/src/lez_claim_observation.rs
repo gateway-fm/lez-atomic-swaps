@@ -15,12 +15,15 @@ use crate::{
     },
 };
 
-/// Stable schema for the secret-free primitive claim snapshot embedded in recovery records.
-pub const CANONICAL_LEZ_CLAIM_SNAPSHOT_SCHEMA_V1: u16 = 1;
+/// Schema of the secret-free primitive claim snapshot embedded in recovery records.
+///
+/// Schema 1 carried program ids as eight words; schema 2 carries the 32
+/// bytes of a program's account id.
+pub const CANONICAL_LEZ_CLAIM_SNAPSHOT_SCHEMA_V2: u16 = 2;
 
 /// Exact generated escrow claim instruction decoded from the canonical public transaction.
 pub enum LezClaimInstructionV1 {
-    /// Native authenticated-transfer claim.
+    /// Native claim with the preimage (`ClaimNative`).
     Native {
         /// Exact on-chain swap identifier.
         swap_id: [u8; 32],
@@ -66,7 +69,7 @@ impl LezClaimInstructionV1 {
 pub struct LezClaimTransactionSnapshotV1 {
     reported_transaction_id: [u8; 32],
     canonical_transaction_hash: [u8; 32],
-    program_id: [u32; 8],
+    program_id: [u8; 32],
     signer: [u8; 32],
     accounts: Vec<[u8; 32]>,
     instruction: LezClaimInstructionV1,
@@ -89,7 +92,7 @@ impl LezClaimTransactionSnapshotV1 {
     pub fn new(
         reported_transaction_id: [u8; 32],
         canonical_transaction_hash: [u8; 32],
-        program_id: [u32; 8],
+        program_id: [u8; 32],
         signer: [u8; 32],
         accounts: Vec<[u8; 32]>,
         instruction: LezClaimInstructionV1,
@@ -147,7 +150,7 @@ pub struct LezClaimNodeSnapshotV1 {
     genesis_block_hash: [u8; 32],
     tip: LezStableTipV1,
     transaction: LezClaimTransactionSnapshotV1,
-    metadata_program_owner: [u32; 8],
+    metadata_program_owner: [u8; 32],
     metadata_account: [u8; 32],
     metadata: LezEscrowMetadataSnapshotV1,
     custody_account: [u8; 32],
@@ -164,7 +167,7 @@ impl LezClaimNodeSnapshotV1 {
         genesis_block_hash: [u8; 32],
         tip: LezStableTipV1,
         transaction: LezClaimTransactionSnapshotV1,
-        metadata_program_owner: [u32; 8],
+        metadata_program_owner: [u8; 32],
         metadata_account: [u8; 32],
         metadata: LezEscrowMetadataSnapshotV1,
         custody_account: [u8; 32],
@@ -214,7 +217,7 @@ pub struct CanonicalLezClaimSnapshotRecordV1 {
     tip: LezStableTipV1,
     reported_transaction_id: [u8; 32],
     canonical_transaction_hash: [u8; 32],
-    program_id: [u32; 8],
+    program_id: [u8; 32],
     signer: [u8; 32],
     accounts: Vec<[u8; 32]>,
     instruction_kind: LezClaimInstructionKindV1,
@@ -226,7 +229,7 @@ pub struct CanonicalLezClaimSnapshotRecordV1 {
     inclusion_block_hash: [u8; 32],
     canonical_block_hash: [u8; 32],
     inclusion_status: LezInclusionStatusV1,
-    metadata_program_owner: [u32; 8],
+    metadata_program_owner: [u8; 32],
     metadata_account: [u8; 32],
     metadata: LezEscrowMetadataSnapshotV1,
     custody_account: [u8; 32],
@@ -236,7 +239,7 @@ pub struct CanonicalLezClaimSnapshotRecordV1 {
 /// Secret-free decoded LEZ claim instruction kind.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum LezClaimInstructionKindV1 {
-    /// Native authenticated-transfer claim.
+    /// Native claim with the preimage.
     Native,
 }
 
@@ -247,7 +250,7 @@ impl CanonicalLezClaimSnapshotRecordV1 {
             LezClaimInstructionV1::Native { .. } => LezClaimInstructionKindV1::Native,
         };
         Self {
-            schema_version: CANONICAL_LEZ_CLAIM_SNAPSHOT_SCHEMA_V1,
+            schema_version: CANONICAL_LEZ_CLAIM_SNAPSHOT_SCHEMA_V2,
             environment: snapshot.environment,
             channel_id: snapshot.channel_id,
             genesis_block_hash: snapshot.genesis_block_hash,
@@ -285,7 +288,7 @@ impl CanonicalLezClaimSnapshotRecordV1 {
         &self,
         preimage: ClaimPreimage,
     ) -> Result<LezClaimNodeSnapshotV1, LezClaimObservationError> {
-        if self.schema_version != CANONICAL_LEZ_CLAIM_SNAPSHOT_SCHEMA_V1 {
+        if self.schema_version != CANONICAL_LEZ_CLAIM_SNAPSHOT_SCHEMA_V2 {
             return Err(LezClaimObservationError::UnsupportedSnapshotSchema(
                 self.schema_version,
             ));
@@ -535,8 +538,86 @@ pub enum LezClaimObservationError {
 
 #[cfg(test)]
 mod tests {
-    use super::{LezClaimObservationError, validate_claim_inclusion_policy};
-    use crate::{LezEnvironmentV1, LezInclusionStatusV1};
+    use super::{
+        CANONICAL_LEZ_CLAIM_SNAPSHOT_SCHEMA_V2, CanonicalLezClaimSnapshotRecordV1,
+        LezClaimInstructionKindV1, LezClaimObservationError, validate_claim_inclusion_policy,
+    };
+    use crate::{
+        ClaimError, ClaimPreimage, LEZ_ESCROW_STATE_VERSION, LezCustodySnapshotV1,
+        LezEnvironmentV1, LezEscrowMetadataSnapshotV1, LezEscrowStatusV1, LezInclusionStatusV1,
+        LezStableTipV1,
+    };
+
+    fn snapshot_record(schema_version: u16) -> CanonicalLezClaimSnapshotRecordV1 {
+        CanonicalLezClaimSnapshotRecordV1 {
+            schema_version,
+            environment: LezEnvironmentV1::DeterministicLocalV0_4,
+            channel_id: [1; 32],
+            genesis_block_hash: [2; 32],
+            tip: LezStableTipV1::new([3; 32], 9, [3; 32], 9),
+            reported_transaction_id: [4; 32],
+            canonical_transaction_hash: [4; 32],
+            program_id: [5; 32],
+            signer: [6; 32],
+            accounts: vec![[7; 32], [7; 32], [6; 32]],
+            instruction_kind: LezClaimInstructionKindV1::Native,
+            instruction_swap_id: [8; 32],
+            preimage_digest: [9; 32],
+            is_public: true,
+            signature_valid: true,
+            inclusion_height: 8,
+            inclusion_block_hash: [10; 32],
+            canonical_block_hash: [10; 32],
+            inclusion_status: LezInclusionStatusV1::Finalized,
+            metadata_program_owner: [5; 32],
+            metadata_account: [7; 32],
+            metadata: LezEscrowMetadataSnapshotV1::new(
+                LEZ_ESCROW_STATE_VERSION,
+                [8; 32],
+                [11; 32],
+                [9; 32],
+                [12; 32],
+                [12; 32],
+                [6; 32],
+                [6; 32],
+                [7; 32],
+                [0; 32],
+                [0; 32],
+                [0; 32],
+                1,
+                1,
+                LezEscrowStatusV1::Claimed,
+            ),
+            custody_account: [7; 32],
+            custody: LezCustodySnapshotV1::Native {
+                program_owner: [0; 32],
+                balance: 0,
+            },
+        }
+    }
+
+    #[test]
+    fn a_snapshot_record_of_the_word_program_id_schema_is_refused() {
+        assert_eq!(CANONICAL_LEZ_CLAIM_SNAPSHOT_SCHEMA_V2, 2);
+        assert!(matches!(
+            snapshot_record(1).reconstruct(ClaimPreimage::new([0; 32])),
+            Err(LezClaimObservationError::UnsupportedSnapshotSchema(1))
+        ));
+        // The current schema passes that gate and reaches the preimage check.
+        assert!(matches!(
+            snapshot_record(2).reconstruct(ClaimPreimage::new([0; 32])),
+            Err(LezClaimObservationError::Claim(
+                ClaimError::SecretDigestMismatch
+            ))
+        ));
+        // A program id is 32 bytes on the wire of the record, not eight words.
+        let json = serde_json::to_value(snapshot_record(2)).expect("record serializes");
+        assert_eq!(json["program_id"].as_array().map(Vec::len), Some(32));
+        assert_eq!(
+            json["metadata_program_owner"].as_array().map(Vec::len),
+            Some(32)
+        );
+    }
 
     #[test]
     fn claim_finality_policy_separates_deterministic_standalone_from_public_bedrock() {

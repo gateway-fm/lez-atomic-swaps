@@ -15,10 +15,10 @@ use zcash_transparent::{
 };
 
 use crate::{
-    FundingBuildError, TransactionBuildError, TransparentFundingRequest, TransparentSpendRequest,
-    TransparentUtxo, ZcashNetworkRecordV1, ZecBindingRecordError, ZecProfileId, ZecProfileRecordV1,
-    ZecRefundProfile, ZecSwapBinding, ZecSwapBindingRecordV1, derive_lez_metadata_account_v1,
-    derive_lez_native_custody_account_v1, derive_lez_swap_id_v1,
+    FundingBuildError, LEZ_NATIVE_TOKEN_PROGRAM_ID, TransactionBuildError,
+    TransparentFundingRequest, TransparentSpendRequest, TransparentUtxo, ZcashNetworkRecordV1,
+    ZecBindingRecordError, ZecProfileId, ZecProfileRecordV1, ZecRefundProfile, ZecSwapBinding,
+    ZecSwapBindingRecordV1, derive_lez_escrow_account, derive_lez_swap_id_v1,
 };
 
 /// Domain separating version-1 agreement commitments from every other signature protocol.
@@ -26,7 +26,7 @@ pub const ZEC_AGREEMENT_V1_DOMAIN: &[u8] = b"logos.gateway.lez-zec.agreement.v1\
 
 /// Legacy pre-channel schema recognized only for bounded typed rejection.
 pub const ZEC_CONCRETE_AGREEMENT_SCHEMA_V1: u16 = 1;
-/// Current schema binding the LEZ v0.2 execution channel.
+/// Current schema binding the LEZ execution channel.
 pub const ZEC_CONCRETE_AGREEMENT_SCHEMA_V2: u16 = 2;
 
 /// Maximum accepted canonical agreement record size.
@@ -180,10 +180,12 @@ impl ZecParticipantsV1 {
 /// Exact LEZ asset construction used by the escrow.
 #[derive(BorshDeserialize, BorshSerialize, Clone, Debug, Eq, PartialEq)]
 pub enum LezAssetV1 {
-    /// Native value moved through the authenticated-transfer program.
+    /// Native value: the escrow account's native balance.
     Native {
-        /// Exact authenticated-transfer program identifier.
-        authenticated_transfer_program_id: [u32; 8],
+        /// The asset program's account id. The native token program is the
+        /// only one, so this is [`LEZ_NATIVE_TOKEN_PROGRAM_ID`], 32 zero
+        /// bytes; the field keeps its place in the signed bytes.
+        authenticated_transfer_program_id: [u8; 32],
     },
 }
 
@@ -191,7 +193,7 @@ pub enum LezAssetV1 {
 #[derive(BorshDeserialize, BorshSerialize, Clone, Debug, Eq, PartialEq)]
 pub struct ZecLezTermsV1 {
     chain: LezChainIdentityV1,
-    escrow_program_id: [u32; 8],
+    escrow_program_id: [u8; 32],
     asset: LezAssetV1,
     amount: u128,
     metadata_account: [u8; 32],
@@ -200,10 +202,14 @@ pub struct ZecLezTermsV1 {
 
 impl ZecLezTermsV1 {
     /// Creates exact LEZ chain, program, asset, and amount terms.
+    ///
+    /// `escrow_program_id` is the escrow program's account id.
+    /// `metadata_account` and `custody_account` both name the swap's one
+    /// escrow account, which carries the escrow state and the native balance.
     #[must_use]
     pub const fn new(
         chain: LezChainIdentityV1,
-        escrow_program_id: [u32; 8],
+        escrow_program_id: [u8; 32],
         asset: LezAssetV1,
         amount: u128,
         metadata_account: [u8; 32],
@@ -225,9 +231,9 @@ impl ZecLezTermsV1 {
         &self.chain
     }
 
-    /// Exact escrow program identifier.
+    /// The escrow program's account id.
     #[must_use]
-    pub const fn escrow_program_id(&self) -> &[u32; 8] {
+    pub const fn escrow_program_id(&self) -> &[u8; 32] {
         &self.escrow_program_id
     }
 
@@ -243,13 +249,14 @@ impl ZecLezTermsV1 {
         self.amount
     }
 
-    /// Exact metadata PDA account expected from the generated client.
+    /// The swap's escrow account, as the holder of the escrow state.
     #[must_use]
     pub const fn metadata_account(&self) -> &[u8; 32] {
         &self.metadata_account
     }
 
-    /// Exact native custody PDA expected from the generated client.
+    /// The swap's escrow account, as the holder of the escrowed native
+    /// balance: the same account as [`Self::metadata_account`].
     #[must_use]
     pub const fn custody_account(&self) -> &[u8; 32] {
         &self.custody_account
@@ -1681,14 +1688,6 @@ impl<'a> BoundedWireReader<'a> {
         Ok(u128::from_le_bytes(self.fixed()?))
     }
 
-    fn program_id(&mut self) -> Result<[u32; 8], ZecAgreementV1Error> {
-        let mut value = [0_u32; 8];
-        for word in &mut value {
-            *word = self.u32()?;
-        }
-        Ok(value)
-    }
-
     fn bounded_vec(&mut self, maximum: usize) -> Result<Vec<u8>, ZecAgreementV1Error> {
         let length =
             usize::try_from(self.u32()?).map_err(|_| ZecAgreementV1Error::MalformedWireRecord)?;
@@ -1844,10 +1843,10 @@ fn decode_lez_terms(
         reader.fixed()?
     };
     let chain = LezChainIdentityV1::new(environment, channel_id, reader.fixed()?);
-    let escrow_program_id = reader.program_id()?;
+    let escrow_program_id = reader.fixed()?;
     let asset = match reader.u8()? {
         0 => LezAssetV1::Native {
-            authenticated_transfer_program_id: reader.program_id()?,
+            authenticated_transfer_program_id: reader.fixed()?,
         },
         _ => return Err(ZecAgreementV1Error::MalformedWireRecord),
     };
@@ -1946,7 +1945,7 @@ pub enum ZecAgreementV1Error {
     /// LEZ genesis identity is empty.
     #[error("LEZ genesis identity is empty")]
     EmptyLezGenesis,
-    /// LEZ v0.2 execution channel identity is empty.
+    /// LEZ execution channel identity is empty.
     #[error("LEZ execution channel identity is empty")]
     EmptyLezChannel,
     /// Named profile and LEZ deployment family disagree.
@@ -1955,13 +1954,14 @@ pub enum ZecAgreementV1Error {
     /// A required LEZ account or program identifier is default/empty.
     #[error("LEZ account or program identity is empty")]
     EmptyLezIdentity,
-    /// LEZ programs that must be independent were aliased.
-    #[error("LEZ program identities are not independent")]
-    ConflictingLezPrograms,
+    /// The asset program is not the native token program.
+    #[error("LEZ asset program is not the native token program")]
+    NonNativeAssetProgram,
     /// Metadata, custody, actor, definition, or asset destinations collide or are empty.
     #[error("LEZ metadata, custody, or asset destinations are invalid")]
     InvalidLezDestination,
-    /// Signed LEZ accounts differ from pinned v0.2 PDA/ATA derivation.
+    /// A signed LEZ account is not the swap's escrow account under the
+    /// signed escrow program.
     #[error("LEZ metadata, custody, or asset destination derivation mismatch")]
     LezDerivationMismatch,
     /// LEZ amount is zero.
@@ -2382,16 +2382,22 @@ fn validate_lez_terms(body: &ZecAgreementBodyV1) -> Result<(), ZecAgreementV1Err
     if terms.amount == 0 {
         return Err(ZecAgreementV1Error::EmptyLezAmount);
     }
-    if terms.escrow_program_id == [0; 8] {
+    if terms.escrow_program_id == [0; 32] {
         return Err(ZecAgreementV1Error::EmptyLezIdentity);
     }
+    let LezAssetV1::Native {
+        authenticated_transfer_program_id,
+    } = &terms.asset;
+    if *authenticated_transfer_program_id != LEZ_NATIVE_TOKEN_PROGRAM_ID {
+        return Err(ZecAgreementV1Error::NonNativeAssetProgram);
+    }
+    // One account per swap carries the escrow state and the custody.
     let onchain_swap_id = derive_lez_swap_id_v1(body.application_swap_id.as_bytes());
-    let expected_metadata =
-        derive_lez_metadata_account_v1(&terms.escrow_program_id, &onchain_swap_id);
-    if terms.metadata_account != expected_metadata {
+    let escrow_account = derive_lez_escrow_account(&terms.escrow_program_id, &onchain_swap_id);
+    if terms.metadata_account != escrow_account || terms.custody_account != escrow_account {
         return Err(ZecAgreementV1Error::LezDerivationMismatch);
     }
-    validate_lez_asset(terms, &onchain_swap_id)
+    Ok(())
 }
 
 fn validate_lez_chain_profile(
@@ -2426,30 +2432,6 @@ fn validate_lez_chain_profile(
     };
     if !environment_matches_profile {
         return Err(ZecAgreementV1Error::LezEnvironmentMismatch);
-    }
-    Ok(())
-}
-
-fn validate_lez_asset(
-    terms: &ZecLezTermsV1,
-    onchain_swap_id: &[u8; 32],
-) -> Result<(), ZecAgreementV1Error> {
-    match &terms.asset {
-        LezAssetV1::Native {
-            authenticated_transfer_program_id,
-        } => {
-            if *authenticated_transfer_program_id == [0; 8] {
-                return Err(ZecAgreementV1Error::EmptyLezIdentity);
-            }
-            if *authenticated_transfer_program_id == terms.escrow_program_id {
-                return Err(ZecAgreementV1Error::ConflictingLezPrograms);
-            }
-            let expected_custody =
-                derive_lez_native_custody_account_v1(&terms.escrow_program_id, onchain_swap_id);
-            if terms.custody_account != expected_custody {
-                return Err(ZecAgreementV1Error::LezDerivationMismatch);
-            }
-        }
     }
     Ok(())
 }

@@ -8,8 +8,8 @@ use lez_zec_swap_sdk::{
     ZecAgreementExecutionError, ZecAgreementRecordV1, ZecAgreementV1, ZecAgreementV1Error,
     ZecLezTermsV1, ZecMakerAgreementProposalV1, ZecParticipantIdentityV1, ZecParticipantsV1,
     ZecProfileId, ZecProfileRecordV1, ZecRefundPlanV1, ZecRefundProfile, ZecRolePayoutV1,
-    ZecSwapBinding, ZecSwapBindingRecordV1, ZecTransactionPolicyV1, derive_lez_metadata_account_v1,
-    derive_lez_native_custody_account_v1, derive_lez_swap_id_v1,
+    ZecSwapBinding, ZecSwapBindingRecordV1, ZecTransactionPolicyV1, derive_lez_escrow_account,
+    derive_lez_swap_id_v1,
 };
 use secp256k1::{Message, PublicKey, Secp256k1, SecretKey};
 use zcash_protocol::{
@@ -33,7 +33,7 @@ struct Fixture {
     environment: LezEnvironmentV1,
     channel_id: [u8; 32],
     genesis: [u8; 32],
-    escrow_program: [u32; 8],
+    escrow_program: [u8; 32],
     asset: LezAssetV1,
     lez_amount: u128,
     metadata_account: [u8; 32],
@@ -82,11 +82,10 @@ impl Fixture {
             SwapDirection::TakerSellsLez => (maker_key, taker_key),
         };
         let application_swap_id = "agreement-v1".to_owned();
-        let escrow_program = [1; 8];
+        let escrow_program = [1; 32];
         let onchain_swap_id = derive_lez_swap_id_v1(application_swap_id.as_bytes());
-        let metadata_account = derive_lez_metadata_account_v1(&escrow_program, &onchain_swap_id);
-        let custody_account =
-            derive_lez_native_custody_account_v1(&escrow_program, &onchain_swap_id);
+        let metadata_account = derive_lez_escrow_account(&escrow_program, &onchain_swap_id);
+        let custody_account = metadata_account;
         Self {
             application_swap_id,
             direction,
@@ -97,7 +96,7 @@ impl Fixture {
             genesis: [7; 32],
             escrow_program,
             asset: LezAssetV1::Native {
-                authenticated_transfer_program_id: [2; 8],
+                authenticated_transfer_program_id: [0; 32],
             },
             lez_amount: 42,
             metadata_account,
@@ -852,8 +851,10 @@ fn lez_metadata_and_custody_destinations_are_exact_and_collision_free() {
         fixture.validate(),
         Err(ZecAgreementV1Error::LezDerivationMismatch)
     );
+    // The custody is the escrow account itself: no other account is accepted.
     fixture = Fixture::new(SwapDirection::TakerSellsForeign);
-    fixture.custody_account = fixture.metadata_account;
+    assert_eq!(fixture.custody_account, fixture.metadata_account);
+    fixture.custody_account = [0x5a; 32];
     assert_eq!(
         fixture.validate(),
         Err(ZecAgreementV1Error::LezDerivationMismatch)
@@ -1007,20 +1008,16 @@ fn agreement_derives_and_validates_canonical_funding_claim_and_refund_requests()
 }
 
 #[test]
-fn pinned_lez_v02_derivation_has_stable_golden_vectors() {
-    let program = [1_u32; 8];
+fn pinned_lez_derivation_has_stable_golden_vectors() {
+    let program = [1_u8; 32];
     let swap_id = derive_lez_swap_id_v1(b"agreement-v1");
     assert_eq!(
         hex::encode(swap_id),
         "aaa0cfc2ff17c00df0414248a2bf203e9a4897a93ab94b274285059dd90c36af"
     );
     assert_eq!(
-        hex::encode(derive_lez_metadata_account_v1(&program, &swap_id)),
-        "1a978a31e9fb377ddc2b6eef5bd63e00af0b85fd3ddd6e0989decf3c382d1666"
-    );
-    assert_eq!(
-        hex::encode(derive_lez_native_custody_account_v1(&program, &swap_id)),
-        "59e69665d2f50e439ef626f23e83f26861e9ffbdab7cea77b64d651326ced927"
+        hex::encode(derive_lez_escrow_account(&program, &swap_id)),
+        "45e5b473f23c61566ec788bcc4c2e39d8c382545b2a3ab34477a05ec5f887224"
     );
 }
 
@@ -1229,20 +1226,23 @@ fn rejects_unsafe_or_aliased_lez_program_and_refund_terms() {
     );
 
     fixture = Fixture::new(SwapDirection::TakerSellsForeign);
-    fixture.escrow_program = [0; 8];
+    fixture.escrow_program = [0; 32];
     assert_eq!(
         fixture.validate(),
         Err(ZecAgreementV1Error::EmptyLezIdentity)
     );
 
     fixture = Fixture::new(SwapDirection::TakerSellsForeign);
-    fixture.asset = LezAssetV1::Native {
-        authenticated_transfer_program_id: fixture.escrow_program,
-    };
-    assert_eq!(
-        fixture.validate(),
-        Err(ZecAgreementV1Error::ConflictingLezPrograms)
-    );
+    // The only asset program is the native token program, 32 zero bytes.
+    for program in [fixture.escrow_program, [2; 32]] {
+        fixture.asset = LezAssetV1::Native {
+            authenticated_transfer_program_id: program,
+        };
+        assert_eq!(
+            fixture.validate(),
+            Err(ZecAgreementV1Error::NonNativeAssetProgram)
+        );
+    }
 
     fixture = Fixture::new(SwapDirection::TakerSellsForeign);
     fixture.later_earliest = 189;

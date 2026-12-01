@@ -19,12 +19,13 @@ use lez_zec_swap_sdk::{
     FirstLockConfirmedEvidenceV1, FirstLockIntentV1, FirstLockObservation, FirstLockPlanV1,
     FirstLockProjectionCommit, FirstLockStepV1, FirstLockSubmitOutcome, FirstLockSupersessionV1,
     FirstLockTransitionV1, FollowupClaimEvidenceV1, FollowupClaimObservationV1,
-    FollowupClaimTransitionRecordV1, FollowupClaimTransitionV1, LezAssetV1, LezChainIdentityV1,
-    LezClaimInstructionV1, LezClaimNodeSnapshotV1, LezClaimPort, LezClaimTransactionSnapshotV1,
-    LezCustodySnapshotV1, LezEnvironmentV1, LezEscrowMetadataSnapshotV1, LezEscrowStatusV1,
-    LezFirstLockPort, LezFundInstructionV1, LezFundTransactionSnapshotV1, LezInclusionStatusV1,
-    LezMakerLockObservationPort, LezNodeRemovalSnapshotV1, LezNodeSnapshotV1, LezRefundPort,
-    LezStableTipV1, LezTakerFirstLockObservationPort, MakerLockIntentV1, MakerLockObservationV1,
+    FollowupClaimTransitionRecordV1, FollowupClaimTransitionV1, LEZ_ESCROW_STATE_VERSION,
+    LezAssetV1, LezChainIdentityV1, LezClaimInstructionV1, LezClaimNodeSnapshotV1, LezClaimPort,
+    LezClaimTransactionSnapshotV1, LezCustodySnapshotV1, LezEnvironmentV1,
+    LezEscrowMetadataSnapshotV1, LezEscrowStatusV1, LezFirstLockPort, LezFundInstructionV1,
+    LezFundTransactionSnapshotV1, LezInclusionStatusV1, LezMakerLockObservationPort,
+    LezNodeRemovalSnapshotV1, LezNodeSnapshotV1, LezRefundPort, LezStableTipV1,
+    LezTakerFirstLockObservationPort, MakerLockIntentV1, MakerLockObservationV1,
     MakerLockTransitionV1, NegotiationChannel, NegotiationTranscriptV1,
     ObservedFollowupClaimTransitionRecordV1, ObservedFollowupClaimTransitionV1,
     ObservedMakerLockTransitionV1, ObservedRevealingClaimTransitionRecordV1,
@@ -43,8 +44,7 @@ use lez_zec_swap_sdk::{
     ZcashUnspentOutputSnapshotV1, ZecAgreementBodyV1, ZecAgreementRecordV1, ZecLezTermsV1,
     ZecPairSdk, ZecParticipantIdentityV1, ZecParticipantsV1, ZecProfileId, ZecProfileRecordV1,
     ZecRefundPlanV1, ZecSwapBinding, ZecSwapBindingRecordV1, ZecTransactionPolicyV1,
-    build_funding_transaction, derive_lez_metadata_account_v1,
-    derive_lez_native_custody_account_v1, derive_lez_swap_id_v1,
+    build_funding_transaction, derive_lez_escrow_account, derive_lez_swap_id_v1,
 };
 use secp256k1::{Message, PublicKey, Secp256k1, SecretKey};
 use sha2::{Digest as _, Sha256};
@@ -2860,14 +2860,11 @@ pub(crate) fn canonical_lez_claim_snapshot_for(
     let terms = agreement.lez_terms();
     let LezAssetV1::Native {
         authenticated_transfer_program_id,
-    } = terms.asset()
-    else {
-        panic!("lifecycle fixture uses native LEZ")
-    };
+    } = terms.asset();
     let depositor = *agreement.lez_account(agreement.lez_depositor());
     let claimant = *agreement.lez_account(agreement.lez_claimant());
     let metadata = LezEscrowMetadataSnapshotV1::new(
-        2,
+        LEZ_ESCROW_STATE_VERSION,
         *agreement.onchain_swap_id(),
         *agreement.agreement_commitment(),
         *agreement.secret_digest(),
@@ -2991,10 +2988,7 @@ pub(crate) fn canonical_lez_snapshot(
     let terms = agreement.lez_terms();
     let LezAssetV1::Native {
         authenticated_transfer_program_id,
-    } = terms.asset()
-    else {
-        panic!("lifecycle fixture uses native LEZ")
-    };
+    } = terms.asset();
     let depositor = *agreement.lez_account(agreement.lez_depositor());
     let claimant = *agreement.lez_account(agreement.lez_claimant());
     let environment = if matches!(mutation, LezSnapshotMutation::Environment) {
@@ -3018,7 +3012,7 @@ pub(crate) fn canonical_lez_snapshot(
         terms.amount()
     };
     let metadata = LezEscrowMetadataSnapshotV1::new(
-        2,
+        LEZ_ESCROW_STATE_VERSION,
         *agreement.onchain_swap_id(),
         *agreement.agreement_commitment(),
         *agreement.secret_digest(),
@@ -3035,7 +3029,7 @@ pub(crate) fn canonical_lez_snapshot(
         LezEscrowStatusV1::Funded,
     );
     let program_id = if matches!(mutation, LezSnapshotMutation::Program) {
-        [0x77; 8]
+        [0x77; 32]
     } else {
         *terms.escrow_program_id()
     };
@@ -3046,9 +3040,9 @@ pub(crate) fn canonical_lez_snapshot(
     };
     let accounts = if matches!(mutation, LezSnapshotMutation::Accounts) {
         vec![
-            *terms.custody_account(),
             *terms.metadata_account(),
             depositor,
+            *terms.custody_account(),
         ]
     } else {
         vec![
@@ -3124,7 +3118,7 @@ pub(crate) fn canonical_lez_snapshot(
         _ => LezStableTipV1::new([0x42; 32], 102, [0x42; 32], 102),
     };
     let metadata_program_owner = if matches!(mutation, LezSnapshotMutation::MetadataOwner) {
-        [0x66; 8]
+        [0x66; 32]
     } else {
         *terms.escrow_program_id()
     };
@@ -3713,10 +3707,10 @@ pub(crate) fn agreement_wire_with_digest(
         earlier_latest_ms,
         later_earliest,
     } = fixture_deployment(matches!(variant, FixtureVariant::Public), direction);
-    let escrow_program = [1; 8];
+    let escrow_program = [1; 32];
     let onchain_swap_id = derive_lez_swap_id_v1(id.as_bytes());
-    let metadata_account = derive_lez_metadata_account_v1(&escrow_program, &onchain_swap_id);
-    let custody_account = derive_lez_native_custody_account_v1(&escrow_program, &onchain_swap_id);
+    let metadata_account = derive_lez_escrow_account(&escrow_program, &onchain_swap_id);
+    let custody_account = metadata_account;
     let binding = fixture_binding(
         profile,
         network,
@@ -3738,7 +3732,7 @@ pub(crate) fn agreement_wire_with_digest(
             LezChainIdentityV1::new(environment, [8; 32], [7; 32]),
             escrow_program,
             LezAssetV1::Native {
-                authenticated_transfer_program_id: [2; 8],
+                authenticated_transfer_program_id: [0; 32],
             },
             42,
             metadata_account,
