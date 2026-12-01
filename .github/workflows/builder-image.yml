@@ -107,7 +107,7 @@ jobs:
         run: |
           set -euo pipefail
           docker run --rm "$IMAGE:sha-${SHORT_SHA:0:7}-$ARCH" bash -c \
-            'dpkg --print-architecture; /opt/lez-tools/bin/rzup --version; /opt/lez-tools/bin/r0vm --version; /opt/lez-tools/bin/cargo-risczero risczero --version; sha256sum /opt/lez-tools/rapidsnark/librapidsnark.a "$RECURSION_SRC_PATH"; cargo +1.96.0 --version; cargo +1.94.0 --version'
+            'dpkg --print-architecture; /opt/lez-tools/bin/rzup --version; /opt/lez-tools/bin/r0vm --version; /opt/lez-tools/bin/cargo-risczero risczero --version; sha256sum /opt/lez-tools/rapidsnark/librapidsnark.a; /opt/lez-tools/risc0/toolchains/v*-rust-*/bin/rustc --version; cargo +1.96.0 --version; cargo +1.98.1 --version; cargo +1.100.0 --version'
       - name: Push
         env:
           SHORT_SHA: ${{ github.sha }}
