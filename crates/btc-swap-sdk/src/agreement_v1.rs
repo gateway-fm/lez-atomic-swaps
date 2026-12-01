@@ -358,7 +358,9 @@ impl BtcLezTermsV1 {
         self.refund_at_ms
     }
 
-    /// Exact 32-byte witnessed claim message.
+    /// The 32 bytes the aggregate key signs for the witnessed claim:
+    /// [`crate::lez_aggregate_signed_digest`] of the claim's exact message
+    /// bytes and the aggregate key.
     #[must_use]
     pub const fn claim_message_hash(&self) -> &[u8; 32] {
         &self.claim_message_hash
