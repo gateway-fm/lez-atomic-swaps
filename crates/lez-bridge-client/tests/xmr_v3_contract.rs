@@ -16,7 +16,7 @@ use lez_bridge_client::{
     XmrReleaseClient,
 };
 use lez_bridge_protocol::{
-    AggregateBip340Signature, ChainClock, ClassifyFinalizedNativeXmrEffectV3Request,
+    AggregateBip340Signature, ChainClock, ChainPosition, ClassifyFinalizedNativeXmrEffectV3Request,
     ClassifyFinalizedNativeXmrEffectV3Result, CompleteNativeXmrClaimV3Request,
     CompleteNativeXmrClaimV3Result, CompleteNativeXmrRefundV3Request,
     CompleteNativeXmrRefundV3Result, CurrentProfileClockAccountSnapshot, DiscoveryWindow,
@@ -74,6 +74,8 @@ enum Behavior {
     /// The clock preparation reports the sender's balance under a program
     /// other than the native token program.
     ClockBalanceUnderAnotherProgram,
+    /// The classifier reports the exact target as included and reverted.
+    RevertedEffect,
 }
 
 #[derive(Clone, Debug)]
@@ -306,10 +308,21 @@ fn register_methods(module: &mut RpcModule<Fixture>) {
                         response_context(&request.context, fixture.behavior),
                         response_terms(&request.terms, fixture.behavior),
                         effect,
-                        target,
-                        FinalizedNativeXmrScanOutcomeV3::unavailable(
-                            FinalizedNativeXmrUnavailableReasonV3::HistoryUnavailable,
-                        ),
+                        target.clone(),
+                        match (fixture.behavior, &target) {
+                            (
+                                Behavior::RevertedEffect,
+                                FinalizedNativeXmrTransactionTargetV3::Exact { transaction },
+                            ) => FinalizedNativeXmrScanOutcomeV3::reverted(
+                                ChainClock::new(h(60), 110, 1_800_000_000_000),
+                                request.window,
+                                transaction.transaction_id,
+                                ChainPosition::new(h(61), 95, 0),
+                            ),
+                            _ => FinalizedNativeXmrScanOutcomeV3::unavailable(
+                                FinalizedNativeXmrUnavailableReasonV3::HistoryUnavailable,
+                            ),
+                        },
                     )
                     .expect("valid classifier response"),
                 )
@@ -685,6 +698,33 @@ async fn xmr_v3_methods_route_once_with_exact_run_and_role_headers() {
             "{method}"
         );
     }
+}
+
+#[tokio::test]
+async fn a_reverted_xmr_effect_reaches_the_actor_as_a_terminal_outcome() {
+    let maker = spawn_sidecar(Participant::Maker, Behavior::RevertedEffect).await;
+    let run = run_id();
+    let maker_client = client(
+        &maker.endpoint,
+        runtime(Participant::Maker),
+        Duration::from_secs(1),
+    );
+    let result = maker_client
+        .classify_finalized_native_xmr_effect_v3(ClassifyFinalizedNativeXmrEffectV3Request::new(
+            context(&run, Participant::Maker, "classify-reverted"),
+            runtime(Participant::Maker),
+            terms(40),
+            XmrNativeEffectV3::Claim,
+            FinalizedNativeXmrTransactionTargetV3::exact(tx(80)),
+            window(),
+        ))
+        .await
+        .expect("a reverted classification is a valid answer");
+    assert!(matches!(
+        result.outcome,
+        FinalizedNativeXmrScanOutcomeV3::Reverted { transaction_id, .. }
+            if transaction_id == tx(80).transaction_id
+    ));
 }
 
 #[allow(clippy::too_many_lines)]

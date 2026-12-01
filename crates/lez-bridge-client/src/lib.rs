@@ -2855,11 +2855,15 @@ fn validate_xmr_classifier_echo(
         | FinalizedNativeXmrScanOutcomeV3::Uncertain {
             finalized_clock,
             scanned_window,
+        }
+        // An included, reverted effect is a complete, terminal answer: the
+        // actor falls back to the timelock path or plans the step again.
+        | FinalizedNativeXmrScanOutcomeV3::Reverted {
+            finalized_clock,
+            scanned_window,
+            ..
         } => Some((*finalized_clock, *scanned_window)),
         FinalizedNativeXmrScanOutcomeV3::Unavailable { .. } => None,
-        FinalizedNativeXmrScanOutcomeV3::Reverted { .. } => {
-            return Err(BridgeClientError::MalformedObservation { operation });
-        }
     };
     if let Some((clock, window)) = coverage {
         let window_end = expected_window
