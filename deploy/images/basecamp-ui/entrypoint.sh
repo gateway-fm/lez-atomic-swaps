@@ -74,4 +74,8 @@ if [[ -n "${LEZ_MAKER_SIGNER_SOCKET:-}${LEZ_TAKER_SIGNER_SOCKET:-}${LEZ_MAKER_NO
    node /opt/lez-open-desks.mjs >/tmp/open-desks.log 2>&1) &
 fi
 
+# chat_module's Delivery network, when the stack names one (delivery-config.sh)
+. /usr/local/lib/lez/delivery-config.sh
+lez_delivery_config /tmp/lez-chat
+
 exec /opt/basecamp/bin/LogosBasecamp --user-dir "$user_dir"

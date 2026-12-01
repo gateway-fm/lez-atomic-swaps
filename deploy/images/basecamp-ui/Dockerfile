@@ -23,6 +23,7 @@ COPY assets/network-user /var/lez-assets/network-user
 COPY assets/zcash-user /var/lez-assets/zcash-user
 COPY assets/qt-mcp /opt/qt-mcp
 COPY entrypoint.sh /entrypoint.sh
+COPY delivery-config.sh /usr/local/lib/lez/delivery-config.sh
 COPY open-desks.mjs /opt/lez-open-desks.mjs
 COPY signer-health.sh /usr/local/bin/lez-signer-health
 

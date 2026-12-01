@@ -1071,8 +1071,8 @@ Logos Chat bridge uses; offers travel over Logos Delivery into the Taker desk's
 order book and the take's Chat rounds over Logos Chat. The Taker is given the
 Maker's public Delivery identity in `LEZ_MAKER_DELIVERY_IDENTITY`. The two
 Delivery nodes form a network of their own, `LEZ_LOGOS_DELIVERY_CONFIG`
-(delivery_module's createNode JSON, through the patched chat_module,
-`builder/patches/logos-chat-module`): a private cluster id, the Maker's node
+(delivery_module's createNode JSON; the Basecamp image writes it to the file
+chat_module v0.4.0 reads from `LOGOS_CHAT_DELIVERY_CONFIG_PATH`): a private cluster id, the Maker's node
 listening on TCP 60000 on every interface, the Taker's dialling
 `LEZ_MAKER_DELIVERY_PEER` (`/ip4/<address>/tcp/60000/p2p/<peer id>`; the Delivery
 node's resolver does not use Docker's DNS, so an address, not a name). Two
