@@ -49,8 +49,11 @@ BLOCKCHAIN_VERSION = re.search(
     r'^readonly BLOCKCHAIN_MODULE_VERSION=(\S+)$',
     (ROOT / 'deploy/scripts/from-scratch.sh').read_text(), re.M).group(1)
 # The Logos modules taken as released, at the versions the stack runs.
-OFFICIAL = {'chat_module': ('0.2.2', ['delivery_module']), 'delivery_module': ('0.2.0', []),
-            'blockchain_module': (BLOCKCHAIN_VERSION, [])}
+OFFICIAL = {'chat_module': ('0.4.0', [{'name': 'delivery_module', 'version': '>=0.4.0'}]),
+            'delivery_module': ('0.4.0', []), 'blockchain_module': (BLOCKCHAIN_VERSION, [])}
+# The Chat release the catalog's chat_module is cut from (package-chat-module.sh).
+CATALOG_CHAT = '0.2.2'
+
 
 
 def lidl_version(path):
@@ -88,7 +91,7 @@ def catalog_chat(name, names, versions):
     return list(names)
 
 
-def release_set(directory, dependencies_of=None, chat_version=None):
+def release_set(directory, dependencies_of=None, chat_version=None, delivery_version=None):
     """The release set's packages, each with the builder's bare names or with
     dependencies_of(name, names, versions) when given; chat_version replaces
     the Chat release's version (the catalog's set)."""
@@ -97,6 +100,8 @@ def release_set(directory, dependencies_of=None, chat_version=None):
     versions.update({n: v for n, (v, _) in OFFICIAL.items()})
     if chat_version:
         versions['chat_module'] = chat_version
+    if delivery_version:
+        versions['delivery_module'] = delivery_version
     pathlib.Path(directory).mkdir(parents=True, exist_ok=True)
     paths = []
     for name, version in versions.items():
@@ -145,6 +150,9 @@ class PinnedDependencies(unittest.TestCase):
             self.assertEqual(len(listed), len(set(listed)), f'{name} lists a dependency twice: {listed}')
             self.assertEqual(listed, json.loads((ROOT / OURS[name]).read_text())['dependencies'], name)
             for d in deps:
+                if d['name'] == 'delivery_module' and d['version'] == '>=0.4.0':
+                    # (5) what the set's chat_module 0.4.0 requires of it
+                    continue
                 if d['name'] in OFFICIAL and '-' not in versions[d['name']]:
                     # (4) the Logos modules we take unchanged: a patch release may stand in
                     self.assertEqual(d['version'], '~' + versions[d['name']], f'{name} -> {d}')
@@ -189,8 +197,9 @@ class PinnedDependencies(unittest.TestCase):
         # issue #147: Logos's chat_module 0.2.2 names a bare delivery_module,
         # which plans the newest Delivery (0.3.3) beside the desks' 0.2.x
         version = chat_module('version')
-        self.assertTrue(version.startswith(OFFICIAL['chat_module'][0] + '-'), version)
-        versions, paths = release_set(self.tmp / 'in', catalog_chat, chat_version=version)
+        self.assertTrue(version.startswith(CATALOG_CHAT + '-'), version)
+        # the catalog's set: Chat v0.2.2's Delivery 0.2.0 beside it
+        versions, paths = release_set(self.tmp / 'in', catalog_chat, chat_version=version, delivery_version='0.2.0')
         out = self.tmp / 'out'
         pinned = pin(paths, out)
         self.check_set(versions, pinned)
@@ -201,12 +210,24 @@ class PinnedDependencies(unittest.TestCase):
             self.assertEqual(required['delivery_module'], chat_module('delivery-requirement'), desk)
         self.assertEqual((out / 'chat_module.lgx').read_bytes(), (self.tmp / 'in/chat_module.lgx').read_bytes())
 
+    def test_ours_take_the_requirement_chat_0_4_declares(self):
+        # chat_module 0.4.0 requires delivery_module >=0.4.0; a desk's own
+        # `~0.4.0` beside it would be a second requirement of one name
+        _, paths = release_set(self.tmp / 'in')
+        pinned = pin(paths, self.tmp / 'out')
+        for desk in ('lez_atomic_swap_maker', 'lez_atomic_swap_taker'):
+            required = {d['name']: d['version'] for d in pinned[desk]['dependencies']}
+            self.assertEqual(required['delivery_module'], '>=0.4.0', desk)
+            self.assertEqual(required['chat_module'], '~0.4.0', desk)
+
     def test_two_requirements_of_one_name_are_refused(self):
-        def chat_wants_another_delivery(name, names, versions):
+        def two_ways(name, names, versions):
             if name == 'chat_module':
                 return [{'name': 'delivery_module', 'version': '>=0.3.0'}]
+            if name == 'blockchain_module':
+                return [{'name': 'delivery_module', 'version': '~0.4.0'}]
             return list(names)
-        _, paths = release_set(self.tmp / 'in', chat_wants_another_delivery, chat_version='0.2.2-test.1')
+        _, paths = release_set(self.tmp / 'in', two_ways)
         run = pin(paths, self.tmp / 'out', check=False)
         self.assertNotEqual(run.returncode, 0)
         self.assertIn('delivery_module is required in more than one way', run.stderr)

@@ -31,8 +31,9 @@
 # names. The other packages (lez_core, blockchain_module,
 # chat_module, delivery_module) are written unchanged. For the same reason a
 # name that two packages of the set require with a version must be required
-# the same way by both, or one plan would hold two versions of it: the desks'
-# `delivery_module` requirement must be the one the set's chat_module declares.
+# the same way by both, or one plan would hold two versions of it: where a
+# package written unchanged (chat_module 0.4.0: delivery_module >=0.4.0)
+# already requires a name with a version, ours take that requirement.
 #
 # Basecamp 0.4.0 reads both forms of entry from an installed manifest
 # (utils/DependencyEntry.h); stage-basecamp-package.sh installs the pinned
@@ -99,6 +100,17 @@ for path in paths:
         sys.exit(f"{path}: {name} is in the set twice")
     packages[name] = (path, members, manifest)
 
+# what the set's other packages (written unchanged) already require of a name:
+# ours require it the same way, so the set holds one requirement of it
+# (chat_module 0.4.0 requires delivery_module >=0.4.0)
+theirs = {}
+for name, (path, members, manifest) in packages.items():
+    if name in OURS:
+        continue
+    for d in manifest.get("dependencies") or []:
+        if isinstance(d, dict) and d.get("version") and d.get("name") in packages:
+            theirs.setdefault(d["name"], d["version"])
+
 for name, (path, members, manifest) in packages.items():
     if name in OURS:
         names = dep_names(manifest.get("dependencies"))
@@ -106,7 +118,7 @@ for name, (path, members, manifest) in packages.items():
         if missing:
             sys.exit(f"{name}: its dependencies {', '.join(missing)} are not in the release set")
         manifest["dependencies"] = [
-            {"name": n, "version": requirement(n, packages[n][2]["version"])} for n in names]
+            {"name": n, "version": theirs.get(n) or requirement(n, packages[n][2]["version"])} for n in names]
 
 # one requirement per name across the set: the resolver plans each entry on
 # its own, so two requirements of one name can plan two versions of it
