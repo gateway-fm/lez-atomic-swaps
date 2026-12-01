@@ -2438,7 +2438,8 @@ pub struct FinalizedWitnessedInitializationFacts {
     pub containing_block: FinalizedBlockIdentity,
     /// Exact empty witnessed metadata at the containing block.
     pub metadata: WitnessedEscrowMetadataFacts,
-    /// Exact zero-balance custody account at the containing block.
+    /// The escrow account's native balance at the containing block;
+    /// initialization moves nothing, so it is zero unless credited before.
     pub custody: NativeCustodyFacts,
 }
 
@@ -3053,7 +3054,8 @@ pub struct FinalizedWitnessedClaimFacts {
     pub containing_block: FinalizedBlockIdentity,
     /// Terminal escrow metadata read at the exact containing finalized block.
     pub metadata: WitnessedEscrowMetadataFacts,
-    /// Empty native custody read at the exact containing finalized block.
+    /// The escrow account's native balance at the exact containing finalized
+    /// block, after the claim paid out the amount.
     pub custody: NativeCustodyFacts,
 }
 
@@ -3438,7 +3440,7 @@ pub struct RevealingClaimFoundFacts {
     pub instruction: NativeClaimInstructionFacts,
     /// Primitive decoded terminal metadata fields.
     pub metadata: EscrowMetadataFacts,
-    /// Primitive terminal custody account fields.
+    /// The escrow account's native balance after the claim paid out the amount.
     pub custody: NativeCustodyFacts,
 }
 
