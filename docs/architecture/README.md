@@ -61,6 +61,9 @@ here.
 | [0218](0218-resend-an-exact-lez-claim-that-did-not-land.md) | A BTC swap's exact LEZ claim still absent after a failed or ambiguous send is sent again as the same bytes, the revealing claim only inside its claim window; amends the no-rearm rule of ADRs 0033 and 0036 for that one effect (issue #174) |
 | [0219](0219-one-gate-for-the-maker-accounts-lez-transactions.md) | One gate for every LEZ transaction of the Maker's account: follow-up claims first and never behind a lock, locks one at a time, a submitted claim's hold bounded, the capacity as the queue bound |
 | [0220](0220-an-unfunded-zec-swap-gives-its-place-up.md) | An accepted ZEC `TakerSellsLez` swap whose Taker has not locked gives its place up after the Taker-lock window; a late lock is funded only while a place is free |
+| [0221](0221-one-escrow-actor-per-swap-with-its-custody.md) | LEZ v0.4.0: one escrow actor per swap on the program-derived account of the program address and the swap id, with the native custody on the same account; funding is one transaction with the depositor's lent grant; the program is identified by an immutable header of the pinned image id (replaces ADR 0012) |
+| [0222](0222-hand-written-escrow-messages-and-encoders.md) | The escrow's interface is a hand-written borsh message enum in one crate that every consumer uses; SPEL, the IDL and the generated client are removed |
+| [0223](0223-aggregate-signed-escrow-transactions-pay-their-own-fee.md) | An aggregate-signed claim or refund is signed by the aggregate account alone at nonce 0 and pays its own fee from a constant budget that funding moves from the depositor; it is never sent speculatively |
 
 The [system architecture](system-architecture.md) and
 [deployment/RPC map](deployment-components-and-rpcs.md) are the detailed M3
