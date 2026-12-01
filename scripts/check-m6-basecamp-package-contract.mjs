@@ -623,6 +623,21 @@ for (const directory of ["maker", "taker", "network", "zcash"]) {
   }
 }
 
+// The role modules Basecamp loads beside the desks (lez_swap_node,
+// lez_<role>_node) are built by the same builder, so they speak the
+// protocol Basecamp 0.4.0 speaks.
+for (const module of ["lez-swap-node", "lez-maker-node", "lez-taker-node"]) {
+  const flakeFile = resolve(repositoryRoot, "modules", module, "flake.nix");
+  requirePattern(flakeFile, read(flakeFile, "role module flake"),
+    new RegExp(`logos-module-builder\\.url\\s*=\\s*"github:logos-co\\/logos-module-builder\\/${builderCommit}"`),
+    "must pin the module builder the desks are built with");
+  const moduleLock = parseJson(resolve(repositoryRoot, "modules", module, "flake.lock"), "role module flake lock");
+  const name = moduleLock?.nodes?.[moduleLock?.root]?.inputs?.["logos-module-builder"];
+  if (moduleLock?.nodes?.[name]?.locked?.rev !== builderCommit) {
+    report(resolve(repositoryRoot, "modules", module, "flake.lock"), "must lock the module builder the desks are built with");
+  }
+}
+
 read(resolve(basecampRoot, "README.md"), "Basecamp package build and operator guide");
 const packageFile = resolve(repositoryRoot, "package.json");
 const packageManifest = parseJson(packageFile, "root package manifest");
