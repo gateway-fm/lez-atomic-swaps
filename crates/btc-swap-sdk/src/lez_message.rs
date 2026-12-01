@@ -1,10 +1,15 @@
-//! The values a LEZ v0.4.0 account signs for a public transaction.
+//! The values a LEZ v0.4.1 account signs for a public transaction.
 //!
 //! This restates `lee::public_transaction::Message::message_with_keys` of
-//! LEZ v0.4.0 for the one case the swap uses: a transaction whose only
+//! LEZ v0.4.1 for the one case the swap uses: a transaction whose only
 //! signer is an aggregate BIP-340 key at nonce 0, rotating to the same key.
-//! It shares no code with LEZ and is pinned by a known answer `lee` v0.4.0
+//! It shares no code with LEZ and is pinned by a known answer `lee` v0.4.1
 //! prints.
+//!
+//! Every signature on a LEZ v0.4.1 chain is bound to the chain's zone,
+//! [`lez_genesis_zone`] of its channel id and genesis block hash, which the
+//! agreement's LEZ terms name: both parties derive it from the agreement, and
+//! a sidecar refuses a sequencer whose `getZoneId` is another.
 //!
 //! The agreement's aggregate-signed "message hashes" hold
 //! [`lez_aggregate_signed_digest`]: the 32 bytes the aggregate key's BIP-340
@@ -16,7 +21,9 @@ use sha2::{Digest as _, Sha256};
 /// Domain of the hash of a public transaction message.
 pub const LEZ_PUBLIC_MESSAGE_PREFIX: &[u8; 32] = b"/LEE/v0.3/Message/Public/\0\0\0\0\0\0\0";
 /// Domain of the value each signer of a public transaction signs.
-pub const LEZ_PUBLIC_KEYED_MESSAGE_PREFIX: &[u8; 32] = b"/LEE/v0.3/KeyedMessage/Public/\0\0";
+pub const LEZ_PUBLIC_KEYED_MESSAGE_PREFIX: &[u8; 32] = b"/LEE/v0.4/KeyedMessage/Public/\0\0";
+/// Domain of a chain's zone (`chain_state::apply::genesis_zone`).
+pub const LEZ_GENESIS_ZONE_DOMAIN: &[u8] = b"/LEZ/v0.4/GenesisZone";
 /// Domain of the commitment a LEZ account stores for a BIP-340 key.
 pub const LEZ_SCHNORR_KEY_COMMITMENT_DOMAIN: &[u8; 32] = b"/LEE/v0.3/KeyCommitment/Schnorr/";
 /// Borsh discriminant of the Schnorr key type in a signing-key state.
@@ -32,15 +39,29 @@ pub fn lez_public_message_hash(exact_message_bytes: &[u8]) -> [u8; 32] {
     hasher.finalize().into()
 }
 
-/// The 32 bytes the aggregate key `aggregate_x_only_key` signs for the
-/// message `exact_message_bytes`, of which its account is the only signer:
-/// `SHA256(KEYED_PREFIX || message hash || 0x00 || SHA256(KEY_DOMAIN || key))`.
+/// The zone of the LEZ chain on Bedrock channel `channel_id` whose genesis
+/// block hash is `genesis_block_hash`:
+/// `SHA256(b"/LEZ/v0.4/GenesisZone" || channel_id || genesis_block_hash)`.
+#[must_use]
+pub fn lez_genesis_zone(channel_id: &[u8; 32], genesis_block_hash: &[u8; 32]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(LEZ_GENESIS_ZONE_DOMAIN);
+    hasher.update(channel_id);
+    hasher.update(genesis_block_hash);
+    hasher.finalize().into()
+}
+
+/// The 32 bytes the aggregate key `aggregate_x_only_key` signs in `zone`
+/// for the message `exact_message_bytes`, of which its account is the only
+/// signer: `SHA256(KEYED_PREFIX || zone || message hash || 0x00 ||
+/// SHA256(KEY_DOMAIN || key))`.
 ///
 /// The trailing 33 bytes are the key state the account rotates to, which for
 /// an aggregate account is the same key.
 #[must_use]
 pub fn lez_aggregate_signed_digest(
     exact_message_bytes: &[u8],
+    zone: &[u8; 32],
     aggregate_x_only_key: &[u8; 32],
 ) -> [u8; 32] {
     let mut key_commitment = Sha256::new();
@@ -48,6 +69,7 @@ pub fn lez_aggregate_signed_digest(
     key_commitment.update(aggregate_x_only_key);
     let mut hasher = Sha256::new();
     hasher.update(LEZ_PUBLIC_KEYED_MESSAGE_PREFIX);
+    hasher.update(zone);
     hasher.update(lez_public_message_hash(exact_message_bytes));
     hasher.update([SCHNORR_KEY_TYPE]);
     hasher.update(key_commitment.finalize());
@@ -58,7 +80,7 @@ pub fn lez_aggregate_signed_digest(
 mod tests {
     use super::*;
 
-    /// Borsh bytes of a `lee::public_transaction::Message` of LEZ v0.4.0: a
+    /// Borsh bytes of a `lee::public_transaction::Message` of LEZ v0.4.1: a
     /// root call to an escrow actor whose only signer and fee payer is the
     /// aggregate account of [`AGGREGATE_KEY`], at nonce 0.
     const MESSAGE: &[&str] = &[
@@ -78,8 +100,10 @@ mod tests {
         "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b00000a0588525aa0471d8e1d",
         "76e883b30a5f1446cb16e3005ab3f6380b94f14165ff",
     ];
-    /// LEZ v0.4.0's own vector: the nonce-0 key of the account secret [7; 32].
+    /// LEZ v0.4.1's own vector: the nonce-0 key of the account secret [7; 32].
     const AGGREGATE_KEY: &str = "c633dbb2522dd340094b469d8a4b2acb067731140e2e4880978269116aa05d8c";
+    /// The zone of channel [0x11; 32] and genesis block hash [0x22; 32].
+    const ZONE: &str = "3efada88b3633bd9ff3dccddf3ad6574c466fd6f9d9520675e7833a9bf0bc128";
 
     fn decode(hex: &str) -> Vec<u8> {
         use bitcoin::hex::FromHex as _;
@@ -91,13 +115,20 @@ mod tests {
     }
 
     #[test]
-    fn the_aggregate_signed_digest_is_the_one_lee_v0_4_0_computes() {
+    fn the_zone_is_the_hash_of_the_channel_and_the_genesis_block() {
+        assert_eq!(lez_genesis_zone(&[0x11; 32], &[0x22; 32]), decode32(ZONE));
+        assert_ne!(lez_genesis_zone(&[0x11; 32], &[0x23; 32]), decode32(ZONE));
+    }
+
+    #[test]
+    fn the_aggregate_signed_digest_is_the_one_lee_v0_4_1_computes() {
         let message = decode(&MESSAGE.concat());
         let key = decode32(AGGREGATE_KEY);
-        // `Message::message_with_keys(&[key state])` printed by lee v0.4.0.
+        // `Message::message_with_keys(&zone, &[key state])` printed by lee
+        // v0.4.1; the sidecar's tests check the same equality against lee.
         assert_eq!(
-            lez_aggregate_signed_digest(&message, &key),
-            decode32("338e87d0c8410092ab91ab63b362c98a2d9dd9e915a7346f80ed5ef9425e3700")
+            lez_aggregate_signed_digest(&message, &decode32(ZONE), &key),
+            decode32("69a233a384563fa98a7d4b47a7c0747d4c23bdbb2a43c6225097286b8ccc6799")
         );
         assert_eq!(
             lez_public_message_hash(&message),
@@ -106,18 +137,32 @@ mod tests {
     }
 
     #[test]
-    fn the_signed_digest_binds_the_message_and_the_key() {
+    fn the_signed_digest_binds_the_message_the_zone_and_the_key() {
         let message = decode(&MESSAGE.concat());
         let key = decode32(AGGREGATE_KEY);
-        let signed = lez_aggregate_signed_digest(&message, &key);
+        let zone = decode32(ZONE);
+        let signed = lez_aggregate_signed_digest(&message, &zone, &key);
         assert_ne!(signed, lez_public_message_hash(&message));
 
         let mut other_message = message.clone();
         *other_message.last_mut().expect("nonempty") ^= 1;
-        assert_ne!(lez_aggregate_signed_digest(&other_message, &key), signed);
+        assert_ne!(
+            lez_aggregate_signed_digest(&other_message, &zone, &key),
+            signed
+        );
 
         let mut other_key = key;
         other_key[0] ^= 1;
-        assert_ne!(lez_aggregate_signed_digest(&message, &other_key), signed);
+        assert_ne!(
+            lez_aggregate_signed_digest(&message, &zone, &other_key),
+            signed
+        );
+
+        let mut other_zone = zone;
+        other_zone[0] ^= 1;
+        assert_ne!(
+            lez_aggregate_signed_digest(&message, &other_zone, &key),
+            signed
+        );
     }
 }

@@ -229,7 +229,7 @@ impl BtcParticipantsV1 {
     }
 }
 
-/// The native token program's account id on LEZ v0.4.0: the owner of every
+/// The native token program's account id on LEZ v0.4.1: the owner of every
 /// native balance, and the only asset program an agreement may name.
 pub const LEZ_NATIVE_TOKEN_PROGRAM_ID: [u8; 32] = [0; 32];
 
@@ -302,6 +302,13 @@ impl BtcLezTermsV1 {
         &self.genesis_block_hash
     }
 
+    /// The zone of the LEZ chain these terms name: every signature on it,
+    /// the aggregate key's for the claim included, is bound to it.
+    #[must_use]
+    pub fn zone(&self) -> [u8; 32] {
+        crate::lez_genesis_zone(&self.channel_id, &self.genesis_block_hash)
+    }
+
     /// The deployed escrow program's account id.
     #[must_use]
     pub const fn escrow_program_id(&self) -> &[u8; 32] {
@@ -360,7 +367,8 @@ impl BtcLezTermsV1 {
 
     /// The 32 bytes the aggregate key signs for the witnessed claim:
     /// [`crate::lez_aggregate_signed_digest`] of the claim's exact message
-    /// bytes and the aggregate key.
+    /// bytes, in the zone of these terms' channel and genesis block hash
+    /// ([`Self::zone`]), and the aggregate key.
     #[must_use]
     pub const fn claim_message_hash(&self) -> &[u8; 32] {
         &self.claim_message_hash
@@ -369,7 +377,7 @@ impl BtcLezTermsV1 {
 
 /// Explicit LEZ asset selection bound to a version-1 BTC agreement.
 ///
-/// Native is the only asset LEZ v0.4.0 escrows. It stays an explicit enum
+/// Native is the only asset LEZ v0.4.1 escrows. It stays an explicit enum
 /// variant with canonical tag 0, so a native extension's bytes and commitment
 /// are what they were while a token variant existed.
 #[derive(BorshDeserialize, BorshSerialize, Clone, Debug, Eq, PartialEq)]

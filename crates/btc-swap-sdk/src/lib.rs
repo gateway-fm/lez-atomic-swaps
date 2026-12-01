@@ -37,8 +37,9 @@ pub use lez_adaptor_signature::{
     verify_final_signature, verify_nonce_commitment,
 };
 pub use lez_message::{
-    LEZ_PUBLIC_KEYED_MESSAGE_PREFIX, LEZ_PUBLIC_MESSAGE_PREFIX, LEZ_SCHNORR_KEY_COMMITMENT_DOMAIN,
-    lez_aggregate_signed_digest, lez_public_message_hash,
+    LEZ_GENESIS_ZONE_DOMAIN, LEZ_PUBLIC_KEYED_MESSAGE_PREFIX, LEZ_PUBLIC_MESSAGE_PREFIX,
+    LEZ_SCHNORR_KEY_COMMITMENT_DOMAIN, lez_aggregate_signed_digest, lez_genesis_zone,
+    lez_public_message_hash,
 };
 pub use p2tr::{
     CsvBlockDelay, CsvBlockDelayError, InvalidXOnlyKey, OutputKeyParity, P2trSwapOutput,
