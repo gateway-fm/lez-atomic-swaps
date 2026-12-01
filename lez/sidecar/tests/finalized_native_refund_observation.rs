@@ -963,3 +963,60 @@ async fn discovery_distinguishes_duplicate_conflicting_and_reverted_refunds() {
         NativeRefundObservation::Reverted(reverted) if reverted.transaction_id == fixture.refund_id()
     ));
 }
+
+#[tokio::test]
+async fn authenticated_observation_is_repeatable_and_never_submits() {
+    let fixture = fixture().await;
+    let indexer = fixture.indexer();
+    let sequencer = support::bridge::sequencer().await;
+    let node = Arc::new(lez_sidecar::OfficialNodeRpc::connect_local(&sequencer.url()).unwrap());
+    let runtime = Arc::new(lez_sidecar::BridgeRuntime::new(
+        fixture.runtime.clone(),
+        Arc::clone(&fixture.planner),
+        node,
+        Arc::clone(&indexer) as Arc<dyn FinalizedIndexerApi>,
+    ));
+    // The planner's refund was prepared in the fixture's run: the server
+    // serves that run.
+    let run_id = fixture.request.context.run_id.clone();
+    let state = support::private_directory();
+    let server = lez_sidecar::start_bridge_server(
+        lez_sidecar::BridgeServerConfig::new(
+            run_id.clone(),
+            lez_sidecar::BridgeServerCapability::new(support::bridge::CAPABILITY).unwrap(),
+            state.path().join("bridge-requests.v1.json"),
+            std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, 0)),
+        ),
+        runtime,
+    )
+    .await
+    .unwrap();
+    let client = || {
+        lez_bridge_client::BridgeClient::connect(lez_bridge_client::BridgeClientConfig::new(
+            server.endpoint(),
+            lez_bridge_client::SidecarCapability::new(support::bridge::CAPABILITY).unwrap(),
+            run_id.clone(),
+            fixture.runtime.clone(),
+            std::time::Duration::from_secs(5),
+        ))
+        .unwrap()
+    };
+
+    let first = client()
+        .observe_native_refund(fixture.request.clone())
+        .await
+        .unwrap();
+    let tips = indexer.calls("getLastFinalizedBlockId");
+    let second = client()
+        .observe_native_refund(fixture.request.clone())
+        .await
+        .unwrap();
+
+    assert_eq!(first, second);
+    assert!(
+        indexer.calls("getLastFinalizedBlockId") > tips,
+        "a repeated observation reads a fresh stable tip"
+    );
+    assert_eq!(sequencer.calls("sendTransaction"), 0);
+    server.stop().await.unwrap();
+}

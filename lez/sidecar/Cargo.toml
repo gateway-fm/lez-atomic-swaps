@@ -160,6 +160,10 @@ name = "bridge_revealing_claim_supersede"
 path = "tests/bridge_revealing_claim_supersede.rs"
 
 [[test]]
+name = "bridge_xmr_fund_classification"
+path = "tests/bridge_xmr_fund_classification.rs"
+
+[[test]]
 name = "durable_reservation"
 path = "tests/durable_reservation.rs"
 

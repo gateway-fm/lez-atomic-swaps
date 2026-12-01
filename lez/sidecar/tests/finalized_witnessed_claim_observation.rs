@@ -664,3 +664,67 @@ async fn either_bound_actor_can_observe_but_cross_role_signer_is_rejected() {
     );
     assert_eq!(indexer.total_calls(), 0);
 }
+
+#[tokio::test]
+async fn authenticated_bridge_server_peerless_observation_is_repeatable_and_never_submits() {
+    let fixture = fixture();
+    let sequencer = support::bridge::sequencer().await;
+    let state = support::private_directory();
+    let indexer = fixture.indexer();
+    let sidecar = support::bridge::start(
+        Participant::Maker,
+        CLAIMANT,
+        &sequencer,
+        indexer.clone(),
+        state.path(),
+    )
+    .await;
+    let mut request = fixture.peerless();
+    request.context = context(
+        support::bridge::RUN,
+        "authenticated-finalized-claim",
+        Participant::Maker,
+    );
+    assert_eq!(
+        request.target,
+        FinalizedWitnessedClaimObservationTarget::DiscoverByTerms
+    );
+
+    let first = sidecar
+        .client()
+        .observe_finalized_witnessed_claim(request.clone())
+        .await
+        .unwrap();
+    let tips = indexer.calls("getLastFinalizedBlockId");
+    let second = sidecar
+        .client()
+        .observe_finalized_witnessed_claim(request.clone())
+        .await
+        .unwrap();
+    assert!(
+        indexer.calls("getLastFinalizedBlockId") > tips,
+        "a repeated observation reads a fresh stable tip"
+    );
+    let mut presence_request = request;
+    presence_request.context.request_id =
+        RequestId::new("authenticated-finalized-presence").unwrap();
+    let presence = sidecar
+        .client()
+        .classify_finalized_witnessed_claim(presence_request)
+        .await
+        .unwrap();
+
+    assert_eq!(first, second);
+    assert_eq!(
+        first.claim.transaction.transaction_id,
+        fixture.transaction_id()
+    );
+    assert!(matches!(
+        presence,
+        lez_bridge_client::FinalizedWitnessedClaimPresence::PresentExact { ref claim, .. }
+            if claim.transaction.transaction_id == fixture.transaction_id()
+    ));
+    assert!(!presence.authorizes_initial_submission());
+    assert_eq!(sequencer.calls("sendTransaction"), 0);
+    sidecar.stop().await;
+}

@@ -863,3 +863,214 @@ async fn either_bound_actor_can_observe_but_cross_role_signer_is_rejected_before
     );
     assert_eq!(indexer.total_calls(), 0);
 }
+
+// ---- through the bridge runtime and server ------------------------------
+
+/// The fixture with the depositor's own planner: the pair it prepared (in
+/// run `run`) replaces the fixture's transactions, so the initialization
+/// request names owned bytes. Returns the planner's runtime too, over
+/// `sequencer` and `indexer`.
+async fn owned_fixture(
+    run: &str,
+    sequencer: &support::fake_sequencer::FakeSequencer,
+    indexer: Arc<dyn FinalizedIndexerApi>,
+    state: &std::path::Path,
+) -> (Fixture, lez_sidecar::BridgeRuntime) {
+    let mut fixture = fixture();
+    let parts = support::bridge::parts(Participant::Taker, DEPOSITOR, sequencer, indexer, state);
+    let prepared = parts
+        .planner
+        .prepare_witnessed_escrow(&lez_bridge_protocol::PrepareWitnessedEscrowRequest::new(
+            context(run, "witnessed-escrow-prepare-0001", Participant::Taker),
+            fixture.runtime.clone(),
+            fixture.terms.clone(),
+        ))
+        .await
+        .unwrap();
+    let decode = |prepared: &lez_bridge_protocol::PreparedTransaction| {
+        lez_sidecar::decode_official_public_transaction(prepared.exact_bytes.as_slice()).unwrap()
+    };
+    fixture.initialization = decode(&prepared.initialization);
+    fixture.funding = decode(&prepared.funding);
+    (fixture, parts.runtime)
+}
+
+fn owned_initialization_request(
+    fixture: &Fixture,
+    run: &str,
+) -> ClassifyFinalizedWitnessedInitializationRequest {
+    let mut request = fixture.initialization_request();
+    request.context = context(run, "classify-initialization-0001", Participant::Taker);
+    request
+}
+
+// On a finalized miss the owned pair is looked up on the sequencer by hash.
+// A sequencer that does not answer is an error, never absence; one that
+// answers a miss leaves it uncertain (a sent transaction may be pending).
+#[tokio::test]
+async fn current_lookup_transport_failure_is_an_error_not_initialization_absence() {
+    let sequencer = support::bridge::sequencer().await;
+    let state = support::private_directory();
+    let run = "witnessed-funding-run-0001";
+    let (fixture, runtime) = owned_fixture(
+        run,
+        &sequencer,
+        Arc::new(FakeIndexer::new(FINALIZED_TIP)),
+        state.path(),
+    )
+    .await;
+    let request = owned_initialization_request(&fixture, run);
+
+    sequencer.fail_next("getTransaction", usize::MAX);
+    assert_eq!(
+        runtime
+            .classify_finalized_witnessed_initialization(&request)
+            .await
+            .unwrap_err(),
+        lez_sidecar::BridgeRuntimeError::Unavailable
+    );
+
+    sequencer.fail_next("getTransaction", 0);
+    let uncertain = runtime
+        .classify_finalized_witnessed_initialization(&request)
+        .await
+        .unwrap();
+    assert_eq!(
+        uncertain.outcome,
+        FinalizedWitnessedInitializationScanOutcome::Uncertain {}
+    );
+    assert_eq!(sequencer.calls("sendTransaction"), 0);
+}
+
+#[tokio::test]
+async fn finalized_miss_rejects_changed_owned_initialization_bytes_before_live_read() {
+    let sequencer = support::bridge::sequencer().await;
+    let state = support::private_directory();
+    let run = "witnessed-funding-run-0001";
+    let (fixture, runtime) = owned_fixture(
+        run,
+        &sequencer,
+        Arc::new(FakeIndexer::new(FINALIZED_TIP)),
+        state.path(),
+    )
+    .await;
+    let mut request = owned_initialization_request(&fixture, run);
+    request.initialization.exact_bytes = ExactTransactionBytes::new(vec![1, 2, 3]).unwrap();
+    let reads = sequencer.requests().len();
+
+    assert_eq!(
+        runtime
+            .classify_finalized_witnessed_initialization(&request)
+            .await
+            .unwrap_err(),
+        lez_sidecar::BridgeRuntimeError::InvalidObservation
+    );
+    assert_eq!(
+        sequencer.requests().len(),
+        reads,
+        "refused before the sequencer was read"
+    );
+}
+
+#[tokio::test]
+async fn authenticated_initialization_classifier_is_repeatable_and_never_submits() {
+    let sequencer = support::bridge::sequencer().await;
+    let state = support::private_directory();
+    let run = support::bridge::RUN;
+    // The indexer is built from the owned pair: a first fixture gives the
+    // bytes, the sidecar then runs over the finalized chain holding them.
+    let (owned, _) =
+        owned_fixture(run, &sequencer, Arc::new(FakeIndexer::new(1)), state.path()).await;
+    let indexer = owned.indexer();
+    let parts = support::bridge::parts(
+        Participant::Taker,
+        DEPOSITOR,
+        &sequencer,
+        indexer.clone(),
+        state.path(),
+    );
+    let server = support::bridge::serve(Arc::new(parts.runtime), state.path()).await;
+    let request = owned_initialization_request(&owned, run);
+    let classify = || async {
+        support::bridge::client(server.endpoint(), parts.descriptor.clone())
+            .classify_finalized_witnessed_initialization(request.clone())
+            .await
+    };
+    let first = classify().await.unwrap();
+    let second = classify().await.unwrap();
+
+    assert_eq!(first, second);
+    assert!(matches!(
+        first,
+        lez_bridge_client::FinalizedWitnessedInitializationPresence::Found { ref initialization, .. }
+            if initialization.transaction.transaction_id
+                == request.initialization.transaction_id
+                && initialization.transaction.exact_bytes
+                    == request.initialization.exact_bytes
+    ));
+    assert_eq!(sequencer.calls("sendTransaction"), 0);
+    server.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn authenticated_bridge_server_observation_is_repeatable_and_never_submits() {
+    let fixture = fixture();
+    let sequencer = support::bridge::sequencer().await;
+    let state = support::private_directory();
+    let indexer = fixture.indexer();
+    let sidecar = support::bridge::start(
+        Participant::Taker,
+        DEPOSITOR,
+        &sequencer,
+        indexer.clone(),
+        state.path(),
+    )
+    .await;
+    let mut request = fixture.peerless();
+    request.context = context(
+        support::bridge::RUN,
+        "finalized-funding-observe-0001",
+        Participant::Taker,
+    );
+    assert_eq!(
+        request.target,
+        FinalizedWitnessedFundingObservationTarget::DiscoverByTerms
+    );
+    let mut classify_request = request.clone();
+    classify_request.context.request_id =
+        lez_bridge_protocol::RequestId::new("finalized-funding-classify-0001").unwrap();
+
+    let first = sidecar
+        .client()
+        .observe_finalized_witnessed_funding(request.clone())
+        .await
+        .unwrap();
+    let tips = indexer.calls("getLastFinalizedBlockId");
+    let second = sidecar
+        .client()
+        .observe_finalized_witnessed_funding(request)
+        .await
+        .unwrap();
+    assert!(
+        indexer.calls("getLastFinalizedBlockId") > tips,
+        "a repeated observation reads a fresh stable tip"
+    );
+    let classified = sidecar
+        .client()
+        .classify_finalized_witnessed_funding(classify_request)
+        .await
+        .unwrap();
+
+    assert_eq!(first, second);
+    assert_eq!(
+        first.funding.transaction.transaction_id,
+        fixture.funding_id()
+    );
+    assert!(matches!(
+        classified,
+        lez_bridge_client::FinalizedWitnessedFundingPresence::Found { ref funding, .. }
+            if funding.transaction.transaction_id == fixture.funding_id()
+    ));
+    assert_eq!(sequencer.calls("sendTransaction"), 0);
+    sidecar.stop().await;
+}
