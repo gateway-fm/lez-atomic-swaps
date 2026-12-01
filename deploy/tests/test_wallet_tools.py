@@ -81,7 +81,7 @@ class WalletTools(unittest.TestCase):
         executable(self.bin / 'curl', FAKE_CURL)
         lib = self.tmp / 'wallet-lib.sh'
         lib.write_text((IMAGE / 'wallet-lib.sh').read_text().replace('L=/opt/logoscore/AppRun', f'L={self.bin}/AppRun'))
-        for script in ('signer.sh', 'heartbeat.sh'):
+        for script in ('signer.sh', 'heartbeat.sh', 'transfer.sh'):
             executable(self.tmp / script, (IMAGE / script).read_text()
                        .replace('/usr/local/lib/lez-wallet-lib.sh', str(lib))
                        .replace('/usr/local/bin/lez-wallet-signer', str(self.tmp / 'signer.sh')))
@@ -169,6 +169,30 @@ class WalletTools(unittest.TestCase):
         transfer = next(call for call in self.logged() if call[:3] == ['call', 'lez_core', 'transfer_public'])
         amount = '01' + '00' * 15
         self.assertEqual(transfer[3:], [f'str:{ACCOUNT}', f'str:{OTHER}', f'str:{amount}', 'str:', 'false'])
+
+    def test_a_funding_transfer_is_reported_once_its_receipt_succeeded_and_it_is_final(self):
+        run = subprocess.run(['bash', str(self.tmp / 'transfer.sh'), '--sequencer-url', 'http://sequencer:3040',
+                              '--indexer-url', 'http://indexer:8779', '--private-key-file', str(self.key),
+                              '--recipient-account-id', OTHER, '--amount', '1000000000000', '--zone-id', ZONE],
+                             capture_output=True, text=True, env=self.env(), timeout=120)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        record = json.loads(run.stdout)
+        self.assertEqual((record['transaction_id'], record['amount'], record['zone_id'], record['finalized']),
+                         ('aa' * 32, 10 ** 12, ZONE, True))
+        self.assertTrue(record['receipt']['success'])
+        transfer = next(call for call in self.logged() if call[:3] == ['call', 'lez_core', 'transfer_public'])
+        self.assertEqual(transfer[3:6], [f'str:{ACCOUNT}', f'str:{OTHER}', 'str:' + (10 ** 12).to_bytes(16, 'little').hex()])
+
+    def test_a_reverted_funding_transfer_reports_nothing(self):
+        curl = (self.bin / 'curl').read_text().replace('"success": True', '"success": False')
+        (self.bin / 'curl').write_text(curl)
+        run = subprocess.run(['bash', str(self.tmp / 'transfer.sh'), '--sequencer-url', 'http://sequencer:3040',
+                              '--indexer-url', 'http://indexer:8779', '--private-key-file', str(self.key),
+                              '--recipient-account-id', OTHER, '--amount', '5'],
+                             capture_output=True, text=True, env=self.env(), timeout=120)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertEqual(run.stdout, '')
+        self.assertIn('reverted', run.stderr)
 
     def test_the_image_carries_the_v0_4_tools_and_no_vault_claim(self):
         dockerfile = (IMAGE / 'Dockerfile').read_text()

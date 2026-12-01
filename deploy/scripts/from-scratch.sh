@@ -134,9 +134,10 @@ readonly BUILDER_IMAGE="${LEZ_IMAGE_PREFIX:-lez}-builder:local"
 readonly BUILDER_LOCK="$DEPLOY_ROOT/builder/image.lock"
 # The four settlement wallets, the two accounts of the finality heartbeat
 # (sender and recipient; never a role's or a wallet's account) and the account
-# that pays for the escrow program's deployment. gen-config.sh funds each at
-# genesis from the `initial_key` its identity names.
-readonly WALLETS=(maker-munich-01 maker-basel-02 taker-zurich-01 taker-limmat-02 heartbeat-pulse-01 heartbeat-echo-02 escrow-deployer-01)
+# that pays for the escrow program's deployment, and funder-01, which pays a
+# wallet the genesis left out (LEZ_BOOTSTRAP_DEFER_FUNDING) later. gen-config.sh
+# funds each at genesis from the `initial_key` its identity names.
+readonly WALLETS=(maker-munich-01 maker-basel-02 taker-zurich-01 taker-limmat-02 heartbeat-pulse-01 heartbeat-echo-02 escrow-deployer-01 funder-01)
 
 # Workspace layout. Hosts provisioned before the ephemeral builder keep their
 # market root under runner-work/; a fresh workspace uses market/ directly.
@@ -1034,7 +1035,7 @@ phase_stack() {
   done
   set -a; source runtime/runtime.env; set +a
   bash scripts/repair-indexer.sh
-  log "market bootstrap (escrow program, vault claims, bootstrap manifest)"
+  log "market bootstrap (genesis funding, escrow program, bootstrap manifest)"
   market_bootstrap | tail -4
   # The first start precedes deployment. Entrypoints read this manifest once,
   # so restart both roles after bootstrap-market.sh published it into the runtime.

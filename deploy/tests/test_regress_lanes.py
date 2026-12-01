@@ -41,7 +41,7 @@ lane = os.environ.get("LEZ_LANE", "-")
 def note(what):
     with open(os.environ["CALLS"], "a") as f:
         f.write(f"{what} {scenario}:{direction} lane={lane} prefix={os.environ.get('LEZ_CONTAINER_PREFIX', '-')} "
-                f"runtime={os.environ.get('LEZ_LANE_RUNTIME', '-')} defer={os.environ.get('LEZ_BOOTSTRAP_DEFER_CLAIM', '-')} "
+                f"runtime={os.environ.get('LEZ_LANE_RUNTIME', '-')} defer={os.environ.get('LEZ_BOOTSTRAP_DEFER_FUNDING', '-')} "
                 f"at={time.time():.2f}\\n")
 note("start")
 if plan.get("meet"):
@@ -75,7 +75,7 @@ rmdir "$lock" 2>/dev/null
 echo "{\\"jsonrpc\\":\\"2.0\\",\\"id\\":1,\\"result\\":$n}"
 '''
 FAKE_LOGGER = '''#!/bin/sh
-echo "%s LEZ_LANE=${LEZ_LANE:-} LEZ_LANES=${LEZ_LANES:-} DEFER=${LEZ_BOOTSTRAP_DEFER_CLAIM:-} $*" >>"$CALLS"
+echo "%s LEZ_LANE=${LEZ_LANE:-} LEZ_LANES=${LEZ_LANES:-} DEFER=${LEZ_BOOTSTRAP_DEFER_FUNDING:-} $*" >>"$CALLS"
 %s
 '''
 

@@ -43,6 +43,8 @@ fi
 docker run --rm --network "$LEZ_STACK_NETWORK" --user "$(id -u):$(id -g)" \
   -v "$market_root:/market" -v "$DEPLOY_ROOT/scripts:/scripts:ro" \
   -e MARKET_ROOT=/market -e ESCROW_IMAGE_ID="$escrow_image_id" -e DEPLOYER=/usr/local/bin/lez-escrow-deployer \
+  -e LEZ_BOOTSTRAP_DEFER_FUNDING="${LEZ_BOOTSTRAP_DEFER_FUNDING:-}" \
+  -e LEZ_WALLET_ALLOCATION="$(sed -n 's/^LEZ_WALLET_MAKER_ALLOCATION=//p' runtime/runtime.env | head -1)" \
   --entrypoint bash "${LEZ_IMAGE_PREFIX:-lez}-wallet-module:${LEZ_IMAGE_TAG:-local}" -c 'socat TCP-LISTEN:3040,bind=127.0.0.1,fork,reuseaddr TCP:sequencer:3040 &
     socat TCP-LISTEN:8779,bind=127.0.0.1,fork,reuseaddr TCP:indexer:8779 &
     sleep 1; bash /scripts/market-bootstrap.sh'

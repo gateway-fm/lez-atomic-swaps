@@ -110,9 +110,9 @@ else
   docker compose --profile tools --profile explorers ${monero_profile[@]+"${monero_profile[@]}"} pull --quiet
 fi
 # The accounts the genesis funds (gen-config.sh): the four wallets, the
-# heartbeat's two and the escrow deployment's payer, each minted by
+# heartbeat's two, the escrow deployment's payer and funder-01, each minted by
 # lez-genesis-identity (builder/genesis-identity) before the chain exists.
-for wallet in maker-munich-01 maker-basel-02 taker-zurich-01 taker-limmat-02 heartbeat-pulse-01 heartbeat-echo-02 escrow-deployer-01; do
+for wallet in maker-munich-01 maker-basel-02 taker-zurich-01 taker-limmat-02 heartbeat-pulse-01 heartbeat-echo-02 escrow-deployer-01 funder-01; do
   [[ -f "$LEZ_WALLET_IDENTITIES/$wallet/identity.json" ]] && continue
   log "minting the $wallet identity"
   rm -rf "${LEZ_WALLET_IDENTITIES:?}/$wallet"

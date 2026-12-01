@@ -51,6 +51,7 @@ COPY --from=fetch /opt/lez-modules /opt/lez-modules
 COPY --chmod=0444 wallet-lib.sh /usr/local/lib/lez-wallet-lib.sh
 COPY --chmod=0555 heartbeat.sh /usr/local/bin/lez-wallet-heartbeat
 COPY --chmod=0555 signer.sh /usr/local/bin/lez-wallet-signer
+COPY --chmod=0555 transfer.sh /usr/local/bin/lez-wallet-transfer
 COPY --chmod=0555 lez-escrow-deployer lez-genesis-identity /usr/local/bin/
 RUN /usr/local/bin/lez-escrow-deployer inspect >/dev/null && /usr/local/bin/lez-genesis-identity --help 2>&1 | grep -q usage
 ENV HOME=/tmp QT_QPA_PLATFORM=offscreen LANG=C.UTF-8

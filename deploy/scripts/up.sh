@@ -160,7 +160,7 @@ if [[ "$FRESH_LEZ" == 1 && -f runtime/runtime.env ]]; then
   done
   # So do its genesis time and LEZ genesis salt: without them gen-config.sh
   # gives the new chain the time it is made and a salt (so a zone) of its own.
-  grep -v -e '^LEZ_GENESIS_TIME=' -e '^LEZ_GENESIS_SALT=' runtime/runtime.env >runtime/runtime.env.tmp || true
+  grep -v -e '^LEZ_GENESIS_TIME=' -e '^LEZ_GENESIS_SALT=' -e '^LEZ_BOOTSTRAP_DEFER_FUNDING=' runtime/runtime.env >runtime/runtime.env.tmp || true
   chmod 0600 runtime/runtime.env.tmp && mv -f runtime/runtime.env.tmp runtime/runtime.env
   # The escrow deployment and the manifest the Nodes render belong to the old
   # chain; gen-config.sh would otherwise copy that manifest into the runtime.

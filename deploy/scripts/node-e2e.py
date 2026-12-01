@@ -77,9 +77,9 @@ agree the swap at take time (zec_reserve_v1), each with its own keys. Then
     node-e2e.py --pair Zcash zec-balance-refusal  the Taker's LEZ account cannot fund the
                                          lot: the first drive is refused by name, the Node
                                          shows attention_required with the reason, the
-                                         account is funded (the deferred vault claim), the
+                                         account is funded (funder-01 pays it later), the
                                          next drive locks and the swap completes. Needs a
-                                         chain created with LEZ_BOOTSTRAP_DEFER_CLAIM=taker-zurich-01
+                                         chain created with LEZ_BOOTSTRAP_DEFER_FUNDING=taker-zurich-01
     node-e2e.py btc-custody-credit, --pair Zcash zec-custody-credit, --pair Monero
       xmr-custody-credit, and each one's -refund variant (TakerSellsLez): the pair's
                                          happy (or Taker refund) scenario while a stranger
@@ -5148,23 +5148,42 @@ def zec_wait_recovered(swap_id: str, timeout: int) -> dict:
     raise wait.failure()
 
 
+def lez_deferred_funding(wallet: str) -> dict:
+    """The record bootstrap-market.sh wrote when funder-01 paid <wallet>, the
+    wallet a chain created with LEZ_BOOTSTRAP_DEFER_FUNDING left out of its
+    genesis: the transfer must have reported a successful receipt and be final
+    at the indexer, and it must be this chain's (its zone)."""
+    market_root = pathlib.Path(next(line.split("=", 1)[1] for line in (RUNTIME / "runtime.env").read_text().splitlines()
+                                    if line.startswith("LEZ_MARKET_ROOT=")))
+    path = market_root / "bootstrap" / f"{wallet}-funding.json"
+    if not path.is_file():
+        raise Failure(f"no funding record for {wallet} ({path}): bootstrap-market.sh did not fund it")
+    funding = json.loads(path.read_text())
+    manifest = dict(line.split("=", 1) for line in (RUNTIME / "market-bootstrap.env").read_text().splitlines() if "=" in line)
+    if not (funding.get("receipt", {}).get("success") is True and funding.get("finalized") is True):
+        raise Failure(f"the funding of {wallet} did not report a successful, final transfer: {funding}")
+    if funding.get("zone_id") != manifest.get("M3_POC_LEZ_ZONE_ID"):
+        raise Failure(f"the funding of {wallet} was made in zone {funding.get('zone_id')}, not this chain's")
+    return funding
+
+
 def scenario_zec_balance_refusal_foreign(stamp: str) -> dict:
     """TakerSellsForeign: the Maker is the LEZ depositor and cannot fund the
     lot. The Maker Node's signer is the market wallet maker-munich-01; a chain
-    created with LEZ_BOOTSTRAP_DEFER_CLAIM=maker-munich-01 leaves its
-    allocation in the vault. The Taker funds the Zcash HTLC as usual; the
+    created with LEZ_BOOTSTRAP_DEFER_FUNDING=maker-munich-01 leaves its account
+    out of the genesis. The Taker funds the Zcash HTLC as usual; the
     Maker's LEZ lock is refused by name (the supervisor names
     lez_depositor_balance_insufficient on the Maker's row and backs off,
-    nothing locked); after the account is funded (bootstrap-market.sh claims
-    the vault) the supervisor's next attempt locks LEZ with no owner action and
+    nothing locked); after the account is funded (bootstrap-market.sh has
+    funder-01 pay it its allocation) the supervisor's next attempt locks LEZ with no owner action and
     the swap completes."""
     identity = json.loads((LANE_RUNTIME / "lez" / "maker" / "identity.json").read_text())
     account = identity["account_id"]
     before = lez_account_balance(account)
     if before >= ZEC_LEZ_UNITS:
         raise Failure(f"the Maker's LEZ account holds {before}, not less than the {ZEC_LEZ_UNITS} lot: recreate the "
-                      "chain with LEZ_BOOTSTRAP_DEFER_CLAIM=maker-munich-01 (up.sh --fresh-lez) so its allocation "
-                      "stays in the vault")
+                      "chain with LEZ_BOOTSTRAP_DEFER_FUNDING=maker-munich-01 (up.sh --fresh-lez) so the genesis "
+                      "leaves its account out")
     log(f"  Maker LEZ account holds {before}, below the {ZEC_LEZ_UNITS} lot")
     corridor = zec_provision()
     swap_id = zec_take_or_resume(corridor["offer_id"], stamp)
@@ -5191,36 +5210,35 @@ def scenario_zec_balance_refusal_foreign(stamp: str) -> dict:
         raise Failure(f"45 s later the Maker's row reads {again.get('schedule_state')} ({again.get('attention_reason')}), "
                       "not the standing refusal")
     log("  45 s later the Maker's row still names the refusal (the supervisor backs off, nothing locked)")
-    log("  funding the Maker's account: scripts/bootstrap-market.sh claims the deferred vault")
+    log("  funding the Maker's account: scripts/bootstrap-market.sh has funder-01 pay it its allocation")
     result = subprocess.run(["bash", str(DEPLOY_ROOT / "scripts" / "bootstrap-market.sh")],
                             capture_output=True, text=True, check=False, cwd=DEPLOY_ROOT, timeout=1200)
     if result.returncode != 0:
         raise Failure(f"bootstrap-market.sh failed: {(result.stderr or result.stdout)[-300:]}")
     after = lez_account_balance(account)
     if after < ZEC_LEZ_UNITS:
-        raise Failure(f"after the claim the Maker's LEZ account holds {after}, still below the lot")
-    market_root = pathlib.Path(next(line.split("=", 1)[1] for line in (RUNTIME / "runtime.env").read_text().splitlines()
-                                    if line.startswith("LEZ_MARKET_ROOT=")))
-    claim = json.loads((market_root / "bootstrap" / f"{MAKER_WALLET}-claim.json").read_text())
-    log(f"  Maker LEZ account holds {after} (vault claim {claim['transaction_id'][:16]}…)")
+        raise Failure(f"after the funding the Maker's LEZ account holds {after}, still below the lot")
+    funding = lez_deferred_funding(MAKER_WALLET)
+    log(f"  Maker LEZ account holds {after} (funded by {funding['transaction_id'][:16]}…, final, receipt success)")
     zec_finish(swap_id, config, corridor, stamp)
     return {"swap_id": swap_id, "corridor": corridor["run_id"], "profile": corridor["profile"], "offer_id": corridor["offer_id"],
-            "lez_lot": ZEC_LEZ_UNITS, "maker_lez_balance_before": before, "maker_lez_balance_after_claim": after,
+            "lez_lot": ZEC_LEZ_UNITS, "maker_lez_balance_before": before, "maker_lez_balance_after_funding": after,
             "refusal": {"role": "maker", "attention_reason": "lez_depositor_balance_insufficient",
                         "schedule_state": refused.get("schedule_state")},
-            "funding": {"vault_claim_transaction_id": claim["transaction_id"], "allocation": claim["allocation"]},
+            "funding": {"transaction_id": funding["transaction_id"], "amount": funding["amount"],
+                        "sender": funding["sender"], "receipt_success": funding["receipt"]["success"]},
             "recovery": "the Maker Node's supervisor locked LEZ on its retry after funding; the swap completed"}
 
 
 def scenario_zec_balance_refusal(stamp: str) -> dict:
     """The LEZ depositor cannot fund the lot. The Taker Node's signer is the
     market wallet taker-zurich-01; a chain created with
-    LEZ_BOOTSTRAP_DEFER_CLAIM=taker-zurich-01 leaves its allocation in the
-    vault, so the account holds nothing. The first drive is refused by name
+    LEZ_BOOTSTRAP_DEFER_FUNDING=taker-zurich-01 leaves its account out of the
+    genesis, so the account holds nothing. The first drive is refused by name
     (actor exit 3), the Node lists the swap as attention_required with
     lez_depositor_balance_insufficient and offers no action, the Node's own
     re-driver leaves it so, and after the account is funded (bootstrap-market.sh
-    run again claims the vault) the next drive submits the lock with no other
+    run again has funder-01 pay it its allocation) the next drive submits the lock with no other
     owner action and the swap completes. The Taker Node does not drive the ZEC
     first lock itself (the desk journeys drive it between steps, as this
     harness does), so the recovery is the next drive, not a self-re-drive."""
@@ -5231,8 +5249,8 @@ def scenario_zec_balance_refusal(stamp: str) -> dict:
     before = lez_account_balance(account)
     if before >= ZEC_LEZ_UNITS:
         raise Failure(f"the Taker's LEZ account holds {before}, not less than the {ZEC_LEZ_UNITS} lot: recreate the "
-                      "chain with LEZ_BOOTSTRAP_DEFER_CLAIM=taker-zurich-01 (up.sh --fresh-lez) so its allocation "
-                      "stays in the vault")
+                      "chain with LEZ_BOOTSTRAP_DEFER_FUNDING=taker-zurich-01 (up.sh --fresh-lez) so the genesis "
+                      "leaves its account out")
     log(f"  Taker LEZ account holds {before}, below the {ZEC_LEZ_UNITS} lot")
     corridor = zec_provision()
     swap_id = zec_take_or_resume(corridor["offer_id"], stamp)
@@ -5255,18 +5273,16 @@ def scenario_zec_balance_refusal(stamp: str) -> dict:
     if again["state"] != "attention_required" or again.get("attention_reason") != "lez_depositor_balance_insufficient":
         raise Failure(f"45 s later the row reads {again['state']} ({again.get('attention_reason')}), not the standing refusal")
     log("  45 s later the row still reads the refusal (the supervisor backs off, nothing locked)")
-    log("  funding the account: scripts/bootstrap-market.sh claims the deferred vault")
+    log("  funding the account: scripts/bootstrap-market.sh has funder-01 pay it its allocation")
     result = subprocess.run(["bash", str(DEPLOY_ROOT / "scripts" / "bootstrap-market.sh")],
                             capture_output=True, text=True, check=False, cwd=DEPLOY_ROOT, timeout=1200)
     if result.returncode != 0:
         raise Failure(f"bootstrap-market.sh failed: {(result.stderr or result.stdout)[-300:]}")
     after = lez_account_balance(account)
     if after < ZEC_LEZ_UNITS:
-        raise Failure(f"after the claim the Taker's LEZ account holds {after}, still below the lot")
-    market_root = pathlib.Path(next(line.split("=", 1)[1] for line in (RUNTIME / "runtime.env").read_text().splitlines()
-                                    if line.startswith("LEZ_MARKET_ROOT=")))
-    claim = json.loads((market_root / "bootstrap" / f"{TAKER_WALLET}-claim.json").read_text())
-    log(f"  Taker LEZ account holds {after} (vault claim {claim['transaction_id'][:16]}…)")
+        raise Failure(f"after the funding the Taker's LEZ account holds {after}, still below the lot")
+    funding = lez_deferred_funding(TAKER_WALLET)
+    log(f"  Taker LEZ account holds {after} (funded by {funding['transaction_id'][:16]}…, final, receipt success)")
     # Recovery with no owner action: the supervisor's next attempt (its 30 s
     # backoff) prepares the lock, the marker goes, the row leaves
     # attention_required, and the swap runs to completed as usual.
@@ -5276,10 +5292,11 @@ def scenario_zec_balance_refusal(stamp: str) -> dict:
         f"(the supervisor's retry; no hand drive)")
     zec_finish(swap_id, config, corridor, stamp)
     return {"swap_id": swap_id, "corridor": corridor["run_id"], "profile": corridor["profile"], "offer_id": corridor["offer_id"],
-            "lez_lot": ZEC_LEZ_UNITS, "taker_lez_balance_before": before, "taker_lez_balance_after_claim": after,
+            "lez_lot": ZEC_LEZ_UNITS, "taker_lez_balance_before": before, "taker_lez_balance_after_funding": after,
             "refusal": {"state": "attention_required", "attention_reason": "lez_depositor_balance_insufficient",
                         "manual_drive_checked": MANUAL_DRIVE},
-            "funding": {"vault_claim_transaction_id": claim["transaction_id"], "allocation": claim["allocation"]},
+            "funding": {"transaction_id": funding["transaction_id"], "amount": funding["amount"],
+                        "sender": funding["sender"], "receipt_success": funding["receipt"]["success"]},
             "recovery": "the Taker Node's supervisor locked LEZ on its retry after funding; the swap completed"}
 
 

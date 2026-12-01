@@ -46,12 +46,25 @@ wallet_initial_key() { # wallet_initial_key <wallet>: prints the key, or nothing
 # whole scenario matrix on one chain, beside the amounts the swaps move.
 readonly genesis_allocation=1000000000000
 genesis_actions="[]"
+# LEZ_BOOTSTRAP_DEFER_FUNDING names wallets (separated by spaces) the genesis
+# leaves out: their accounts hold nothing on the new chain, which is how the
+# LEZ depositor's balance refusal is shown on a devnet, until the market
+# bootstrap runs again without them named and funder-01 pays each its
+# allocation (market-bootstrap.sh). It is recorded in runtime.env with the
+# chain and dropped with it.
+defer_funding="${LEZ_BOOTSTRAP_DEFER_FUNDING-}"
+if [[ -z "${LEZ_BOOTSTRAP_DEFER_FUNDING+set}" && -s "$RUNTIME/runtime.env" ]] && grep -q '^LEZ_GENESIS_TIME=' "$RUNTIME/runtime.env"; then
+  defer_funding="$(sed -n 's/^LEZ_BOOTSTRAP_DEFER_FUNDING=//p' "$RUNTIME/runtime.env" | head -1)"
+fi
+defer_pattern='^[a-z0-9 -]*$'
+[[ "$defer_funding" =~ $defer_pattern ]] || { echo "LEZ_BOOTSTRAP_DEFER_FUNDING must name wallets separated by spaces" >&2; exit 1; }
 fund_wallets() { # fund_wallets <wallet>...: a supply_account for each that has an identity; sets funded_count
   local wallet key
   funded_count=0
   for wallet in "$@"; do
     key="$(wallet_initial_key "$wallet")" || exit 1
     [[ -n "$key" ]] || continue
+    [[ " $defer_funding " != *" $wallet "* ]] || { echo "$wallet: left out of the genesis (LEZ_BOOTSTRAP_DEFER_FUNDING)"; continue; }
     genesis_actions="$(jq -c --arg key "$key" --argjson balance "$genesis_allocation" \
       '. + [{"supply_account": {"recipient": {"identified": {"key": $key}}, "balance": $balance}}]' <<<"$genesis_actions")"
     funded_count=$(( funded_count + 1 ))
@@ -64,13 +77,22 @@ fund_wallets() { # fund_wallets <wallet>...: a supply_account for each that has 
 # a real network.
 fund_wallets maker-munich-01 maker-basel-02 taker-zurich-01 taker-limmat-02
 readonly wallets_funded="$funded_count"
-(( wallets_funded == 4 )) || echo "warning: $wallets_funded of the 4 market wallets have an identity (LEZ_WALLET_IDENTITIES=${LEZ_WALLET_IDENTITIES:-}); the genesis funds only those" >&2
+(( wallets_funded + $(wc -w <<<"$defer_funding") >= 4 )) || echo "warning: $wallets_funded of the 4 market wallets have an identity (LEZ_WALLET_IDENTITIES=${LEZ_WALLET_IDENTITIES:-}); the genesis funds only those" >&2
 readonly wallet_maker_allocation="$genesis_allocation"
 readonly wallet_taker_allocation="$genesis_allocation"
 # The account that pays for the escrow program's deployment (the market
 # bootstrap), never a role's or a wallet's account.
 fund_wallets escrow-deployer-01
 readonly deployer_allocation=$(( funded_count * genesis_allocation ))
+# funder-01 pays a wallet the genesis left out its allocation later (the market
+# bootstrap): ten allocations, enough for every market and lane wallet a
+# regression defers on one chain.
+readonly funder_allocation=$(( 10 * genesis_allocation ))
+funder_key="$(wallet_initial_key funder-01)" || exit 1
+if [[ -n "$funder_key" ]]; then
+  genesis_actions="$(jq -c --arg key "$funder_key" --argjson balance "$funder_allocation" \
+    '. + [{"supply_account": {"recipient": {"identified": {"key": $key}}, "balance": $balance}}]' <<<"$genesis_actions")"
+fi
 # The finality heartbeat's two accounts (sender, recipient): funded only when
 # both identities exist in the market root (from-scratch.sh / start.sh mint
 # them). LEZ_HEARTBEAT_SECONDS (0 disables the service) and
@@ -828,6 +850,7 @@ printf '%s\n' \
   "LEZ_NODE_FINALITY_STALL_SECONDS=$node_finality_stall" \
   "LEZ_GENESIS_TIME=$genesis_time" \
   "LEZ_GENESIS_SALT=$genesis_salt" \
+  "LEZ_BOOTSTRAP_DEFER_FUNDING=$defer_funding" \
   "LEZ_CHANNEL_ID=$channel_id" \
   "LEZ_SEQUENCER_FUNDING_PUBLIC_KEY=$sequencer_note_owner" \
   "BTC_RPC_USER=lezrpc" \

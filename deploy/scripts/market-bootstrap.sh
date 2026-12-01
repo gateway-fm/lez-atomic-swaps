@@ -37,6 +37,13 @@ readonly INDEXER_URL="${INDEXER_URL:-http://127.0.0.1:8779}"
 readonly ESCROW_IMAGE_ID="${ESCROW_IMAGE_ID:?ESCROW_IMAGE_ID must name the pinned escrow guest}"
 readonly DEPLOYER="${DEPLOYER:-/usr/local/bin/lez-escrow-deployer}"
 readonly DEPLOYER_WALLET=escrow-deployer-01
+readonly FUNDER_WALLET=funder-01
+readonly TRANSFER="${TRANSFER:-/usr/local/bin/lez-wallet-transfer}"
+# Wallets the genesis left out on purpose (LEZ_BOOTSTRAP_DEFER_FUNDING, as
+# gen-config.sh recorded it for this chain) and that this run leaves unfunded;
+# every other wallet holding nothing is paid its allocation by funder-01.
+readonly DEFER_FUNDING="${LEZ_BOOTSTRAP_DEFER_FUNDING:-}"
+readonly WALLET_ALLOCATION="${LEZ_WALLET_ALLOCATION:-1000000000000}"
 # LEZ v0.4.1's genesis block id (the sequencer's first block).
 readonly LEZ_GENESIS_BLOCK_ID=1
 
@@ -70,6 +77,8 @@ done
 echo "chain: zone $zone_id, channel $channel_id, genesis block $genesis_block_hash"
 
 # ── 2. the genesis funded the accounts ─────────────────────────────────────
+mkdir -p "$MARKET_ROOT/bootstrap"
+chmod 0700 "$MARKET_ROOT" "$MARKET_ROOT/bootstrap"
 # gen-config.sh funds each account by the initial key its identity names; an
 # identity minted after the chain was made (or for another LEZ release) holds
 # nothing here, and every swap of it would then fail on its fee.
@@ -87,14 +96,32 @@ for wallet in maker-munich-01 maker-basel-02 taker-zurich-01 taker-limmat-02 hea
   fi
   account="$(jq -er '.account_id' "$identity")" || fail "$identity names no account_id"
   held="$(balance "$account")" || fail "the sequencer did not answer getAccountBalance for $wallet"
-  [[ "$held" =~ ^[0-9]+$ && "$held" != 0 ]] ||
-    fail "$wallet ($account) holds nothing on this chain: its identity is not in the chain's genesis. Mint the identities before the chain (from-scratch.sh --only build:identities, start.sh or lanes.sh mint) and recreate the LEZ chain (up.sh --fresh-lez)"
+  [[ "$held" =~ ^[0-9]+$ ]] || fail "the sequencer answered no balance for $wallet"
+  if [[ "$held" == 0 && " $DEFER_FUNDING " == *" $wallet "* ]]; then
+    echo "$wallet: $account holds nothing; its funding is deferred (LEZ_BOOTSTRAP_DEFER_FUNDING)"
+    continue
+  fi
+  if [[ "$held" == 0 ]]; then
+    # left out of the genesis (deferred on an earlier run, or minted after the
+    # chain was made): funder-01 pays it its allocation, the transfer's receipt
+    # must report success and the indexer must serve it (final)
+    funder_key="$MARKET_ROOT/identities/$FUNDER_WALLET/lez-signer.key"
+    [[ -f "$funder_key" && -x "$TRANSFER" ]] ||
+      fail "$wallet ($account) holds nothing on this chain and there is no $FUNDER_WALLET to fund it: mint the identities before the chain (from-scratch.sh --only build:identities, start.sh or lanes.sh mint) and recreate the LEZ chain (up.sh --fresh-lez)"
+    "$TRANSFER" --sequencer-url "$SEQUENCER_URL" --indexer-url "$INDEXER_URL" --private-key-file "$funder_key" \
+      --recipient-account-id "$(jq -er '.account_id_hex' "$identity")" --amount "$WALLET_ALLOCATION" --zone-id "$zone_id" \
+      >"$MARKET_ROOT/bootstrap/$wallet-funding.json.partial" || fail "$FUNDER_WALLET could not fund $wallet"
+    jq -e --argjson amount "$WALLET_ALLOCATION" '.amount == $amount and .receipt.success == true and .finalized == true' \
+      "$MARKET_ROOT/bootstrap/$wallet-funding.json.partial" >/dev/null || fail "$wallet funding record invalid"
+    mv "$MARKET_ROOT/bootstrap/$wallet-funding.json.partial" "$MARKET_ROOT/bootstrap/$wallet-funding.json"
+    held="$(balance "$account")"
+    echo "$wallet: funded by $FUNDER_WALLET ($(jq -r '.transaction_id' "$MARKET_ROOT/bootstrap/$wallet-funding.json")), holds $held"
+    continue
+  fi
   echo "$wallet: $account holds $held"
 done
 
 # ── 3. escrow program deployment (once per chain) ──────────────────────────
-mkdir -p "$MARKET_ROOT/bootstrap"
-chmod 0700 "$MARKET_ROOT" "$MARKET_ROOT/bootstrap"
 deployment="$MARKET_ROOT/bootstrap/deployment.json"
 verification="$MARKET_ROOT/bootstrap/verification.json"
 # A record of another chain (one recreated since, by down.sh --wipe or up.sh

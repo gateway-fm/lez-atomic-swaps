@@ -366,9 +366,9 @@ run_test() { # run_test <kind:pair:scenario:direction>
   for (( try = 1; try <= (tries > race_tries ? tries : race_tries); try++ )); do
     fresh=0; prepared="$(date +%s)"
     if [[ "$scenario" == zec-balance-refusal ]]; then
-      # needs a chain on which one wallet's vault claim was deferred: the wallet that would pay LEZ
-      if [[ "$direction" == TakerSellsLez ]]; then fresh_chain LEZ_BOOTSTRAP_DEFER_CLAIM=taker-zurich-01 || return 2
-      else fresh_chain LEZ_BOOTSTRAP_DEFER_CLAIM=maker-munich-01 || return 2; fi
+      # needs a chain whose genesis left one wallet out (its funding deferred): the wallet that would pay LEZ
+      if [[ "$direction" == TakerSellsLez ]]; then fresh_chain LEZ_BOOTSTRAP_DEFER_FUNDING=taker-zurich-01 || return 2
+      else fresh_chain LEZ_BOOTSTRAP_DEFER_FUNDING=maker-munich-01 || return 2; fi
       deferred_chain=1
     elif [[ "$deferred_chain" == 1 ]]; then
       # the last test's chain left one wallet unfunded
@@ -640,7 +640,7 @@ lanes_main() {
   kill "$watcher" 2>/dev/null; wait "$watcher" 2>/dev/null
   (( ${#serial[@]} > 0 )) || return 0
   # The two zec-balance-refusal tests at once, on one chain that defers the
-  # vault claim of lane 1's Taker wallet and of lane 2's Maker wallet: each
+  # funding of lane 1's Taker wallet and of lane 2's Maker wallet: each
   # test's own bootstrap-market.sh run keeps the other's deferred. What does
   # not pass that way (a frozen chain) runs alone below, as before.
   if (( lane_count >= 2 )) && [[ "${serial[*]}" == "node:zec:zec-balance-refusal:TakerSellsLez node:zec:zec-balance-refusal:TakerSellsForeign" ]]; then
@@ -650,7 +650,7 @@ lanes_main() {
     log "lanes: ${#serial[@]} tests on one chain of their own, lanes 1 and 2 ($taker_1 and $maker_2 unfunded)"
     bash scripts/lanes.sh stop "$lane_count" >"$out/logs/lanes-stop.log" 2>&1 || log "    lanes.sh stop failed (logs/lanes-stop.log)"
     export LEZ_LANES=2
-    if ! use_profile fast || ! fresh_chain LEZ_BOOTSTRAP_DEFER_CLAIM="$taker_1 $maker_2"; then
+    if ! use_profile fast || ! fresh_chain LEZ_BOOTSTRAP_DEFER_FUNDING="$taker_1 $maker_2"; then
       log "no LEZ chain could be started; stopping"; failed+=("${serial[@]}"); return 2
     fi
     deferred_chain=1
@@ -658,8 +658,8 @@ lanes_main() {
       t="${serial[k - 1]}"; try=1; tries_of[$t]=1
       rm -f "$out/lanes/$k/verdict" "$out/lanes/$k/void" "$out/lanes/$k/pgid"
       log "    [lane $k] $t (try $try) starts: $(chain_state)"
-      if (( k == 1 )); then LEZ_BOOTSTRAP_DEFER_CLAIM="$maker_2" lane_job "$k" "$t" "$try" 1 &
-      else LEZ_BOOTSTRAP_DEFER_CLAIM="$taker_1" lane_job "$k" "$t" "$try" 1 &
+      if (( k == 1 )); then LEZ_BOOTSTRAP_DEFER_FUNDING="$maker_2" lane_job "$k" "$t" "$try" 1 &
+      else LEZ_BOOTSTRAP_DEFER_FUNDING="$taker_1" lane_job "$k" "$t" "$try" 1 &
       fi
       busy[$k]=$!; busy_test[$k]="$t"; busy_try[$k]="$try"
     done
