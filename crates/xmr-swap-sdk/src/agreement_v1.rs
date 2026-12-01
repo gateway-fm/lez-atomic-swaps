@@ -47,7 +47,7 @@ const ACTIVATION_DOMAIN: &[u8] = b"logos.gateway.lez-xmr.activation.v1\0";
 const CLAIM_PARTIAL_COMMITMENT_DOMAIN: &[u8] =
     b"logos.gateway.lez-xmr.claim-partial-commitment.v1\0";
 const CLAIM_PARTIAL_CONTEXT_DOMAIN: &[u8] = b"logos.gateway.lez-xmr.claim-partial-context.v1\0";
-// LEZ v0.4.0's mapping from a BIP-340 key to the public account whose
+// LEZ v0.4.1's mapping from a BIP-340 key to the public account whose
 // nonce-0 key it is: `lee::signature::Schnorr`'s key commitment, then
 // `lee_core::account::AccountId::for_initial_key`.
 const SCHNORR_KEY_COMMITMENT_DOMAIN: &[u8; 32] = b"/LEE/v0.3/KeyCommitment/Schnorr/";
@@ -70,7 +70,7 @@ const REGTEST_MINIMUM_REFUND_TO_PUNISH_MS: u64 = 10_000;
 // longer wait for the punishment costs the Maker only time.
 const STAGENET_MINIMUM_FUNDING_TO_REFUND_MS: u64 = 2 * (45 + 5) * 60 * 1_000;
 const STAGENET_MINIMUM_REFUND_TO_PUNISH_MS: u64 = 2 * 60 * 60 * 1_000;
-/// Version byte of the escrow state the LEZ v0.4.0 escrow program writes for
+/// Version byte of the escrow state the LEZ v0.4.1 escrow program writes for
 /// every claim authority (`lez_escrow::ESCROW_STATE_VERSION`).
 const XMR_ESCROW_STATE_VERSION: u8 = 4;
 /// The native token program's account id: the owner of every native balance.
@@ -530,13 +530,21 @@ impl XmrLezTermsV1 {
     pub fn authority_account_for_key(x_only_public_key: [u8; 32]) -> [u8; 32] {
         witnessed_account_id(x_only_public_key)
     }
+
+    /// The zone of the LEZ chain these terms name: every signature on it,
+    /// the aggregate keys' included, is bound to it.
+    #[must_use]
+    pub fn zone(&self) -> [u8; 32] {
+        crate::lez_genesis_zone(&self.channel_id, &self.genesis_hash)
+    }
 }
 
 /// Three distinct 32-byte values that name the swap's three LEZ endings.
 ///
 /// `claim` and `refund` are the values the claim and refund aggregate keys
 /// sign: [`crate::lez_aggregate_signed_digest`] of the ending's exact message
-/// bytes and that aggregate key. `punish` is role-signed by the claimant at a
+/// bytes, in the zone of the LEZ terms' channel and genesis hash
+/// ([`XmrLezTermsV1::zone`]), and that aggregate key. `punish` is role-signed by the claimant at a
 /// planned nonce, so it holds [`crate::lez_public_message_hash`] of the
 /// planned message bytes, an identifier of them.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -3405,10 +3413,10 @@ mod tests {
     }
 
     #[test]
-    fn an_aggregate_key_gives_the_account_lez_v0_4_0_derives() {
-        // LEZ v0.4.0's own vector for the nonce-0 key of the account secret
+    fn an_aggregate_key_gives_the_account_lez_v0_4_1_derives() {
+        // LEZ v0.4.1's own vector for the nonce-0 key of the account secret
         // [7; 32] (`signing_keys.rs::signing_key_known_answers`), with the key
-        // commitment and the account id `lee` v0.4.0 prints for that secret.
+        // commitment and the account id `lee` v0.4.1 prints for that secret.
         let key = hex32("c633dbb2522dd340094b469d8a4b2acb067731140e2e4880978269116aa05d8c");
         assert_eq!(
             schnorr_key_commitment(key),

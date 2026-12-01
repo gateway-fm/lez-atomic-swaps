@@ -31,8 +31,9 @@ pub use cross_curve::{
     CROSS_CURVE_DLEQ_SCHEMA_V1, CrossCurveDleqError, CrossCurveDleqProofV1, CrossCurveScalar,
 };
 pub use lez_message::{
-    LEZ_PUBLIC_KEYED_MESSAGE_PREFIX, LEZ_PUBLIC_MESSAGE_PREFIX, LEZ_SCHNORR_KEY_COMMITMENT_DOMAIN,
-    lez_aggregate_signed_digest, lez_public_message_hash,
+    LEZ_GENESIS_ZONE_DOMAIN, LEZ_PUBLIC_KEYED_MESSAGE_PREFIX, LEZ_PUBLIC_MESSAGE_PREFIX,
+    LEZ_SCHNORR_KEY_COMMITMENT_DOMAIN, lez_aggregate_signed_digest, lez_genesis_zone,
+    lez_public_message_hash,
 };
 pub use sdk::{
     ActiveXmrSwap, XMR_NEGOTIATION_ENVELOPE_SCHEMA_V1, XmrLifecycleCommandV1,

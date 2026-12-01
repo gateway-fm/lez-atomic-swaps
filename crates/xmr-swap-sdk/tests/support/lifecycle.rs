@@ -28,7 +28,7 @@ use lez_xmr_swap_sdk::{
     XmrAgreementV1, XmrLezInitializePlanV1, XmrLezLockCandidateV1, XmrLezLockStatusV1,
     XmrLezTermsV1, XmrMessagesV1, XmrMoneroTermsV1, XmrNamedProfileV1, XmrParticipantIdentityV1,
     XmrParticipantsV1, XmrRoleV1, XmrSessionTranscriptV1, XmrSwapDirectionV1, XmrWindowsV1,
-    lez_aggregate_signed_digest, lez_public_message_hash,
+    lez_aggregate_signed_digest, lez_genesis_zone, lez_public_message_hash,
 };
 use rand_chacha::{
     ChaCha20Rng,
@@ -336,6 +336,8 @@ fn compose_stage_a(
     )?;
     let profile = XmrNamedProfileV1::AcceleratedRegtest;
     let derived = |purpose: &[u8]| tagged_hash(purpose, &terms.swap_id);
+    // The aggregate keys sign in the zone of the LEZ chain the terms name.
+    let lez_zone = lez_genesis_zone(&LEZ_CHANNEL_ID, &LEZ_GENESIS);
     let body = XmrAgreementBodyV1::new(
         XmrSwapDirectionV1::TakerSellsLez,
         profile,
@@ -375,8 +377,8 @@ fn compose_stage_a(
         // aggregate keys sign the keyed digest of theirs; the punishment is
         // named by its plain message hash.
         XmrMessagesV1::new(
-            lez_aggregate_signed_digest(&derived(b"claim-message"), &claim_key),
-            lez_aggregate_signed_digest(&derived(b"refund-message"), &refund_key),
+            lez_aggregate_signed_digest(&derived(b"claim-message"), &lez_zone, &claim_key),
+            lez_aggregate_signed_digest(&derived(b"refund-message"), &lez_zone, &refund_key),
             lez_public_message_hash(&derived(b"punish-message")),
         ),
         XmrWindowsV1::new(at_ms(FUNDING_CUTOFF_S), at_ms(REFUND_S), at_ms(PUNISH_S)),
