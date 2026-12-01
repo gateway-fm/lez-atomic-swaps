@@ -869,6 +869,9 @@ mod standalone {
             }
             tokio::time::sleep(Duration::from_millis(500)).await;
         }
+        let mut child = child;
+        let _ = child.kill();
+        let _ = child.wait();
         panic!("the standalone sequencer did not come online");
     }
 
@@ -983,6 +986,33 @@ mod standalone {
         PublicTransaction::new(message, witness)
     }
 
+    /// Initializes and funds the hashlock escrow `escrow` from the depositor,
+    /// each transaction included and applied.
+    async fn fund_escrow(node: &OfficialNodeRpc, zone: &[u8; 32], escrow: EscrowAddress) {
+        let initialize = Message::InitializeNative {
+            swap_id: escrow.swap_id,
+            terms_hash: [13; 32],
+            secret_digest: Sha256::digest([12; 32]).into(),
+            depositor: account(DEPOSITOR),
+            claimant: account(CLAIMANT),
+            amount: AMOUNT,
+            refund_at: u64::MAX / 2,
+        };
+        included(
+            node,
+            role_signed(node, zone, DEPOSITOR, |id, n| {
+                escrow.initialize(&initialize, id, n)
+            })
+            .await,
+        )
+        .await;
+        included(
+            node,
+            role_signed(node, zone, DEPOSITOR, |id, n| escrow.fund(id, n, &[])).await,
+        )
+        .await;
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     #[ignore = "needs LEZ_SEQUENCER_SERVICE_BIN and LEZ_ESCROW_PROGRAM_BIN"]
     async fn a_strangers_credit_lands_on_a_funded_escrow() {
@@ -1003,29 +1033,8 @@ mod standalone {
         let zone = node.sequencer().zone_id().await.unwrap();
         let program_id = deploy(&node, &zone, &program).await;
         let escrow = EscrowAddress::new(program_id, [0xA1; 32]);
-        let (depositor, claimant) = (account(DEPOSITOR), account(CLAIMANT));
-        let initialize = Message::InitializeNative {
-            swap_id: escrow.swap_id,
-            terms_hash: [13; 32],
-            secret_digest: Sha256::digest([12; 32]).into(),
-            depositor,
-            claimant,
-            amount: AMOUNT,
-            refund_at: u64::MAX / 2,
-        };
-        included(
-            &node,
-            role_signed(&node, &zone, DEPOSITOR, |id, n| {
-                escrow.initialize(&initialize, id, n)
-            })
-            .await,
-        )
-        .await;
-        included(
-            &node,
-            role_signed(&node, &zone, DEPOSITOR, |id, n| escrow.fund(id, n, &[])).await,
-        )
-        .await;
+        let depositor = account(DEPOSITOR);
+        fund_escrow(&node, &zone, escrow).await;
 
         let key_file = sequencer.home.path().join("stranger.key");
         fs::write(&key_file, format!("{}\n", hex::encode(STRANGER))).unwrap();
@@ -1067,28 +1076,7 @@ mod standalone {
         let probe = tokio::spawn(execute(by_depositor));
         tokio::time::sleep(Duration::from_secs(3)).await;
         let second = EscrowAddress::new(program_id, [0xA2; 32]);
-        let initialize = Message::InitializeNative {
-            swap_id: second.swap_id,
-            terms_hash: [13; 32],
-            secret_digest: Sha256::digest([12; 32]).into(),
-            depositor,
-            claimant,
-            amount: AMOUNT,
-            refund_at: u64::MAX / 2,
-        };
-        included(
-            &node,
-            role_signed(&node, &zone, DEPOSITOR, |id, n| {
-                second.initialize(&initialize, id, n)
-            })
-            .await,
-        )
-        .await;
-        included(
-            &node,
-            role_signed(&node, &zone, DEPOSITOR, |id, n| second.fund(id, n, &[])).await,
-        )
-        .await;
+        fund_escrow(&node, &zone, second).await;
         let evidence = probe.await.unwrap().expect("the probe finds the escrow");
         assert_eq!(evidence.found_by, "depositor");
         assert!(evidence.found_in_block.is_some());
