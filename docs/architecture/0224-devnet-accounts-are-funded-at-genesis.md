@@ -2,6 +2,14 @@
 
 Status: Accepted, 2026-12-01. Issue #107, question 4.
 
+```mermaid
+flowchart LR
+    Secret["32-byte account secret"] --> Key["initial key<br/>(key type + commitment)"]
+    Secret --> Id["account id"]
+    Key --> Genesis["devnet genesis<br/>supply_account action"]
+    Genesis --> Balance["native balance of the account<br/>before the first block"]
+```
+
 ## Context
 
 On LEZ v0.2 a devnet account got its LEZ in two steps: the genesis credited a

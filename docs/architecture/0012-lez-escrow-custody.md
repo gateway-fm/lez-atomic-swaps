@@ -1,6 +1,8 @@
 # ADR 0012: Split LEZ escrow metadata from asset custody
 
-Status: Accepted; SPEL/standalone-sequencer validation pending — 2026-07-11
+Status: Superseded by [ADR 0221](0221-one-escrow-actor-per-swap-with-its-custody.md)
+(2026-12-01, the port to LEZ v0.4.1). Accepted 2026-07-11 for LEZ v0.2; the
+text below is the decision as it was taken.
 
 ```mermaid
 flowchart LR

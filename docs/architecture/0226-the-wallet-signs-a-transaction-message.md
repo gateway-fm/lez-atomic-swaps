@@ -2,6 +2,19 @@
 
 Status: Accepted, 2026-12-01. Issue #197.
 
+```mermaid
+sequenceDiagram
+    participant S as Sidecar
+    participant N as lez_swap_node (owner-only socket)
+    participant W as lez_core wallet (patched)
+    S->>N: account id + borsh message bytes
+    N->>W: sign_public_transaction_message
+    W-->>W: decode, check sole signer, derive keys at the nonce, hash in the chain's zone
+    W-->>N: auth_data + next
+    N-->>S: witness entry
+    S-->>S: authenticate the entry against the planned message
+```
+
 ## Context
 
 The sidecar plans the exact bytes of every LEZ transaction of its role and

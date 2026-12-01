@@ -2,6 +2,19 @@
 
 Status: Accepted, 2026-12-01. Issue #107, question 3.
 
+```mermaid
+flowchart LR
+    Crate["lez/escrow/program (lez-escrow)<br/>Message, EscrowState,<br/>derivations, fee constants"]
+    Guest["guest lez_escrow<br/>actor_entrypoint! over the handler"]
+    Sidecar["lez/sidecar<br/>transaction builders on lee types"]
+    Deployer["lez-escrow-deployer"]
+    Tests["engine tests under<br/>LEZ's state machine"]
+    Crate --> Guest
+    Crate --> Sidecar
+    Crate --> Deployer
+    Crate --> Tests
+```
+
 ## Context
 
 On LEZ v0.2 the escrow was a SPEL program: `#[lez_program]` generated the

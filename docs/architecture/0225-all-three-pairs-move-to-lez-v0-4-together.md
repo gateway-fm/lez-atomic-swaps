@@ -2,6 +2,14 @@
 
 Status: Accepted, 2026-12-01. Issue #107, questions 1 and 5.
 
+```mermaid
+flowchart LR
+    BTC["BTC: one aggregate witness"] --> Escrow["one escrow program<br/>native LEZ only"]
+    ZEC["ZEC: SHA-256 preimage"] --> Escrow
+    XMR["XMR: two aggregate witnesses,<br/>claim partial, punish time"] --> Escrow
+    Escrow --> Chain["one LEZ v0.4.1 devnet chain"]
+```
+
 ## Context
 
 Issue #107 asked whether the port to LEZ 0.4 should carry everything at
