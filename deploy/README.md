@@ -570,7 +570,7 @@ Bitcoin and LEZ networks — chain lifecycle is not the swap's job:
 * **Bitcoin**: the standing `bitcoin-core` regtest chain (`txindex`,
   `txospenderindex`), continuously mined by `btc-miner`. Swap transactions are
   native chain transactions, visible in the Bitcoin explorer.
-* **LEZ**: the standing chain of the `network` Basecamp (the Bedrock node), the
+* **LEZ**: the standing chain of the `network` service (the Bedrock node), the
   `indexer` and the `sequencer`, whose genesis funds every account the stack
   settles with by the initial key its identity names (`supply_account`,
   `gen-config.sh`): the four persistent wallets (Munich, Basel, Zurich,
@@ -578,9 +578,15 @@ Bitcoin and LEZ networks — chain lifecycle is not the swap's job:
   (`escrow-deployer-01`) and the wallets of regression lanes 3 to 9 whose
   identities exist, 10^12 units each (`LEZ_WALLET_{MAKER,TAKER}_ALLOCATION`,
   `LEZ_HEARTBEAT_ALLOCATION` and `LEZ_DEPLOYER_ALLOCATION` in
-  `runtime/runtime.env`). There is no vault and no claim: an identity minted
-  after the chain was made holds nothing on it until `up.sh --fresh-lez`
-  makes a chain whose genesis names it. Balances accumulate across swaps; the
+  `runtime/runtime.env`), and `funder-01` with ten allocations. There is no
+  vault and no claim. `LEZ_BOOTSTRAP_DEFER_FUNDING=<wallet>` on
+  `up.sh --fresh-lez` leaves that wallet out of the genesis, which is how the
+  depositor-balance refusal is shown; `scripts/bootstrap-market.sh` run again
+  without it named has `funder-01` pay every wallet that holds nothing its
+  allocation with a native transfer through the tools image's `lez_core`
+  (`lez-wallet-transfer`: the receipt must report success and the indexer must
+  serve it), recorded in `bootstrap/<wallet>-funding.json`; an identity minted
+  after the chain was made is funded the same way. Balances accumulate across swaps; the
   UI's wallet ledger shows true opening → closing values, not per-run
   genesis allocations.
 * **Finality heartbeat** (`heartbeat` service, `lez-wallet-heartbeat` from the

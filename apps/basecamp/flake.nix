@@ -3,7 +3,7 @@
 
   inputs = {
     logos-module-builder.follows = "chat_module/logos-module-builder";
-    chat_module.url = "github:logos-co/logos-chat-module/v0.2.2";
+    chat_module.url = "github:logos-co/logos-chat-module/v0.4.0";
     logos-delivery-module.follows = "chat_module/logos-delivery-module";
   };
 
