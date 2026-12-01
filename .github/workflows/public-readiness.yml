@@ -145,16 +145,16 @@ jobs:
           }
 
           audit_graph Cargo.toml deny.toml all
-          audit_graph compat/lez-v0_2-sidecar/Cargo.toml \
-            compat/lez-v0_2-sidecar/deny.toml all
-          audit_graph compat/lez-v0.2-provisional/Cargo.toml \
-            compat/lez-v0.2-provisional/deny.toml default
-          audit_graph compat/lez-v0.2-provisional/escrow/methods/Cargo.toml \
-            compat/lez-v0.2-provisional/escrow/methods/deny.toml default
-          audit_graph compat/lez-v0.2-provisional/escrow/methods/guest/Cargo.toml \
-            compat/lez-v0.2-provisional/escrow/methods/guest/deny.toml default
-          audit_graph compat/lez-v0.2-provisional/escrow/deployer/Cargo.toml \
-            compat/lez-v0.2-provisional/escrow/deployer/deny.toml default
+          audit_graph lez/sidecar/Cargo.toml \
+            lez/sidecar/deny.toml all
+          audit_graph lez/escrow/program/Cargo.toml \
+            lez/escrow/program/deny.toml all
+          audit_graph lez/escrow/methods/Cargo.toml \
+            lez/escrow/methods/deny.toml all
+          audit_graph lez/escrow/methods/guest/Cargo.toml \
+            lez/escrow/methods/guest/deny.toml all
+          audit_graph lez/escrow/deployer/Cargo.toml \
+            lez/escrow/deployer/deny.toml all
 
   chat-delivery:
     name: Chat and Delivery tests

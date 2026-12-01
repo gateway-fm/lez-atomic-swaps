@@ -165,7 +165,7 @@ jobs:
           cp deploy/images/maker-node/xmr-reference-* _out/images/maker-node/
           # source-tree.txt: the sidecar tree it was built from, which the stage
           # phase compares with the checkout's before it stages the sidecar.
-          cp "$LEZ_WORKSPACE"/provision/data/sidecar/{lez-v02-bridge-poc,lez-v02-xmr-stage-a-plan,lez-v02-escrow-claim-probe,lez-v02-custody-credit-probe,lez-v02-local-actor-identity,source-commit.txt,source-tree.txt} _out/sidecar/
+          cp "$LEZ_WORKSPACE"/provision/data/sidecar/{lez-bridge-sidecar,lez-xmr-stage-a-plan,lez-escrow-claim-probe,lez-custody-credit-probe,lez-local-actor-identity,source-commit.txt,source-tree.txt} _out/sidecar/
           du -sh _out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -175,7 +175,7 @@ jobs:
           if-no-files-found: error
 
   lez-services:
-    name: LEZ v0.2 sequencer
+    name: LEZ sequencer
     needs: ci-gate
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 240
@@ -286,18 +286,18 @@ jobs:
           if-no-files-found: error
 
   escrow-guest:
-    name: escrow guest ELF (pinned amd64 builder, x86-64)
+    name: escrow guest program binary (pinned amd64 builder, x86-64)
     needs: ci-gate
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
       CARGO_BUILD_JOBS: "2"
       RUN_ID: release-guest-${{ github.run_id }}-${{ github.run_attempt }}
-      CARGO_TARGET_DIR: /tmp/lez-v02-guest-target
-      LEZ_V02_GUEST_TARGET_DIR: /tmp/lez-v02-guest-guest-target
-      LEZ_V02_ARTIFACT_TARGET_DIR: /tmp/lez-v02-guest-artifact
-      LEZ_V02_TOOL_DIR: /tmp/lez-v02-guest-tools
-      LEZ_V02_GUEST_ONLY: "1"
+      CARGO_TARGET_DIR: /tmp/lez-escrow-guest-only-target
+      LEZ_ESCROW_GUEST_TARGET_DIR: /tmp/lez-escrow-guest-only-guest-target
+      LEZ_ESCROW_ARTIFACT_TARGET_DIR: /tmp/lez-escrow-guest-only-artifact
+      LEZ_ESCROW_TOOL_DIR: /tmp/lez-escrow-guest-only-tools
+      LEZ_ESCROW_GUEST_ONLY: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -306,15 +306,15 @@ jobs:
         run: ./scripts/install-ci-ripgrep.sh
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
-          toolchain: 1.96.0
-      - name: Guest ELF at the pinned digest
+          toolchain: 1.98.1
+      - name: Guest program binary at the pinned digest
         env:
           RZUP_GITHUB_TOKEN: ${{ github.token }}
-        run: ./scripts/verify-lez-v02-provisional.sh
+        run: ./scripts/verify-lez-escrow.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: escrow-guest
-          path: /tmp/lez-v02-guest-artifact/guest/zec_escrow_v02.bin
+          path: /tmp/lez-escrow-guest-only-artifact/guest/lez_escrow.bin
           retention-days: 7
           if-no-files-found: error
 
@@ -336,9 +336,9 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ github.workspace }}/../lez-ws/provision/data/escrow-artifact/debug/lez-zec-escrow-v02-deployer
+            ${{ github.workspace }}/../lez-ws/provision/data/escrow-artifact/debug/lez-escrow-deployer
             ${{ github.workspace }}/../lez-ws/provision/data/escrow-artifact/riscv-guest
-          key: escrow-${{ hashFiles('scripts/verify-lez-v02-provisional.sh', 'compat/lez-v0.2-provisional/**', 'deploy/scripts/from-scratch.sh', 'deploy/builder/image.lock', 'deploy/builder/Dockerfile') }}
+          key: escrow-${{ hashFiles('scripts/verify-lez-escrow.sh', 'lez/escrow/**', 'deploy/scripts/from-scratch.sh', 'deploy/builder/image.lock', 'deploy/builder/Dockerfile') }}
       # The pinned builder image is a GHCR package of this repository; the job
       # token reads it whether or not the package has been made public.
       - name: Registry login for the pinned builder image
@@ -363,15 +363,15 @@ jobs:
         with:
           name: escrow-guest
           path: _guest
-      - name: Escrow deployer around the prebuilt guest ELF
+      - name: Escrow deployer around the prebuilt guest program binary
         env:
-          LEZ_V02_PREBUILT_GUEST_ELF: ${{ github.workspace }}/_guest/zec_escrow_v02.bin
+          LEZ_ESCROW_PREBUILT_GUEST_ELF: ${{ github.workspace }}/_guest/lez_escrow.bin
         run: deploy/scripts/from-scratch.sh --workspace "$LEZ_WORKSPACE" --only build:escrow
       - name: Collect payloads
         run: |
           set -euo pipefail
           mkdir -p _out
-          cp "$LEZ_WORKSPACE/provision/data/tools-arm/bin/r0vm" "$LEZ_WORKSPACE/provision/data/escrow-artifact/debug/lez-zec-escrow-v02-deployer" _out/
+          cp "$LEZ_WORKSPACE/provision/data/tools-arm/bin/r0vm" "$LEZ_WORKSPACE/provision/data/escrow-artifact/debug/lez-escrow-deployer" _out/
           cp "$LEZ_WORKSPACE/provision/data/regenesis/regenesis" _out/
           du -sh _out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -527,8 +527,8 @@ jobs:
           install -m 0644 _in/lez-modules/lez_core.lgx "$p/lez_core/"
           install -m 0755 _in/escrow/r0vm "$p/tools-arm/bin/"
           mkdir -p "$p/regenesis" && install -m 0755 _in/escrow/regenesis "$p/regenesis/"
-          install -m 0755 _in/escrow/lez-zec-escrow-v02-deployer "$p/escrow-artifact/debug/"
-          install -m 0755 _in/node/sidecar/lez-v02-* "$p/sidecar/"
+          install -m 0755 _in/escrow/lez-escrow-deployer "$p/escrow-artifact/debug/"
+          install -m 0755 _in/node/sidecar/lez-* "$p/sidecar/"
           cp _in/node/sidecar/source-commit.txt _in/node/sidecar/source-tree.txt "$p/sidecar/"
           for role in maker-node taker-node lez-services zebra-module; do
             install -m 0755 _in/node/images/$role/lez-* "deploy/images/$role/"

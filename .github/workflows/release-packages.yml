@@ -142,7 +142,7 @@ jobs:
           set -euo pipefail
           p="$LEZ_WORKSPACE/provision/data"
           for role in maker taker; do
-            install -m 0755 "$p/sidecar/lez-v02-bridge-poc" "$p/sidecar/lez-v02-xmr-stage-a-plan" "deploy/images/$role-node/"
+            install -m 0755 "$p/sidecar/lez-bridge-sidecar" "$p/sidecar/lez-xmr-stage-a-plan" "deploy/images/$role-node/"
             cp "$p/sidecar/source-commit.txt" "deploy/images/$role-node/sidecar-source.txt"
             cp "$p/sidecar/source-tree.txt" "deploy/images/$role-node/sidecar-tree.txt"
             deploy/scripts/package-role-node.sh "$role" "$p/lez_${role}_node/lez_${role}_node-plugin.lgx" \
