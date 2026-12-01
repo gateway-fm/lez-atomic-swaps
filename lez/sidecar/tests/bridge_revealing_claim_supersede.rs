@@ -1,304 +1,94 @@
-//! FINDINGS 24: an owned revealing claim whose signer nonce another claim of
-//! the same signer took is named `Superseded` (on its first submission or on a
-//! resubmission after a journaled acceptance), never broadcast, and re-planned
-//! through `supersede_revealing_claim` into a durable lineage — the same claim
-//! at the live nonce — that survives a restart, answers a replay with the same
-//! bytes, refuses an included claim and stops by name after five re-plans.
+//! FINDINGS 24: an owned revealing claim that is not included while its
+//! signer nonce another transaction of the same signer took is named
+//! `Superseded` (on its first submission or on a resubmission after a
+//! journaled acceptance), never broadcast; an included claim is
+//! `AlreadyKnown` (applied) or `Reverted`. The claim is re-planned through
+//! `supersede_revealing_claim` into a durable lineage — the same claim at the
+//! live nonce — that survives a restart, answers a replay with the same
+//! bytes and refuses an applied claim.
 #![cfg(any(target_os = "linux", target_os = "macos"))]
 
-use std::{
-    fs,
-    net::{Ipv4Addr, SocketAddr},
-    os::unix::fs::PermissionsExt as _,
-    path::Path,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
-    },
-    time::Duration,
-};
+mod support;
 
-use async_trait::async_trait;
-use common::{HashType, transaction::LeeTransaction};
-use indexer_service_protocol::Block;
-use jsonrpsee::{RpcModule, server::ServerBuilder, types::ErrorObjectOwned};
-use lez_bridge_client::{BridgeClient, BridgeClientConfig, BridgeClientError, SidecarCapability};
+use std::{fs, path::Path, sync::Arc};
+
+use lee::AccountId;
+use lez_bridge_client::BridgeClientError;
 use lez_bridge_protocol::{
     ErrorCode, Hex32, MAX_REVEALING_CLAIM_REPLANS, MessageContext, NativeEscrowTerms,
     NativeEscrowTermsInput, Participant, PrepareRevealingClaimRequest, PreparedTransaction,
-    RequestId, RevealingPreimage, RunId, RuntimeCompatibility, RuntimeDescriptor,
-    SubmissionOutcome, SubmitTransactionRequest, SupersedeRevealingClaimRequest, TransactionId,
+    RevealingPreimage, SubmissionOutcome, SubmitTransactionRequest, SupersedeRevealingClaimRequest,
+    TransactionId,
 };
-use lez_v0_2_sidecar::{
-    BridgeRuntime, BridgeRuntimeError, BridgeServerCapability, BridgeServerConfig,
-    FinalizedIndexerApi, HistoricalAccount, NativeEscrowPlanner, NativePrepareError, NonceSource,
-    OfficialNodeRpc, decode_official_public_transaction, decode_prepared_for_signer,
-    program_id_to_hex, start_bridge_server,
-};
-use nssa::{Account, AccountId, PrivateKey, PublicKey};
+use lez_sidecar::{decode_official_public_transaction, sequencer_client::LeeTransaction};
 use sha2::{Digest as _, Sha256};
-use tempfile::TempDir;
+use support::{
+    account_of,
+    bridge::{self, Sidecar},
+    context,
+    fake_indexer::FakeIndexer,
+    fake_sequencer::FakeSequencer,
+    h, hex32, private_directory,
+};
 
-const CAPABILITY: &str = "f24-claim-supersede-capability-0001";
-const RUN_ID: &str = "f24-claim-supersede-run";
-const ESCROW_PROGRAM: [u32; 8] = [0x1020_3040; 8];
-const TRANSFER_PROGRAM: [u32; 8] = [0x5060_7080; 8];
 const FIRST_NONCE: u128 = 41;
+const BALANCE: u128 = 1_000_000_000;
+const PREIMAGE: [u8; 32] = [0x5a; 32];
 
-/// The chain as the sidecar sees it: the signer's live nonce (served to the
-/// planner's nonce source and `getAccount`), the included transactions, and
-/// counters for sends and lookups.
-#[derive(Clone)]
-struct Chain {
-    live_nonce: Arc<Mutex<u128>>,
-    nonce_calls: Arc<AtomicUsize>,
-    sends: Arc<AtomicUsize>,
-    included: Arc<Mutex<Vec<LeeTransaction>>>,
-    /// Sends still to answer with an error, as a lost answer does.
-    failing_sends: Arc<AtomicUsize>,
-}
-
-impl Chain {
-    fn new() -> Self {
-        Self {
-            live_nonce: Arc::new(Mutex::new(FIRST_NONCE)),
-            nonce_calls: Arc::new(AtomicUsize::new(0)),
-            sends: Arc::new(AtomicUsize::new(0)),
-            included: Arc::new(Mutex::new(Vec::new())),
-            failing_sends: Arc::new(AtomicUsize::new(0)),
-        }
-    }
-
-    fn set_live_nonce(&self, nonce: u128) {
-        *self.live_nonce.lock().expect("nonce lock") = nonce;
-    }
-
-    fn include_exact(&self, prepared: &PreparedTransaction) {
-        let transaction = decode_official_public_transaction(prepared.exact_bytes.as_slice())
-            .expect("official prepared transaction");
-        self.included
-            .lock()
-            .expect("included lock")
-            .push(LeeTransaction::Public(transaction));
-    }
-
-    fn send_count(&self) -> usize {
-        self.sends.load(Ordering::SeqCst)
-    }
-}
-
-#[async_trait]
-impl NonceSource for Chain {
-    async fn account_nonce(&self, _account_id: AccountId) -> Result<u128, NativePrepareError> {
-        self.nonce_calls.fetch_add(1, Ordering::SeqCst);
-        Ok(*self.live_nonce.lock().expect("nonce lock"))
-    }
-}
-
-#[derive(Debug)]
-struct UnavailableIndexer;
-
-#[async_trait]
-impl FinalizedIndexerApi for UnavailableIndexer {
-    async fn last_finalized_block_id(&self) -> Result<Option<u64>, BridgeRuntimeError> {
-        Err(BridgeRuntimeError::Unavailable)
-    }
-
-    async fn block_by_id(&self, _block_id: u64) -> Result<Option<Block>, BridgeRuntimeError> {
-        Err(BridgeRuntimeError::Unavailable)
-    }
-
-    async fn block_by_hash(
-        &self,
-        _block_hash: [u8; 32],
-    ) -> Result<Option<Block>, BridgeRuntimeError> {
-        Err(BridgeRuntimeError::Unavailable)
-    }
-
-    async fn account_at_block(
-        &self,
-        _account_id: [u8; 32],
-        _block_id: u64,
-    ) -> Result<HistoricalAccount, BridgeRuntimeError> {
-        Err(BridgeRuntimeError::Unavailable)
-    }
-}
-
-async fn start_sequencer(chain: Chain) -> (String, jsonrpsee::server::ServerHandle) {
-    let server = ServerBuilder::default()
-        .build("127.0.0.1:0")
-        .await
-        .expect("sequencer binds");
-    let address = server.local_addr().expect("sequencer address");
-    let mut rpc = RpcModule::new(chain);
-    rpc.register_method("checkHealth", |_, _, _| Ok::<_, ErrorObjectOwned>(()))
-        .expect("health method");
-    rpc.register_method("getChannelId", |_, _, _| {
-        Ok::<_, ErrorObjectOwned>(hex::encode([41_u8; 32]))
-    })
-    .expect("channel method");
-    rpc.register_method("getAccount", |_params, chain, _| {
-        let account = Account {
-            balance: u128::MAX / 2,
-            nonce: (*chain.live_nonce.lock().expect("nonce lock")).into(),
-            ..Default::default()
-        };
-        Ok::<_, ErrorObjectOwned>(account)
-    })
-    .expect("account method");
-    rpc.register_method("getTransaction", |params, chain, _| {
-        let requested: HashType = params.one()?;
-        let observed = chain
-            .included
-            .lock()
-            .expect("included lock")
-            .iter()
-            .find(|transaction| transaction.hash() == requested)
-            .cloned()
-            .map(|transaction| (transaction, 1_u64));
-        Ok::<_, ErrorObjectOwned>(observed)
-    })
-    .expect("transaction lookup method");
-    rpc.register_method("sendTransaction", |params, chain, _| {
-        let transaction: LeeTransaction = params.one()?;
-        chain.sends.fetch_add(1, Ordering::SeqCst);
-        if chain
-            .failing_sends
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
-                left.checked_sub(1)
-            })
-            .is_ok()
-        {
-            // The send reached the node and its answer is lost.
-            return Err(ErrorObjectOwned::owned(-32_000, "send lost", None::<()>));
-        }
-        Ok::<_, ErrorObjectOwned>(transaction.hash())
-    })
-    .expect("send method");
-    (format!("http://{address}"), server.start(rpc))
-}
-
-fn account(byte: u8) -> (AccountId, PrivateKey) {
-    let key = PrivateKey::try_new([byte; 32]).expect("private key");
-    let account = AccountId::from(&PublicKey::new_from_private_key(&key));
-    (account, key)
-}
-
-const fn h(byte: u8) -> Hex32 {
-    Hex32::from_bytes([byte; 32])
-}
-
-fn runtime(signer: AccountId) -> RuntimeDescriptor {
-    RuntimeDescriptor::new(
+async fn start(sequencer: &FakeSequencer, signer: u8, state: &Path) -> Sidecar {
+    bridge::start(
         Participant::Taker,
-        RuntimeCompatibility::LeeV0_2_0,
-        h(40),
-        h(41),
-        h(42),
-        program_id_to_hex(ESCROW_PROGRAM),
-        Hex32::from_bytes(signer.into_value()),
+        signer,
+        sequencer,
+        Arc::new(FakeIndexer::new(3)),
+        state,
     )
+    .await
 }
 
-fn context(request_id: &str) -> MessageContext {
-    MessageContext::new(
-        RunId::new(RUN_ID).expect("run id"),
-        RequestId::new(request_id).expect("request id"),
-        Participant::Taker,
-    )
+/// A fixture sequencer on which the claimant `signer` is at [`FIRST_NONCE`].
+async fn sequencer(signer: u8) -> FakeSequencer {
+    let sequencer = bridge::sequencer().await;
+    bridge::set_signer(&sequencer, signer, FIRST_NONCE, BALANCE);
+    sequencer
 }
 
-fn submission_context(transaction_id: TransactionId) -> MessageContext {
-    MessageContext::new(
-        RunId::new(RUN_ID).expect("run id"),
-        transaction_id.submission_request_id(),
-        Participant::Taker,
-    )
+fn set_live_nonce(sequencer: &FakeSequencer, signer: u8, nonce: u128) {
+    bridge::set_signer(sequencer, signer, nonce, BALANCE);
 }
 
-fn submit_request(signer: AccountId, prepared: &PreparedTransaction) -> SubmitTransactionRequest {
+/// Includes exact bytes in a new block, applied or reverted; returns the block.
+fn include(sequencer: &FakeSequencer, prepared: &PreparedTransaction, success: bool) -> u64 {
+    let transaction = decode_official_public_transaction(prepared.exact_bytes.as_slice())
+        .expect("official prepared transaction");
+    sequencer
+        .chain()
+        .include_transaction(LeeTransaction::Public(transaction), success)
+}
+
+fn sends(sequencer: &FakeSequencer) -> usize {
+    sequencer.calls("sendTransaction")
+}
+
+fn submit_request(sidecar: &Sidecar, prepared: &PreparedTransaction) -> SubmitTransactionRequest {
     SubmitTransactionRequest::new(
-        submission_context(prepared.transaction_id),
-        runtime(signer),
+        MessageContext::new(
+            bridge::run_id(),
+            prepared.transaction_id.submission_request_id(),
+            Participant::Taker,
+        ),
+        sidecar.descriptor.clone(),
         prepared.clone(),
     )
 }
 
 fn nonce_of(prepared: &PreparedTransaction, signer: AccountId) -> u128 {
-    let transaction = decode_prepared_for_signer(prepared, signer, &support::zone()).expect("signer transaction");
-    let [nonce] = transaction.message().nonces.as_slice() else {
-        panic!("one signer nonce");
-    };
-    u128::from(*nonce)
+    support::nonce_of(&decoded(prepared), signer)
 }
 
-struct Sidecar {
-    server: lez_v0_2_sidecar::BridgeServerHandle,
-    descriptor: RuntimeDescriptor,
-}
-
-impl Sidecar {
-    fn client(&self) -> BridgeClient {
-        BridgeClient::connect(BridgeClientConfig::new(
-            self.server.endpoint(),
-            SidecarCapability::new(CAPABILITY).expect("client capability"),
-            RunId::new(RUN_ID).expect("run id"),
-            self.descriptor.clone(),
-            Duration::from_secs(2),
-        ))
-        .expect("bridge client")
-    }
-}
-
-fn secure_directory() -> TempDir {
-    let directory = TempDir::new().expect("sidecar directory");
-    fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700))
-        .expect("private directory");
-    let planner_directory = directory.path().join("planner");
-    fs::create_dir(&planner_directory).expect("planner directory");
-    fs::set_permissions(&planner_directory, fs::Permissions::from_mode(0o700))
-        .expect("private planner directory");
-    directory
-}
-
-async fn start_sidecar(
-    signer: AccountId,
-    signer_key: PrivateKey,
-    sequencer_endpoint: &str,
-    directory: &Path,
-    chain: &Chain,
-) -> Sidecar {
-    let descriptor = runtime(signer);
-    let planner = Arc::new(
-        NativeEscrowPlanner::new_durable(
-            Participant::Taker,
-            signer_key,
-            ESCROW_PROGRAM,
-            TRANSFER_PROGRAM,
-            descriptor.clone(),
-            Arc::new(chain.clone()),
-            directory.join("planner"),
-        )
-        .expect("planner"),
-    );
-    let runtime = Arc::new(BridgeRuntime::new(
-        descriptor.clone(),
-        planner,
-        Arc::new(OfficialNodeRpc::connect(sequencer_endpoint).expect("official node")),
-        Arc::new(UnavailableIndexer),
-    ));
-    let server = start_bridge_server(
-        BridgeServerConfig::new(
-            RunId::new(RUN_ID).expect("run id"),
-            BridgeServerCapability::new(CAPABILITY).expect("server capability"),
-            directory.join("bridge-idempotency.json"),
-            SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
-        ),
-        runtime,
-    )
-    .await
-    .expect("sidecar starts");
-    Sidecar { server, descriptor }
+fn decoded(prepared: &PreparedTransaction) -> lee::PublicTransaction {
+    decode_official_public_transaction(prepared.exact_bytes.as_slice())
+        .expect("official prepared transaction")
 }
 
 fn assert_remote_code<T: std::fmt::Debug>(
@@ -312,8 +102,8 @@ fn assert_remote_code<T: std::fmt::Debug>(
 }
 
 fn supersession_files(directory: &Path) -> Vec<String> {
-    let mut names = fs::read_dir(directory.join("planner"))
-        .expect("planner directory listing")
+    let mut names = fs::read_dir(directory)
+        .expect("state directory listing")
         .map(|entry| {
             entry
                 .expect("entry")
@@ -327,26 +117,24 @@ fn supersession_files(directory: &Path) -> Vec<String> {
     names
 }
 
-const PREIMAGE: [u8; 32] = [0x5a; 32];
-
-fn claim_request(signer: AccountId, depositor: AccountId) -> PrepareRevealingClaimRequest {
+fn claim_request(sidecar: &Sidecar, signer: u8, depositor: u8) -> PrepareRevealingClaimRequest {
     let digest: [u8; 32] = Sha256::digest(PREIMAGE).into();
     let terms = NativeEscrowTerms::new(NativeEscrowTermsInput {
         swap_id: h(4),
         terms_hash: h(5),
         secret_digest: Hex32::from_bytes(digest),
         depositor: Participant::Maker,
-        depositor_account_id: Hex32::from_bytes(depositor.into_value()),
+        depositor_account_id: hex32(account_of(depositor)),
         claimant: Participant::Taker,
-        claimant_account_id: Hex32::from_bytes(signer.into_value()),
+        claimant_account_id: hex32(account_of(signer)),
         amount: 75_000,
         refund_at_ms: 1_850_000_000_123,
-        authenticated_transfer_program_id: program_id_to_hex(TRANSFER_PROGRAM),
+        authenticated_transfer_program_id: Hex32::from_bytes([0; 32]),
     })
     .expect("terms");
     PrepareRevealingClaimRequest::new(
-        context("prepare-revealing-claim"),
-        runtime(signer),
+        context(bridge::RUN, "prepare-revealing-claim", Participant::Taker),
+        sidecar.descriptor.clone(),
         terms,
         TransactionId::from_bytes([9; 32]),
         RevealingPreimage::new(PREIMAGE),
@@ -354,21 +142,21 @@ fn claim_request(signer: AccountId, depositor: AccountId) -> PrepareRevealingCla
 }
 
 fn supersede(
-    signer: AccountId,
+    sidecar: &Sidecar,
     request_id: &str,
     superseded: TransactionId,
 ) -> SupersedeRevealingClaimRequest {
-    SupersedeRevealingClaimRequest::new(context(request_id), runtime(signer), superseded)
+    SupersedeRevealingClaimRequest::new(
+        context(bridge::RUN, request_id, Participant::Taker),
+        sidecar.descriptor.clone(),
+        superseded,
+    )
 }
 
-async fn prepare_claim(
-    sidecar: &Sidecar,
-    signer: AccountId,
-    depositor: AccountId,
-) -> PreparedTransaction {
+async fn prepare_claim(sidecar: &Sidecar, signer: u8, depositor: u8) -> PreparedTransaction {
     sidecar
         .client()
-        .prepare_revealing_claim(claim_request(signer, depositor))
+        .prepare_revealing_claim(claim_request(sidecar, signer, depositor))
         .await
         .expect("prepare revealing claim")
         .claim
@@ -380,21 +168,19 @@ async fn prepare_claim(
     reason = "one claim lineage is followed end to end"
 )]
 async fn a_taken_claim_nonce_is_superseded_replanned_and_survives_a_restart() {
-    let (signer, key) = account(51);
-    let (depositor, _) = account(52);
-    let chain = Chain::new();
-    let (endpoint, sequencer) = start_sequencer(chain.clone()).await;
-    let directory = secure_directory();
-    let sidecar = start_sidecar(signer, key.clone(), &endpoint, directory.path(), &chain).await;
+    let signer = account_of(51);
+    let sequencer = sequencer(51).await;
+    let state = private_directory();
+    let sidecar = start(&sequencer, 51, state.path()).await;
 
-    let original = prepare_claim(&sidecar, signer, depositor).await;
+    let original = prepare_claim(&sidecar, 51, 52).await;
     assert_eq!(nonce_of(&original, signer), FIRST_NONCE);
 
-    // Another claim of this signer took nonce 41 first.
-    chain.set_live_nonce(FIRST_NONCE + 1);
+    // Another transaction of this signer took nonce 41 first.
+    set_live_nonce(&sequencer, 51, FIRST_NONCE + 1);
     let submitted = sidecar
         .client()
-        .submit_transaction(submit_request(signer, &original))
+        .submit_transaction(submit_request(&sidecar, &original))
         .await
         .expect("submission answered");
     assert_eq!(
@@ -405,7 +191,7 @@ async fn a_taken_claim_nonce_is_superseded_replanned_and_survives_a_restart() {
         }
     );
     assert_eq!(
-        chain.send_count(),
+        sends(&sequencer),
         0,
         "superseded claim bytes are never broadcast"
     );
@@ -414,7 +200,7 @@ async fn a_taken_claim_nonce_is_superseded_replanned_and_survives_a_restart() {
     let replanned = sidecar
         .client()
         .supersede_revealing_claim(supersede(
-            signer,
+            &sidecar,
             "claim-supersede-1",
             original.transaction_id,
         ))
@@ -425,16 +211,13 @@ async fn a_taken_claim_nonce_is_superseded_replanned_and_survives_a_restart() {
     assert_eq!(replanned.replan_index, 1);
     assert_eq!(nonce_of(&replanned.claim, signer), FIRST_NONCE + 1);
     assert_ne!(replanned.claim.transaction_id, original.transaction_id);
-    let original_message = decode_prepared_for_signer(&original, signer, &support::zone()).expect("original");
-    let replanned_message =
-        decode_prepared_for_signer(&replanned.claim, signer, &support::zone()).expect("re-planned");
     assert_eq!(
-        original_message.message().instruction_data,
-        replanned_message.message().instruction_data,
-        "the re-planned claim carries the same instruction (same preimage, same escrow)"
+        decoded(&original).message().execution.root,
+        decoded(&replanned.claim).message().execution.root,
+        "the re-planned claim carries the same message (same preimage, same escrow)"
     );
     assert_eq!(
-        supersession_files(directory.path()),
+        supersession_files(state.path()),
         ["native-claim-supersession.1.v1.json"]
     );
 
@@ -442,7 +225,7 @@ async fn a_taken_claim_nonce_is_superseded_replanned_and_survives_a_restart() {
     let replay = sidecar
         .client()
         .supersede_revealing_claim(supersede(
-            signer,
+            &sidecar,
             "claim-supersede-1-again",
             original.transaction_id,
         ))
@@ -452,30 +235,27 @@ async fn a_taken_claim_nonce_is_superseded_replanned_and_survives_a_restart() {
 
     let accepted = sidecar
         .client()
-        .submit_transaction(submit_request(signer, &replanned.claim))
+        .submit_transaction(submit_request(&sidecar, &replanned.claim))
         .await
         .expect("re-planned claim submitted");
     assert_eq!(accepted.outcome, SubmissionOutcome::Accepted);
-    assert_eq!(chain.send_count(), 1);
+    assert_eq!(sends(&sequencer), 1);
 
     // After a restart the lineage is recovered with the claim preparation.
-    sidecar.server.stop().await.expect("stop");
-    let restarted = start_sidecar(signer, key, &endpoint, directory.path(), &chain).await;
-    assert_eq!(prepare_claim(&restarted, signer, depositor).await, original);
+    sidecar.stop().await;
+    let restarted = start(&sequencer, 51, state.path()).await;
+    assert_eq!(prepare_claim(&restarted, 51, 52).await, original);
     let recovered = restarted
         .client()
         .supersede_revealing_claim(supersede(
-            signer,
+            &restarted,
             "claim-supersede-after-restart",
             original.transaction_id,
         ))
         .await
         .expect("recovered supersession");
     assert_eq!(recovered.claim, replanned.claim);
-
-    restarted.server.stop().await.expect("stop");
-    sequencer.stop().expect("sequencer stop");
-    sequencer.stopped().await;
+    restarted.stop().await;
 }
 
 /// A revealing claim (the Taker's, or the Maker's follow-up claim) whose
@@ -485,69 +265,61 @@ async fn a_taken_claim_nonce_is_superseded_replanned_and_survives_a_restart() {
 /// `unknown_submission_outcome` from the journal until the window closes.
 #[tokio::test]
 async fn an_unknown_claim_submission_is_decided_on_the_chain_again() {
-    let (signer, key) = account(53);
-    let (depositor, _) = account(54);
-    let chain = Chain::new();
-    let (endpoint, sequencer) = start_sequencer(chain.clone()).await;
-    let directory = secure_directory();
-    let sidecar = start_sidecar(signer, key, &endpoint, directory.path(), &chain).await;
-    let original = prepare_claim(&sidecar, signer, depositor).await;
+    let sequencer = sequencer(53).await;
+    let state = private_directory();
+    let sidecar = start(&sequencer, 53, state.path()).await;
+    let original = prepare_claim(&sidecar, 53, 54).await;
 
-    chain.failing_sends.store(1, Ordering::SeqCst);
+    sequencer.fail_sends(Some((-32_603, "send lost")));
     assert_remote_code(
         sidecar
             .client()
-            .submit_transaction(submit_request(signer, &original))
+            .submit_transaction(submit_request(&sidecar, &original))
             .await,
         ErrorCode::UnknownSubmissionOutcome,
     );
-    assert_eq!(chain.send_count(), 1);
+    assert_eq!(sends(&sequencer), 1);
+    sequencer.fail_sends(None);
     let again = sidecar
         .client()
-        .submit_transaction(submit_request(signer, &original))
+        .submit_transaction(submit_request(&sidecar, &original))
         .await
         .expect("the unknown claim is decided again");
     assert_eq!(again.outcome, SubmissionOutcome::Accepted);
-    assert_eq!(chain.send_count(), 2, "the exact bytes went out again");
+    assert_eq!(sends(&sequencer), 2, "the exact bytes went out again");
 
     // Landed, it is already known and not sent again.
-    chain.include_exact(&original);
+    include(&sequencer, &original, true);
     let known = sidecar
         .client()
-        .submit_transaction(submit_request(signer, &original))
+        .submit_transaction(submit_request(&sidecar, &original))
         .await
         .expect("already known");
     assert_eq!(known.outcome, SubmissionOutcome::AlreadyKnown);
-    assert_eq!(chain.send_count(), 2);
-
-    sidecar.server.stop().await.expect("stop");
-    sequencer.stop().expect("sequencer stop");
-    sequencer.stopped().await;
+    assert_eq!(sends(&sequencer), 2);
+    sidecar.stop().await;
 }
 
 #[tokio::test]
-async fn a_claim_accepted_once_is_decided_again_and_an_included_claim_is_never_replanned() {
-    let (signer, key) = account(53);
-    let (depositor, _) = account(54);
-    let chain = Chain::new();
-    let (endpoint, sequencer) = start_sequencer(chain.clone()).await;
-    let directory = secure_directory();
-    let sidecar = start_sidecar(signer, key, &endpoint, directory.path(), &chain).await;
-    let original = prepare_claim(&sidecar, signer, depositor).await;
+async fn a_claim_accepted_once_is_decided_again_and_an_applied_claim_is_never_replanned() {
+    let sequencer = sequencer(53).await;
+    let state = private_directory();
+    let sidecar = start(&sequencer, 53, state.path()).await;
+    let original = prepare_claim(&sidecar, 53, 54).await;
 
-    // Accepted at nonce 41 (another claim was accepted at 41 too).
+    // Accepted at nonce 41 (another transaction was accepted at 41 too).
     let accepted = sidecar
         .client()
-        .submit_transaction(submit_request(signer, &original))
+        .submit_transaction(submit_request(&sidecar, &original))
         .await
         .expect("accepted");
     assert_eq!(accepted.outcome, SubmissionOutcome::Accepted);
-    // The other claim landed; this one cannot. The resubmission is decided
-    // on the chain again, not replayed from the journal.
-    chain.set_live_nonce(FIRST_NONCE + 1);
+    // The other transaction landed; this one cannot. The resubmission is
+    // decided on the chain again, not replayed from the journal.
+    set_live_nonce(&sequencer, 53, FIRST_NONCE + 1);
     let decided = sidecar
         .client()
-        .submit_transaction(submit_request(signer, &original))
+        .submit_transaction(submit_request(&sidecar, &original))
         .await
         .expect("decided again");
     assert_eq!(
@@ -557,13 +329,15 @@ async fn a_claim_accepted_once_is_decided_again_and_an_included_claim_is_never_r
             live_nonce: FIRST_NONCE + 1,
         }
     );
-    assert_eq!(chain.send_count(), 1);
+    assert_eq!(sends(&sequencer), 1);
 
-    // Had it landed, it is already known and never re-planned.
-    chain.include_exact(&original);
+    // Had it landed and applied, it is already known — although the live
+    // nonce is above its own, it consumed that nonce itself — and it is
+    // never re-planned.
+    include(&sequencer, &original, true);
     let known = sidecar
         .client()
-        .submit_transaction(submit_request(signer, &original))
+        .submit_transaction(submit_request(&sidecar, &original))
         .await
         .expect("already known");
     assert_eq!(known.outcome, SubmissionOutcome::AlreadyKnown);
@@ -571,18 +345,58 @@ async fn a_claim_accepted_once_is_decided_again_and_an_included_claim_is_never_r
         sidecar
             .client()
             .supersede_revealing_claim(supersede(
-                signer,
+                &sidecar,
                 "claim-supersede-included",
                 original.transaction_id,
             ))
             .await,
         ErrorCode::InvalidRequest,
     );
-    assert!(supersession_files(directory.path()).is_empty());
+    assert!(supersession_files(state.path()).is_empty());
+    sidecar.stop().await;
+}
 
-    sidecar.server.stop().await.expect("stop");
-    sequencer.stop().expect("sequencer stop");
-    sequencer.stopped().await;
+// A claim included and reverted (its escrow not yet funded, say) consumed
+// its nonce and revealed nothing that took effect: a submission of its bytes
+// answers `Reverted` with its block and never sends them; while the claim is
+// still allowed it is re-planned at the live nonce.
+#[tokio::test]
+async fn a_reverted_claim_is_answered_reverted_and_replanned() {
+    let signer = account_of(57);
+    let sequencer = sequencer(57).await;
+    let state = private_directory();
+    let sidecar = start(&sequencer, 57, state.path()).await;
+    let original = prepare_claim(&sidecar, 57, 58).await;
+    let block_id = include(&sequencer, &original, false);
+    for _ in 0..2 {
+        let reverted = sidecar
+            .client()
+            .submit_transaction(submit_request(&sidecar, &original))
+            .await
+            .expect("answered");
+        assert_eq!(reverted.outcome, SubmissionOutcome::Reverted { block_id });
+    }
+    assert_eq!(sends(&sequencer), 0);
+
+    let replanned = sidecar
+        .client()
+        .supersede_revealing_claim(supersede(
+            &sidecar,
+            "claim-supersede-reverted",
+            original.transaction_id,
+        ))
+        .await
+        .expect("reverted claim re-planned");
+    assert_eq!(replanned.superseded_nonce, FIRST_NONCE);
+    assert_eq!(nonce_of(&replanned.claim, signer), FIRST_NONCE + 1);
+    let sent = sidecar
+        .client()
+        .submit_transaction(submit_request(&sidecar, &replanned.claim))
+        .await
+        .expect("re-planned claim submitted");
+    assert_eq!(sent.outcome, SubmissionOutcome::Accepted);
+    assert_eq!(sends(&sequencer), 1);
+    sidecar.stop().await;
 }
 
 #[tokio::test]
@@ -591,21 +405,18 @@ async fn a_claim_is_replanned_past_the_old_limit_and_its_lineage_survives_a_rest
     // claim could still land. A claim is re-planned for as long as its nonce
     // keeps being taken, up to a bound no LEZ refund window reaches.
     const { assert!(MAX_REVEALING_CLAIM_REPLANS > 5) };
-    let (signer, key) = account(55);
-    let (depositor, _) = account(56);
-    let chain = Chain::new();
-    let (endpoint, sequencer) = start_sequencer(chain.clone()).await;
-    let directory = secure_directory();
-    let sidecar = start_sidecar(signer, key.clone(), &endpoint, directory.path(), &chain).await;
-    let original = prepare_claim(&sidecar, signer, depositor).await;
+    let sequencer = sequencer(55).await;
+    let state = private_directory();
+    let sidecar = start(&sequencer, 55, state.path()).await;
+    let original = prepare_claim(&sidecar, 55, 56).await;
     let mut current = original.clone();
     let mut lineage = Vec::new();
     for index in 1..=8 {
-        chain.set_live_nonce(FIRST_NONCE + u128::from(index));
+        set_live_nonce(&sequencer, 55, FIRST_NONCE + u128::from(index));
         let replanned = sidecar
             .client()
             .supersede_revealing_claim(supersede(
-                signer,
+                &sidecar,
                 &format!("claim-supersede-{index}"),
                 current.transaction_id,
             ))
@@ -615,17 +426,17 @@ async fn a_claim_is_replanned_past_the_old_limit_and_its_lineage_survives_a_rest
         lineage.push(current.transaction_id);
         current = replanned.claim;
     }
-    assert_eq!(supersession_files(directory.path()).len(), 8);
+    assert_eq!(supersession_files(state.path()).len(), 8);
 
     // After a restart the whole lineage is recovered: every superseded claim
     // answers with its own re-plan.
-    sidecar.server.stop().await.expect("stop");
-    let restarted = start_sidecar(signer, key, &endpoint, directory.path(), &chain).await;
-    assert_eq!(prepare_claim(&restarted, signer, depositor).await, original);
+    sidecar.stop().await;
+    let restarted = start(&sequencer, 55, state.path()).await;
+    assert_eq!(prepare_claim(&restarted, 55, 56).await, original);
     let last = restarted
         .client()
         .supersede_revealing_claim(supersede(
-            signer,
+            &restarted,
             "claim-supersede-8-after-restart",
             *lineage.last().expect("eight re-plans"),
         ))
@@ -633,8 +444,5 @@ async fn a_claim_is_replanned_past_the_old_limit_and_its_lineage_survives_a_rest
         .expect("recovered eighth supersession");
     assert_eq!(last.replan_index, 8);
     assert_eq!(last.claim, current);
-
-    restarted.server.stop().await.expect("stop");
-    sequencer.stop().expect("sequencer stop");
-    sequencer.stopped().await;
+    restarted.stop().await;
 }

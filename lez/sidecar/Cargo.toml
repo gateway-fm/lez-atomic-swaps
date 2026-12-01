@@ -148,8 +148,16 @@ name = "bridge_chain_identity"
 path = "tests/bridge_chain_identity.rs"
 
 [[test]]
+name = "bridge_native_escrow_supersede"
+path = "tests/bridge_native_escrow_supersede.rs"
+
+[[test]]
 name = "bridge_native_refund"
 path = "tests/bridge_native_refund.rs"
+
+[[test]]
+name = "bridge_revealing_claim_supersede"
+path = "tests/bridge_revealing_claim_supersede.rs"
 
 [[test]]
 name = "durable_reservation"
