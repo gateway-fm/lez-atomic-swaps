@@ -5088,3 +5088,50 @@ async fn a_reverted_refund_is_rejected_and_terminal_for_its_owner() {
         Err(NativeRefundAdapterError::Reverted)
     ));
 }
+
+#[tokio::test]
+async fn the_sdk_port_reports_a_reverted_first_lock_step_and_does_not_retry() {
+    let agreement = agreement();
+    let plan = native_first_lock_plan();
+    let FirstLockPlanV1::Lez { initialize, .. } = &plan else {
+        panic!("native LEZ plan")
+    };
+    let store_path = isolated_sqlite_path("lez-wrapper-reverted-store");
+    let journal_path = isolated_sqlite_path("lez-wrapper-reverted-journal");
+    let store = SqliteZecRecoveryStore::open(&store_path, Participant::Taker)
+        .expect("open production recovery store");
+    stage_native_first_lock_plan(&store, &agreement, plan.clone()).await;
+    let transport = ObservationTransport::from_responses([]).reverting_submit();
+    let opens = Arc::new(AtomicUsize::new(0));
+    let contexts = QueuedContexts {
+        requests: Arc::new(Mutex::new(VecDeque::from([BridgeRequestSpec::new(
+            RequestId::new("wrapper-init-reverted").expect("request ID"),
+            None,
+        )]))),
+        calls: Arc::new(AtomicUsize::new(0)),
+    };
+    let ports = ContextOwningLezBridgePorts::new(
+        RunId::new("native-run-0001").expect("run ID"),
+        runtime_for_participant(&agreement, Participant::Taker),
+        Participant::Taker,
+        CloneTransportFactory {
+            transport: transport.clone(),
+            opens: Arc::clone(&opens),
+        },
+        contexts,
+        store.clone(),
+        (),
+        SqliteBridgeOperationJournal::open(&journal_path).expect("operation journal"),
+    )
+    .expect("role-local wrapper");
+
+    assert!(matches!(
+        ports.submit_first_lock(&agreement, initialize).await,
+        Err(ContextOwningLezPortError::RevertedSubmission { block_id: 9 })
+    ));
+    assert_eq!(transport.submit_requests.lock().expect("log").len(), 1);
+    drop(ports);
+    drop(store);
+    remove_sqlite_files(&store_path);
+    remove_sqlite_files(&journal_path);
+}
