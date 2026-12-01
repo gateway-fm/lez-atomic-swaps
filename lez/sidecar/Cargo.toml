@@ -79,6 +79,34 @@ tokio = { version = "=1.53.3", features = ["macros", "rt-multi-thread"] }
 # entry for each test file under tests/ they port, STAGE-4 a [[bin]] entry for
 # each binary under src/bin/ and an [[example]] entry for each example; the
 # files not listed here are not built.
+[[bin]]
+name = "lez-xmr-regtest-fund"
+path = "src/bin/lez-xmr-regtest-fund.rs"
+
+[[bin]]
+name = "lez-xmr-regtest-sweep"
+path = "src/bin/lez-xmr-regtest-sweep.rs"
+
+[[bin]]
+name = "lez-xmr-regtest-verify"
+path = "src/bin/lez-xmr-regtest-verify.rs"
+
+[[bin]]
+name = "lez-xmr-tag17"
+path = "src/bin/lez-xmr-tag17.rs"
+
+[[example]]
+name = "lez-account-codec"
+path = "examples/lez-account-codec.rs"
+
+[[example]]
+name = "lez-account-id"
+path = "examples/lez-account-id.rs"
+
+[[example]]
+name = "lez-local-actor-identity"
+path = "examples/lez-local-actor-identity.rs"
+
 [[test]]
 name = "actor_identity_provisioner"
 path = "tests/actor_identity_provisioner.rs"

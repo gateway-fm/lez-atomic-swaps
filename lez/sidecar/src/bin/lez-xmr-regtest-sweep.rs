@@ -15,7 +15,7 @@ use std::{
 use anyhow::{Context as _, Result, ensure};
 use clap::{Parser, ValueEnum};
 use lez_bridge_protocol::RunId;
-use lez_v0_2_sidecar::validate_loopback_http_endpoint;
+use lez_sidecar::validate_loopback_http_endpoint;
 use lez_xmr_monero_adapter::{
     ExpectedMoneroOutput, LoopbackRpcEndpoint, MoneroChainIdentity, MoneroNetwork,
     MoneroOutputVerifier, MoneroRegtestMining, MoneroRegtestWalletEffects, MoneroTopologyVerifier,
@@ -584,7 +584,7 @@ mod tests {
 
     fn common_arguments() -> Vec<&'static str> {
         vec![
-            "lez-v02-xmr-regtest-sweep",
+            "lez-xmr-regtest-sweep",
             "--run-id",
             "m5-refund-unit",
             "--agreement-wire-file",

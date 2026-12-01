@@ -1,10 +1,10 @@
 use std::{path::PathBuf, process::ExitCode};
 
 use clap::Parser;
-use lez_v0_2_sidecar::actor_identity::provision_local_actor_identity;
+use lez_sidecar::actor_identity::provision_local_actor_identity;
 
 #[derive(Debug, Parser)]
-#[command(about = "Provision a fresh local-only official LEZ v0.2 actor identity")]
+#[command(about = "Provision a fresh local-only LEZ v0.4.1 actor identity")]
 struct Arguments {
     #[arg(long, value_name = "NEW_DIRECTORY")]
     output_directory: PathBuf,

@@ -1,4 +1,11 @@
 //! Role-correct actual-local Tag-17 prepare and one-attempt release driver.
+//!
+//! The Maker's sidecar prepares and submits the punishment; this driver only
+//! asks it to. Exit status: 0 when the punishment was prepared, or released
+//! and not reverted; 3 when the release found the exact punishment included
+//! and reverted, which is terminal for those bytes (LEZ v0.4.1 includes a
+//! transaction whose action fails, charges its fee and consumes its nonce):
+//! the driver never sends them again; 1 on any other failure.
 
 #![forbid(unsafe_code)]
 
@@ -23,6 +30,7 @@ use serde::Serialize;
 const MAX_PUBLIC_JSON_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_CAPABILITY_BYTES: u64 = 512;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(90);
+const EXIT_REVERTED: i32 = 3;
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
 enum Mode {
@@ -89,13 +97,34 @@ struct ResourceEvidence {
 
 #[tokio::main]
 async fn main() {
-    if let Err(error) = execute(Arguments::parse()).await {
-        eprintln!("M7 Maker Tag-17 driver failed: {error:#}");
-        std::process::exit(1);
+    match execute(Arguments::parse()).await {
+        Ok(outcome) => {
+            if let Some(block_id) = reverted_in(outcome.as_ref()) {
+                eprintln!(
+                    "M7 Maker Tag 17 is included in block {block_id} and reverted: terminal, \
+                     not sent again"
+                );
+                std::process::exit(EXIT_REVERTED);
+            }
+        }
+        Err(error) => {
+            eprintln!("M7 Maker Tag-17 driver failed: {error:#}");
+            std::process::exit(1);
+        }
     }
 }
 
-async fn execute(arguments: Arguments) -> Result<()> {
+/// The block of a release whose exact punishment is included and reverted.
+const fn reverted_in(outcome: Option<&SubmissionOutcome>) -> Option<u64> {
+    match outcome {
+        Some(SubmissionOutcome::Reverted { block_id }) => Some(*block_id),
+        _ => None,
+    }
+}
+
+/// Prepares, and in release mode submits once, the punishment; returns the
+/// submission's outcome after the evidence is written.
+async fn execute(arguments: Arguments) -> Result<Option<SubmissionOutcome>> {
     ensure_output_absent(&arguments.output_evidence)?;
     let runtime: RuntimeDescriptor = read_public_json(&arguments.runtime_file, "Maker runtime")?;
     let terms: XmrNativeEscrowTermsV3 = read_public_json(&arguments.terms_file, "XMR terms")?;
@@ -185,7 +214,8 @@ async fn execute(arguments: Arguments) -> Result<()> {
             public_funds_used: false,
         },
     };
-    write_evidence(&arguments.output_evidence, &evidence)
+    write_evidence(&arguments.output_evidence, &evidence)?;
+    Ok(evidence.submission.outcome)
 }
 
 fn read_capability(path: &Path) -> Result<SidecarCapability> {
@@ -253,5 +283,24 @@ mod tests {
     fn modes_keep_preparation_and_release_explicit() {
         assert!(matches!(Mode::Prepare, Mode::Prepare));
         assert!(matches!(Mode::Release, Mode::Release));
+    }
+
+    #[test]
+    fn only_a_reverted_release_is_reported_as_terminal() {
+        assert_eq!(
+            reverted_in(Some(&SubmissionOutcome::Reverted { block_id: 9 })),
+            Some(9)
+        );
+        for outcome in [
+            None,
+            Some(SubmissionOutcome::Accepted),
+            Some(SubmissionOutcome::AlreadyKnown),
+            Some(SubmissionOutcome::Superseded {
+                planned_nonce: 4,
+                live_nonce: 5,
+            }),
+        ] {
+            assert_eq!(reverted_in(outcome.as_ref()), None, "{outcome:?}");
+        }
     }
 }

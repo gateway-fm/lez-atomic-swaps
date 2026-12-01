@@ -5,7 +5,7 @@ use std::{
     process::ExitCode,
 };
 
-use nssa::AccountId;
+use lee::AccountId;
 use serde::Serialize;
 
 const SCHEMA: &str = "lez-v0.2-account-id-codec";

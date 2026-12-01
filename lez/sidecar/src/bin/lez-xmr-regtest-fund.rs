@@ -14,7 +14,7 @@ use std::{
 
 use anyhow::{Context as _, Result, ensure};
 use clap::Parser;
-use lez_v0_2_sidecar::validate_loopback_http_endpoint;
+use lez_sidecar::validate_loopback_http_endpoint;
 use lez_xmr_monero_adapter::{
     LoopbackRpcEndpoint, MoneroChainIdentity, MoneroNetwork, MoneroRegtestMining,
     MoneroRegtestWalletEffects,
