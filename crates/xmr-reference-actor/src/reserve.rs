@@ -1062,11 +1062,11 @@ pub(crate) mod tests {
                 XmrLezTermsV1::new(
                     *input.lez_channel_id.as_bytes(),
                     *input.lez_genesis_hash.as_bytes(),
-                    [42; 8],
-                    [43; 8],
+                    [42; 32],
+                    [0; 32],
                     profile.required_lez_finality_units(),
                     [44; 32],
-                    [45; 32],
+                    [44; 32],
                     taker.identity().lez_owner_account(),
                     maker.identity().lez_owner_account(),
                     claim_key,
@@ -1127,7 +1127,7 @@ pub(crate) mod tests {
         XmrLezRole {
             runtime: RuntimeDescriptor::new(
                 role,
-                RuntimeCompatibility::LeeV0_2_0,
+                RuntimeCompatibility::LeeV0_4_1,
                 Hex32::from_bytes([1; 32]),
                 Hex32::from_bytes([1; 32]),
                 Hex32::from_bytes([2; 32]),

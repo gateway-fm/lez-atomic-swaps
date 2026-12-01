@@ -2025,7 +2025,13 @@ fn build_stage_b() -> StageFixture {
         .refund_aggregate_x_only_key()
         .expect("refund aggregate");
     let profile = XmrNamedProfileV1::AcceleratedRegtest;
-    let refund_message_hash = official_message_hash(&REFUND_MESSAGE_BYTES);
+    // The refund aggregate key signs the keyed digest in the zone of the
+    // chain the agreement names.
+    let refund_message_hash = Hex32::from_bytes(lez_xmr_swap_sdk::lez_aggregate_signed_digest(
+        &REFUND_MESSAGE_BYTES,
+        &lez_xmr_swap_sdk::lez_genesis_zone(&[40; 32], &[41; 32]),
+        &refund_key,
+    ));
     let body = XmrAgreementBodyV1::new(
         XmrSwapDirectionV1::TakerSellsLez,
         profile,
@@ -2045,11 +2051,11 @@ fn build_stage_b() -> StageFixture {
         XmrLezTermsV1::new(
             [40; 32],
             [41; 32],
-            [42; 8],
-            [43; 8],
+            [42; 32],
+            [0; 32],
             profile.required_lez_finality_units(),
             [45; 32],
-            [47; 32],
+            [45; 32],
             [22; 32],
             [21; 32],
             claim_key,
@@ -2137,11 +2143,11 @@ fn build_stage_b() -> StageFixture {
         .expect("initialize plan");
     let runtime = RuntimeDescriptor::new(
         Participant::Taker,
-        RuntimeCompatibility::LeeV0_2_0,
+        RuntimeCompatibility::LeeV0_4_1,
         h(39),
         Hex32::from_bytes(plan.channel_id()),
         Hex32::from_bytes(plan.genesis_hash()),
-        Hex32::from_bytes(program_bytes(plan.escrow_program_id())),
+        Hex32::from_bytes(plan.escrow_program_id()),
         Hex32::from_bytes(plan.depositor_account()),
     );
     let final_signature = adapt_presignature(
@@ -2274,21 +2280,6 @@ fn session_id(commitment: [u8; 32], purpose: &[u8]) -> [u8; 32] {
     hasher.update(commitment);
     hasher.update(purpose);
     hasher.finalize().into()
-}
-
-fn official_message_hash(bytes: &[u8]) -> Hex32 {
-    let mut hasher = Sha256::new();
-    hasher.update(b"/LEE/v0.3/Message/Public/\x00\x00\x00\x00\x00\x00\x00");
-    hasher.update(bytes);
-    Hex32::from_bytes(hasher.finalize().into())
-}
-
-fn program_bytes(words: [u32; 8]) -> [u8; 32] {
-    let mut bytes = [0; 32];
-    for (index, word) in words.into_iter().enumerate() {
-        bytes[index * 4..index * 4 + 4].copy_from_slice(&word.to_le_bytes());
-    }
-    bytes
 }
 
 const fn h(byte: u8) -> Hex32 {
