@@ -67,6 +67,8 @@ here.
 | [0224](0224-devnet-accounts-are-funded-at-genesis.md) | Devnet accounts are funded by genesis `supply_account` actions from their initial keys; the vault claim is removed everywhere; funding a role on a public network is the operator's bridge deposit |
 | [0225](0225-all-three-pairs-move-to-lez-v0-4-together.md) | BTC, ZEC and XMR move to LEZ v0.4.1 in one change with the claim-authority families unchanged; the escrow holds native LEZ only; the v0.1.2 and v0.2.0 lanes are removed |
 | [0226](0226-the-wallet-signs-a-transaction-message.md) | The role's wallet signs a LEZ transaction message whose only signer is the role account and recomputes the signed value itself; it no longer signs a caller's hash. The patched `lez_core` is still carried and any same-user process can still reach the signer (issue #197) |
+| [0227](0227-the-desks-run-on-basecamp-0-4-with-module-backends.md) | The four desks run on Basecamp 0.4.0 (protocol 0.9.0); each desk's backend is the core module `<desk>_backend` built by the module builder Basecamp 0.4.0 builds its apps with (`c1572d8f`), not a ui-host backend |
+| [0228](0228-packages-are-installed-as-basecamp-0-4-verifies-them.md) | The images install each package as Basecamp 0.4.0's package manager does and verifies: variant files, `assets/`, the manifest as packaged and the variant name; the bare-name dependency rewrite for Basecamp 0.2.0 is removed |
 
 The [system architecture](system-architecture.md) and
 [deployment/RPC map](deployment-components-and-rpcs.md) are the detailed M3

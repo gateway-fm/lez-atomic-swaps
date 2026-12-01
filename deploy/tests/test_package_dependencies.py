@@ -8,8 +8,8 @@ module (`~0.8.0-sign.1`) also matches the Logos catalog's official lez_core
 the newest official release as well. pin-package-dependencies.sh is run
 here on a set of small packages laid out as the module builder writes them
 (bare dependency names from metadata.json) and on the set as v0.3.0 pinned it
-(each name twice); stage-basecamp-package.sh then installs the bare names
-Basecamp 0.2.0 reads. The catalog's set carries the Chat module of
+(each name twice); stage-basecamp-package.sh then installs each package with
+its manifest as it is, as Basecamp 0.4.0 verifies it. The catalog's set carries the Chat module of
 package-chat-module.sh instead of Logos's release (issue #147): a pre-release
 the desks require exactly, whose Delivery requirement is the desks' own.
 Nothing here needs Docker or the network; the staging test needs jq.
@@ -57,10 +57,14 @@ def lidl_version(path):
     return re.search(r'^\s*version "([^"]+)"', (ROOT / path).read_text(), re.M).group(1)
 
 
+ICON = b'\x89PNG icon'
+
+
 def write_lgx(path, manifest):
-    """A package as the builder lays it out: manifest.json and one variant."""
+    """A package as the builder lays it out: manifest.json, its assets and one variant."""
     with tarfile.open(path, 'w:gz') as t:
         for name, data in (('manifest.json', json.dumps(manifest, indent=2).encode()),
+                           ('assets/icon.png', ICON),
                            ('variants/linux-arm64/' + manifest['main']['linux-arm64'], b'\0plugin')):
             info = tarfile.TarInfo(name)
             info.size = len(data)
@@ -219,9 +223,12 @@ class PinnedDependencies(unittest.TestCase):
         self.assertFalse((self.tmp / 'out.lgx').exists())
 
     @unittest.skipUnless(shutil.which('jq'), 'jq is required by stage-basecamp-package.sh')
-    def test_the_images_install_the_bare_names_basecamp_0_2_reads(self):
+    def test_the_images_install_each_package_as_basecamp_0_4_verifies_it(self):
+        # Basecamp 0.4.0 checks an installed package against the hashes of the
+        # manifest beside it (lgx_verify_installed_tree), the package's assets/
+        # included, and refuses one whose manifest was rewritten.
         _, paths = release_set(self.tmp / 'in')
-        pinned = pin(paths, self.tmp / 'out')
+        pin(paths, self.tmp / 'out')
         deploy = self.tmp / 'deploy'
         (deploy / 'scripts').mkdir(parents=True)
         shutil.copy(STAGE, deploy / 'scripts')
@@ -236,11 +243,22 @@ class PinnedDependencies(unittest.TestCase):
             'lez_core': deploy / 'images/basecamp-ui/assets/bundle/modules/lez_core',
         }
         for name, directory in installed.items():
-            manifest = json.loads((directory / 'manifest.json').read_text())
-            expected = dict(pinned[name], dependencies=[d['name'] for d in pinned[name]['dependencies']])
-            self.assertEqual(manifest, expected, name)
+            with tarfile.open(self.tmp / 'out' / f'{name}.lgx', 'r:gz') as t:
+                packaged = t.extractfile('manifest.json').read()
+            self.assertEqual((directory / 'manifest.json').read_bytes(), packaged, name)
+            self.assertEqual((directory / 'assets/icon.png').read_bytes(), ICON, name)
+            self.assertEqual((directory / 'variant').read_text(), 'linux-arm64\n', name)
+            self.assertEqual((directory / f'{name}_plugin.so').read_bytes(), b'\0plugin', name)
         self.assertEqual(json.loads((installed['lez_swap_node'] / 'manifest.json').read_text())['dependencies'],
-                         ['lez_core'])
+                         [{'name': 'lez_core', 'version': json.loads(
+                             (installed['lez_core'] / 'manifest.json').read_text())['version']}])
+
+    def test_the_role_images_install_their_node_package_as_packaged(self):
+        for role in ('maker', 'taker'):
+            dockerfile = (ROOT / f'deploy/images/{role}-node/Dockerfile').read_text()
+            self.assertIn('cp "$unpacked/manifest.json" "$module/manifest.json"', dockerfile, role)
+            self.assertIn('cp -R "$unpacked/assets" "$module/assets"', dockerfile, role)
+            self.assertNotIn('.dependencies |= map', dockerfile, role)
 
 
 if __name__ == '__main__':

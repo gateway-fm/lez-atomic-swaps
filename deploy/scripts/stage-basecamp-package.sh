@@ -8,17 +8,17 @@
 # A desk (maker, taker: the role desks; network: the LEZ Network desk; zcash:
 # the Zcash Node desk) lands in
 # its user directory's plugins/<name>/, a runtime module (lez_core,
-# lez_swap_node, chat_module, ...) in the bundle's modules/<name>/: the
-# variant's files, the package's manifest.json and a `variant` file naming the
-# variant, which is what lgpm and logosctl write. The package is staged as it
-# is: these are the release packages (pin-package-dependencies.sh), the same
-# files a user installs with logosctl. One difference in the installed
-# manifest: each dependency is written as its bare name. The release packages
-# carry `{"name", "version"}` entries, and Basecamp 0.2.0 reads only string
-# entries from an installed manifest (logos-package-manager
-# package_manager_lib.cpp); with none it would open a desk without loading
-# its modules (Basecamp PluginLoader.cpp). The versions were checked when the
-# set was pinned.
+# lez_swap_node, chat_module, ...) in the bundle's modules/<name>/, laid out
+# as Basecamp 0.4.0's package manager installs it (logos-package-manager
+# extractLgxPackage): the variant's files, the package's assets/ beside them,
+# its manifest.json (and manifest.sig, when signed) exactly as the package
+# carries them, and a `variant` file naming the variant. The package is
+# staged as it is: these are the release packages (pin-package-dependencies.sh),
+# the same files a user installs with logosctl. Basecamp 0.4.0 checks every
+# installed app against its manifest's hashes before it loads anything
+# (app/utils/InstalledIntegrity.cpp, lgx_verify_installed_tree): a rewritten
+# manifest, or a tree without the assets/ the manifest hashes, is refused as
+# "modified or damaged since it was installed" (ADR 0228).
 #
 # The variant must match the host the bundle will run on. Basecamp refuses a
 # foreign one ("installed for variant 'linux-arm64' which is not supported on
@@ -72,8 +72,9 @@ esac
 rm -rf "$dest"
 mkdir -p "$dest"
 cp -R "$unpacked/variants/$variant"/. "$dest"/
-jq 'if .dependencies then .dependencies |= map(if type == "object" then .name else . end) else . end' \
-  "$manifest" > "$dest/manifest.json"
+[[ ! -d "$unpacked/assets" ]] || cp -R "$unpacked/assets" "$dest/assets"
+cp "$manifest" "$dest/manifest.json"
+[[ ! -f "$unpacked/manifest.sig" ]] || cp "$unpacked/manifest.sig" "$dest/manifest.sig"
 printf '%s\n' "$variant" > "$dest/variant"
 chmod -R u+w "$dest"
 echo "staged $name $(jq -r .version "$manifest") ($variant) -> $dest"

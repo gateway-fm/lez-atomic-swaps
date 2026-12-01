@@ -34,12 +34,13 @@
 # the same way by both, or one plan would hold two versions of it: the desks'
 # `delivery_module` requirement must be the one the set's chat_module declares.
 #
-# Basecamp 0.2.0 reads only string entries from an installed manifest
-# (logos-package-manager package_manager_lib.cpp, Basecamp PluginLoader.cpp);
-# stage-basecamp-package.sh and the role Node images install the bare names
-# for it. metadata.json keeps bare names: the module builder generates one
-# client per entry there. Only manifest.json changes; the root hash covers the
-# variants' files, not the manifest, so it stays what the builder wrote.
+# Basecamp 0.4.0 reads both forms of entry from an installed manifest
+# (utils/DependencyEntry.h); stage-basecamp-package.sh installs the pinned
+# manifest as it is. metadata.json keeps bare names: the module builder
+# generates one client per entry there. Only manifest.json changes; its
+# hashes cover the variants' files and the assets, not the manifest, so they
+# stay what the builder wrote and Basecamp's check of the installed tree
+# (lgx_verify_installed_tree) still holds.
 #
 # A package built as the module builder's development package (variant
 # `<platform>-dev`, libraries resolved from /nix/store) is refused: build its
