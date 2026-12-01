@@ -83,9 +83,11 @@ pub use lez_claim_observation::{
     LezClaimObservationError, LezClaimTransactionSnapshotV1,
 };
 pub use lez_derivation::{
-    derive_lez_metadata_account_v1, derive_lez_native_custody_account_v1,
-    derive_lez_public_account_v0_2, derive_lez_public_pda_v1, derive_lez_swap_id_v1,
-    derive_lez_token_account_v1, derive_nssa_v0_1_2_metadata_account_v1,
+    LEZ_NATIVE_TOKEN_PROGRAM_ID, derive_lez_escrow_account, derive_lez_metadata_account_v1,
+    derive_lez_native_custody_account_v1, derive_lez_public_account_from_secret,
+    derive_lez_public_account_from_x_only_key, derive_lez_public_account_v0_2,
+    derive_lez_public_pda, derive_lez_public_pda_v1, derive_lez_schnorr_key_commitment,
+    derive_lez_swap_id_v1, derive_lez_token_account_v1, derive_nssa_v0_1_2_metadata_account_v1,
     derive_nssa_v0_1_2_native_custody_account_v1, derive_nssa_v0_1_2_public_pda_v1,
     derive_nssa_v0_1_2_token_account_v1,
 };
