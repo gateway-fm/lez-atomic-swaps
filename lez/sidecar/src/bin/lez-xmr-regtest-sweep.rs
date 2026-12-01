@@ -516,9 +516,7 @@ fn read_owner_file(path: &Path, maximum: usize, label: &'static str) -> Result<V
         "{label} is not owner-private and single-link"
     );
     ensure!(
-        usize::try_from(before.len())
-            .ok()
-            .is_some_and(|length| length <= maximum),
+        usize::try_from(before.len()).is_ok_and(|length| length <= maximum),
         "{label} exceeds its size bound"
     );
     let mut opened = File::open(path).with_context(|| format!("open {label}"))?;
