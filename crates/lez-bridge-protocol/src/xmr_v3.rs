@@ -20,15 +20,17 @@ use crate::{
 #[serde(deny_unknown_fields)]
 #[must_use]
 pub struct CurrentProfileClockAccountSnapshot {
-    /// Official account identity.
+    /// Account id.
     pub account_id: Hex32,
-    /// Native balance.
+    /// Native balance: the account's state under the native token program.
     pub balance: u128,
     /// Public transaction nonce.
     pub nonce: u128,
-    /// Owning program identity.
+    /// Program whose state `balance` is: the native token program id
+    /// (32 zero bytes). A LEZ v0.4.0 account has no single owner.
     pub program_owner: Hex32,
-    /// SHA-256 of the canonical official account encoding.
+    /// SHA-256 of the Borsh encoding of the whole account (nonce and every
+    /// program's state).
     pub account_sha256: Hex32,
 }
 
@@ -60,7 +62,7 @@ pub struct PrepareCurrentProfileClockRequest {
     pub context: MessageContext,
     /// Exact run-owned local sidecar runtime.
     pub runtime: RuntimeDescriptor,
-    /// Activated XMR-native escrow terms proved from live metadata and custody.
+    /// Activated XMR-native escrow terms proved from the live escrow account.
     pub terms: XmrNativeEscrowTermsV3,
     /// Exact Maker owner receiving one native unit.
     pub recipient_account_id: Hex32,
@@ -88,8 +90,12 @@ impl PrepareCurrentProfileClockRequest {
 }
 
 /// Exact durable clock transaction reservation returned before submission.
+///
+/// `metadata_account_sha256_before` and `custody_account_sha256_before` are
+/// both the hash of the one escrow account, so decoding refuses a value in
+/// which they differ ([`Self::validate`]).
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "PrepareCurrentProfileClockResultWire")]
 #[must_use]
 pub struct PrepareCurrentProfileClockResult {
     /// Echoed preparation context.
@@ -110,10 +116,65 @@ pub struct PrepareCurrentProfileClockResult {
     pub sender_before: CurrentProfileClockAccountSnapshot,
     /// Exact Maker owner snapshot before preparation.
     pub recipient_before: CurrentProfileClockAccountSnapshot,
-    /// Metadata account hash before preparation.
+    /// Hash of the escrow account before preparation.
     pub metadata_account_sha256_before: Hex32,
-    /// Custody account hash before preparation.
+    /// Hash of the escrow account before preparation, again: the custody is
+    /// the same account. Equal to `metadata_account_sha256_before`.
     pub custody_account_sha256_before: Hex32,
+}
+
+impl PrepareCurrentProfileClockResult {
+    /// Checks the one-account rule on the two escrow account hashes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ProtocolValueError::EscrowAccountIdsDiffer`] when the
+    /// metadata and custody hashes differ: they describe the same account.
+    pub fn validate(&self) -> Result<(), ProtocolValueError> {
+        if self.metadata_account_sha256_before == self.custody_account_sha256_before {
+            Ok(())
+        } else {
+            Err(ProtocolValueError::EscrowAccountIdsDiffer)
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PrepareCurrentProfileClockResultWire {
+    context: MessageContext,
+    runtime: RuntimeDescriptor,
+    terms: XmrNativeEscrowTermsV3,
+    recipient_account_id: Hex32,
+    exclusive_punish_at_ms: u64,
+    transaction: PreparedTransaction,
+    clock_before: ChainClock,
+    sender_before: CurrentProfileClockAccountSnapshot,
+    recipient_before: CurrentProfileClockAccountSnapshot,
+    metadata_account_sha256_before: Hex32,
+    custody_account_sha256_before: Hex32,
+}
+
+impl TryFrom<PrepareCurrentProfileClockResultWire> for PrepareCurrentProfileClockResult {
+    type Error = ProtocolValueError;
+
+    fn try_from(wire: PrepareCurrentProfileClockResultWire) -> Result<Self, Self::Error> {
+        let result = Self {
+            context: wire.context,
+            runtime: wire.runtime,
+            terms: wire.terms,
+            recipient_account_id: wire.recipient_account_id,
+            exclusive_punish_at_ms: wire.exclusive_punish_at_ms,
+            transaction: wire.transaction,
+            clock_before: wire.clock_before,
+            sender_before: wire.sender_before,
+            recipient_before: wire.recipient_before,
+            metadata_account_sha256_before: wire.metadata_account_sha256_before,
+            custody_account_sha256_before: wire.custody_account_sha256_before,
+        };
+        result.validate()?;
+        Ok(result)
+    }
 }
 
 /// Requests read-only verification of one exact submitted clock transaction.
@@ -132,8 +193,13 @@ pub struct VerifyCurrentProfileClockRequest {
 }
 
 /// Auditable result of one local-profile clock-driving transaction.
+///
+/// The `metadata_account_sha256_*` and `custody_account_sha256_*` fields are
+/// hashes of the one escrow account: the metadata and custody value of the
+/// same moment are equal, and decoding refuses a value in which they differ
+/// ([`Self::validate`]).
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "VerifyCurrentProfileClockResultWire")]
 #[must_use]
 pub struct VerifyCurrentProfileClockResult {
     pub context: MessageContext,
@@ -160,6 +226,89 @@ pub struct VerifyCurrentProfileClockResult {
     pub accounting_verified: bool,
     pub local_only: bool,
     pub retry_policy: String,
+}
+
+impl VerifyCurrentProfileClockResult {
+    /// Checks the one-account rule on the escrow account hashes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ProtocolValueError::EscrowAccountIdsDiffer`] when the
+    /// metadata and custody hashes of the same moment differ: they describe
+    /// the same account.
+    pub fn validate(&self) -> Result<(), ProtocolValueError> {
+        if self.metadata_account_sha256_before == self.custody_account_sha256_before
+            && self.metadata_account_sha256_after == self.custody_account_sha256_after
+        {
+            Ok(())
+        } else {
+            Err(ProtocolValueError::EscrowAccountIdsDiffer)
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VerifyCurrentProfileClockResultWire {
+    context: MessageContext,
+    runtime: RuntimeDescriptor,
+    terms: XmrNativeEscrowTermsV3,
+    recipient_account_id: Hex32,
+    exclusive_punish_at_ms: u64,
+    transaction_id: TransactionId,
+    submission_request_id: crate::RequestId,
+    submission_outcome: SubmissionOutcome,
+    node_submission_attempts: u8,
+    transfer_amount: u128,
+    clock_before: ChainClock,
+    clock_after: ChainClock,
+    sender_before: CurrentProfileClockAccountSnapshot,
+    sender_after: CurrentProfileClockAccountSnapshot,
+    recipient_before: CurrentProfileClockAccountSnapshot,
+    recipient_after: CurrentProfileClockAccountSnapshot,
+    metadata_account_sha256_before: Hex32,
+    metadata_account_sha256_after: Hex32,
+    custody_account_sha256_before: Hex32,
+    custody_account_sha256_after: Hex32,
+    escrow_accounts_byte_identical: bool,
+    accounting_verified: bool,
+    local_only: bool,
+    retry_policy: String,
+}
+
+impl TryFrom<VerifyCurrentProfileClockResultWire> for VerifyCurrentProfileClockResult {
+    type Error = ProtocolValueError;
+
+    fn try_from(wire: VerifyCurrentProfileClockResultWire) -> Result<Self, Self::Error> {
+        let result = Self {
+            context: wire.context,
+            runtime: wire.runtime,
+            terms: wire.terms,
+            recipient_account_id: wire.recipient_account_id,
+            exclusive_punish_at_ms: wire.exclusive_punish_at_ms,
+            transaction_id: wire.transaction_id,
+            submission_request_id: wire.submission_request_id,
+            submission_outcome: wire.submission_outcome,
+            node_submission_attempts: wire.node_submission_attempts,
+            transfer_amount: wire.transfer_amount,
+            clock_before: wire.clock_before,
+            clock_after: wire.clock_after,
+            sender_before: wire.sender_before,
+            sender_after: wire.sender_after,
+            recipient_before: wire.recipient_before,
+            recipient_after: wire.recipient_after,
+            metadata_account_sha256_before: wire.metadata_account_sha256_before,
+            metadata_account_sha256_after: wire.metadata_account_sha256_after,
+            custody_account_sha256_before: wire.custody_account_sha256_before,
+            custody_account_sha256_after: wire.custody_account_sha256_after,
+            escrow_accounts_byte_identical: wire.escrow_accounts_byte_identical,
+            accounting_verified: wire.accounting_verified,
+            local_only: wire.local_only,
+            retry_policy: wire.retry_policy,
+        };
+        result.validate()?;
+        Ok(result)
+    }
 }
 
 /// Exact standalone wire version for XMR-native escrow terms.
@@ -207,11 +356,14 @@ pub struct XmrNativeEscrowTermsV3Input {
     pub activation_commitment: Hex32,
     /// Exact XMR-capable escrow program identity.
     pub escrow_program_id: Hex32,
-    /// Exact authenticated-transfer program identity.
+    /// Asset program of the escrow: the native token program id, which is
+    /// 32 zero bytes. Any other value is refused.
     pub authenticated_transfer_program_id: Hex32,
-    /// Precomputed metadata PDA account identity.
+    /// The escrow account id: the public PDA of the escrow program for
+    /// `swap_id`. It carries the escrow state.
     pub metadata_account_id: Hex32,
-    /// Precomputed native custody PDA account identity.
+    /// The escrow account id again: the same account carries the native
+    /// balance. It must equal `metadata_account_id`.
     pub custody_account_id: Hex32,
     /// Fixed LEZ depositor role; XMR v1 requires Taker.
     pub depositor: Participant,
@@ -277,7 +429,9 @@ impl XmrNativeEscrowTermsV3 {
     /// # Errors
     ///
     /// Rejects unsupported roles, zero values, unsafe aliases, an empty amount,
-    /// or timestamps that do not form claim, refund, and punish intervals.
+    /// timestamps that do not form claim, refund, and punish intervals, an
+    /// asset program other than the native token program id (32 zero bytes),
+    /// or metadata and custody account ids that are not the same account.
     pub fn new(input: XmrNativeEscrowTermsV3Input) -> Result<Self, ProtocolValueError> {
         validate_terms_input(&input)?;
         Ok(Self(terms_wire_from_input(&input)))
@@ -1052,9 +1206,9 @@ impl XmrNativeInstructionFactsV3 {
 #[serde(deny_unknown_fields)]
 #[must_use]
 pub struct XmrNativeEscrowMetadataFactsV3 {
-    /// Metadata account identity.
+    /// The escrow account id.
     pub account_id: Hex32,
-    /// Program owning the metadata account.
+    /// The escrow program's account id, under which the state was read.
     pub owner_program_id: Hex32,
     /// Escrow state version: [`ESCROW_STATE_VERSION`], the same for every
     /// escrow kind. It is not the terms version
@@ -1088,11 +1242,11 @@ pub struct XmrNativeEscrowMetadataFactsV3 {
     pub claimant_account_id: Hex32,
     /// Native claimant asset account, equal to the claimant.
     pub claimant_asset_account_id: Hex32,
-    /// Native custody account.
+    /// Custody account: the escrow account itself, equal to `account_id`.
     pub custody_account_id: Hex32,
-    /// Native asset program.
+    /// Asset program: the native token program id (32 zero bytes).
     pub asset_program_id: Hex32,
-    /// Native custody program.
+    /// Custody program: the native token program id (32 zero bytes).
     pub custody_program_id: Hex32,
     /// Native asset definition sentinel, which must be all zeroes.
     pub asset_definition: Hex32,
@@ -1718,14 +1872,17 @@ fn validate_terms_input(input: &XmrNativeEscrowTermsV3Input) -> Result<(), Proto
     if input.refund_at_ms == 0 || input.punish_at_ms <= input.refund_at_ms {
         return Err(ProtocolValueError::InvalidXmrWindows);
     }
+    if input.authenticated_transfer_program_id != Hex32::from_bytes([0; 32]) {
+        return Err(ProtocolValueError::NonNativeAssetProgram);
+    }
+    if input.metadata_account_id != input.custody_account_id {
+        return Err(ProtocolValueError::EscrowAccountIdsDiffer);
+    }
+    // `custody account id` is the escrow account again, so it is left out of
+    // the distinctness check.
     validate_distinct_nonzero(&[
         ("escrow program id", input.escrow_program_id),
-        (
-            "authenticated-transfer program id",
-            input.authenticated_transfer_program_id,
-        ),
         ("metadata account id", input.metadata_account_id),
-        ("custody account id", input.custody_account_id),
         ("depositor account id", input.depositor_account_id),
         ("claimant account id", input.claimant_account_id),
         (

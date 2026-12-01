@@ -1540,7 +1540,8 @@ impl NativeRefundTerms {
         }
     }
 
-    /// Returns the authenticated-transfer program identity.
+    /// Returns the asset program: always the native token program id
+    /// (32 zero bytes).
     pub const fn authenticated_transfer_program_id(&self) -> Hex32 {
         match self {
             Self::Hashlock(terms) => terms.authenticated_transfer_program_id(),
@@ -4486,6 +4487,11 @@ fn validate_native_asset_state(
     ensure(
         metadata.refund_at_ms == terms.refund_at_ms(),
         "native refund time",
+    )?;
+    // One escrow account carries the escrow state and the native balance.
+    ensure(
+        metadata.custody_account_id == metadata.account_id,
+        "one escrow account",
     )?;
     ensure(
         metadata.custody_account_id == custody.account_id,

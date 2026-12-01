@@ -146,7 +146,7 @@ fn finalized_witnessed_initialization_classifier_is_exact_strict_and_three_way()
         aggregate_x_only_public_key: h(85),
         amount: 125,
         refund_at_ms: 1_850_000_001_123,
-        authenticated_transfer_program_id: h(86),
+        authenticated_transfer_program_id: h(0),
     })
     .unwrap();
     let initialization = PreparedTransaction::new(
@@ -172,18 +172,18 @@ fn finalized_witnessed_initialization_classifier_is_exact_strict_and_three_way()
         ),
         WitnessedNativeInitializeInstructionFacts::new(
             h(4),
-            AccountIds::new(vec![h(91), h(92), h(82), h(83), h(84)]).unwrap(),
+            AccountIds::new(vec![h(91), h(91), h(82), h(83), h(84)]).unwrap(),
             terms.clone(),
         ),
         FinalizedBlockIdentity::new(89, h(90), 1_850_000_001_456),
         WitnessedEscrowMetadataFacts::from_witnessed_native_terms(
             h(91),
             h(4),
-            h(92),
+            h(91),
             &terms,
             EscrowState::Empty,
         ),
-        NativeCustodyFacts::new(h(92), h(86), 0),
+        NativeCustodyFacts::new(h(91), h(0), 0),
     );
     let found = ClassifyFinalizedWitnessedInitializationResult::found(
         request.context.clone(),
@@ -247,7 +247,7 @@ fn finalized_witnessed_funding_wire_is_strict_bounded_and_complete() {
         aggregate_x_only_public_key: h(65),
         amount: 125,
         refund_at_ms: 1_850_000_001_123,
-        authenticated_transfer_program_id: h(66),
+        authenticated_transfer_program_id: h(0),
     })
     .unwrap();
     let request = ObserveFinalizedWitnessedFundingRequest::new(
@@ -343,7 +343,7 @@ fn finalized_witnessed_funding_classifier_wire_preserves_three_way_semantics() {
         aggregate_x_only_public_key: h(65),
         amount: 125,
         refund_at_ms: 1_850_000_001_123,
-        authenticated_transfer_program_id: h(66),
+        authenticated_transfer_program_id: h(0),
     })
     .unwrap();
     let window = DiscoveryWindow::new(68, 3).unwrap();
@@ -420,18 +420,18 @@ fn finalized_witnessed_funding_facts(
         ),
         NativeFundInstructionFacts::new(
             h(4),
-            AccountIds::new(vec![h(71), h(72), h(62)]).unwrap(),
+            AccountIds::new(vec![h(71), h(71), h(62)]).unwrap(),
             h(60),
         ),
         FinalizedBlockIdentity::new(69, h(70), 1_850_000_001_456),
         WitnessedEscrowMetadataFacts::from_witnessed_native_terms(
             h(71),
             h(4),
-            h(72),
+            h(71),
             terms,
             EscrowState::Funded,
         ),
-        NativeCustodyFacts::new(h(72), h(66), 125),
+        NativeCustodyFacts::new(h(71), h(0), 125),
     )
 }
 
@@ -448,7 +448,7 @@ fn finalized_witnessed_claim_wire_binds_exact_transcript_witness_and_block() {
         aggregate_x_only_public_key: h(45),
         amount: 75,
         refund_at_ms: 1_850_000_000_123,
-        authenticated_transfer_program_id: h(46),
+        authenticated_transfer_program_id: h(0),
     })
     .unwrap();
     let claim = PreparedWitnessedClaim::new(
@@ -478,7 +478,7 @@ fn finalized_witnessed_claim_wire_binds_exact_transcript_witness_and_block() {
             transaction,
             WitnessedClaimInstructionFacts::new(
                 h(4),
-                AccountIds::new(vec![h(53), h(54), h(43), h(44)]).unwrap(),
+                AccountIds::new(vec![h(53), h(53), h(43), h(44)]).unwrap(),
                 h(40),
                 h(43),
                 h(44),
@@ -489,11 +489,11 @@ fn finalized_witnessed_claim_wire_binds_exact_transcript_witness_and_block() {
             WitnessedEscrowMetadataFacts::from_witnessed_native_terms(
                 h(53),
                 h(4),
-                h(54),
+                h(53),
                 &terms,
                 EscrowState::Claimed,
             ),
-            NativeCustodyFacts::new(h(54), h(46), 0),
+            NativeCustodyFacts::new(h(53), h(0), 0),
         ),
     );
 
@@ -582,7 +582,7 @@ fn peerless_finalized_claim_target_is_strict_and_has_explicit_conflict_error() {
         aggregate_x_only_public_key: h(45),
         amount: 75,
         refund_at_ms: 1_850_000_000_123,
-        authenticated_transfer_program_id: h(46),
+        authenticated_transfer_program_id: h(0),
     })
     .unwrap();
     let discovery = ObserveFinalizedWitnessedClaimRequest::discover_by_terms(
@@ -644,7 +644,7 @@ fn witnessed_escrow_wire_preserves_exact_terms_and_pair() {
         aggregate_x_only_public_key: h(45),
         amount: 75,
         refund_at_ms: 1_850_000_000_123,
-        authenticated_transfer_program_id: h(46),
+        authenticated_transfer_program_id: h(0),
     })
     .unwrap();
     let context = MessageContext::new(
@@ -684,7 +684,7 @@ fn witnessed_observation_binds_authority_transactions_accounts_effects_and_tip()
         aggregate_x_only_public_key: h(45),
         amount: 75,
         refund_at_ms: 1_850_000_000_123,
-        authenticated_transfer_program_id: h(46),
+        authenticated_transfer_program_id: h(0),
     })
     .unwrap();
     let request = ObserveWitnessedEscrowRequest::new(
@@ -713,7 +713,7 @@ fn witnessed_observation_binds_authority_transactions_accounts_effects_and_tip()
     let metadata = WitnessedEscrowMetadataFacts::from_witnessed_native_terms(
         h(50),
         h(4),
-        h(52),
+        h(50),
         &terms,
         EscrowState::Funded,
     );
@@ -724,7 +724,7 @@ fn witnessed_observation_binds_authority_transactions_accounts_effects_and_tip()
             initialization_transaction,
             WitnessedNativeInitializeInstructionFacts::new(
                 h(4),
-                AccountIds::new(vec![h(50), h(52), h(42), h(43), h(44)]).unwrap(),
+                AccountIds::new(vec![h(50), h(50), h(42), h(43), h(44)]).unwrap(),
                 terms.clone(),
             ),
             metadata.clone(),
@@ -733,11 +733,11 @@ fn witnessed_observation_binds_authority_transactions_accounts_effects_and_tip()
             funding_transaction,
             NativeFundInstructionFacts::new(
                 h(4),
-                AccountIds::new(vec![h(50), h(52), h(42)]).unwrap(),
+                AccountIds::new(vec![h(50), h(50), h(42)]).unwrap(),
                 terms.swap_id(),
             ),
             metadata,
-            NativeCustodyFacts::new(h(52), h(46), 75),
+            NativeCustodyFacts::new(h(50), h(0), 75),
         )),
         ChainTip::new(h(49), 51),
     );
@@ -770,7 +770,7 @@ fn witnessed_claim_wire_keeps_destination_authority_and_preparation_identity_dis
         aggregate_x_only_public_key: h(65),
         amount: 75,
         refund_at_ms: 1_850_000_000_123,
-        authenticated_transfer_program_id: h(66),
+        authenticated_transfer_program_id: h(0),
     })
     .unwrap();
     let prepare_context = MessageContext::new(
@@ -858,7 +858,7 @@ fn witnessed_claim_wire_rejects_aliases_noncanonical_signature_and_unknown_field
                 aggregate_x_only_public_key: h(65),
                 amount: 75,
                 refund_at_ms: 99,
-                authenticated_transfer_program_id: h(66),
+                authenticated_transfer_program_id: h(0),
             })
             .is_err()
         );
@@ -931,11 +931,11 @@ fn native_refund_state_exact_and_discovery_are_typed_and_timestamped() {
             EscrowMetadataFacts::from_native_terms(
                 h(10),
                 h(4),
-                h(12),
+                h(10),
                 &terms(),
                 EscrowState::Refunded,
             ),
-            NativeCustodyFacts::new(h(12), h(22), 0),
+            NativeCustodyFacts::new(h(10), h(0), 0),
         )),
         NativeRefundObservation::found(NativeRefundFoundFacts::new(
             ObservedTransactionFacts::new(
@@ -947,7 +947,7 @@ fn native_refund_state_exact_and_discovery_are_typed_and_timestamped() {
             ),
             NativeRefundInstructionFacts::new(
                 h(4),
-                AccountIds::new(vec![h(10), h(12), h(20)]).unwrap(),
+                AccountIds::new(vec![h(10), h(10), h(20)]).unwrap(),
                 terms().swap_id(),
             ),
         )),
@@ -997,7 +997,7 @@ fn native_refund_wire_preserves_hashlock_shape_and_adds_strict_witnessed_shape()
         aggregate_x_only_public_key: h(35),
         amount: 9_000,
         refund_at_ms: 1_850_000_000_123,
-        authenticated_transfer_program_id: h(36),
+        authenticated_transfer_program_id: h(0),
     })
     .unwrap();
     let witnessed_prepare =
@@ -1055,11 +1055,11 @@ fn native_refund_wire_preserves_hashlock_shape_and_adds_strict_witnessed_shape()
         WitnessedEscrowMetadataFacts::from_witnessed_native_terms(
             h(37),
             h(4),
-            h(38),
+            h(37),
             &witnessed,
             EscrowState::Refunded,
         ),
-        NativeCustodyFacts::new(h(38), h(36), 0),
+        NativeCustodyFacts::new(h(37), h(0), 0),
     );
     let witnessed_facts_json = serde_json::to_value(&facts).unwrap();
     assert_eq!(
@@ -1100,8 +1100,8 @@ fn native_refund_wire_preserves_hashlock_shape_and_adds_strict_witnessed_shape()
         "mixed witnessed/hashlock metadata must fail closed"
     );
     let hashlock_facts = NativeEscrowAccountFacts::new(
-        EscrowMetadataFacts::from_native_terms(h(10), h(4), h(12), &terms(), EscrowState::Refunded),
-        NativeCustodyFacts::new(h(12), h(22), 0),
+        EscrowMetadataFacts::from_native_terms(h(10), h(4), h(10), &terms(), EscrowState::Refunded),
+        NativeCustodyFacts::new(h(10), h(0), 0),
     );
     let mut mixed_hashlock_metadata = serde_json::to_value(hashlock_facts).unwrap();
     mixed_hashlock_metadata["metadata"]["aggregate_authority_account_id"] =
@@ -1221,7 +1221,7 @@ fn terms_input() -> NativeEscrowTermsInput {
         claimant_account_id: h(21),
         amount: 50,
         refund_at_ms: 99,
-        authenticated_transfer_program_id: h(22),
+        authenticated_transfer_program_id: h(0),
     }
 }
 
@@ -1295,13 +1295,13 @@ fn native_happy_path_messages_roundtrip_without_untyped_json() {
             initialization,
             NativeInitializeInstructionFacts::new(
                 h(4),
-                AccountIds::new(vec![h(10), h(12), h(20), h(21)]).unwrap(),
+                AccountIds::new(vec![h(10), h(10), h(20), h(21)]).unwrap(),
                 terms(),
             ),
             EscrowMetadataFacts::from_native_terms(
                 h(10),
                 h(4),
-                h(12),
+                h(10),
                 &terms(),
                 EscrowState::Empty,
             ),
@@ -1310,17 +1310,17 @@ fn native_happy_path_messages_roundtrip_without_untyped_json() {
             funding,
             NativeFundInstructionFacts::new(
                 h(4),
-                AccountIds::new(vec![h(10), h(12), h(20)]).unwrap(),
+                AccountIds::new(vec![h(10), h(10), h(20)]).unwrap(),
                 terms().swap_id(),
             ),
             EscrowMetadataFacts::from_native_terms(
                 h(10),
                 h(4),
-                h(12),
+                h(10),
                 &terms(),
                 EscrowState::Funded,
             ),
-            NativeCustodyFacts::new(h(12), h(22), 50),
+            NativeCustodyFacts::new(h(10), h(0), 50),
         )),
         ChainTip::new(h(11), 41),
     );
@@ -1406,7 +1406,7 @@ fn actual_guest_native_terms_are_field_by_field_bound() {
 #[test]
 fn actual_guest_native_metadata_is_field_by_field_bound() {
     let expected_metadata =
-        EscrowMetadataFacts::from_native_terms(h(10), h(4), h(12), &terms(), EscrowState::Empty);
+        EscrowMetadataFacts::from_native_terms(h(10), h(4), h(10), &terms(), EscrowState::Empty);
     assert_eq!(ESCROW_STATE_VERSION, 4);
     assert_eq!(expected_metadata.version, ESCROW_STATE_VERSION);
     let expected_metadata_json = serde_json::to_value(&expected_metadata).unwrap();
@@ -1418,11 +1418,11 @@ fn actual_guest_native_metadata_is_field_by_field_bound() {
     );
     assert_eq!(
         expected_metadata_json["asset_program_id"],
-        serde_json::to_value(h(22)).unwrap()
+        serde_json::to_value(h(0)).unwrap()
     );
     assert_eq!(
         expected_metadata_json["custody_program_id"],
-        serde_json::to_value(h(22)).unwrap()
+        serde_json::to_value(h(0)).unwrap()
     );
     assert_eq!(
         expected_metadata_json["depositor_asset_account_id"],
@@ -1479,19 +1479,19 @@ fn actual_guest_native_metadata_is_field_by_field_bound() {
 fn actual_guest_native_instruction_fields_and_account_order_are_bound() {
     let initialize = NativeInitializeInstructionFacts::new(
         h(4),
-        AccountIds::new(vec![h(10), h(12), h(20), h(21)]).unwrap(),
+        AccountIds::new(vec![h(10), h(10), h(20), h(21)]).unwrap(),
         terms(),
     );
     assert_eq!(
         initialize.ordered_account_ids.as_slice(),
-        &[h(10), h(12), h(20), h(21)]
+        &[h(10), h(10), h(20), h(21)]
     );
     let initialize_json = serde_json::to_value(&initialize).unwrap();
     for (field, changed) in [
         ("program_id", serde_json::to_value(h(30)).unwrap()),
         (
             "ordered_account_ids",
-            serde_json::to_value(vec![h(12), h(10), h(20), h(21)]).unwrap(),
+            serde_json::to_value(vec![h(10), h(10), h(21), h(20)]).unwrap(),
         ),
         (
             "terms",
@@ -1520,16 +1520,16 @@ fn actual_guest_native_instruction_fields_and_account_order_are_bound() {
 
     let fund = NativeFundInstructionFacts::new(
         h(4),
-        AccountIds::new(vec![h(10), h(12), h(20)]).unwrap(),
+        AccountIds::new(vec![h(10), h(10), h(20)]).unwrap(),
         terms().swap_id(),
     );
-    assert_eq!(fund.ordered_account_ids.as_slice(), &[h(10), h(12), h(20)]);
+    assert_eq!(fund.ordered_account_ids.as_slice(), &[h(10), h(10), h(20)]);
     let fund_json = serde_json::to_value(&fund).unwrap();
     for (field, changed) in [
         ("program_id", serde_json::to_value(h(30)).unwrap()),
         (
             "ordered_account_ids",
-            serde_json::to_value(vec![h(10), h(12), h(21)]).unwrap(),
+            serde_json::to_value(vec![h(10), h(10), h(21)]).unwrap(),
         ),
         ("swap_id", serde_json::to_value(h(30)).unwrap()),
     ] {
@@ -1545,17 +1545,17 @@ fn actual_guest_native_instruction_fields_and_account_order_are_bound() {
 
     let claim = NativeClaimInstructionFacts::new(
         h(4),
-        AccountIds::new(vec![h(10), h(12), h(21)]).unwrap(),
+        AccountIds::new(vec![h(10), h(10), h(21)]).unwrap(),
         terms().swap_id(),
         RevealingPreimage::new([0x5a; 32]),
     );
-    assert_eq!(claim.ordered_account_ids.as_slice(), &[h(10), h(12), h(21)]);
+    assert_eq!(claim.ordered_account_ids.as_slice(), &[h(10), h(10), h(21)]);
     let claim_json = serde_json::to_value(&claim).unwrap();
     for (field, changed) in [
         ("program_id", serde_json::to_value(h(30)).unwrap()),
         (
             "ordered_account_ids",
-            serde_json::to_value(vec![h(10), h(12), h(20)]).unwrap(),
+            serde_json::to_value(vec![h(10), h(10), h(20)]).unwrap(),
         ),
         ("swap_id", serde_json::to_value(h(30)).unwrap()),
         ("preimage", serde_json::json!("5b".repeat(32))),
@@ -1652,7 +1652,7 @@ fn native_amounts_roundtrip_above_u64_as_canonical_decimal_strings() {
         claimant_account_id: h(21),
         amount,
         refund_at_ms: 1_750_000_000_123,
-        authenticated_transfer_program_id: h(22),
+        authenticated_transfer_program_id: h(0),
     })
     .unwrap();
     let encoded = serde_json::to_value(&large_terms).unwrap();
@@ -1666,7 +1666,7 @@ fn native_amounts_roundtrip_above_u64_as_canonical_decimal_strings() {
     assert_eq!(decoded.amount().as_u128(), amount);
     assert_eq!(decoded.refund_at_ms(), 1_750_000_000_123);
 
-    let custody = NativeCustodyFacts::new(h(12), h(22), u128::MAX);
+    let custody = NativeCustodyFacts::new(h(10), h(0), u128::MAX);
     let encoded = serde_json::to_value(&custody).unwrap();
     assert_eq!(encoded["balance"], serde_json::json!(u128::MAX.to_string()));
     let decoded: NativeCustodyFacts = serde_json::from_value(encoded).unwrap();
@@ -1748,18 +1748,18 @@ fn revealing_claim_secret_is_redacted_but_roundtrips() {
             ),
             NativeClaimInstructionFacts::new(
                 h(4),
-                AccountIds::new(vec![h(10), h(12), h(21)]).unwrap(),
+                AccountIds::new(vec![h(10), h(10), h(21)]).unwrap(),
                 terms().swap_id(),
                 RevealingPreimage::new([0x5a; 32]),
             ),
             EscrowMetadataFacts::from_native_terms(
                 h(10),
                 h(4),
-                h(12),
+                h(10),
                 &terms(),
                 EscrowState::Claimed,
             ),
-            NativeCustodyFacts::new(h(12), h(22), 0),
+            NativeCustodyFacts::new(h(10), h(0), 0),
         )),
         ChainTip::new(h(16), 42),
     );
@@ -1995,7 +1995,7 @@ fn witnessed_asset_v2_adds_native_without_changing_v1_json_or_methods() {
             "aggregate_x_only_public_key": "2d".repeat(32),
             "amount": "75",
             "refund_at_ms": 1_850_000_000_123_u64,
-            "authenticated_transfer_program_id": "2e".repeat(32),
+            "authenticated_transfer_program_id": "00".repeat(32),
         })
     );
     assert_eq!(
@@ -2223,7 +2223,7 @@ fn witnessed_native_terms() -> WitnessedNativeEscrowTerms {
         aggregate_x_only_public_key: h(45),
         amount: 75,
         refund_at_ms: 1_850_000_000_123,
-        authenticated_transfer_program_id: h(46),
+        authenticated_transfer_program_id: h(0),
     })
     .unwrap()
 }
@@ -3241,7 +3241,7 @@ fn finalized_native_initialization_facts() -> FinalizedWitnessedAssetInitializat
     let metadata = WitnessedEscrowMetadataFacts::from_witnessed_native_terms(
         h(145),
         h(103),
-        h(146),
+        h(145),
         &terms,
         EscrowState::Empty,
     );
@@ -3263,7 +3263,7 @@ fn finalized_native_initialization_facts() -> FinalizedWitnessedAssetInitializat
         FinalizedBlockIdentity::new(900, h(147), 1_850_000_001_700),
         metadata,
         WitnessedAssetInitializationCustodyFactsV2::native(NativeCustodyFacts::new(
-            h(146),
+            h(145),
             terms.authenticated_transfer_program_id(),
             0,
         )),
@@ -3275,7 +3275,7 @@ fn finalized_native_funding_facts() -> FinalizedWitnessedAssetFundingFactsV2 {
     let metadata = WitnessedEscrowMetadataFacts::from_witnessed_native_terms(
         h(145),
         h(103),
-        h(146),
+        h(145),
         &terms,
         EscrowState::Funded,
     );
@@ -3295,7 +3295,7 @@ fn finalized_native_funding_facts() -> FinalizedWitnessedAssetFundingFactsV2 {
         FinalizedBlockIdentity::new(901, h(148), 1_850_000_001_750),
         metadata,
         WitnessedAssetCustodyFactsV2::Native(NativeCustodyFacts::new(
-            h(146),
+            h(145),
             terms.authenticated_transfer_program_id(),
             terms.amount().as_u128(),
         )),
@@ -3309,7 +3309,7 @@ fn finalized_native_claim_facts(
     let metadata = WitnessedEscrowMetadataFacts::from_witnessed_native_terms(
         h(145),
         h(103),
-        h(146),
+        h(145),
         &terms,
         EscrowState::Claimed,
     );
@@ -3331,7 +3331,7 @@ fn finalized_native_claim_facts(
         FinalizedBlockIdentity::new(902, h(149), 1_850_000_001_800),
         metadata,
         WitnessedAssetCustodyFactsV2::Native(NativeCustodyFacts::new(
-            h(146),
+            h(145),
             terms.authenticated_transfer_program_id(),
             0,
         )),
@@ -3652,5 +3652,137 @@ fn a_reservation_id_is_a_request_id_without_a_dot() {
         !RequestId::new("victim-01.xmr-stage")
             .unwrap()
             .is_reservation_id()
+    );
+}
+
+#[test]
+fn native_terms_require_the_zero_native_token_program_id() {
+    use lez_bridge_protocol::ProtocolValueError;
+
+    assert_eq!(terms().authenticated_transfer_program_id(), h(0));
+    assert_eq!(
+        witnessed_native_terms().authenticated_transfer_program_id(),
+        h(0)
+    );
+    for non_native in [h(1), h(22), h(0xff)] {
+        assert_eq!(
+            NativeEscrowTerms::new(NativeEscrowTermsInput {
+                authenticated_transfer_program_id: non_native,
+                ..terms_input()
+            }),
+            Err(ProtocolValueError::NonNativeAssetProgram)
+        );
+        let mut witnessed = serde_json::to_value(witnessed_native_terms()).unwrap();
+        witnessed["authenticated_transfer_program_id"] = serde_json::to_value(non_native).unwrap();
+        assert!(
+            serde_json::from_value::<WitnessedNativeEscrowTerms>(witnessed.clone()).is_err(),
+            "witnessed terms accepted a non-native asset program"
+        );
+        let mut hashlock = serde_json::to_value(terms()).unwrap();
+        hashlock["authenticated_transfer_program_id"] = serde_json::to_value(non_native).unwrap();
+        assert!(serde_json::from_value::<NativeEscrowTerms>(hashlock).is_err());
+        let mut envelope =
+            serde_json::to_value(WitnessedLezAssetTermsV2::native(witnessed_native_terms()))
+                .unwrap();
+        envelope["asset"]["terms"] = witnessed;
+        assert!(serde_json::from_value::<WitnessedLezAssetTermsV2>(envelope).is_err());
+    }
+    assert_eq!(
+        WitnessedNativeEscrowTerms::new(WitnessedNativeEscrowTermsInput {
+            swap_id: h(40),
+            terms_hash: h(41),
+            depositor: Participant::Taker,
+            depositor_account_id: h(42),
+            claimant: Participant::Maker,
+            claimant_account_id: h(43),
+            aggregate_authority_account_id: h(44),
+            aggregate_x_only_public_key: h(45),
+            amount: 75,
+            refund_at_ms: 1_850_000_000_123,
+            authenticated_transfer_program_id: h(46),
+        }),
+        Err(ProtocolValueError::NonNativeAssetProgram)
+    );
+
+    // State facts built from terms carry the native token program as the
+    // asset and custody program.
+    let metadata =
+        EscrowMetadataFacts::from_native_terms(h(10), h(4), h(10), &terms(), EscrowState::Funded);
+    assert_eq!(metadata.asset_program_id, h(0));
+    assert_eq!(metadata.custody_program_id, h(0));
+    let witnessed = WitnessedEscrowMetadataFacts::from_witnessed_native_terms(
+        h(10),
+        h(4),
+        h(10),
+        &witnessed_native_terms(),
+        EscrowState::Funded,
+    );
+    assert_eq!(witnessed.asset_program_id, h(0));
+    assert_eq!(witnessed.custody_program_id, h(0));
+    assert_eq!(witnessed.version, ESCROW_STATE_VERSION);
+}
+
+#[test]
+fn witnessed_asset_v2_facts_require_one_escrow_account() {
+    use lez_bridge_protocol::ProtocolValueError;
+
+    let terms = WitnessedLezAssetTermsV2::native(witnessed_native_terms());
+    let window = finalized_asset_window();
+    let valid = finalized_native_funding_facts();
+    assert_eq!(valid.metadata.account_id, valid.metadata.custody_account_id);
+    let classify = |facts: FinalizedWitnessedAssetFundingFactsV2| {
+        ClassifyFinalizedWitnessedAssetFundingV2Result::found(
+            context(),
+            terms.clone(),
+            FinalizedWitnessedAssetTransactionTargetV2::exact(tx(133)),
+            finalized_asset_clock(),
+            window,
+            facts,
+        )
+    };
+    let accepted = classify(valid.clone()).unwrap();
+
+    // A custody account other than the escrow account, stated consistently
+    // in the state, the custody facts and the account list, is still refused.
+    let mut split = valid.clone();
+    split.metadata.custody_account_id = h(146);
+    let WitnessedAssetCustodyFactsV2::Native(custody) = &mut split.custody else {
+        panic!("native custody");
+    };
+    custody.account_id = h(146);
+    split.instruction.ordered_account_ids = AccountIds::new(vec![
+        split.metadata.account_id,
+        h(146),
+        witnessed_native_terms().depositor_account_id(),
+    ])
+    .unwrap();
+    assert_eq!(
+        classify(split),
+        Err(ProtocolValueError::WitnessedAssetFactsMismatch(
+            "one escrow account"
+        ))
+    );
+
+    // The custody facts alone naming another account are refused as well.
+    let mut other_custody = valid;
+    let WitnessedAssetCustodyFactsV2::Native(custody) = &mut other_custody.custody else {
+        panic!("native custody");
+    };
+    custody.account_id = h(146);
+    assert_eq!(
+        classify(other_custody),
+        Err(ProtocolValueError::WitnessedAssetFactsMismatch(
+            "native custody account"
+        ))
+    );
+
+    let mut encoded = serde_json::to_value(&accepted).unwrap();
+    json_set(
+        &mut encoded,
+        &["outcome", "facts", "metadata", "custody_account_id"],
+        serde_json::to_value(h(146)).unwrap(),
+    );
+    assert!(
+        serde_json::from_value::<ClassifyFinalizedWitnessedAssetFundingV2Result>(encoded).is_err()
     );
 }

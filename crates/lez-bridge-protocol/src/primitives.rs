@@ -72,9 +72,17 @@ pub enum ProtocolValueError {
     /// The pinned guest rejects a zero refund timestamp.
     #[error("native escrow refund_at_ms must be nonzero")]
     ZeroRefundAt,
-    /// The pinned guest rejects the default authenticated-transfer program.
-    #[error("authenticated-transfer program id must be nonzero")]
-    ZeroAuthenticatedTransferProgram,
+    /// The asset program was not the native token program. LEZ v0.4.0 has no
+    /// other asset program, and its id is 32 zero bytes.
+    #[error(
+        "authenticated-transfer program id must be the native token program id (32 zero bytes)"
+    )]
+    NonNativeAssetProgram,
+    /// A metadata account id and a custody account id of the same escrow
+    /// differed. One escrow account carries both the escrow state and the
+    /// native balance.
+    #[error("metadata and custody account ids must both be the one escrow account id")]
+    EscrowAccountIdsDiffer,
     /// The witnessed claimant destination and aggregate signing authority were aliased.
     #[error("witnessed claimant destination and aggregate authority must be distinct")]
     SameWitnessedClaimAccounts,
@@ -790,7 +798,8 @@ pub struct NativeEscrowTermsInput {
     pub amount: u128,
     /// LEZ wall-clock refund timestamp in Unix milliseconds.
     pub refund_at_ms: u64,
-    /// Exact authenticated-transfer program identity used by native accounts.
+    /// Asset program of the escrow: the native token program id, which is
+    /// 32 zero bytes. Any other value is refused.
     pub authenticated_transfer_program_id: Hex32,
 }
 
@@ -805,7 +814,9 @@ impl NativeEscrowTerms {
     ///
     /// # Errors
     ///
-    /// Returns an error when actor bindings differ from valid native guest terms.
+    /// Returns an error for aliased roles or accounts, a zero amount, secret
+    /// digest or refund time, or an asset program other than the native
+    /// token program id (32 zero bytes).
     pub fn new(input: NativeEscrowTermsInput) -> Result<Self, ProtocolValueError> {
         if input.depositor == input.claimant {
             return Err(ProtocolValueError::SameEscrowRoles);
@@ -822,8 +833,8 @@ impl NativeEscrowTerms {
         if input.refund_at_ms == 0 {
             return Err(ProtocolValueError::ZeroRefundAt);
         }
-        if input.authenticated_transfer_program_id == Hex32::from_bytes([0; 32]) {
-            return Err(ProtocolValueError::ZeroAuthenticatedTransferProgram);
+        if input.authenticated_transfer_program_id != Hex32::from_bytes([0; 32]) {
+            return Err(ProtocolValueError::NonNativeAssetProgram);
         }
         Ok(Self(NativeEscrowTermsWire {
             swap_id: input.swap_id,
@@ -885,7 +896,8 @@ impl NativeEscrowTerms {
         self.0.refund_at_ms
     }
 
-    /// Returns the exact authenticated-transfer program identity.
+    /// Returns the asset program: always the native token program id
+    /// (32 zero bytes).
     pub const fn authenticated_transfer_program_id(&self) -> Hex32 {
         self.0.authenticated_transfer_program_id
     }
@@ -957,7 +969,8 @@ pub struct WitnessedNativeEscrowTermsInput {
     pub amount: u128,
     /// LEZ wall-clock refund timestamp in Unix milliseconds.
     pub refund_at_ms: u64,
-    /// Exact authenticated-transfer program identity.
+    /// Asset program of the escrow: the native token program id, which is
+    /// 32 zero bytes. Any other value is refused.
     pub authenticated_transfer_program_id: Hex32,
 }
 
@@ -975,7 +988,8 @@ impl WitnessedNativeEscrowTerms {
     ///
     /// # Errors
     ///
-    /// Rejects aliased roles/accounts, zero amount/refund/program, and a zero
+    /// Rejects aliased roles/accounts, a zero amount or refund time, an asset
+    /// program other than the native token program id (32 zero bytes), and a zero
     /// aggregate key. The sidecar performs the curve check and rederives the
     /// authority account from the key.
     pub fn new(input: WitnessedNativeEscrowTermsInput) -> Result<Self, ProtocolValueError> {
@@ -999,8 +1013,8 @@ impl WitnessedNativeEscrowTerms {
         if input.refund_at_ms == 0 {
             return Err(ProtocolValueError::ZeroRefundAt);
         }
-        if input.authenticated_transfer_program_id == Hex32::from_bytes([0; 32]) {
-            return Err(ProtocolValueError::ZeroAuthenticatedTransferProgram);
+        if input.authenticated_transfer_program_id != Hex32::from_bytes([0; 32]) {
+            return Err(ProtocolValueError::NonNativeAssetProgram);
         }
         Ok(Self(WitnessedNativeEscrowTermsWire {
             swap_id: input.swap_id,

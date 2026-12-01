@@ -3,23 +3,23 @@ use lez_bridge_protocol::{
     ClassifyFinalizedNativeXmrEffectV3Request, ClassifyFinalizedNativeXmrEffectV3Result,
     CompleteNativeXmrClaimV3Request, CompleteNativeXmrClaimV3Result,
     CompleteNativeXmrRefundV3Request, CompleteNativeXmrRefundV3Result,
-    CurrentProfileClockAccountSnapshot, DiscoveryWindow, ExactMessageBytes, ExactTransactionBytes,
-    FinalizedBlockIdentity, FinalizedNativeXmrEffectFactsV3, FinalizedNativeXmrScanOutcomeV3,
-    FinalizedNativeXmrTransactionTargetV3, FinalizedNativeXmrUnavailableReasonV3, Hex32,
-    METHOD_CLASSIFY_FINALIZED_NATIVE_XMR_EFFECT_V3, METHOD_COMPLETE_NATIVE_XMR_CLAIM_V3,
-    METHOD_COMPLETE_NATIVE_XMR_REFUND_V3, METHOD_OBSERVE_NATIVE_XMR_ESCROW_TIP_V3,
-    METHOD_PREPARE_NATIVE_XMR_CLAIM_AUTHORIZATION_V3, METHOD_PREPARE_NATIVE_XMR_CLAIM_V3,
-    METHOD_PREPARE_NATIVE_XMR_ESCROW_V3, METHOD_PREPARE_NATIVE_XMR_PUNISH_V3,
-    METHOD_PREPARE_NATIVE_XMR_REFUND_V3, METHOD_SUBMIT_NATIVE_XMR_CLAIM_AUTHORIZATION_V3,
-    MessageContext, NativeCustodyFacts, ObservedTransactionFacts, Participant,
-    PrepareCurrentProfileClockRequest, PrepareCurrentProfileClockResult,
-    PrepareNativeXmrClaimAuthorizationV3Request, PrepareNativeXmrClaimAuthorizationV3Result,
-    PrepareNativeXmrClaimV3Request, PrepareNativeXmrClaimV3Result, PrepareNativeXmrEscrowV3Request,
-    PrepareNativeXmrEscrowV3Result, PrepareNativeXmrPunishV3Request,
-    PrepareNativeXmrPunishV3Result, PrepareNativeXmrRefundV3Request,
-    PrepareNativeXmrRefundV3Result, PreparedTransaction, PreparedWitnessedClaim,
-    ProtocolValueError, RequestId, RunId, RuntimeCompatibility, RuntimeDescriptor,
-    SubmissionOutcome, SubmitNativeXmrClaimAuthorizationV3Request,
+    CurrentProfileClockAccountSnapshot, DiscoveryWindow, ESCROW_STATE_VERSION, ExactMessageBytes,
+    ExactTransactionBytes, FinalizedBlockIdentity, FinalizedNativeXmrEffectFactsV3,
+    FinalizedNativeXmrScanOutcomeV3, FinalizedNativeXmrTransactionTargetV3,
+    FinalizedNativeXmrUnavailableReasonV3, Hex32, METHOD_CLASSIFY_FINALIZED_NATIVE_XMR_EFFECT_V3,
+    METHOD_COMPLETE_NATIVE_XMR_CLAIM_V3, METHOD_COMPLETE_NATIVE_XMR_REFUND_V3,
+    METHOD_OBSERVE_NATIVE_XMR_ESCROW_TIP_V3, METHOD_PREPARE_NATIVE_XMR_CLAIM_AUTHORIZATION_V3,
+    METHOD_PREPARE_NATIVE_XMR_CLAIM_V3, METHOD_PREPARE_NATIVE_XMR_ESCROW_V3,
+    METHOD_PREPARE_NATIVE_XMR_PUNISH_V3, METHOD_PREPARE_NATIVE_XMR_REFUND_V3,
+    METHOD_SUBMIT_NATIVE_XMR_CLAIM_AUTHORIZATION_V3, MessageContext, NativeCustodyFacts,
+    ObservedTransactionFacts, Participant, PrepareCurrentProfileClockRequest,
+    PrepareCurrentProfileClockResult, PrepareNativeXmrClaimAuthorizationV3Request,
+    PrepareNativeXmrClaimAuthorizationV3Result, PrepareNativeXmrClaimV3Request,
+    PrepareNativeXmrClaimV3Result, PrepareNativeXmrEscrowV3Request, PrepareNativeXmrEscrowV3Result,
+    PrepareNativeXmrPunishV3Request, PrepareNativeXmrPunishV3Result,
+    PrepareNativeXmrRefundV3Request, PrepareNativeXmrRefundV3Result, PreparedTransaction,
+    PreparedWitnessedClaim, ProtocolValueError, RequestId, RunId, RuntimeCompatibility,
+    RuntimeDescriptor, SubmissionOutcome, SubmitNativeXmrClaimAuthorizationV3Request,
     SubmitNativeXmrClaimAuthorizationV3Result, SubmitTransactionResult, TransactionId,
     VerifyCurrentProfileClockRequest, VerifyCurrentProfileClockResult,
     XMR_NATIVE_ESCROW_TERMS_VERSION, XmrClaimPartialV3, XmrNativeEffectV3,
@@ -38,9 +38,9 @@ fn terms_input() -> XmrNativeEscrowTermsV3Input {
         swap_id: h(1),
         activation_commitment: h(2),
         escrow_program_id: h(3),
-        authenticated_transfer_program_id: h(4),
+        authenticated_transfer_program_id: h(0),
         metadata_account_id: h(5),
-        custody_account_id: h(6),
+        custody_account_id: h(5),
         depositor: Participant::Taker,
         depositor_account_id: h(7),
         claimant: Participant::Maker,
@@ -186,9 +186,9 @@ fn xmr_v3_terms_have_one_canonical_standalone_wire_shape() {
             "swap_id": "01".repeat(32),
             "activation_commitment": "02".repeat(32),
             "escrow_program_id": "03".repeat(32),
-            "authenticated_transfer_program_id": "04".repeat(32),
+            "authenticated_transfer_program_id": "00".repeat(32),
             "metadata_account_id": "05".repeat(32),
-            "custody_account_id": "06".repeat(32),
+            "custody_account_id": "05".repeat(32),
             "depositor": "taker",
             "depositor_account_id": "07".repeat(32),
             "claimant": "maker",
@@ -452,9 +452,22 @@ fn current_profile_clock_wires_roundtrip_and_reject_unknown_fields() {
         sender_before,
         recipient_before,
         metadata_account_sha256_before: h(75),
-        custody_account_sha256_before: h(76),
+        custody_account_sha256_before: h(75),
     };
     roundtrip_and_reject_unknown(&preparation);
+    preparation.validate().expect("one escrow account");
+
+    // Both hashes are of the one escrow account: a value in which they
+    // differ is refused, alone and inside the verification request.
+    let mut split = serde_json::to_value(&preparation).expect("serialize");
+    split["custody_account_sha256_before"] = json!("4c".repeat(32));
+    assert!(serde_json::from_value::<PrepareCurrentProfileClockResult>(split.clone()).is_err());
+    let mut split_preparation = preparation.clone();
+    split_preparation.custody_account_sha256_before = h(76);
+    assert_eq!(
+        split_preparation.validate(),
+        Err(ProtocolValueError::EscrowAccountIdsDiffer)
+    );
 
     let submission_context = MessageContext::new(
         RunId::new("xmr-v3-run").expect("run id"),
@@ -478,6 +491,9 @@ fn current_profile_clock_wires_roundtrip_and_reject_unknown_fields() {
         submission: submission.clone(),
     };
     roundtrip_and_reject_unknown(&verification_request);
+    let mut split_request = serde_json::to_value(&verification_request).expect("serialize");
+    split_request["preparation"] = split;
+    assert!(serde_json::from_value::<VerifyCurrentProfileClockRequest>(split_request).is_err());
 
     let verification = VerifyCurrentProfileClockResult {
         context: verification_context,
@@ -518,6 +534,95 @@ fn current_profile_clock_wires_roundtrip_and_reject_unknown_fields() {
         retry_policy: "one_node_submission_attempt_no_retry_poll_only".to_owned(),
     };
     roundtrip_and_reject_unknown(&verification);
+    verification.validate().expect("one escrow account");
+    for field in [
+        "metadata_account_sha256_before",
+        "metadata_account_sha256_after",
+        "custody_account_sha256_before",
+        "custody_account_sha256_after",
+    ] {
+        let mut split = serde_json::to_value(&verification).expect("serialize");
+        split[field] = json!("4c".repeat(32));
+        assert!(
+            serde_json::from_value::<VerifyCurrentProfileClockResult>(split).is_err(),
+            "{field} may differ from the hash of the same escrow account"
+        );
+    }
+    let mut split_verification = verification.clone();
+    split_verification.custody_account_sha256_after = h(76);
+    assert_eq!(
+        split_verification.validate(),
+        Err(ProtocolValueError::EscrowAccountIdsDiffer)
+    );
+}
+
+#[test]
+fn xmr_v3_terms_require_the_native_token_program_and_one_escrow_account() {
+    let valid = terms_input();
+    assert_eq!(valid.authenticated_transfer_program_id, h(0));
+    assert_eq!(valid.metadata_account_id, valid.custody_account_id);
+    assert!(XmrNativeEscrowTermsV3::new(valid).is_ok());
+
+    for non_native in [h(4), h(0xff)] {
+        assert_eq!(
+            XmrNativeEscrowTermsV3::new(XmrNativeEscrowTermsV3Input {
+                authenticated_transfer_program_id: non_native,
+                ..terms_input()
+            }),
+            Err(ProtocolValueError::NonNativeAssetProgram)
+        );
+    }
+    assert_eq!(
+        XmrNativeEscrowTermsV3::new(XmrNativeEscrowTermsV3Input {
+            custody_account_id: h(6),
+            ..terms_input()
+        }),
+        Err(ProtocolValueError::EscrowAccountIdsDiffer)
+    );
+    assert_eq!(
+        XmrNativeEscrowTermsV3::new(XmrNativeEscrowTermsV3Input {
+            metadata_account_id: h(6),
+            ..terms_input()
+        }),
+        Err(ProtocolValueError::EscrowAccountIdsDiffer)
+    );
+    // The escrow account is still no role account and not the zero id.
+    for (metadata, expected_error) in [
+        (h(0), "zero"),
+        (terms_input().depositor_account_id, "alias"),
+        (terms_input().escrow_program_id, "alias"),
+    ] {
+        let result = XmrNativeEscrowTermsV3::new(XmrNativeEscrowTermsV3Input {
+            metadata_account_id: metadata,
+            custody_account_id: metadata,
+            ..terms_input()
+        });
+        match expected_error {
+            "zero" => assert!(matches!(result, Err(ProtocolValueError::ZeroXmrValue(_)))),
+            _ => assert!(matches!(
+                result,
+                Err(ProtocolValueError::AliasedXmrValues(_, _))
+            )),
+        }
+    }
+
+    let encoded = serde_json::to_value(terms()).expect("serialize terms");
+    let mut non_native = encoded.clone();
+    non_native["authenticated_transfer_program_id"] = json!("04".repeat(32));
+    assert!(serde_json::from_value::<XmrNativeEscrowTermsV3>(non_native).is_err());
+    let mut split = encoded;
+    split["custody_account_id"] = json!("06".repeat(32));
+    assert!(serde_json::from_value::<XmrNativeEscrowTermsV3>(split).is_err());
+
+    // The state facts built from the terms describe the two actors of the
+    // one account, at the escrow program's state version.
+    let metadata =
+        XmrNativeEscrowMetadataFactsV3::from_terms(terms(), XmrNativeEscrowStateV3::Funded);
+    assert_eq!(metadata.version, u16::from(ESCROW_STATE_VERSION));
+    assert_eq!(metadata.account_id, metadata.custody_account_id);
+    assert_eq!(metadata.owner_program_id, h(3));
+    assert_eq!(metadata.asset_program_id, h(0));
+    assert_eq!(metadata.custody_program_id, h(0));
 }
 
 #[test]
@@ -595,7 +700,7 @@ fn effect_fixture(
     let (tag, accounts, signer, message_hash, partial, signature, state, balance) = match effect {
         XmrNativeEffectV3::Initialize => (
             60,
-            vec![h(5), h(6), h(7), h(8), h(10), h(12)],
+            vec![h(5), h(5), h(7), h(8), h(10), h(12)],
             h(7),
             h(60),
             None,
@@ -605,7 +710,7 @@ fn effect_fixture(
         ),
         XmrNativeEffectV3::Fund => (
             61,
-            vec![h(5), h(6), h(7)],
+            vec![h(5), h(5), h(7)],
             h(7),
             h(61),
             None,
@@ -625,7 +730,7 @@ fn effect_fixture(
         ),
         XmrNativeEffectV3::Claim => (
             64,
-            vec![h(5), h(6), h(8), h(10)],
+            vec![h(5), h(5), h(8), h(10)],
             h(10),
             h(17),
             None,
@@ -635,7 +740,7 @@ fn effect_fixture(
         ),
         XmrNativeEffectV3::Refund => (
             65,
-            vec![h(5), h(6), h(7), h(12)],
+            vec![h(5), h(5), h(7), h(12)],
             h(12),
             h(18),
             None,
@@ -645,7 +750,7 @@ fn effect_fixture(
         ),
         XmrNativeEffectV3::Punish => (
             66,
-            vec![h(5), h(6), h(8)],
+            vec![h(5), h(5), h(8)],
             h(8),
             h(19),
             None,
@@ -685,7 +790,7 @@ fn effect_fixture(
             },
         ),
         XmrNativeEscrowMetadataFactsV3::from_terms(terms, state),
-        NativeCustodyFacts::new(h(6), h(4), balance),
+        NativeCustodyFacts::new(h(5), h(0), balance),
     );
     (
         FinalizedNativeXmrTransactionTargetV3::exact(prepared),
@@ -744,19 +849,19 @@ fn xmr_effects_accept_a_credited_custody_and_never_a_credit_as_the_lock() {
         XmrNativeEffectV3::Punish,
     ] {
         let (target, mut facts) = effect_fixture(effect);
-        facts.custody = NativeCustodyFacts::new(h(6), h(4), facts.custody.balance.as_u128() + 1);
+        facts.custody = NativeCustodyFacts::new(h(5), h(0), facts.custody.balance.as_u128() + 1);
         roundtrip(&classify(effect, target, facts).expect("a credited custody is accepted"));
     }
 
     let (target, mut facts) = effect_fixture(XmrNativeEffectV3::Fund);
-    facts.custody = NativeCustodyFacts::new(h(6), h(4), 41);
+    facts.custody = NativeCustodyFacts::new(h(5), h(0), 41);
     assert!(
         classify(XmrNativeEffectV3::Fund, target, facts).is_err(),
         "a funded custody holding less than the amount is no lock"
     );
 
     let (target, mut facts) = effect_fixture(XmrNativeEffectV3::Initialize);
-    facts.custody = NativeCustodyFacts::new(h(6), h(4), 42);
+    facts.custody = NativeCustodyFacts::new(h(5), h(0), 42);
     let initialized = classify(XmrNativeEffectV3::Initialize, target, facts)
         .expect("a full-amount credit before funding is observed as it is");
     roundtrip(&initialized);
@@ -850,7 +955,7 @@ fn punish_finalized_facts_free_only_the_claimant_nonce() {
 
     let (_, mut facts) = effect_fixture(XmrNativeEffectV3::Punish);
     facts.instruction.ordered_account_ids =
-        AccountIds::new(vec![h(5), h(6), h(7)]).expect("accounts");
+        AccountIds::new(vec![h(5), h(5), h(7)]).expect("accounts");
     assert_eq!(
         classify(terms(), facts),
         Err(ProtocolValueError::XmrFactsMismatch(
@@ -946,7 +1051,7 @@ fn finalized_xmr_facts_reject_wrong_account_order_and_exact_bytes() {
     let window = DiscoveryWindow::new(90, 21).expect("window");
     let (target, mut facts) = effect_fixture(XmrNativeEffectV3::Claim);
     facts.instruction.ordered_account_ids =
-        AccountIds::new(vec![h(5), h(6), h(10), h(8)]).expect("accounts");
+        AccountIds::new(vec![h(5), h(5), h(10), h(8)]).expect("accounts");
     assert_eq!(
         ClassifyFinalizedNativeXmrEffectV3Result::new(
             context(),
