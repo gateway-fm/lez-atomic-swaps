@@ -68,7 +68,7 @@ Taproot commitment is terminal invalid evidence—not a retryable observation.
 
 This section describes the Monero swap as the tree implements it and as it
 runs on the Docker devnet: an offline Monero regtest chain beside the LEZ
-v0.2.4 devnet chain
+devnet chain (LEZ v0.4.1; the runs recorded below were made on LEZ v0.2.4)
 ([`deploy/README.md`](../../deploy/README.md#monero-lez_monero1)). The runs that
 pass, and every limit, are listed in the
 [traceability matrix](../requirements-traceability.md) (F3).
@@ -160,7 +160,7 @@ Nothing is sent to either chain before the sixth round.
 | R6 | `xmr_chat_activate_v1` | the dual-signed Stage B | the activation commitment; the Maker registers the swap's actor |
 
 Before countersigning (R2) the Taker recomputes Stage A itself with the same
-pinned, chain-free planner (`lez-v02-xmr-stage-a-plan`) from the offer, its own
+pinned, chain-free planner (`lez-xmr-stage-a-plan`) from the offer, its own
 facts and **its own** window offsets applied to the Maker's anchor, and refuses
 anything but byte equality; it also refuses an anchor more than 120 s from its
 own clock, another monerod genesis, a restore height above its own monerod tip
@@ -175,9 +175,14 @@ Maker answers a resent identical round as a replay (`was_replay`).
 
 ### The escrow: tags 13–17 and three windows
 
-Five instructions of the deployed LEZ v0.2 escrow program serve Monero
-(`compat/lez-v0.2-provisional/escrow/src/lib.rs`), appended after tags 0–12 so
-the existing instruction bytes are unchanged:
+Five instructions of the deployed LEZ v0.2 escrow program served Monero,
+appended after tags 0–12 so the existing instruction bytes were unchanged.
+Since the port to LEZ v0.4.1 they are the messages `InitializeNativeXmr` to
+`PunishNativeXmr` of `lez/escrow/program/src/lib.rs` (borsh tags 6 to 10);
+the protocol keeps the names tag 13 to tag 17. On v0.4.1 the claim (tag 15)
+and the refund (tag 16) are signed by their aggregate accounts alone at
+nonce 0 and paid from the fee budget the funding moved to them
+([ADR 0223](../architecture/0223-aggregate-signed-escrow-transactions-pay-their-own-fee.md)):
 
 | Tag | Instruction | Signed by | Valid (LEZ consensus time) | From escrow state |
 |---|---|---|---|---|
@@ -330,7 +335,7 @@ P cannot be known when Stage A is signed. Stage A therefore commits the punish
 message at nonce 0, and the punish is held to everything **but the nonce**: the
 sidecar rebuilds the message from the agreed terms at the transaction's own
 nonce and requires equality (`validate_prepared_native_xmr_punish_v3`,
-`compat/lez-v0_2-sidecar/src/native_prepare.rs`), and the finalized check
+`lez/sidecar/src/native_prepare.rs`), and the finalized check
 compares program, instruction and swap id, the ordered accounts and the signer,
 not the committed hash (`crates/lez-bridge-protocol/src/xmr_v3.rs`). The escrow
 guest itself authorises tag 17 by its signer, accounts and the P window. In
