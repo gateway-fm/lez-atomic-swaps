@@ -15,9 +15,9 @@
 # the bundle by scripts/package-dist.sh) or from the environment:
 #   LEZ_IMAGE_PREFIX   registry path prefix, e.g. ghcr.io/gateway-fm/lez-atomic-swaps/lez
 #   LEZ_IMAGE_TAG      release tag, e.g. v0.2.1
-#   LEZ_ESCROW_PROGRAM_ID  the pinned escrow program the deployer in the tools
-#                      service (wallet-module image) carries (the bundle records it; a checkout reads
-#                      it from scripts/verify-lez-v02-provisional.sh)
+#   LEZ_ESCROW_IMAGE_ID  the image id of the pinned escrow guest the deployer in
+#                      the tools service (wallet-module image) carries (the bundle records it; a
+#                      checkout reads it from lez/escrow/methods/guest/deployment-manifest.toml)
 # State lives next to this file: runtime/ (chains, configs, secrets) and
 # market/ (wallet identities, the escrow deployment manifest). Keep
 # market/identities, the funded wallets, across wipes; market/bootstrap and
@@ -65,11 +65,11 @@ if [[ -f release.env ]]; then
 fi
 [[ -n "${LEZ_IMAGE_PREFIX:-}" && -n "${LEZ_IMAGE_TAG:-}" ]] ||
   fail "LEZ_IMAGE_PREFIX and LEZ_IMAGE_TAG select the release images (release.env in a bundle)"
-if [[ -z "${LEZ_ESCROW_PROGRAM_ID:-}" && -f ../scripts/verify-lez-v02-provisional.sh ]]; then
-  LEZ_ESCROW_PROGRAM_ID="$(sed -n 's/^ *expected_image_id="\([0-9a-f]\{64\}\)".*/\1/p' ../scripts/verify-lez-v02-provisional.sh | head -1)"
+if [[ -z "${LEZ_ESCROW_IMAGE_ID:-}" && -f ../lez/escrow/methods/guest/deployment-manifest.toml ]]; then
+  LEZ_ESCROW_IMAGE_ID="$(sed -n 's/^image_id = "\([0-9a-f]\{64\}\)"$/\1/p' ../lez/escrow/methods/guest/deployment-manifest.toml | head -1)"
 fi
-[[ "${LEZ_ESCROW_PROGRAM_ID:-}" =~ ^[0-9a-f]{64}$ ]] || fail "LEZ_ESCROW_PROGRAM_ID must name the pinned escrow program"
-export LEZ_IMAGE_PREFIX LEZ_IMAGE_TAG LEZ_ESCROW_PROGRAM_ID
+[[ "${LEZ_ESCROW_IMAGE_ID:-}" =~ ^[0-9a-f]{64}$ ]] || fail "LEZ_ESCROW_IMAGE_ID must name the pinned escrow guest's image id"
+export LEZ_IMAGE_PREFIX LEZ_IMAGE_TAG LEZ_ESCROW_IMAGE_ID
 # Images tagged `local` are a developer's own build: use them as they are
 # (LEZ_IMAGES=present does the same for another tag).
 if [[ -z "${LEZ_IMAGES:-}" ]]; then
@@ -95,9 +95,9 @@ if [[ "$LEZ_IMAGES" == present ]]; then
   docker image inspect "${LEZ_IMAGE_PREFIX}-wallet-module:${LEZ_IMAGE_TAG}" >/dev/null 2>&1 || fail "${LEZ_IMAGE_PREFIX}-wallet-module:${LEZ_IMAGE_TAG} is not present locally"
 else
   # Every image, before up.sh: its gen-config.sh reads the Taker image (the
-  # Maker's Zcash address zebra mines to) and the LEZ network image (regenesis,
-  # each new chain's genesis time) and, with neither present yet, would give
-  # the first chain upstream's fixed genesis and zebra the template miner.
+  # Maker's Zcash address zebra mines to) and the LEZ network image (the Bedrock
+  # genesis ceremony, each new chain's genesis) and, without them, would give
+  # zebra the template miner and make no LEZ chain at all.
   # The explorers' images too: verify-all.sh starts them, and on a bundle it
   # builds nothing.
   log "pulling ${LEZ_IMAGE_PREFIX}-*:${LEZ_IMAGE_TAG}"
@@ -109,11 +109,14 @@ else
   fi
   docker compose --profile tools --profile explorers ${monero_profile[@]+"${monero_profile[@]}"} pull --quiet
 fi
-for wallet in maker-munich-01 maker-basel-02 taker-zurich-01 taker-limmat-02 heartbeat-pulse-01 heartbeat-echo-02; do
+# The accounts the genesis funds (gen-config.sh): the four wallets, the
+# heartbeat's two and the escrow deployment's payer, each minted by
+# lez-genesis-identity (builder/genesis-identity) before the chain exists.
+for wallet in maker-munich-01 maker-basel-02 taker-zurich-01 taker-limmat-02 heartbeat-pulse-01 heartbeat-echo-02 escrow-deployer-01; do
   [[ -f "$LEZ_WALLET_IDENTITIES/$wallet/identity.json" ]] && continue
   log "minting the $wallet identity"
   rm -rf "${LEZ_WALLET_IDENTITIES:?}/$wallet"
-  tools "lez-v02-local-actor-identity --output-directory /market/identities/$wallet" >/dev/null
+  tools "lez-genesis-identity --mint /market/identities/$wallet" >/dev/null
   cp "$LEZ_WALLET_IDENTITIES/$wallet/identity.json" "$LEZ_WALLET_IDENTITIES/$wallet.json"
 done
 
@@ -126,9 +129,9 @@ source runtime/runtime.env
 set +a
 bash scripts/repair-indexer.sh
 
-# ---- market bootstrap (escrow program, vault claims, bootstrap manifest) --------
-# The deployer and the vault-claim tool accept only literal-loopback URLs, so
-# the container forwards 127.0.0.1:3040/8779 to sequencer/indexer for the run.
+# ---- market bootstrap (genesis funding, escrow program, bootstrap manifest) ------
+# lez-escrow-deployer accepts only literal-loopback URLs, so the container
+# forwards 127.0.0.1:3040/8779 to sequencer/indexer for the run.
 log "market bootstrap (idempotent)"
 # up.sh started the Nodes before the market existed; a Node without the
 # bootstrap manifest reports itself ready with no routes, so a failed bootstrap

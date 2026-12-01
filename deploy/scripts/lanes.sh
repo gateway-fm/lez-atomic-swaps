@@ -114,7 +114,7 @@ lane_mint() {
     log "minting the $wallet identity"
     rm -rf "${market_root:?}/identities/$wallet"
     docker compose --env-file runtime/runtime.env --profile tools run --rm --no-deps tools \
-      "lez-v02-local-actor-identity --output-directory /market/identities/$wallet" >/dev/null || return 1
+      "lez-genesis-identity --mint /market/identities/$wallet" >/dev/null || return 1
     cp "$market_root/identities/$wallet/identity.json" "$market_root/identities/$wallet.json"
   done
 }
