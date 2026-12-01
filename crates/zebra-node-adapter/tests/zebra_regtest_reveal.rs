@@ -37,8 +37,8 @@ use lez_zec_swap_sdk::{
     ZecLezTermsV1, ZecPairSdk, ZecParticipantIdentityV1, ZecParticipantsV1, ZecProfileId,
     ZecProfileRecordV1, ZecRefundPlanV1, ZecRefundProfile, ZecSdkError, ZecSwapBinding,
     ZecSwapBindingRecordV1, ZecTransactionPolicyV1, build_claim_transaction,
-    build_funding_transaction, build_refund_transaction, derive_lez_metadata_account_v1,
-    derive_lez_native_custody_account_v1, derive_lez_swap_id_v1,
+    build_funding_transaction, build_refund_transaction, derive_lez_escrow_account,
+    derive_lez_swap_id_v1,
 };
 use secp256k1::{Message, PublicKey, Secp256k1, SecretKey};
 use serde_json::{Value, json};
@@ -215,7 +215,7 @@ fn agreement(label: &str, anchor: u32, secret_digest: [u8; 32]) -> ZecAgreementV
     )
     .expect("deterministic-local-v3 binds Regtest NU7");
     let id = format!("zebra-regtest-reveal-{label}-{anchor}");
-    let escrow_program = [1; 8];
+    let escrow_program = [1; 32];
     let onchain_id = derive_lez_swap_id_v1(id.as_bytes());
     let lez_deadline = 100 + profile.lez_refund_delay().value();
     let body = ZecAgreementBodyV1::new(
@@ -228,14 +228,14 @@ fn agreement(label: &str, anchor: u32, secret_digest: [u8; 32]) -> ZecAgreementV
         ),
         secret_digest,
         ZecLezTermsV1::new(
-            LezChainIdentityV1::new(LezEnvironmentV1::DeterministicLocalV0_2, [8; 32], [7; 32]),
+            LezChainIdentityV1::new(LezEnvironmentV1::DeterministicLocalV0_4, [8; 32], [7; 32]),
             escrow_program,
             LezAssetV1::Native {
-                authenticated_transfer_program_id: [2; 8],
+                authenticated_transfer_program_id: [0; 32],
             },
             42,
-            derive_lez_metadata_account_v1(&escrow_program, &onchain_id),
-            derive_lez_native_custody_account_v1(&escrow_program, &onchain_id),
+            derive_lez_escrow_account(&escrow_program, &onchain_id),
+            derive_lez_escrow_account(&escrow_program, &onchain_id),
         ),
         ZecSwapBindingRecordV1::from_binding(&binding),
         ZecTransactionPolicyV1::new(

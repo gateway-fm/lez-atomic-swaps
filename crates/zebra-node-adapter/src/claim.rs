@@ -2339,8 +2339,8 @@ mod tests {
         ZecLezTermsV1, ZecPairSdk, ZecParticipantIdentityV1, ZecParticipantsV1, ZecProfileId,
         ZecProfileRecordV1, ZecRefundPlanV1, ZecRefundProfile, ZecSwapBinding,
         ZecSwapBindingRecordV1, ZecTransactionPolicyV1, build_claim_transaction,
-        build_funding_transaction, build_refund_transaction, derive_lez_metadata_account_v1,
-        derive_lez_native_custody_account_v1, derive_lez_swap_id_v1,
+        build_funding_transaction, build_refund_transaction, derive_lez_escrow_account,
+        derive_lez_swap_id_v1,
     };
     use secp256k1::{Message, PublicKey, Secp256k1, SecretKey};
     use sha2::{Digest as _, Sha256};
@@ -3233,14 +3233,11 @@ mod tests {
         let terms = agreement.lez_terms();
         let LezAssetV1::Native {
             authenticated_transfer_program_id,
-        } = terms.asset()
-        else {
-            panic!("claim fixture uses native LEZ")
-        };
+        } = terms.asset();
         let depositor = *agreement.lez_account(agreement.lez_depositor());
         let claimant = *agreement.lez_account(agreement.lez_claimant());
         let metadata = LezEscrowMetadataSnapshotV1::new(
-            metadata_version_for_environment(terms.chain().environment()),
+            lez_zec_swap_sdk::LEZ_ESCROW_STATE_VERSION,
             *agreement.onchain_swap_id(),
             *agreement.agreement_commitment(),
             *agreement.secret_digest(),
@@ -3291,13 +3288,6 @@ mod tests {
                 balance: 0,
             },
         )
-    }
-
-    const fn metadata_version_for_environment(environment: LezEnvironmentV1) -> u8 {
-        match environment {
-            LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility => 1,
-            LezEnvironmentV1::DeterministicLocalV0_2 | LezEnvironmentV1::PublicTestnetV0_2 => 2,
-        }
     }
 
     #[tokio::test]
@@ -4612,11 +4602,11 @@ mod tests {
             ),
         };
         let (network, environment) = if public {
-            (NetworkType::Test, LezEnvironmentV1::PublicTestnetV0_2)
+            (NetworkType::Test, LezEnvironmentV1::PublicTestnetV0_4)
         } else {
             (
                 NetworkType::Regtest,
-                LezEnvironmentV1::DeterministicLocalV0_2,
+                LezEnvironmentV1::DeterministicLocalV0_4,
             )
         };
         let contract = Bip199Contract::for_profile(
@@ -4641,8 +4631,9 @@ mod tests {
             (SwapDirection::TakerSellsLez, false) => "zebra-refund-reverse-test",
             (SwapDirection::TakerSellsLez, true) => "zebra-reveal-public-test",
         };
-        let escrow_program = [1; 8];
+        let escrow_program = [1; 32];
         let onchain_id = derive_lez_swap_id_v1(id.as_bytes());
+        let escrow_account = derive_lez_escrow_account(&escrow_program, &onchain_id);
         let body = ZecAgreementBodyV1::new(
             id,
             direction,
@@ -4656,11 +4647,11 @@ mod tests {
                 LezChainIdentityV1::new(environment, [8; 32], [7; 32]),
                 escrow_program,
                 LezAssetV1::Native {
-                    authenticated_transfer_program_id: [2; 8],
+                    authenticated_transfer_program_id: [0; 32],
                 },
                 42,
-                derive_lez_metadata_account_v1(&escrow_program, &onchain_id),
-                derive_lez_native_custody_account_v1(&escrow_program, &onchain_id),
+                escrow_account,
+                escrow_account,
             ),
             ZecSwapBindingRecordV1::from_binding(&binding),
             ZecTransactionPolicyV1::new(
