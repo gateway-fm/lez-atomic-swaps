@@ -1,14 +1,14 @@
 # lez-swap-stack — fully dockerized local LEZ ↔ BTC / ZEC swap environment
 
-One compose project: the LEZ v0.2 devnet (one Basecamp hosting the LEZ node and
-the indexer as Logos modules, plus the sequencer) + Bitcoin Core regtest +
+One compose project: the LEZ v0.4.0 devnet (a Bedrock node, the LEZ indexer and
+the LEZ sequencer, three plain services) + Bitcoin Core regtest +
 Zebra regtest (a Basecamp hosting Zebra as a Logos module) + each party's own Basecamp, holding that party's desk, its LEZ
 signer and its canonical Node (drivable over VNC and by automated end-to-end
 tests). Block explorers for both chains are an optional profile. All native to
 the host, started with one command.
 
-Seven containers run by default: `bitcoin-core`, `btc-miner`, `zebra`,
-`network`, `sequencer`, `maker-node` and `taker-node`. No init container runs.
+Eight containers run by default: `bitcoin-core`, `btc-miner`, `zebra`,
+`network`, `indexer`, `sequencer`, `maker-node` and `taker-node`. No init container runs.
 `basecamp-ui` is built but never started; `btc-explorer` and `lez-explorer`
 (profile `explorers`), `heartbeat` (profile `heartbeat`) and `tools` (profile
 `tools`, one-shot) start only on request. [docs/submission-115.md](../docs/submission-115.md)
@@ -1119,8 +1119,9 @@ the repository's TEST fixture (`tests/fixtures/logos_price_fixture.c`: 5 LEZ uni
 | `bitcoin-core` | `images/bitcoin-core` | official Core 31.1 binaries (from the checksum/Guix-verified archive used by the repo's e2e flow), digest-pinned Chainguard `glibc-dynamic`, `txindex=1` + `txospenderindex=1` (the actors' lock observation needs the spender index), healthchecked, settlement-chain labels |
 | `btc-miner` | `images/btc-miner` | regtest coinbase miner over JSON-RPC, `MINE_INTERVAL` from the timing profile (120 s on `local`, `LEZ_BTC_BLOCK_SECONDS` (2 s) on `fast` and `refund`); a scenario that needs a transaction unconfirmed stops it |
 | `btc-explorer` (profile `explorers`) | `images/btc-explorer` | btc-rpc-explorer 3.5.1 from its GitHub tag commit (npm stops at 3.4.0) on Node 24, patched for an exhausted regtest halving schedule (post-era subsidy is 0 and the homepage halving card is skipped; upstream 500s the homepage) |
-| `network` | `images/lez-network-module` | the LEZ v0.2 network in one headless Basecamp (the `basecamp-ui` image plus the indexer's r0vm): its LEZ Network desk starts `blockchain_module` 0.2.4 (the devnet's block producer; HTTP API on `:18080`, alias `bedrock`, state in `runtime/bedrock`) and `lez_indexer_module` (`indexer_service`'s JSON-RPC on `:8779`, alias `indexer`, published on loopback; the Basecamp user directory with its database in `runtime/indexer`). The desk's Re-index rebuilds the indexer's database while the node keeps running (`repair-indexer.sh`). Runs as the host user |
-| `sequencer` | `images/lez-services` | `sequencer_service` from the pinned `logos-execution-zone` v0.2.4, native rebuild + arm64 r0vm; a plain service (there is no sequencer module); runs as the host user, state in `runtime/sequencer` |
+| `network` | `images/lez-network-module` | the devnet's Bedrock node: `logos-blockchain-node` 0.4.0-rc.2, the logos-blockchain revision LEZ v0.4.0 is built against, built from its pinned source (`from-scratch.sh --only build:bedrock-node`; no release ships it as a binary). A plain service, the devnet's only block producer: HTTP API on `:18080` (alias `bedrock`), state in `runtime/bedrock`, node settings and the chain's deployment settings from `runtime/config` (`gen-config.sh`). The image also carries upstream's genesis ceremony (`logos-blockchain-tools-genesis`), which `gen-config.sh` runs for each new chain. No Basecamp hosts the LEZ network: the LEZ Network desk is not part of this stack. Runs as the host user |
+| `indexer` | `images/lez-services` | `indexer_service` from the pinned `logos-execution-zone` v0.4.0: follows the channel on Bedrock and serves its JSON-RPC on `:8779` (published on loopback), `getAccountAtBlock`, `getTransactionReceipt` and `getEvents` among it; runs as the host user, store in `runtime/indexer` (`repair-indexer.sh` rebuilds it while the chain keeps running) |
+| `sequencer` | `images/lez-services` | `sequencer_service` from the pinned `logos-execution-zone` v0.4.0 (`start` out of its home, `runtime/sequencer`: store and channel signing key), JSON-RPC on `:3040`; creates the channel with the genesis in `runtime/config/sequencer_config.json` on a new chain; runs as the host user |
 | `zebra` | `images/zebra-module` | the ZEC pair's chain: Zebra 7.1.0 on Regtest, every upgrade through NU7 at height 1, in one headless Basecamp (the `basecamp-ui` image) hosting `zebrad_module` (logos-zebrad-module at its pinned commit, built by `from-scratch.sh --only build:zebrad-module` and checked against its sha256). Its Zcash Node desk configures the module from `runtime/zebra/zebrad-module.json` (`gen-config.sh`: the Maker's minted Zcash key as the miner address, the JSON-RPC on `:18232`, published on loopback) and starts it. The JSON-RPC requires Zebra's cookie, written owner-only to `/var/lib/zebra/regtest/.cookie` in its volume and new at every start: the container runs as the Nodes' uid 4713, both Nodes mount the volume read-only and their Zcash actors, the route health and the test payer read the cookie there (`LEZ_ZEBRA_COOKIE_FILE`); the harness reads it with `docker exec` and keeps it in memory. Each block is saved as it is accepted, so a stop or a kill loses none. The desk's Restart node stops and starts the node; its Reset chain deletes the Regtest chain and starts a new one (`node-e2e.py` presses it for a worn chain) |
 | `lez-explorer` (profile `explorers`) | `images/lez-explorer` | zero-dependency Node proxy + UI over the indexer RPC (`getBlocks/…/getAccount`); search resolves every exported swap's transaction hashes (`runtime/evidence/`) |
 | `maker-node` | `images/maker-node` | the Maker's own Basecamp (the `basecamp-ui` image) on VNC `127.0.0.1:5901` with the Maker's Node package `lez_maker_node` installed in its user modules directory (`/var/lez/basecamp-maker-user/modules/lez_maker_node`; built by `scripts/package-role-node.sh`): the canonical Node, CLI, `lez-btc-maker-actor`, `lez-zec-maker-actor`, the LEZ v0.2 role sidecar program (spawned per swap), the health probe and the launcher `node-entrypoint.sh`, stripped; `/usr/local/bin/<tool>` link into the package. Nothing of the Node is copied into the image on its own. Its LEZ Maker desk opens at start, hosts the Maker's LEZ signer (`lez_core`), asks the package for its launcher (`LEZ_MAKER_NODE_LAUNCHER=package`) and has `lez_swap_node` launch and supervise the Node from it; the UI tests drive the same desk (`ui-tests/`, mounted). The launcher forwards loopback 18443/3040/8779 to Core, sequencer and indexer because the actor, wallet client and sidecars accept only literal-loopback endpoints. The image owns its state directories (a new named volume takes the image directory's owner and mode), so no init container runs |
@@ -1159,12 +1160,10 @@ running for weeks needs its old `basecamp_*.log` files removed from outside.
 
 ## Native-arm64 notes
 
-- LEZ services, r0vm (risc0 v3.0.5 tag), maker-node binaries, and bitcoind are
-  aarch64 — rebuilt from the exact upstream pins (the repo's evidence pins are
-  x86_64; the Logos rapidsnark fork's `rapidsnark-linux-aarch64-pic-v0.0.8`
-  release provides the arm64 prover libs).
-- `blockchain_module` is the released multi-arch lgx (sha256-pinned in
-  `from-scratch.sh`); its `linux-arm64` variant runs here.
+- LEZ services, the Bedrock node, r0vm (risc0 v3.1.0 tag), maker-node binaries,
+  and bitcoind are aarch64 — rebuilt from the exact upstream pins (the repo's
+  evidence pins are x86_64; the Logos rapidsnark fork's
+  `rapidsnark-linux-aarch64-pic-v0.0.8` release provides the arm64 prover libs).
 - Basecamp + role packages were built with the module-builder flake for
   aarch64-linux; the `bin-bundle-dir-inspector` output is self-contained.
 - The desks, Chat and Delivery are built as release packages (`lgx-portable`,
@@ -1198,19 +1197,21 @@ scripts/btc-miner.sh       regtest mining loop
 scripts/regress.sh         the devnet regression (smoke, refunds, full) that survives finality freezes
 scripts/logos-evidence.py  what a kept Logos phase of ui-e2e.sh logos-happy shows (publishes, relay, the Maker's subscription)
 scripts/lane.sh, lanes.sh  regression lanes 2..N beside the stack (compose.lane.yaml)
-scripts/repair-indexer.sh  rebuild the indexer's database while the LEZ node keeps running
+scripts/repair-indexer.sh  rebuild the indexer's store while the chain keeps running
 scripts/logos-native-acceptance.sh  the packages through logosctl, outside Compose (docs/evidence/logos-native-2026-11-10)
 compose.lane.yaml          overlay for one regression lane
 compose.testnet.yaml       overlay for the public testnets (docs/testnet-run.md)
 images/                    one dir per image (Dockerfile + payloads)
-  basecamp-ui/             the Basecamp every role and the network run in (build only)
-  lez-network-module/      the network Basecamp: blockchain_module + lez_indexer_module
+  basecamp-ui/             the Basecamp every role and the Zcash node run in (build only)
+  lez-network-module/      the Bedrock node (logos-blockchain-node) and its genesis ceremony
+  lez-services/            the LEZ sequencer and indexer
   basecamp-ui/assets/      portable Basecamp bundle, role trees, qt-mcp framework
   lez-wallet-module/       the LEZ wallet as the Logos lez_core module: vault claims, heartbeat,
                            the roles' swap signers; also the escrow deployer and identity tool (profile "tools")
-assets/lez-source/         pinned v0.2.0 config templates (bedrock, sequencer, indexer)
+assets/lez-source/         LEZ v0.4.0's Bedrock node settings and deployment settings, as upstream ships them
 assets/certified-evidence-m5arm-08180005-ui.json  explorer evidence seed until the first Node swap
 builder/Dockerfile         the ephemeral builder image (docker run --rm only; not on the stack)
+builder/genesis-identity/  lez-genesis-identity: an account's id and initial key state from its secret
 ui-tests/verify.mjs        end-to-end UI test (maker + taker) via the QML inspector
   runtime/                   generated state (gitignored; wiped by --wipe)
     evidence/                one exported document per completed swap

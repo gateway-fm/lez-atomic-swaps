@@ -132,9 +132,9 @@ if [[ "$FRESH_LEZ" == 1 && -f runtime/runtime.env ]]; then
   # Regression lanes 2..N (LEZ_LANES, scripts/lanes.sh) share this chain: their
   # Nodes stop and forget their swaps too, and start again on the new chain.
   [[ "${LEZ_LANES:-1}" -le 1 ]] || bash scripts/lanes.sh stop "$LEZ_LANES"
-  # The old chain is thrown away, so its services get no clean shutdown: they
-  # stop on SIGINT only and the Basecamp-hosted one waits out its grace period.
-  docker compose --profile explorers stop -t 2 lez-explorer sequencer network >/dev/null 2>&1 || true
+  # The old chain is thrown away, so its services get no clean shutdown (they
+  # stop on SIGINT only, within their grace period).
+  docker compose --profile explorers stop -t 2 lez-explorer sequencer indexer network >/dev/null 2>&1 || true
   stage "move the old chain's state aside"
   mkdir -p "runtime/lez-broken-$stamp"
   # The LEZ services write their state as the host user. A chain from before
@@ -158,9 +158,9 @@ if [[ "$FRESH_LEZ" == 1 && -f runtime/runtime.env ]]; then
       docker run --rm --user 0 --volume "$PWD/runtime:/runtime" \
         --entrypoint /bin/sh "${LEZ_IMAGE_PREFIX:-lez}-maker-node:${LEZ_IMAGE_TAG:-local}" -c "rm -rf '/runtime/$d'"
   done
-  # So does its genesis time: without it gen-config.sh gives the new chain the
-  # time it is made.
-  grep -v '^LEZ_GENESIS_TIME=' runtime/runtime.env >runtime/runtime.env.tmp || true
+  # So do its genesis time and LEZ genesis salt: without them gen-config.sh
+  # gives the new chain the time it is made and a salt (so a zone) of its own.
+  grep -v -e '^LEZ_GENESIS_TIME=' -e '^LEZ_GENESIS_SALT=' runtime/runtime.env >runtime/runtime.env.tmp || true
   chmod 0600 runtime/runtime.env.tmp && mv -f runtime/runtime.env.tmp runtime/runtime.env
   # The escrow deployment and the manifest the Nodes render belong to the old
   # chain; gen-config.sh would otherwise copy that manifest into the runtime.
@@ -259,23 +259,21 @@ echo "[3/6] starting chains…"
 for d in bedrock sequencer indexer; do
   [[ -O "runtime/$d" ]] || { echo "runtime/$d belongs to another user (a chain from an older stack): ./scripts/up.sh --fresh-lez" >&2; exit 1; }
 done
-# The containers of services this file no longer has: the bedrock and indexer
-# Basecamps (now the one network Basecamp, whose aliases they would shadow) and
-# the init containers the images' own data directories replaced.
-docker rm -f "$LEZ_STACK_PREFIX"-{bedrock,indexer,state-init,bitcoin-init,zebra-init} >/dev/null 2>&1 || true
+# The containers of services this file no longer has: the bedrock Basecamp
+# (the network service has its alias) and the init containers the images' own
+# data directories replaced.
+docker rm -f "$LEZ_STACK_PREFIX"-{bedrock,state-init,bitcoin-init,zebra-init} >/dev/null 2>&1 || true
 # (Monero's services start when named; nothing waits for them: the Nodes do not
 # need them to start, and the harness waits for their RPC itself)
-docker compose up -d --no-build bitcoin-core btc-miner zebra network sequencer ${monero_services[@]+"${monero_services[@]}"}
+docker compose up -d --no-build bitcoin-core btc-miner zebra network indexer sequencer ${monero_services[@]+"${monero_services[@]}"}
 [[ "${LEZ_EXPLORERS:-0}" != 1 ]] || docker compose --profile explorers up -d --no-build btc-explorer lez-explorer
 stage "chains healthy"
-wait_healthy 2400 "$LEZ_CONTAINER_PREFIX-bitcoin-core" "$LEZ_CONTAINER_PREFIX-zebra" "$LEZ_STACK_PREFIX-network" "$LEZ_STACK_PREFIX-sequencer"
+wait_healthy 2400 "$LEZ_CONTAINER_PREFIX-bitcoin-core" "$LEZ_CONTAINER_PREFIX-zebra" "$LEZ_STACK_PREFIX-network" "$LEZ_STACK_PREFIX-indexer" "$LEZ_STACK_PREFIX-sequencer"
 # A new LEZ chain can stop finalizing within its first minute (README, "a
 # frozen devnet"); everything after this point would then wait on it in vain
-# (the indexer repair, the vault claims). A healthy new chain's indexer serves
-# its first finalized height ~15 s after the chain is healthy (with upstream's
-# genesis time, which an image without builder/regenesis keeps, ~45-100 s: the
-# indexer first reads every slot since that time), then it moves every ~2 s
-# (1 s blocks). So wait for the first height
+# (the indexer repair, the escrow deployment). A healthy new chain's indexer
+# serves its first finalized height within a minute of the chain being
+# healthy, then it moves every few seconds. So wait for the first height
 # (LEZ_FRESH_FIRST_FINALITY_SECONDS, 300) and then for it to move
 # (LEZ_FRESH_FINALITY_SECONDS, 60), and start another chain if either never comes.
 if [[ "$FRESH_LEZ" == 1 ]]; then
@@ -322,11 +320,11 @@ else
   # (a release bundle's --fresh-lez or --fresh made a new chain with no escrow
   # deployment: bootstrap-market.sh deploys from the tools image, #103 item 4)
   stage "market bootstrap"
-  echo "[4/6] market (escrow program, vault claims, bootstrap manifest)…"
+  echo "[4/6] market (genesis funding, escrow program, bootstrap manifest)…"
   if ! bash scripts/bootstrap-market.sh 2>&1 | tail -3; then
     # A new chain can stop finalizing within its first minute (README, "a frozen
-    # devnet"); the bootstrap then waits for its claims in vain and only another
-    # chain helps.
+    # devnet"); the bootstrap then waits for its deployment in vain and only
+    # another chain helps.
     [[ "$FRESH_LEZ" == 1 && "${LEZ_FRESH_ATTEMPT:-1}" -lt "${LEZ_FRESH_ATTEMPTS:-6}" ]] || exit 1
     echo "  the new chain does not finalize; recreating it once more"
     stage; LEZ_FRESH_ATTEMPT=$(( ${LEZ_FRESH_ATTEMPT:-1} + 1 )) exec bash "$0" --fresh-lez
@@ -374,7 +372,7 @@ stage "market check (verify-market.py)"
 
 # The finality heartbeat (Part C): on unless runtime.env says LEZ_HEARTBEAT_SECONDS=0
 # or the market root has no heartbeat identities (an older root; gen-config
-# then funds no heartbeat account and the bootstrap claims none).
+# then funds no heartbeat account).
 stage "finality heartbeat"
 heartbeat_seconds="$(sed -n 's/^LEZ_HEARTBEAT_SECONDS=//p' runtime/runtime.env | head -1)"
 heartbeat_allocation="$(sed -n 's/^LEZ_HEARTBEAT_ALLOCATION=//p' runtime/runtime.env | head -1)"

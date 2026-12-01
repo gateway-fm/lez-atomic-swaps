@@ -8,8 +8,8 @@
 #
 # PHASE is one of the phases below, or one build step on its own
 # (`--only build:rapidsnark`, `build:lez-services`, `build:r0vm`,
-# `build:escrow`, `build:sidecar`, `build:indexer-module`, `build:wallet-module`, `build:zebrad-module`, `build:swap-node-module`,
-# `build:role-node-modules`, `build:regenesis`, `build:identities`); that is how the
+# `build:escrow`, `build:sidecar`, `build:wallet-module`, `build:zebrad-module`, `build:swap-node-module`,
+# `build:role-node-modules`, `build:bedrock-tools`, `build:blockchain-module`, `build:genesis-identity`, `build:identities`); that is how the
 # release workflow spreads the cold build over several runners.
 #
 # Every phase is idempotent: it checks what already exists and does only the
@@ -19,12 +19,14 @@
 #             bash and coreutils: scripts/host.sh)
 #   sources   pinned checkouts next to this repo (the "workspace")
 #   nix       Basecamp bundle, qt-mcp, the release packages (lgx-portable) of
-#             the role desks, the LEZ Network desk, Chat and Delivery
+#             the role desks, the LEZ Network desk, the Zcash Node desk, Chat
+#             and Delivery
 #   rust      Node binaries and Bitcoin actors in the pinned rust image
-#   build     LEZ services, r0vm, rapidsnark, the escrow artifact, the LEZ
-#             sidecar and the wallet identities, each in one `docker run --rm`
-#             of the ephemeral builder image (deploy/builder)
-#   stage     Bitcoin Core, LEZ services, r0vm, sidecar into the image contexts;
+#   build     LEZ services, the Bedrock genesis tool, r0vm, rapidsnark, the
+#             escrow artifact and deployer, the LEZ sidecar and the wallet
+#             identities, each in one `docker run --rm` of the ephemeral
+#             builder image (deploy/builder); the released blockchain_module
+#   stage     Bitcoin Core, LEZ services, the genesis tool, r0vm, sidecar into the image contexts;
 #             each role's Node payload package (package-role-node.sh); the
 #             release set with pinned dependencies (pin-package-dependencies.sh)
 #             installed into the Basecamp contexts (stage-basecamp-package.sh)
@@ -33,8 +35,8 @@
 #   swap      (--swap) one full BTC → LEZ swap through the two Basecamp apps
 #
 # Long cold steps on Apple silicon: Nix closures (~15 min from the Logos cache),
-# LEZ services (~40 min), r0vm (~30 min), cargo-risczero (~1.5 h), the guest
-# ELF (~10 min). Registries and build targets live in named Docker volumes
+# LEZ services (~40 min), the Bedrock genesis tool (~10 min), the guest ELF
+# (~10 min); the prover toolchain comes with the builder image. Registries and build targets live in named Docker volumes
 # (lez-build-*), outputs in the provision directory, so a rerun takes minutes.
 # No long-lived container is left behind and nothing holds the host Docker
 # socket except the reproducible guest build, for the duration of that run.
@@ -75,14 +77,35 @@ if [[ "$EVIDENCE_MODE" == 1 && ( "$RUN_SWAP" == 1 || "$ONLY" == swap ) ]]; then
 fi
 
 # ---- pins -------------------------------------------------------------------
-# The release the sidecar, the escrow guest and the official testnet are on.
-readonly LEZ_SOURCE_TAG=v0.2.4
-readonly LEZ_SOURCE_COMMIT=47eba256479f6f785acbd138834340703cd03401
+# The LEZ release the sequencer, the indexer, the escrow guest and the sidecar
+# are on, and the Rust toolchain its rust-toolchain.toml names.
+readonly LEZ_SOURCE_TAG=v0.4.1
+readonly LEZ_SOURCE_COMMIT=347821138182b9daf09b5a8472ef003d959f51b2
+readonly LEZ_RUST=1.98.1
 readonly BASECAMP_TAG=0.2.0
 readonly BASECAMP_COMMIT=48b26c0d33573b5dd3695ae5868b04328f79e5c6
 readonly NIX_IMAGE="nixos/nix:2.30.2@sha256:7894650fb65234b35c80010e6ca44149b70a4a216118a6b7e5c6f6ae377c8d21"
 readonly RUST_IMAGE="rust:1.96.0-bookworm"
-readonly RISC0_TAG=v3.0.5
+# RISC Zero as LEZ v0.4.1 builds with it (lez/docker/risc0-base.Dockerfile
+# there): r0vm and cargo-risczero at the tag, the guest Rust toolchain. The
+# builder image carries all three (deploy/builder/Dockerfile, the same pins).
+readonly RISC0_TAG=v3.1.0
+readonly RISC0_RUST_VERSION=1.94.1
+# Bedrock, the chain LEZ inscribes its blocks on: logos-blockchain 0.4.0, the
+# release LEZ v0.4.1's Cargo.lock resolves (tag 0.4.0, 445493b0). Its node
+# runs as the released blockchain_module 0.4.0 (below, BLOCKCHAIN_MODULE_*);
+# the release ships no genesis tool, so build:bedrock-tools builds only
+# logos-blockchain-tools-genesis from the tag, with the Rust toolchain the
+# tag's rust-toolchain.toml names.
+readonly LOGOS_BLOCKCHAIN_TAG=0.4.0
+readonly LOGOS_BLOCKCHAIN_COMMIT=445493b010c45601f4f38fb99e4b124f0668aa1c
+readonly LOGOS_BLOCKCHAIN_RUST=1.100.0
+# The Bedrock node as a Logos module: the released blockchain_module a Basecamp
+# user installs (logos-co/logos-modules-release blockchain_module-v0.4.0, node
+# 0.4.0), a runtime module of the LEZ Network desk's Basecamp. Fetched once,
+# checked against this digest, unpacked, never executed on the host.
+readonly BLOCKCHAIN_MODULE_VERSION=0.4.0
+readonly BLOCKCHAIN_MODULE_SHA256=e10d8cca1a11cd5e3886c9d7ca44a00d5f2aafd2a3c490509607901571d1aa5b
 # The Logos rapidsnark release of this host's architecture, the two assets and
 # digests deploy/builder/Dockerfile pins (tests/test_from_scratch_host.py holds
 # the two files to the same values).
@@ -95,19 +118,25 @@ case "$(uname -m)" in
     readonly RAPIDSNARK_URL="$RAPIDSNARK_RELEASE/rapidsnark-linux-aarch64-pic-v0.0.8.zip"
     readonly RAPIDSNARK_LIB_SHA256="43553a6ae796621c63837829fb8b35c46cd8f0ffdb1d88f3761eb10ddbe59657" ;;
 esac
-# The escrow guest's pinned digests come from the artifact verifier of the
-# commit under test, so the artifact, the market bootstrap and the swaps agree
-# on one program.
-pinned() { sed -n "s/^ *${1}=\"\([0-9a-f]\{64\}\)\".*/\1/p" "$REPO_ROOT/scripts/verify-lez-v02-provisional.sh" | head -1; }
-ESCROW_PROGRAM_ID="${ESCROW_PROGRAM_ID:-$(pinned expected_image_id)}"
-GUEST_ELF_SHA256="$(pinned expected_elf_sha256)"
-[[ "$ESCROW_PROGRAM_ID" =~ ^[0-9a-f]{64}$ && "$GUEST_ELF_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "cannot read the escrow pins" >&2; exit 1; }
-readonly ESCROW_PROGRAM_ID GUEST_ELF_SHA256
-readonly BUILDER_IMAGE=lez-builder:local
+# The escrow guest's pins come from the commit under test
+# (lez/escrow/methods/guest/deployment-manifest.toml), so the artifact, the
+# market bootstrap and the swaps agree on one program: its image id (what a
+# program header must carry) and the SHA-256 of its program binary.
+pinned() { sed -n "s/^${1} = \"\([0-9a-f]\{64\}\)\"$/\1/p" "$REPO_ROOT/lez/escrow/methods/guest/deployment-manifest.toml" | head -1; }
+ESCROW_IMAGE_ID="$(pinned image_id)"
+GUEST_BINARY_SHA256="$(pinned binary_sha256)"
+[[ "$ESCROW_IMAGE_ID" =~ ^[0-9a-f]{64}$ && "$GUEST_BINARY_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "cannot read the escrow pins" >&2; exit 1; }
+readonly ESCROW_IMAGE_ID GUEST_BINARY_SHA256
+# The builder image under this host's name for it: another stack's images on
+# the same host (LEZ_IMAGE_PREFIX) keep their own builder, which may carry
+# another LEZ release's toolchains.
+readonly BUILDER_IMAGE="${LEZ_IMAGE_PREFIX:-lez}-builder:local"
 readonly BUILDER_LOCK="$DEPLOY_ROOT/builder/image.lock"
-# The four settlement wallets, and the two accounts of the finality heartbeat
-# (sender and recipient; never a role's or a wallet's account).
-readonly WALLETS=(maker-munich-01 maker-basel-02 taker-zurich-01 taker-limmat-02 heartbeat-pulse-01 heartbeat-echo-02)
+# The four settlement wallets, the two accounts of the finality heartbeat
+# (sender and recipient; never a role's or a wallet's account) and the account
+# that pays for the escrow program's deployment. gen-config.sh funds each at
+# genesis from the `initial_key` its identity names.
+readonly WALLETS=(maker-munich-01 maker-basel-02 taker-zurich-01 taker-limmat-02 heartbeat-pulse-01 heartbeat-echo-02 escrow-deployer-01)
 
 # Workspace layout. Hosts provisioned before the ephemeral builder keep their
 # market root under runner-work/; a fresh workspace uses market/ directly.
@@ -295,8 +324,9 @@ phase_nix() {
   # another and Basecamp silently drops the role modules.
   sources="$(git -C "$REPO_ROOT" rev-parse "HEAD:apps/basecamp" 2>/dev/null || echo none)-$(git -C "$REPO_ROOT" diff HEAD -- apps/basecamp | sha256sum | cut -c1-12)-$(uname -m)"
   # maker and taker: the role desks; network: the LEZ Network desk, which hosts
-  # the LEZ network node and indexer in their Basecamps; zcash: the Zcash Node
-  # desk, which hosts the devnet's Zcash node (zebrad_module) in its Basecamp.
+  # the LEZ network's Bedrock node (blockchain_module) in its Basecamp; zcash:
+  # the Zcash Node desk, which hosts the devnet's Zcash node (zebrad_module) in
+  # its Basecamp.
   for role in maker taker network zcash; do
     if ! ls "$ASSETS/.nix-out/$role-lgx-portable"/*.lgx >/dev/null 2>&1 \
        || [[ "$(cat "$ASSETS/.nix-out/$role-lgx-portable/.sources" 2>/dev/null)" != "$sources" ]]; then
@@ -398,6 +428,8 @@ builder_run() { # builder_run [docker run flags...] -- <bash script>
   # The image is this host's architecture (the pinned image is published for
   # linux/arm64 and linux/amd64: .github/workflows/builder-image.yml).
   case "$(uname -m)" in x86_64|amd64) triple=x86_64-linux-gnu ;; esac
+  # LEZ_BUILD_CPUS caps the build container's CPUs, as for the Nix builds.
+  [[ -z "${LEZ_BUILD_CPUS:-}" ]] || flags+=(--cpus "$LEZ_BUILD_CPUS")
   docker run --rm -v "$REPO_ROOT:/workspace" -v "$LEZ_SOURCE:/lez-source" -v "$PROVISION:/provision" \
     -v lez-build-cargo:/cache/cargo -v lez-build-target:/cache/target \
     -e CARGO_HOME=/cache/cargo -e CARGO_TARGET_DIR=/cache/target/workspace \
@@ -410,40 +442,62 @@ builder_run() { # builder_run [docker run flags...] -- <bash script>
 # the host user and leave anything else in the provision root alone.
 own_provision() {
   docker run --rm -v "$PROVISION:/provision" "$BUILDER_IMAGE" bash -c \
-    'for d in rapidsnark-arm lez-services tools-arm escrow-artifact sidecar risc0 logos-blockchain regenesis; do [[ -e /provision/$d ]] && chown -R "$1" "/provision/$d" 2>/dev/null; done; true' _ "$(id -u):$(id -g)"
+    'for d in rapidsnark-arm lez-services tools-arm escrow-artifact escrow-tools sidecar risc0 logos-blockchain-src bedrock-tools blockchain_module genesis-identity; do [[ -e /provision/$d ]] && chown -R "$1" "/provision/$d" 2>/dev/null; done; true' _ "$(id -u):$(id -g)"
 }
 
 # The builder image is published by digest (deploy/builder/image.lock, written
 # by .github/workflows/builder-image.yml) with the prover toolchain baked in;
 # it is pulled once and tagged with the local name every step uses. Without a
 # lock, without registry access, or with LEZ_BUILDER_IMAGE=local it is built
-# here instead (the toolchain layer alone takes about two hours).
+# here instead (minutes on x86_64, where RISC Zero publishes its binaries;
+# hours on arm64, where the toolchain layer is built from source).
+# Either way the image must carry the toolchains this file pins: an image
+# pulled or kept from before a pin moved is refused by name, never used.
+builder_image_matches_pins() {
+  docker run --rm "$BUILDER_IMAGE" bash -c '
+    [[ "$(/opt/lez-tools/bin/r0vm --version)" == "risc0-r0vm $1" ]] &&
+    [[ "$(/opt/lez-tools/bin/cargo-risczero risczero --version)" == "cargo-risczero $1" ]] &&
+    [[ -x "$(echo /opt/lez-tools/risc0/toolchains/v"$2"-rust-*/bin/rustc)" ]] &&
+    rustup toolchain list | grep -q "^$3-" && rustup toolchain list | grep -q "^$4-"' \
+    _ "${RISC0_TAG#v}" "$RISC0_RUST_VERSION" "$LEZ_RUST" "$LOGOS_BLOCKCHAIN_RUST" >/dev/null 2>&1
+}
 ensure_builder_image() {
-  docker image inspect "$BUILDER_IMAGE" >/dev/null 2>&1 && return 0
+  if docker image inspect "$BUILDER_IMAGE" >/dev/null 2>&1; then
+    builder_image_matches_pins && return 0
+    fail "$BUILDER_IMAGE does not carry the pinned toolchains (risc0 ${RISC0_TAG#v}, guest rust $RISC0_RUST_VERSION, rust $LEZ_RUST and $LOGOS_BLOCKCHAIN_RUST): docker rmi $BUILDER_IMAGE, then run this again"
+  fi
   local pinned=""
   [[ ! -f "$BUILDER_LOCK" ]] || pinned="$(tr -d '[:space:]' < "$BUILDER_LOCK")"
   if [[ "${LEZ_BUILDER_IMAGE:-pinned}" != local && -n "$pinned" ]]; then
     log "pulling the pinned builder image ${pinned##*@}"
     if docker pull -q "$pinned" >/dev/null 2>&1; then
       docker tag "$pinned" "$BUILDER_IMAGE"
-      return 0
+      builder_image_matches_pins && return 0
+      docker rmi "$BUILDER_IMAGE" >/dev/null 2>&1 || true
+      log "the pinned builder image predates this file's toolchain pins (deploy/builder/image.lock); building it locally"
+    else
+      log "the pinned builder image could not be pulled; building it locally"
     fi
-    log "the pinned builder image could not be pulled; building it locally"
   fi
   log "building the ephemeral builder image"
   docker build -q -t "$BUILDER_IMAGE" "$DEPLOY_ROOT/builder" >/dev/null
+  builder_image_matches_pins || fail "the builder image built from $DEPLOY_ROOT/builder does not carry the pinned toolchains"
 }
 
 # The image's toolchain becomes the provision directory's: r0vm, rzup and
 # cargo-risczero into tools-arm, the rapidsnark libraries into rapidsnark-arm.
 # The build steps then find them in place and skip their own builds; their
-# version and digest checks still run.
+# version and digest checks still run. tools-arm/risc0.tag says which risc0
+# tag the tools are: a provision directory seeded for another LEZ release is
+# seeded again.
 seed_tools_from_image() {
-  [[ ! -x "$PROVISION/tools-arm/bin/cargo-risczero" || ! -f "$PROVISION/rapidsnark-arm/librapidsnark.a" ]] || return 0
+  [[ ! -x "$PROVISION/tools-arm/bin/cargo-risczero" || ! -f "$PROVISION/rapidsnark-arm/librapidsnark.a" \
+     || "$(cat "$PROVISION/tools-arm/risc0.tag" 2>/dev/null)" != "$RISC0_TAG" ]] || return 0
   docker run --rm "$BUILDER_IMAGE" test -x /opt/lez-tools/bin/cargo-risczero 2>/dev/null || return 0
   log "seeding the prover toolchain from the builder image"
   builder_run -- "mkdir -p /provision/tools-arm/bin /provision/rapidsnark-arm;
-    cp -a /opt/lez-tools/bin/. /provision/tools-arm/bin/; cp -a /opt/lez-tools/rapidsnark/. /provision/rapidsnark-arm/"
+    cp -a /opt/lez-tools/bin/. /provision/tools-arm/bin/; cp -a /opt/lez-tools/rapidsnark/. /provision/rapidsnark-arm/;
+    printf '%s\\n' '$RISC0_TAG' > /provision/tools-arm/risc0.tag"
   own_provision
 }
 
@@ -458,16 +512,23 @@ build_rapidsnark() {
     fail "rapidsnark library digest mismatch"
 }
 
-# LEZ v0.2 sequencer, native release build with rust 1.94.0 (the indexer runs as
-# the Logos lez_indexer_module, build:indexer-module)
+# The LEZ v0.4.0 sequencer and indexer (sequencer_service, indexer_service),
+# native release builds with the tag's own toolchain and lockfile, from the
+# pinned checkout with builder/patches/lez-<tag> applied (phase_sources).
+# Feature `prove` is what upstream's own images build with: guest programs run
+# in-process from a memoized memory image instead of one r0vm process per
+# execution. The programs' ELFs are the ones the tag commits (artifacts/).
 build_lez_services() {
   local stamp; stamp="$(source_patch_stamp "$DEPLOY_ROOT/builder/patches/lez-$LEZ_SOURCE_TAG")"
-  if [[ ! -x "$PROVISION/lez-services/sequencer_service" \
+  if [[ ! -x "$PROVISION/lez-services/sequencer_service" || ! -x "$PROVISION/lez-services/indexer_service" \
      || "$(cat "$PROVISION/lez-services/source-patches.stamp" 2>/dev/null)" != "$stamp" ]]; then
-    log "building the LEZ v0.2 sequencer (rust 1.94.0, release, locked; ~40 min cold)"
-    builder_run -- "cd /lez-source; CARGO_TARGET_DIR=/cache/target/lez cargo +1.94.0 build --locked --release \
-      --package sequencer_service 2>&1 | tail -2;
-      mkdir -p /provision/lez-services; install -m 0755 /cache/target/lez/release/sequencer_service /provision/lez-services/"
+    log "building the LEZ $LEZ_SOURCE_TAG sequencer and indexer (rust $LEZ_RUST, release, locked; ~40 min cold)"
+    builder_run -e CARGO_INCREMENTAL=0 -- "cd /lez-source; CARGO_TARGET_DIR=/cache/target/lez-$LEZ_SOURCE_TAG cargo +$LEZ_RUST build --locked --release \
+      --features prove --package sequencer_service --bin sequencer_service 2>&1 | tail -2;
+      CARGO_TARGET_DIR=/cache/target/lez-$LEZ_SOURCE_TAG cargo +$LEZ_RUST build --locked --release \
+      --features prove --package indexer_service --bin indexer_service 2>&1 | tail -2;
+      mkdir -p /provision/lez-services; install -s -m 0755 /cache/target/lez-$LEZ_SOURCE_TAG/release/sequencer_service \
+        /cache/target/lez-$LEZ_SOURCE_TAG/release/indexer_service /provision/lez-services/"
     # Written from inside the builder like the binaries: on a CI runner the
     # provision tree the container creates belongs to root and a host-side
     # write into it is refused (seen on the v0.2.2 release run).
@@ -481,19 +542,12 @@ build_lez_services() {
 # logos-execution-zone, the others to the module), applied to a scratch copy here.
 # Each module's own flake builds the portable .lgx in a pinned nix container; the
 # nix store lives in the lez-build-nix volume.
-#   lez-indexer-module: 1.1.1 on LEZ v0.2.4 (+ the upstream nix risc0 fetch fix),
-#     plus a state snapshot every 10 blocks, the indexer FFI's indexer_rpc_serve and
-#     the module's serve_rpc(port)
-#   logos-execution-zone-module (lez_core, the LEZ wallet): 0.4.1 on LEZ v0.2.4,
-#     plus import_public_account(private key hex) over wallet_ffi's own call
-#     and sign_public_message_hash
-readonly LEZ_MODULES_LEZ_COMMIT=9edf4a622fe966199beed71685c6f0b855db0784
-readonly LEZ_INDEXER_MODULE_COMMIT=5033da442a7fde56121639859c96ebb347b75ba7
-readonly LEZ_WALLET_MODULE_COMMIT=acf0cd501b262c4c15969e3735e85318297b85bf
-# The LEZ network node as a Logos module: the released blockchain_module a
-# Basecamp user installs (logos-modules-release), a runtime module of the bundle.
-readonly BLOCKCHAIN_MODULE_VERSION=0.2.4
-readonly BLOCKCHAIN_MODULE_SHA256=31819f06aa0639874fa0257f58c24e1add6fce2b489c843b64905e28f59f0c84
+#   logos-execution-zone-module (lez_core, the LEZ wallet): 0.8.0 (0fd84176, the
+#     release that pins LEZ v0.4.1) on LEZ v0.4.1, plus
+#     import_public_account(secret hex) over wallet_ffi's own call and
+#     sign_public_transaction_message
+readonly LEZ_MODULES_LEZ_COMMIT=347821138182b9daf09b5a8472ef003d959f51b2
+readonly LEZ_WALLET_MODULE_COMMIT=0fd841766ad6b81e3481b873535a9826b3802161
 readonly LEZ_NIX_IMAGE="nixos/nix:2.24.10@sha256:a09d508c2e46d3a4c7205ff3fa0d506d626a5a966c31e879df7efe737e22f003"
 # RISC Zero's recursion circuit archive, which LEZ's flake fetches as a
 # fixed-output derivation (fetchurl by SHA-256) from RISC Zero's bucket. The
@@ -517,7 +571,7 @@ build_logos_module() { # build_logos_module <out-name> <module submodule> <modul
   submodule_at "$modpath" "$commit"
   stamp="$( { echo "$LEZ_MODULES_LEZ_COMMIT $commit"; cat "$patches"/*.patch; } | sha256sum | cut -c1-16)"
   [[ -f "$out/$name.lgx" && "$(cat "$out/source-patches.stamp" 2>/dev/null)" == "$stamp" ]] && return 0
-  log "building $name (LEZ v0.2.4 + builder/patches/$4) as a portable lgx in nix (~40 min cold)"
+  log "building $name (LEZ $LEZ_SOURCE_TAG + builder/patches/$4) as a portable lgx in nix (~40 min cold)"
   # The provision tree may belong to root (a builder container made it), so the
   # output directory and the stamp are written from inside the container.
   docker run --rm --ulimit nofile=1048576:1048576 -v lez-build-nix:/nix -v "$PROVISION:/provision" -e NIX_CONFIG \
@@ -549,9 +603,6 @@ build_logos_module() { # build_logos_module <out-name> <module submodule> <modul
       done
       mkdir -p /provision/$name; cp -L /tmp/lgx/*.lgx /provision/$name/$name.lgx
       printf '%s\\n' '$stamp' > /provision/$name/source-patches.stamp"
-}
-build_indexer_module() {
-  build_logos_module lez_indexer_module third_party/lez-indexer-module "$LEZ_INDEXER_MODULE_COMMIT" lez-indexer-module
 }
 build_wallet_module() {
   build_logos_module lez_core third_party/logos-execution-zone-module "$LEZ_WALLET_MODULE_COMMIT" logos-execution-zone-module
@@ -648,59 +699,68 @@ build_role_node_modules() {
   done
 }
 
-# r0vm from the risc0 tag (no arm64 release asset exists)
+# r0vm at the risc0 tag: the builder image's (seed_tools_from_image), or built
+# from the tag where the image has none
 build_r0vm() {
   if [[ ! -x "$PROVISION/tools-arm/bin/r0vm" ]]; then
     log "building r0vm from risc0 $RISC0_TAG (~30 min cold)"
     builder_run -- "[[ -d /provision/risc0/.git ]] || git clone --quiet --depth 1 --branch $RISC0_TAG https://github.com/risc0/risc0.git /provision/risc0;
-      cd /provision/risc0 && CARGO_TARGET_DIR=/cache/target/r0vm cargo +1.96.0 install --path risc0/r0vm --locked --root /provision/tools-arm 2>&1 | tail -2"
+      cd /provision/risc0 && CARGO_TARGET_DIR=/cache/target/r0vm-$RISC0_TAG cargo +$LEZ_RUST install --path risc0/r0vm --locked --root /provision/tools-arm 2>&1 | tail -2;
+      printf '%s\\n' '$RISC0_TAG' > /provision/tools-arm/risc0.tag"
   fi
   [[ "$(builder_run -- '/provision/tools-arm/bin/r0vm --version')" == "risc0-r0vm ${RISC0_TAG#v}" ]] || fail "r0vm is not ${RISC0_TAG#v}"
 }
 
-# the escrow artifact: deployer + guest ELF at the commit's pinned digest.
-# The reproducible guest build runs inside risc0's pinned builder image, so
-# this one step gets the host Docker socket for the duration of the run.
+# The escrow program (lez/escrow) for this commit, built by its gate,
+# scripts/verify-lez-escrow.sh, build-only (LEZ_SKIP_TESTS=1: the guest in RISC
+# Zero's digest-pinned guest builder image, the methods crate and
+# lez-escrow-deployer, with the gate's identity and locked-source checks), in
+# the builder image. The guest build is the only step that talks to the
+# host's Docker. The gate's tools (rzup, r0vm, cargo-risczero at the pinned
+# versions) stay in provision/escrow-tools. With LEZ_ESCROW_PREBUILT_GUEST_ELF
+# (a guest that image built where it runs natively, e.g. for an arm64 host)
+# the methods crate embeds that file and no socket is mounted.
 build_escrow() {
-  local guest_elf="$PROVISION/escrow-artifact/riscv-guest/lez-zec-escrow-v02-methods/lez-zec-escrow-v02-guest/riscv32im-risc0-zkvm-elf/docker/zec_escrow_v02.bin"
-  if [[ ! -x "$PROVISION/escrow-artifact/debug/lez-zec-escrow-v02-deployer" || "$(shasum -a 256 "$guest_elf" 2>/dev/null | cut -c1-64)" != "$GUEST_ELF_SHA256" ]]; then
-    # The pinned guest builder image is amd64-only. With LEZ_V02_PREBUILT_GUEST_ELF
-    # (a guest that image built where it runs natively, its digest checked
-    # here and its ImageID in the methods crate) the deployer is built around
-    # it and no Docker socket enters the container. Otherwise the guest is
-    # built here: Docker Desktop emulates the image on a Mac, a Linux arm64
-    # host must have QEMU user emulation registered.
-    local socket=(-v /var/run/docker.sock:/var/run/docker.sock) prebuilt=()
-    if [[ -n "${LEZ_V02_PREBUILT_GUEST_ELF:-}" ]]; then
-      [[ "$(shasum -a 256 "$LEZ_V02_PREBUILT_GUEST_ELF" | cut -c1-64)" == "$GUEST_ELF_SHA256" ]] || fail "prebuilt guest ELF digest mismatch"
-      mkdir -p "$PROVISION/escrow-guest"
-      install -m 0644 "$LEZ_V02_PREBUILT_GUEST_ELF" "$PROVISION/escrow-guest/zec_escrow_v02.bin"
-      socket=(); prebuilt=(-e LEZ_V02_PREBUILT_GUEST_ELF=/provision/escrow-guest/zec_escrow_v02.bin)
-      log "building the escrow deployer around the prebuilt guest ELF"
-    else
-      # (an x86_64 host runs the image natively)
-      if [[ "$(uname -s)" == Linux && "$(uname -m)" != x86_64 && ! -e /proc/sys/fs/binfmt_misc/qemu-x86_64 ]]; then
-        fail "the risc0 guest builder is an amd64 image: register emulation first, e.g. docker run --privileged --rm tonistiigi/binfmt --install amd64"
-      fi
-      log "building the escrow artifact for this commit (cargo-risczero from source, then the pinned guest; ~1.5 h cold)"
-    fi
-    builder_run ${socket[@]+"${socket[@]}"} ${prebuilt[@]+"${prebuilt[@]}"} -- "rm -rf /provision/escrow-artifact/docker-guest-source /provision/escrow-artifact/riscv-guest /provision/escrow-artifact/debug/lez-zec-escrow-v02-deployer;
-      mkdir -p /tmp/lez-risc0-home/toolchains/v1.94.1-rust-aarch64-unknown-linux-gnu && printf '[default_versions]\nrust = \"1.94.1\"\n' > /tmp/lez-risc0-home/settings.toml;
-      RUN_ID=arm-rebuild LEZ_NATIVE_TOOLS=1 LEZ_V02_NATIVE_R0VM=/provision/tools-arm/bin/r0vm LEZ_V02_ARTIFACT_TARGET_DIR=/provision/escrow-artifact \
-      LEZ_V02_TOOL_DIR=/provision/tools-arm LEZ_V02_SOURCE_DIR=/lez-source CARGO_TARGET_DIR=/cache/target/provisional CARGO_BUILD_JOBS=6 \
-      scripts/verify-lez-v02-provisional.sh >/provision/escrow-artifact.log 2>&1 \
-        || { echo '--- the escrow artifact build failed; the end of /provision/escrow-artifact.log: ---'; tail -120 /provision/escrow-artifact.log; exit 1; };
-      tail -3 /provision/escrow-artifact.log"
-    # On Linux the builder wrote the artifact as root, the guest ELF readable
-    # by its owner only: hand it to the host user before the digest is read.
-    own_provision
+  local out="$PROVISION/escrow-artifact" socket=(-v /var/run/docker.sock:/var/run/docker.sock) prebuilt=()
+  local guest="$out/riscv-guest/lez-escrow-methods/lez-escrow-guest/riscv32im-risc0-zkvm-elf/docker/lez_escrow.bin"
+  if [[ -x "$out/debug/lez-escrow-deployer" && "$(shasum -a 256 "$guest" 2>/dev/null | cut -c1-64)" == "$GUEST_BINARY_SHA256" \
+        && "$(cat "$out/source-tree.txt" 2>/dev/null)" == "$(escrow_tree_stamp)" ]]; then
+    return 0
   fi
-  [[ "$(shasum -a 256 "$guest_elf" | cut -c1-64)" == "$GUEST_ELF_SHA256" ]] || fail "escrow guest ELF digest mismatch"
+  if [[ -n "${LEZ_ESCROW_PREBUILT_GUEST_ELF:-}" ]]; then
+    [[ "$(shasum -a 256 "$LEZ_ESCROW_PREBUILT_GUEST_ELF" | cut -c1-64)" == "$GUEST_BINARY_SHA256" ]] || fail "prebuilt guest binary digest mismatch"
+    mkdir -p "$PROVISION/escrow-guest"
+    install -m 0644 "$LEZ_ESCROW_PREBUILT_GUEST_ELF" "$PROVISION/escrow-guest/lez_escrow.bin"
+    socket=(); prebuilt=(-e LEZ_ESCROW_PREBUILT_GUEST_ELF=/provision/escrow-guest/lez_escrow.bin)
+    log "building the escrow methods and deployer around the prebuilt guest (scripts/verify-lez-escrow.sh, build only)"
+  else
+    if [[ "$(uname -s)" == Linux && "$(uname -m)" != x86_64 && ! -e /proc/sys/fs/binfmt_misc/qemu-x86_64 ]]; then
+      fail "the risc0 guest builder is an amd64 image: register emulation first, e.g. docker run --privileged --rm tonistiigi/binfmt --install amd64"
+    fi
+    log "building the escrow guest, methods and deployer (scripts/verify-lez-escrow.sh, build only)"
+  fi
+  builder_run -e CARGO_INCREMENTAL=0 ${socket[@]+"${socket[@]}"} ${prebuilt[@]+"${prebuilt[@]}"} -- "rm -rf /provision/escrow-artifact /cache/target/lez-escrow-guest
+    RUN_ID=from-scratch LEZ_SKIP_TESTS=1 LEZ_ESCROW_TOOL_DIR=/provision/escrow-tools LEZ_ESCROW_ARTIFACT_TARGET_DIR=/provision/escrow-artifact \
+      LEZ_ESCROW_GUEST_TARGET_DIR=/cache/target/lez-escrow-guest CARGO_TARGET_DIR=/cache/target/lez-escrow CARGO_BUILD_JOBS=4 \
+      scripts/verify-lez-escrow.sh >/provision/escrow-artifact.log 2>&1 \
+      || { echo '--- the escrow build failed; the end of /provision/escrow-artifact.log: ---'; tail -120 /provision/escrow-artifact.log; exit 1; }
+    tail -3 /provision/escrow-artifact.log
+    /provision/escrow-artifact/debug/lez-escrow-deployer inspect > /provision/escrow-artifact/inspect.json"
+  # On Linux the builder wrote the artifact as root: hand it to the host user
+  # before the digest is read.
+  own_provision
+  [[ "$(shasum -a 256 "$guest" | cut -c1-64)" == "$GUEST_BINARY_SHA256" ]] || fail "escrow guest binary digest mismatch"
+  [[ "$(jq -r '.image_id' "$out/inspect.json")" == "$ESCROW_IMAGE_ID" ]] || fail "lez-escrow-deployer does not carry the pinned image id $ESCROW_IMAGE_ID"
+  escrow_tree_stamp > "$out/source-tree.txt"
+}
+escrow_tree_stamp() {
+  local tree; tree="$(git -C "$REPO_ROOT" rev-parse HEAD:lez/escrow)"
+  if git -C "$REPO_ROOT" diff --quiet HEAD -- lez/escrow; then echo "$tree"; else echo "$tree-dirty-$(git -C "$REPO_ROOT" diff HEAD -- lez/escrow | sha256sum | cut -c1-12)"; fi
 }
 
-# the LEZ v0.2 sidecar, the vault-claim tool and the identity tool (link libpython3.12)
+# the LEZ sidecar (link libpython3.12)
 # This crate is part of the checkout too; never trust payload existence.
-# The sidecar sources' identity: the git tree of compat/lez-v0_2-sidecar at
+# The sidecar sources' identity: the git tree of lez/sidecar at
 # HEAD, plus a digest of any uncommitted change under it. Written by the
 # sidecar build beside its binary, expected by the Node builds from the same
 # checkout, compared at stage time and again inside the Node image builds, so
@@ -708,66 +768,105 @@ build_escrow() {
 # on 2026-10-28 predated every sidecar commit of its branch and did).
 sidecar_tree_stamp() {
   local tree dirty
-  tree="$(git -C "$REPO_ROOT" rev-parse HEAD:compat/lez-v0_2-sidecar)"
-  dirty="$(git -C "$REPO_ROOT" diff HEAD -- compat/lez-v0_2-sidecar | sha256sum | cut -c1-12)"
-  if git -C "$REPO_ROOT" diff --quiet HEAD -- compat/lez-v0_2-sidecar; then echo "$tree"; else echo "$tree-dirty-$dirty"; fi
+  tree="$(git -C "$REPO_ROOT" rev-parse HEAD:lez/sidecar)"
+  dirty="$(git -C "$REPO_ROOT" diff HEAD -- lez/sidecar | sha256sum | cut -c1-12)"
+  if git -C "$REPO_ROOT" diff --quiet HEAD -- lez/sidecar; then echo "$tree"; else echo "$tree-dirty-$dirty"; fi
 }
 
-# lez-v02-escrow-claim-probe and lez-v02-custody-credit-probe are test-only
+# lez-escrow-claim-probe and lez-custody-credit-probe are test-only
 # tools: the devnet Maker image carries them beside the Node package
 # (images/maker-node/Dockerfile) for the zec-maker-early-claim, the XMR
 # adversarial and the *-custody-credit scenarios; no role package contains
 # them. With LEZ_TEST_HOOKS=1 the sidecar is built with its test hooks
 # (feature test-hooks: the punish nonce thief of xmr-punish-replans, the claim
 # holds of zec-kill-maker-claim and xmr-kill-maker), which no release build has.
+# The sidecar depends on LEZ v0.4.1's crates, so it builds with that tag's
+# toolchain.
 build_sidecar() {
   local hooks=""
   [[ "${LEZ_TEST_HOOKS:-0}" != 1 ]] || hooks="--features test-hooks"
-  log "building the LEZ sidecar, the identity tool and the escrow claim and custody credit probes${hooks:+ (with the devnet test hooks)}"
-  builder_run ${release_build_env[@]+"${release_build_env[@]}"} -- "CARGO_TARGET_DIR=/cache/target/sidecar cargo +1.96.0 build --locked --manifest-path compat/lez-v0_2-sidecar/Cargo.toml \
-      $hooks --bin lez-v02-bridge-poc --bin lez-v02-xmr-stage-a-plan --bin lez-v02-escrow-claim-probe --bin lez-v02-custody-credit-probe --example lez-v02-local-actor-identity 2>&1 | tail -2;
-    mkdir -p /provision/sidecar; install -m 0755 /cache/target/sidecar/debug/lez-v02-bridge-poc \
-      /cache/target/sidecar/debug/lez-v02-xmr-stage-a-plan \
-      /cache/target/sidecar/debug/lez-v02-escrow-claim-probe \
-      /cache/target/sidecar/debug/lez-v02-custody-credit-probe \
-      /cache/target/sidecar/debug/examples/lez-v02-local-actor-identity /provision/sidecar/"
+  log "building the LEZ sidecar and the escrow claim and custody credit probes${hooks:+ (with the devnet test hooks)}"
+  builder_run -e CARGO_INCREMENTAL=0 ${release_build_env[@]+"${release_build_env[@]}"} -- "CARGO_TARGET_DIR=/cache/target/sidecar cargo +$LEZ_RUST build --locked --manifest-path lez/sidecar/Cargo.toml \
+      $hooks --bin lez-bridge-sidecar --bin lez-xmr-stage-a-plan --bin lez-escrow-claim-probe --bin lez-custody-credit-probe 2>&1 | tail -2;
+    mkdir -p /provision/sidecar; install -m 0755 /cache/target/sidecar/debug/lez-bridge-sidecar \
+      /cache/target/sidecar/debug/lez-xmr-stage-a-plan \
+      /cache/target/sidecar/debug/lez-escrow-claim-probe \
+      /cache/target/sidecar/debug/lez-custody-credit-probe /provision/sidecar/"
   own_provision
   git -C "$REPO_ROOT" rev-parse HEAD > "$PROVISION/sidecar/source-commit.txt"
   sidecar_tree_stamp > "$PROVISION/sidecar/source-tree.txt"
 }
 
-# persistent wallet identities the market and the LEZ genesis share
+# Persistent wallet identities the market and the LEZ genesis share, minted by
+# builder/genesis-identity (build:genesis-identity): <wallet>/lez-signer.key
+# (the secret, owner-only) and <wallet>/identity.json, copied to <wallet>.json
+# (the file gen-config.sh reads the initial key from).
 build_identities() {
   local wallet
+  [[ -x "$PROVISION/genesis-identity/lez-genesis-identity" ]] || fail "no $PROVISION/genesis-identity/lez-genesis-identity; run from-scratch.sh --only build:genesis-identity first"
   for wallet in "${WALLETS[@]}"; do
     if [[ ! -f "$MARKET_ROOT/identities/$wallet/identity.json" ]]; then
       log "provisioning the $wallet identity"
       mkdir -p "$MARKET_ROOT/identities" && chmod 0700 "$MARKET_ROOT/identities"
       rm -rf "$MARKET_ROOT/identities/$wallet"
-      docker run --rm -v "$PROVISION/sidecar:/tools:ro" -v "$MARKET_ROOT/identities:/identities" --user "$(id -u):$(id -g)" \
-        "$BUILDER_IMAGE" /tools/lez-v02-local-actor-identity --output-directory "/identities/$wallet" >/dev/null
+      docker run --rm -v "$PROVISION/genesis-identity:/tools:ro" -v "$MARKET_ROOT/identities:/identities" --user "$(id -u):$(id -g)" \
+        "$BUILDER_IMAGE" /tools/lez-genesis-identity --mint "/identities/$wallet" >/dev/null
       cp "$MARKET_ROOT/identities/$wallet/identity.json" "$MARKET_ROOT/identities/$wallet.json"
     fi
   done
 }
-# builder/regenesis, against logos-blockchain 0.2.4 (the node blockchain_module
-# 0.2.4 wraps): gen-config.sh computes each new chain's genesis with it, in the
-# LEZ network's image (stage). A debug build, stripped: it hashes one block.
-readonly LOGOS_BLOCKCHAIN_TAG=0.2.4
-readonly LOGOS_BLOCKCHAIN_COMMIT=adc72a456011795710b8bced1a21d05715f96c1d
-build_regenesis() {
-  local stamp
-  stamp="$( { echo "$LOGOS_BLOCKCHAIN_COMMIT"; cat "$DEPLOY_ROOT/builder/regenesis/main.rs"; } | sha256sum | cut -c1-16)"
-  [[ -x "$PROVISION/regenesis/regenesis" && "$(cat "$PROVISION/regenesis/source.stamp" 2>/dev/null)" == "$stamp" ]] && return 0
-  log "building builder/regenesis against logos-blockchain $LOGOS_BLOCKCHAIN_TAG (~4 min cold)"
-  builder_run -- "[[ -d /provision/logos-blockchain/.git ]] || git clone --quiet --depth 1 --branch $LOGOS_BLOCKCHAIN_TAG https://github.com/logos-blockchain/logos-blockchain.git /provision/logos-blockchain;
-    cd /provision/logos-blockchain; [[ \$(git rev-parse HEAD) == $LOGOS_BLOCKCHAIN_COMMIT ]] || { echo 'logos-blockchain $LOGOS_BLOCKCHAIN_TAG is not $LOGOS_BLOCKCHAIN_COMMIT' >&2; exit 1; }
-    mkdir -p tools/regenesis/src; cp /workspace/deploy/builder/regenesis/main.rs tools/regenesis/src/main.rs
-    printf '[package]\nname = \"regenesis\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n\n[dependencies]\nlb-core = { workspace = true }\nserde_yml = { workspace = true }\n' >tools/regenesis/Cargo.toml
-    grep -q '\"tools/regenesis\"' Cargo.toml || sed -i 's|^members = \[|members = [\n  \"tools/regenesis\",|' Cargo.toml
-    CARGO_TARGET_DIR=/cache/target/regenesis cargo +1.96.0 build -p regenesis 2>&1 | tail -2
-    mkdir -p /provision/regenesis; install -s -m 0755 /cache/target/regenesis/debug/regenesis /provision/regenesis/
-    printf '%s\\n' '$stamp' > /provision/regenesis/source.stamp"
+# Upstream's genesis ceremony, logos-blockchain-tools-genesis, from the
+# Bedrock node's release tag (LOGOS_BLOCKCHAIN_TAG) with the tag's own
+# toolchain and lockfile: gen-config.sh runs it, in the LEZ network's image,
+# to make each new chain's deployment settings (notes, genesis time,
+# consensus parameters). The release ships the node only; the node itself
+# runs as the released blockchain_module (stage). Only the tools crate is
+# built (~10 min cold).
+build_bedrock_tools() {
+  local out="$PROVISION/bedrock-tools" stamp="$LOGOS_BLOCKCHAIN_COMMIT-$(uname -m)"
+  [[ -x "$out/logos-blockchain-tools-genesis" && "$(cat "$out/source.stamp" 2>/dev/null)" == "$stamp" ]] && return 0
+  log "building the Bedrock genesis tool from logos-blockchain $LOGOS_BLOCKCHAIN_TAG (rust $LOGOS_BLOCKCHAIN_RUST, release, locked; ~10 min cold)"
+  builder_run -e CARGO_INCREMENTAL=0 -e HOME=/cache/target/home -- \
+    "src=/provision/logos-blockchain-src/$LOGOS_BLOCKCHAIN_TAG; mkdir -p /cache/target/home
+    [[ -d \$src/.git ]] || git clone --quiet --depth 1 --branch $LOGOS_BLOCKCHAIN_TAG https://github.com/logos-blockchain/logos-blockchain.git \$src
+    cd \$src; [[ \$(git rev-parse HEAD) == $LOGOS_BLOCKCHAIN_COMMIT ]] || { echo 'logos-blockchain $LOGOS_BLOCKCHAIN_TAG is not $LOGOS_BLOCKCHAIN_COMMIT' >&2; exit 1; }
+    CARGO_TARGET_DIR=/cache/target/logos-blockchain-$LOGOS_BLOCKCHAIN_TAG cargo +$LOGOS_BLOCKCHAIN_RUST build --locked --release \
+      -p logos-blockchain-tools --bin logos-blockchain-tools-genesis 2>&1 | tail -2
+    mkdir -p /provision/bedrock-tools
+    install -s -m 0755 /cache/target/logos-blockchain-$LOGOS_BLOCKCHAIN_TAG/release/logos-blockchain-tools-genesis /provision/bedrock-tools/
+    printf '%s\\n' '$stamp' > /provision/bedrock-tools/source.stamp"
+}
+
+# The released blockchain_module (BLOCKCHAIN_MODULE_*), fetched once into the
+# provision directory and checked against its pinned digest.
+fetch_blockchain_module() {
+  local lgx="$PROVISION/blockchain_module/blockchain_module-$BLOCKCHAIN_MODULE_VERSION.lgx"
+  [[ "$(shasum -a 256 "$lgx" 2>/dev/null | cut -c1-64)" == "$BLOCKCHAIN_MODULE_SHA256" ]] && return 0
+  log "fetching blockchain_module $BLOCKCHAIN_MODULE_VERSION (logos-modules-release)"
+  # The provision tree may belong to root (a builder container made it).
+  docker run --rm -v "$PROVISION:/provision" debian:bookworm-slim \
+    sh -c 'mkdir -p /provision/blockchain_module && chown "$1" /provision/blockchain_module' _ "$(id -u):$(id -g)"
+  curl -fsSL -o "$lgx.part" \
+    "https://github.com/logos-co/logos-modules-release/releases/download/blockchain_module-v$BLOCKCHAIN_MODULE_VERSION/blockchain_module-$BLOCKCHAIN_MODULE_VERSION.lgx"
+  [[ "$(shasum -a 256 "$lgx.part" | cut -c1-64)" == "$BLOCKCHAIN_MODULE_SHA256" ]] || fail "blockchain_module $BLOCKCHAIN_MODULE_VERSION does not match its pinned sha256"
+  mv "$lgx.part" "$lgx"
+}
+
+# builder/genesis-identity (lez-genesis-identity), against the pinned LEZ tag's
+# `lee`: prints, from a public account's secret, the account id and the
+# initial key state a genesis `supply_account` names (README there). Its unit
+# tests (upstream's own example account among them) run before it is installed.
+build_genesis_identity() {
+  local out="$PROVISION/genesis-identity" stamp
+  stamp="$( { echo "$LEZ_SOURCE_TAG"; cat "$DEPLOY_ROOT/builder/genesis-identity/Cargo.toml" "$DEPLOY_ROOT/builder/genesis-identity/Cargo.lock" \
+    "$DEPLOY_ROOT/builder/genesis-identity/src/main.rs"; } | sha256sum | cut -c1-16)"
+  [[ -x "$out/lez-genesis-identity" && "$(cat "$out/source.stamp" 2>/dev/null)" == "$stamp" ]] && return 0
+  log "building builder/genesis-identity against LEZ $LEZ_SOURCE_TAG (~5 min cold)"
+  builder_run -e CARGO_INCREMENTAL=0 -- "cd deploy/builder/genesis-identity
+    CARGO_TARGET_DIR=/cache/target/genesis-identity cargo +$LEZ_RUST test --locked --release 2>&1 | tail -4
+    CARGO_TARGET_DIR=/cache/target/genesis-identity cargo +$LEZ_RUST build --locked --release 2>&1 | tail -2
+    mkdir -p /provision/genesis-identity; install -s -m 0755 /cache/target/genesis-identity/release/lez-genesis-identity /provision/genesis-identity/
+    printf '%s\\n' '$stamp' > /provision/genesis-identity/source.stamp"
 }
 
 phase_build() {
@@ -777,20 +876,21 @@ phase_build() {
   docker container inspect lez-runner-arm >/dev/null 2>&1 &&
     log "note: the retired lez-runner-arm container is still present; docker rm -f lez-runner-arm once its outputs are in $PROVISION"
 
-  # rapidsnark feeds the LEZ services and the sidecar; r0vm feeds the escrow
-  # guest build. Every step is idempotent, so one step can be selected with
+  # rapidsnark feeds the LEZ services and the sidecar; r0vm is what the LEZ
+  # services image carries. Every step is idempotent, so one step can be selected with
   # --only build:<step> and the others are skipped.
   build_step_wanted rapidsnark && build_rapidsnark
   build_step_wanted lez-services && build_lez_services
   build_step_wanted r0vm && build_r0vm
   build_step_wanted escrow && build_escrow
   build_step_wanted sidecar && build_sidecar
-  build_step_wanted indexer-module && build_indexer_module
   build_step_wanted wallet-module && build_wallet_module
   build_step_wanted zebrad-module && build_zebrad_module
   build_step_wanted swap-node-module && build_swap_node_module
   build_step_wanted role-node-modules && build_role_node_modules
-  build_step_wanted regenesis && build_regenesis
+  build_step_wanted bedrock-tools && build_bedrock_tools
+  build_step_wanted blockchain-module && fetch_blockchain_module
+  build_step_wanted genesis-identity && build_genesis_identity
   own_provision
   build_step_wanted identities && build_identities
   log "artifacts built into $PROVISION"
@@ -799,34 +899,31 @@ phase_build() {
 # ---- stage ---------------------------------------------------------------------
 phase_stage() {
   PHASE=stage
-  install -m 0755 "$PROVISION/lez-services/sequencer_service" \
+  # the sequencer and the indexer, with the r0vm LEZ's own images carry
+  install -m 0755 "$PROVISION/lez-services/sequencer_service" "$PROVISION/lez-services/indexer_service" \
     "$PROVISION/tools-arm/bin/r0vm" "$DEPLOY_ROOT/images/lez-services/"
-  # the r0vm the LEZ indexer executes programs with in the LEZ network's
-  # Basecamp (the module itself is a runtime module of the bundle, below)
-  install -m 0755 "$PROVISION/tools-arm/bin/r0vm" "$DEPLOY_ROOT/images/lez-network-module/"
-  # and builder/regenesis, which gen-config.sh runs from that image for each
-  # new chain's genesis time; without it a new chain keeps the fixed genesis
-  if [[ -x "$PROVISION/regenesis/regenesis" ]]; then
-    install -m 0755 "$PROVISION/regenesis/regenesis" "$DEPLOY_ROOT/images/lez-network-module/"
-  else
-    rm -f "$DEPLOY_ROOT/images/lez-network-module/regenesis"
-  fi
-  # the LEZ wallet as a Logos module (lez_core), for the market bootstrap's vault
-  # claims and the finality heartbeat
+  # upstream's genesis ceremony, which gen-config.sh runs for each new chain
+  # (staged here, it serves before the LEZ network image is built); the node
+  # itself is the blockchain_module of the release set below
+  install -m 0755 "$PROVISION/bedrock-tools/logos-blockchain-tools-genesis" "$DEPLOY_ROOT/images/lez-network-module/"
+  # (payloads of the image this context built before LEZ v0.4.1)
+  rm -f "$DEPLOY_ROOT/images/lez-network-module/"{r0vm,regenesis,logos-blockchain-node}
+  # the LEZ wallet as a Logos module (lez_core), for the finality heartbeat and
+  # the roles' signer
   install -m 0644 "$PROVISION/lez_core/lez_core.lgx" "$DEPLOY_ROOT/images/lez-wallet-module/"
   # Fail closed on a sidecar built from another sidecar tree (or one with no
   # tree stamp at all): rebuild it from this checkout first.
   local expected staged
   expected="$(sidecar_tree_stamp)"
   staged="$(cat "$PROVISION/sidecar/source-tree.txt" 2>/dev/null || true)"
-  [[ "$staged" == "$expected" ]] || fail "the staged sidecar ($PROVISION/sidecar/lez-v02-bridge-poc, tree ${staged:-unstamped}) was not built from this checkout's compat/lez-v0_2-sidecar ($expected); run from-scratch.sh --only build:sidecar first"
+  [[ "$staged" == "$expected" ]] || fail "the staged sidecar ($PROVISION/sidecar/lez-bridge-sidecar, tree ${staged:-unstamped}) was not built from this checkout's lez/sidecar ($expected); run from-scratch.sh --only build:sidecar first"
   for role in maker taker; do
     # the sidecar, and the Monero Stage-A planner both Nodes run (one-shot, chain-free)
-    install -m 0755 "$PROVISION/sidecar/lez-v02-bridge-poc" "$PROVISION/sidecar/lez-v02-xmr-stage-a-plan" "$DEPLOY_ROOT/images/$role-node/"
+    install -m 0755 "$PROVISION/sidecar/lez-bridge-sidecar" "$PROVISION/sidecar/lez-xmr-stage-a-plan" "$DEPLOY_ROOT/images/$role-node/"
   done
   # test-only, outside the Maker's package: the zec-maker-early-claim and *-custody-credit scenarios
-  install -m 0755 "$PROVISION/sidecar/lez-v02-escrow-claim-probe" "$DEPLOY_ROOT/images/maker-node/"
-  install -m 0755 "$PROVISION/sidecar/lez-v02-custody-credit-probe" "$DEPLOY_ROOT/images/maker-node/"
+  install -m 0755 "$PROVISION/sidecar/lez-escrow-claim-probe" "$DEPLOY_ROOT/images/maker-node/"
+  install -m 0755 "$PROVISION/sidecar/lez-custody-credit-probe" "$DEPLOY_ROOT/images/maker-node/"
   for role in maker taker; do
     cp "$PROVISION/sidecar/source-commit.txt" "$DEPLOY_ROOT/images/$role-node/sidecar-source.txt"
     cp "$PROVISION/sidecar/source-tree.txt" "$DEPLOY_ROOT/images/$role-node/sidecar-tree.txt"
@@ -848,24 +945,13 @@ phase_stage() {
   # (images/basecamp-ui/assets/packages/, packages.tsv lists them), then
   # installed from those files: the runtime modules into the bundle (each desk
   # hosts its role's LEZ signer in lez_core and has lez_swap_node run its Node;
-  # the LEZ Network desk starts blockchain_module and lez_indexer_module, the
-  # Zcash Node desk zebrad_module), the
+  # the LEZ Network desk starts blockchain_module, the Zcash Node desk
+  # zebrad_module), the
   # desks into their user directories, each role's Node package into its
   # image context. Skipped where the bundle is staged elsewhere, and in the
   # API-only evidence mode, which builds no Nix packages.
   if [[ "${LEZ_STAGE_SKIP_BASECAMP_UI:-0}" != 1 && "${LEZ_API_ONLY:-0}" != 1 ]]; then
-    # The LEZ network node module is the released package, fetched once and
-    # checked against its pin; it is unpacked, never executed here.
-    local chain_lgx="$PROVISION/blockchain_module/blockchain_module-$BLOCKCHAIN_MODULE_VERSION.lgx"
-    if [[ "$(shasum -a 256 "$chain_lgx" 2>/dev/null | cut -c1-64)" != "$BLOCKCHAIN_MODULE_SHA256" ]]; then
-      # The provision tree may belong to root (a builder container made it).
-      docker run --rm -v "$PROVISION:/provision" debian:bookworm-slim \
-        sh -c 'mkdir -p /provision/blockchain_module && chown "$1" /provision/blockchain_module' _ "$(id -u):$(id -g)"
-      curl -fsSL -o "$chain_lgx.part" \
-        "https://github.com/logos-co/logos-modules-release/releases/download/blockchain_module-v$BLOCKCHAIN_MODULE_VERSION/blockchain_module-$BLOCKCHAIN_MODULE_VERSION.lgx"
-      [[ "$(shasum -a 256 "$chain_lgx.part" | cut -c1-64)" == "$BLOCKCHAIN_MODULE_SHA256" ]] || fail "blockchain_module $BLOCKCHAIN_MODULE_VERSION does not match its pinned sha256"
-      mv "$chain_lgx.part" "$chain_lgx"
-    fi
+    fetch_blockchain_module
     local release="$ASSETS/packages" pkgs=() lgx name
     for name in maker taker network zcash chat_module delivery_module; do
       lgx="$(ls "$ASSETS/.nix-out/$name-lgx-portable"/*.lgx 2>/dev/null | head -1)"
@@ -873,11 +959,11 @@ phase_stage() {
       pkgs+=("$lgx")
     done
     pkgs+=("$PROVISION/lez_core/lez_core.lgx" "$PROVISION/lez_swap_node/lez_swap_node.lgx"
-      "$PROVISION/lez_indexer_module/lez_indexer_module.lgx" "$chain_lgx" "$PROVISION/zebrad_module/zebrad_module.lgx"
+      "$PROVISION/blockchain_module/blockchain_module-$BLOCKCHAIN_MODULE_VERSION.lgx" "$PROVISION/zebrad_module/zebrad_module.lgx"
       "$DEPLOY_ROOT/images/maker-node/lez_maker_node.lgx" "$DEPLOY_ROOT/images/taker-node/lez_taker_node.lgx")
     rm -rf "$release"
     bash "$DEPLOY_ROOT/scripts/pin-package-dependencies.sh" --out "$release" "${pkgs[@]}"
-    for name in lez_core lez_swap_node blockchain_module lez_indexer_module zebrad_module chat_module delivery_module; do
+    for name in lez_core lez_swap_node blockchain_module zebrad_module chat_module delivery_module; do
       bash "$DEPLOY_ROOT/scripts/stage-basecamp-package.sh" "$release/$name.lgx" module
     done
     bash "$DEPLOY_ROOT/scripts/stage-basecamp-package.sh" "$release/lez_atomic_swap_maker.lgx" maker
@@ -890,8 +976,8 @@ phase_stage() {
   fi
   # the market bootstrap and identity tools, in the wallet-module image (the
   # compose `tools` service)
-  install -m 0755 "$PROVISION/escrow-artifact/debug/lez-zec-escrow-v02-deployer" \
-    "$PROVISION/sidecar/lez-v02-local-actor-identity" "$DEPLOY_ROOT/images/lez-wallet-module/"
+  install -m 0755 "$PROVISION/escrow-artifact/debug/lez-escrow-deployer" \
+    "$PROVISION/genesis-identity/lez-genesis-identity" "$DEPLOY_ROOT/images/lez-wallet-module/"
   (cd "$DEPLOY_ROOT" && bash scripts/stage-assets.sh)
 }
 
@@ -912,7 +998,7 @@ phase_stack() {
   local image
   local contexts=(images/*/Dockerfile)
   if [[ "$EVIDENCE_MODE" == 1 ]]; then
-    contexts=(images/{bitcoin-core,btc-miner,lez-services,maker-node,taker-node}/Dockerfile)
+    contexts=(images/{bitcoin-core,btc-miner,lez-services,lez-network-module,maker-node,taker-node}/Dockerfile)
   fi
   # A FROM may also name a Compose build context (`additional_contexts:
   # basecamp: service:basecamp-ui`): that is another service's image, built
@@ -965,7 +1051,7 @@ phase_swap() {
 
 case "$ONLY" in
   ""|host|sources|nix|rust|build|stage|stack|swap) ;;
-  build:rapidsnark|build:lez-services|build:r0vm|build:escrow|build:sidecar|build:identities|build:indexer-module|build:wallet-module|build:zebrad-module|build:swap-node-module|build:role-node-modules|build:regenesis) ;;
+  build:rapidsnark|build:lez-services|build:r0vm|build:escrow|build:sidecar|build:identities|build:wallet-module|build:zebrad-module|build:swap-node-module|build:role-node-modules|build:bedrock-tools|build:blockchain-module|build:genesis-identity) ;;
   *) echo "unknown phase: $ONLY" >&2; exit 64 ;;
 esac
 for p in host sources nix rust build stage stack; do

@@ -31,9 +31,10 @@ __pycache__/
 /deploy/images/taker-node/zec-local-poc-*
 /deploy/images/maker-node/xmr-reference-*
 /deploy/images/lez-services/sequencer_service
+/deploy/images/lez-services/indexer_service
 /deploy/images/lez-services/r0vm
-/deploy/images/lez-network-module/r0vm
-/deploy/images/lez-network-module/regenesis
+/deploy/images/lez-network-module/logos-blockchain-node
+/deploy/images/lez-network-module/logos-blockchain-tools-genesis
 /deploy/images/lez-wallet-module/*.lgx
 /deploy/images/*-node/lez_*_node.lgx
 /deploy/images/bitcoin-core/bin/
