@@ -150,67 +150,43 @@ The portable recorder produces an offline replay page and public chain checks.
 ./scripts/down.sh                  # stop everything (--wipe also removes state and volumes)
 ```
 
-A stop is safe for the LEZ chain: the LEZ node and the indexer (both in the
-`network` Basecamp) and the sequencer shut down cleanly on SIGINT only, so
-compose stops them with it; `up.sh` then resumes the same
-chain. If one of them was killed anyway (a crash, `docker rm -f`) and does not come
+A stop is safe for the LEZ chain: the Bedrock node (`network`), the indexer and
+the sequencer shut down cleanly on SIGINT, so compose stops them with it; `up.sh`
+then resumes the same chain. If one of them was killed anyway (a crash,
+`docker rm -f`) and does not come
 back, `up.sh --fresh-lez` recreates the LEZ chain and keeps Bitcoin and the wallets.
 It abandons every open swap (their LEZ legs go with the chain): never run it with
 real funds locked. The per-swap keys of an open swap, the Bitcoin refund key among
 them, are kept under `.reset-archive/` in the Node's state volume (see
 `reset-swaps.sh` below).
 
-The local LEZ devnet runs faster than upstream's: a LEZ block every second
-(sequencer `block_create_timeout`, upstream 10 s) and finality depth 2 (Bedrock
-`security_param`, upstream 5, so an epoch lasts 40 s instead of 100 s). Bedrock
-includes about one inscription every 2.2 s at this pace, and a transaction is
-finalized in the indexer ~5 s after it is sent (~9 s on upstream's timing).
-gen-config.sh renders both settings from the upstream files in `assets/lez-source`.
+The local LEZ devnet runs faster than upstream's: the sequencer makes a LEZ block
+every second (`block_create_timeout`, upstream 10 s), Bedrock has one-second slots
+(upstream 4 s) and finality depth 2 (`security_param`, upstream 3, so an epoch lasts
+40 s). gen-config.sh renders these from the upstream files in `assets/lez-source`.
+Measured on a fresh devnet chain on an x86_64 host (LEZ v0.4.1, logos-blockchain
+0.4.0): a LEZ block every 1.25 s on average; a heartbeat transfer is included in
+about 1 s and final at the indexer 3 to 8 s later (5 s typical). The v0.2.4 devnet
+had a block every second and finality ~5 s after sending.
 
-The same command is the remedy for a frozen devnet (logos-blockchain#3643). The
-mechanism:
+Each new chain is made by gen-config.sh: its Bedrock genesis by upstream's genesis
+ceremony (`logos-blockchain-tools-genesis`), with the chain's genesis time (when it
+is made: `LEZ_GENESIS_TIME`), the block producer's 8 notes and the node's SDP key's
+40 notes of 10^12 (the sequencer pays its inscriptions from those 40, never from a
+note the leader needs to win a slot), and the LEZ genesis salt
+(`LEZ_GENESIS_SALT`), which gives the chain a zone of its own, so a signature made
+for an earlier chain on the devnet's fixed channel does not replay. The time and
+the salt are kept in runtime.env for the chain's restarts and dropped with it.
 
-- The sequencer pays for each inscription from a Bedrock wallet key: the exact fee at
-  the tip it funds against, plus a tip (`priority_fee`, upstream 200).
-- Bedrock re-prices storage at every epoch turn, by up to an eighth and by at least
-  one unit.
-- An inscription in flight across a turn that raised the price no longer pays enough.
-  Bedrock drops it (`InsufficientBalance`), and every later inscription with it,
-  because each names the dropped one as its parent (`InvalidParent`).
-- Bedrock's log shows `0 transactions (N removed)` with N growing. The indexer's
-  finalized height stands still and every swap waits.
-- The sequencer resubmits the same underpaid transactions forever, so restarting it
-  does not help.
-
-On upstream's settings, isolated chains froze 3 to 8 minutes after they started, and
-at 1 s blocks within 4 minutes.
-
-gen-config.sh removes the cause with configuration only:
-
-- The sequencer's tip is 10^7 (`LEZ_SEQUENCER_PRIORITY_FEE`), enough to absorb one
-  price step for a 9 KB LEZ block until the storage price passes ~8000.
-- The price only drifts up (~+45 an hour), so the tip costs ~10^7 per LEZ block.
-  Upstream's 48 x 10^6 of genesis funding would run dry within an hour (it did, in
-  46 minutes, at 1 s blocks). The devnet's genesis gives those 48 notes 10^12 each.
-- The sequencer no longer pays from the block producer's notes. Upstream's sequencer
-  funds from the leader's own genesis key, and Bedrock's leader can only win a slot
-  with a note that is in its epoch's aged snapshot and still unspent. The sequencer
-  spends one note per LEZ block, so at ~1.5 s a block it left the leader no eligible
-  note at an epoch turn: Bedrock stopped proposing and the sequencer exited on
-  `Wallet does not have enough funds, available=0`. In the devnet's genesis 40 of the
-  48 notes belong to the node's SDP key (`ed26..`), which is the sequencer's
-  `funding_key`; the leader keeps 8 notes nobody spends (commit `88fcabbf`).
-- The notes' values and owners are part of the genesis transaction, so the genesis
-  block root and the SDP declaration's locked note id were recomputed for them
-  (`builder/regenesis`); `gen-config.sh` checks both against the upstream file.
-- Each new chain's genesis time is the moment it is made (`LEZ_GENESIS_TIME` in
-  runtime.env, kept for its restarts), computed by `builder/regenesis` in the LEZ
-  network's image. With upstream's time (2026-07-31) the indexer's cold start first
-  read every slot since then, which delayed a new chain's first finalized block and
-  every re-index; an image without the tool still starts chains that way.
-
-`regress.sh` treats a chain whose storage price has reached 6000 (about five days of
-chain time) as worn and starts the next test on a new one.
+A devnet chain also stops finalizing when Bedrock drops the sequencer's
+inscriptions (logos-blockchain#3643's mechanism): the sequencer funds each
+inscription for the storage price of the tip it builds on plus a priority share,
+Bedrock re-prices storage at every epoch turn by up to an eighth and by at least
+one unit, and an inscription in flight across a turn that raised the price fails
+the leader's balance check; every later one builds on it. At the devnet's pace the
+first turns double the price (1 to 2), so upstream's share (12 %) froze fresh
+chains within 40 s, and so did 50 %. gen-config.sh sets the sequencer's
+`priority_fee_percent` to 200.
 
 If a chain still freezes, the fix is the same: start a new one.
 `up.sh --fresh-lez` waits for the new chain's first finalized height, which a healthy

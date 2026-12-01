@@ -250,12 +250,12 @@ moving() {
   done
   return 1
 }
-# Bedrock's storage gas price drifts up at every epoch turn (~+45 an hour). Once
-# one price step (an eighth of it) outgrows the sequencer's tip (gen-config.sh,
-# priority_fee 10^7), an inscription in flight across a turn is dropped and the
-# chain freezes. At 6000 a step still fits a 9 KB LEZ block, so a chain whose
-# price has reached LEZ_REGRESS_MAX_STORAGE_PRICE is worn: the next test starts
-# on a new chain instead.
+# Bedrock's storage gas price drifts up at every epoch turn. The sequencer funds
+# each inscription with a 200 % priority share over the price it builds on
+# (gen-config.sh, priority_fee_percent), which covers one step at any price, so
+# this bound no longer guards against a freeze; it still starts a new chain once
+# the price reaches LEZ_REGRESS_MAX_STORAGE_PRICE, which keeps a regression's
+# chains alike.
 max_storage_price="${LEZ_REGRESS_MAX_STORAGE_PRICE:-6000}"
 storage_price() {
   docker exec "$stack_prefix-network" bash -c 'exec 3<>/dev/tcp/127.0.0.1/18080 || exit 1
