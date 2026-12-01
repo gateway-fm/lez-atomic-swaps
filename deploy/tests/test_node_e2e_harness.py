@@ -689,7 +689,7 @@ PROBE = 'lez-escrow-claim-probe'
 def probe_evidence(**changes):
     snapshot = {'sequencer_tip': 10, 'tip_timestamp_ms': 1_000, 'status': 'Funded', 'custody_balance': 50_000,
                 'claimant_balance': 7, 'claimant_nonce': 1}
-    evidence = {'schema': 'lez_v02_escrow_claim_probe_v1', 'test_only': True, 'stored_secret_digest': 'dd' * 32,
+    evidence = {'schema': 'lez_escrow_claim_probe_v2', 'test_only': True, 'stored_secret_digest': 'dd' * 32,
                 'presented_preimage_matches_digest': False, 'submitted_before_refund_at': True,
                 'transaction_id': 'ee' * 32, 'included': False, 'included_in_block': None, 'observed_seconds': 30,
                 'submission': {'decision': 'accepted', 'error_code': None, 'error_message': None},
@@ -1402,7 +1402,7 @@ XMR_NEW_SCENARIOS = ('xmr-taker-clock-ahead', 'xmr-punish-replans', 'xmr-maker-c
 def xmr_probe_evidence(**changes):
     snapshot = {'sequencer_tip': 10, 'tip_timestamp_ms': 1_000, 'status': 'Funded', 'custody_balance': 50_000,
                 'claimant_balance': 7, 'claimant_nonce': 1}
-    evidence = {'schema': 'lez_v02_escrow_claim_probe_v1', 'test_only': True, 'effect': 'xmr-punish',
+    evidence = {'schema': 'lez_escrow_claim_probe_v2', 'test_only': True, 'effect': 'xmr-punish',
                 'stored_secret_digest': None, 'presented_preimage_matches_digest': False,
                 'submitted_before_refund_at': True, 'punish_at_ms': 5_000, 'submitted_before_punish_at': True,
                 'transaction_id': 'ee' * 32, 'included': False, 'included_in_block': None, 'observed_seconds': 30,
@@ -1418,7 +1418,7 @@ CREDIT_PROBE = 'lez-custody-credit-probe'
 def credit_evidence(**changes):
     before = {'sequencer_tip': 10, 'status': 'Funded', 'custody_balance': 1_000, 'sender_balance': 100_000}
     after = {'sequencer_tip': 12, 'status': 'Funded', 'custody_balance': 1_001, 'sender_balance': 99_999}
-    evidence = {'schema': 'lez_v02_custody_credit_probe_v1', 'test_only': True, 'custody_account': 'cc' * 32,
+    evidence = {'schema': 'lez_custody_credit_probe_v2', 'test_only': True, 'custody_account': 'cc' * 32,
                 'escrow_amount': 1_000, 'credit_amount': 1, 'sender_is_party': False, 'credit_landed': True,
                 'included': True, 'included_in_block': 12, 'transaction_id': 'ee' * 32,
                 'submission': {'decision': 'accepted', 'error_code': None, 'error_message': None},
@@ -1913,7 +1913,7 @@ class CustodyCredit(unittest.TestCase):
                                         'sender_balance': 5},
                                 after={'sequencer_tip': 2, 'status': 'Funded', 'custody_balance': 1_000,
                                        'sender_balance': 4}), 'not funded'),
-            (0, credit_evidence(schema='lez_v02_escrow_claim_probe_v1'), 'another schema'),
+            (0, credit_evidence(schema='lez_escrow_claim_probe_v2'), 'another schema'),
         ]
         for returncode, evidence, message in cases:
             with self.subTest(message), self.assertRaisesRegex(e2e.Failure, message):
@@ -2045,7 +2045,7 @@ class CustodyCredit(unittest.TestCase):
                          ('lez/sidecar/Cargo.toml', 'lez-sidecar', 'reference', 'maker', []))
         source = (REPO / f'lez/sidecar/src/bin/{CREDIT_PROBE}.rs').read_text()
         self.assertIn('TEST-ONLY', source)
-        self.assertIn('lez_v02_custody_credit_probe_v1', source)
+        self.assertIn('lez_custody_credit_probe_v2', source)
         from_scratch = (SCRIPTS / 'from-scratch.sh').read_text()
         self.assertIn(f'--bin {CREDIT_PROBE}', from_scratch)
         self.assertIn(f'install -m 0755 "$PROVISION/sidecar/{CREDIT_PROBE}" "$DEPLOY_ROOT/images/maker-node/"',

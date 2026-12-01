@@ -10059,7 +10059,7 @@ def parse_custody_credit_evidence(returncode: int, stdout: str, units: int) -> d
     if not stdout.strip():
         raise Failure(f"the custody credit probe gave no evidence: exit {returncode}")
     evidence = json.loads(stdout.strip().splitlines()[-1])
-    if evidence.get("schema") != "lez_v02_custody_credit_probe_v1" or evidence.get("test_only") is not True:
+    if evidence.get("schema") != "lez_custody_credit_probe_v2" or evidence.get("test_only") is not True:
         raise Failure(f"the custody credit probe's evidence has another schema: {str(evidence)[:200]}")
     before, after = evidence["before"], evidence["after"]
     if returncode == 3 or not evidence["credit_landed"]:

@@ -79,11 +79,11 @@ class RolePackages(unittest.TestCase):
         self.assertIn('xmr-reference-actor', darwin['packages'])
 
     def test_the_mac_build_makes_every_sidecar_program_the_packages_carry(self):
-        packaged = {b for bins in executables('package-role-node.sh').values() for b in bins if b.startswith('lez-v02-')}
+        packaged = {b for bins in executables('package-role-node.sh').values() for b in bins if b in ('lez-bridge-sidecar', 'lez-xmr-stage-a-plan')}
         self.assertIn('lez-xmr-stage-a-plan', packaged)
         self.assertLessEqual(packaged, darwin_sidecar_bins())
         text = (SCRIPTS / 'package-role-node-darwin.sh').read_text()
-        self.assertIn('if [[ "$b" == lez-v02-* ]]; then src="$target/sidecar/release/$b"', text)
+        self.assertIn('if [[ "$b" == lez-bridge-sidecar || "$b" == lez-xmr-stage-a-plan ]]; then src="$target/sidecar/release/$b"', text)
 
     def test_metadata_names_every_variant_it_is_built_for(self):
         for role in ('maker', 'taker'):
