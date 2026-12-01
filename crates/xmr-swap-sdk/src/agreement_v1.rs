@@ -47,7 +47,11 @@ const ACTIVATION_DOMAIN: &[u8] = b"logos.gateway.lez-xmr.activation.v1\0";
 const CLAIM_PARTIAL_COMMITMENT_DOMAIN: &[u8] =
     b"logos.gateway.lez-xmr.claim-partial-commitment.v1\0";
 const CLAIM_PARTIAL_CONTEXT_DOMAIN: &[u8] = b"logos.gateway.lez-xmr.claim-partial-context.v1\0";
-// Pinned LEZ v0.2.0 public-key-to-account mapping.
+// LEZ v0.4.0's mapping from a BIP-340 key to the public account whose
+// nonce-0 key it is: `lee::signature::Schnorr`'s key commitment, then
+// `lee_core::account::AccountId::for_initial_key`.
+const SCHNORR_KEY_COMMITMENT_DOMAIN: &[u8; 32] = b"/LEE/v0.3/KeyCommitment/Schnorr/";
+const PUBLIC_ACCOUNT_ID_SCHNORR_PREFIX: &[u8; 32] = b"/LEE/v0.3/AccountId/Public/Schn/";
 const PUBLIC_ACCOUNT_ID_PREFIX: &[u8; 32] = b"/LEE/v0.3/AccountId/Public/\0\0\0\0\0";
 
 const XMR_CONFIRMATIONS: u32 = 10;
@@ -507,7 +511,9 @@ impl XmrLezTermsV1 {
         self.amount
     }
 
-    /// Derives the exact LEZ v0.2 public authority account for an x-only key.
+    /// The LEZ account whose nonce-0 key is the aggregate BIP-340 key
+    /// `x_only_public_key`: the account that signs the aggregate-signed
+    /// claim or refund.
     #[must_use]
     pub fn authority_account_for_key(x_only_public_key: [u8; 32]) -> [u8; 32] {
         witnessed_account_id(x_only_public_key)
@@ -2783,10 +2789,24 @@ fn claim_partial_commitment(
     hasher.finalize().into()
 }
 
+/// The key commitment a LEZ account stores for a BIP-340 key.
+fn schnorr_key_commitment(x_only_public_key: [u8; 32]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(SCHNORR_KEY_COMMITMENT_DOMAIN);
+    hasher.update(x_only_public_key);
+    hasher.finalize().into()
+}
+
+/// `Sha256(PUBLIC_ACCOUNT_ID_PREFIX || Sha256(PREFIX_SCHNORR || commitment))`
+/// over the key's commitment.
 fn witnessed_account_id(x_only_public_key: [u8; 32]) -> [u8; 32] {
+    let mut key_hasher = Sha256::new();
+    key_hasher.update(PUBLIC_ACCOUNT_ID_SCHNORR_PREFIX);
+    key_hasher.update(schnorr_key_commitment(x_only_public_key));
+    let key_hash: [u8; 32] = key_hasher.finalize().into();
     let mut hasher = Sha256::new();
     hasher.update(PUBLIC_ACCOUNT_ID_PREFIX);
-    hasher.update(x_only_public_key);
+    hasher.update(key_hash);
     hasher.finalize().into()
 }
 
@@ -3335,6 +3355,34 @@ mod tests {
     /// key from Stage A, Stage B, its own retained share and what LEZ
     /// publishes: tag 14's partial and tag 15's signature for the Taker after
     /// the claim, tag 16's signature for the Maker after the refund.
+    #[test]
+    fn an_aggregate_key_gives_the_account_lez_v0_4_0_derives() {
+        // LEZ v0.4.0's own vector for the nonce-0 key of the account secret
+        // [7; 32] (`signing_keys.rs::signing_key_known_answers`), with the key
+        // commitment and the account id `lee` v0.4.0 prints for that secret.
+        let key = hex32("c633dbb2522dd340094b469d8a4b2acb067731140e2e4880978269116aa05d8c");
+        assert_eq!(
+            schnorr_key_commitment(key),
+            hex32("0a0588525aa0471d8e1d76e883b30a5f1446cb16e3005ab3f6380b94f14165ff")
+        );
+        assert_eq!(
+            XmrLezTermsV1::authority_account_for_key(key),
+            hex32("a3b531a5663f74825b2aade813c53fe1c042a1a7c1512e1966f4bdb43e31aa7b")
+        );
+        // The v0.2 mapping hashed the key once under the outer domain alone.
+        let mut v0_2 = Sha256::new();
+        v0_2.update(PUBLIC_ACCOUNT_ID_PREFIX);
+        v0_2.update(key);
+        let v0_2: [u8; 32] = v0_2.finalize().into();
+        assert_ne!(XmrLezTermsV1::authority_account_for_key(key), v0_2);
+    }
+
+    fn hex32(value: &str) -> [u8; 32] {
+        let mut bytes = [0_u8; 32];
+        hex::decode_to_slice(value, &mut bytes).expect("fixture hex");
+        bytes
+    }
+
     #[test]
     fn a_role_without_its_journal_recovers_the_spend_key_from_public_data() {
         let agreement = XmrAgreementV1::validate(signed_record(body())).expect("agreement");
