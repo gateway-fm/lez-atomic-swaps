@@ -140,6 +140,10 @@ name = "finalized_witnessed_funding_observation"
 path = "tests/finalized_witnessed_funding_observation.rs"
 
 [[test]]
+name = "finalized_xmr_observation"
+path = "tests/finalized_xmr_observation.rs"
+
+[[test]]
 name = "m4_finalized_facts"
 path = "tests/m4_finalized_facts.rs"
 

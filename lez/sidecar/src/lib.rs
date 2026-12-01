@@ -40,6 +40,7 @@ mod xmr_stage_a_future_messages;
 )]
 mod finalized_claim_observation;
 mod finalized_refund_observation;
+mod finalized_xmr_observation;
 mod m4_finalized_facts;
 
 pub use finalized_claim_observation::{
@@ -48,6 +49,7 @@ pub use finalized_claim_observation::{
     OfficialIndexerRpc, decode_indexed_public, indexed_actor, read_genesis_bound_finalized_clock,
 };
 pub use finalized_refund_observation::FinalizedWitnessedRefundObserver;
+pub use finalized_xmr_observation::FinalizedNativeXmrEffectObserver;
 pub use m4_finalized_facts::{
     M4FinalizedAccountIds, M4FinalizedAccountNonce, M4FinalizedAccountPresence,
     StableM4FinalizedNonceSnapshot, read_stable_m4_finalized_nonce_snapshot,
