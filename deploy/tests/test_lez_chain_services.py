@@ -235,7 +235,8 @@ class GenesisFunding(Workspace):
         self.assertEqual(set(config['genesis']), {'channel_params', 'salt', 'actions'})
         self.assertEqual(config['home'], '/var/lib/sequencer_service')
         self.assertEqual(config['bedrock_config'], {'channel_id': self.runtime_env('LEZ_CHANNEL_ID'),
-                                                    'node_url': 'http://bedrock:18080'})
+                                                    'node_url': 'http://bedrock:18080',
+                                                    'priority_fee_percent': 200})
         self.assertEqual(config['block_create_timeout'], '1s')
         params = config['genesis']['channel_params']
         self.assertEqual(set(params), {'minimum_sequencer_stake', 'posting_timeframe', 'posting_timeout',

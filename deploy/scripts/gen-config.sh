@@ -535,7 +535,16 @@ jq -n --arg channel "$channel_id" '{
 # and, alone on its channel, stakes its own channel signing key.
 # posting_timeout (slots a turn may stay idle before it passes on) must stay
 # above block_create_timeout and is 10 at least; finality_depth must exceed
-# Bedrock's security_param. The Bedrock key that pays for the inscriptions is
+# Bedrock's security_param.
+# priority_fee_percent (upstream 12): the sequencer funds each inscription for
+# the storage price of the tip it builds on plus this share. Bedrock re-prices
+# storage at every epoch turn (every 40 s at the devnet's slots), by up to an
+# eighth and by at least one unit; from a price of 1 that is a doubling, so an
+# inscription in flight across the first turns paid too little ("tx balance
+# check balance=2657 total_gas_cost=2896 storage_gas_price=2" in the node's
+# debug log), the leader proposed empty blocks from then on and the indexer's
+# finality stopped at the LEZ block before (measured with 12 and with 50 on
+# fresh chains: finality stopped within 40 s). 200 covers a doubling. The Bedrock key that pays for the inscriptions is
 # the sequencer's own option (SEQUENCER_FUNDING_PUBLIC_KEY), not this file's.
 jq -n --arg channel "$channel_id" --argjson actions "$genesis_actions" --arg salt "$genesis_salt" \
   --argjson finality_depth $(( devnet_security_param + 1 )) '{
@@ -544,7 +553,7 @@ jq -n --arg channel "$channel_id" --argjson actions "$genesis_actions" --arg sal
     mempool_max_size: 10000,
     block_create_timeout: "1s",
     retry_pending_blocks_timeout: "2s",
-    bedrock_config: {channel_id: $channel, node_url: "http://bedrock:18080"},
+    bedrock_config: {channel_id: $channel, node_url: "http://bedrock:18080", priority_fee_percent: 200},
     genesis: {
       channel_params: {
         minimum_sequencer_stake: 149,
