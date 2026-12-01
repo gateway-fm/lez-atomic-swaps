@@ -58,6 +58,8 @@ services:
   # must never start them (a second chain on the same state directories).
   network:
     profiles: [never-in-a-lane]
+  indexer:
+    profiles: [never-in-a-lane]
   sequencer:
     profiles: [never-in-a-lane]
   btc-explorer:

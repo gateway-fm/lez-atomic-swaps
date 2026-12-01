@@ -276,21 +276,25 @@ services:
     restart: unless-stopped
     logging: *default-logging
 
-  # ─── LEZ v0.2 devnet ────────────────────────────────────────────────────
-  # The LEZ v0.2 network in one Basecamp (images/lez-network-module): its LEZ
-  # Network desk starts the two Logos modules a Basecamp user installs.
-  # - blockchain_module 0.2.4 (node 0.2.4), the devnet's block producer, with
-  #   the bedrock config and deployment files: its HTTP API on :18080 (alias
-  #   bedrock, the sequencer's and the indexer's node), its state under
-  #   runtime/bedrock;
-  # - lez_indexer_module (1.1.1 source on LEZ v0.2.4, plus serve_rpc in
-  #   builder/patches/lez-indexer-module), serving indexer_service's own
-  #   JSON-RPC on :8779 (alias indexer), so the Nodes, the sidecars and the
-  #   probes read it as before. The Basecamp user directory, the indexer's
-  #   database in it, is runtime/indexer.
-  # The desk's Re-index rebuilds the indexer's database while the node keeps
-  # running (scripts/repair-indexer.sh). The services run as the host user, so
-  # their state under runtime/ is the host user's (no init container chowns it).
+  # ─── LEZ v0.4.1 devnet ──────────────────────────────────────────────────
+  # - network: the LEZ network's Bedrock node in one Basecamp
+  #   (images/lez-network-module): its LEZ Network desk starts the Logos
+  #   module a Basecamp user installs, blockchain_module 0.4.0 (node
+  #   logos-blockchain 0.4.0), the devnet's only block producer, with the node
+  #   settings and the chain's deployment settings gen-config.sh renders: its
+  #   HTTP API on :18080 (alias bedrock, the sequencer's and the indexer's
+  #   node), its chain under runtime/bedrock;
+  # - indexer: upstream's indexer_service (LEZ v0.4.1; no Logos indexer module
+  #   targets LEZ v0.4.x), following the channel on Bedrock and serving its
+  #   JSON-RPC on :8779 under the alias indexer and on the host's
+  #   LEZ_INDEXER_PORT, where the v0.2 network Basecamp served the indexer
+  #   module's (the Nodes, the sidecars, the explorer and the probes read it),
+  #   its store under runtime/indexer;
+  # - sequencer: upstream's sequencer_service (LEZ v0.4.1), its JSON-RPC on
+  #   :3040, its home (store, channel signing key) under runtime/sequencer.
+  # The services run as the host user, so their state under runtime/ is the
+  # host user's (no init container chowns it). scripts/repair-indexer.sh
+  # rebuilds the indexer's store from the node while the chain keeps running.
   network:
     build:
       context: ./images/lez-network-module
@@ -300,47 +304,92 @@ services:
     container_name: ${LEZ_STACK_PREFIX:-lez}-network
     environment:
       HOME: /tmp
+      # One block producer and no proving setup: proofs of leadership are the
+      # node's development ones, as in LEZ's own local Bedrock.
       POL_PROOF_DEV_MODE: "true"
-      LEZ_NETWORK_NODE_CONFIG: /opt/lez-v0.2-source/bedrock/node-config.yaml
+      LEZ_NETWORK_NODE_CONFIG: /run-config/node-config.yaml
       LEZ_NETWORK_NODE_DEPLOYMENT: /run-config/deployment-settings.yaml
-      LEZ_INDEXER_CONFIG: /run-config/indexer_config.json
-      LEZ_INDEXER_RPC_PORT: "8779"
     labels:
       org.logos-co.atomic-swaps.run: market-lez-0001
-      org.logos-co.atomic-swaps.scope: lez-v0.2-local-devnet
+      org.logos-co.atomic-swaps.scope: lez-v0.4-local-devnet
       org.logos-co.atomic-swaps.component: lez-network
-    ports:
-      - "127.0.0.1:${LEZ_INDEXER_PORT:-8779}:8779"
     healthcheck:
-      test: ["CMD", "/usr/local/bin/lez-network-health", "18080", "8779"]
+      test: ["CMD", "/usr/local/bin/lez-network-health", "18080"]
       interval: 10s
       timeout: 5s
       retries: 180
       start_period: 180s
       start_interval: 2s
+    # the node keeps its chain in ./state
     working_dir: /work
     volumes:
-      - ./assets/lez-source/bedrock:/opt/lez-v0.2-source/bedrock:ro
-      - ./assets/lez-source/bedrock/kzgrs_test_params:/kzgrs_test_params:ro
+      - ./runtime/config/node-config.yaml:/run-config/node-config.yaml:ro
       - ./runtime/config/deployment-settings.yaml:/run-config/deployment-settings.yaml:ro
-      - ./runtime/config/indexer_config.json:/run-config/indexer_config.json:ro
       - ./runtime/bedrock:/work/state
-      - ./runtime/indexer:/work/basecamp
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=256m,mode=1777
+      # The working directory, but for the chain under ./state: Basecamp's
+      # user directory (/work/basecamp: the LEZ Network desk is copied into it
+      # at every start and loaded from it, so it is not noexec) and the log
+      # file blockchain_module writes into its working directory.
+      - /work:rw,nosuid,size=512m,mode=1777
     networks:
       chains:
-        aliases: [bedrock, indexer]
+        aliases: [bedrock]
     user: "${LEZ_HOST_UID:-1000}:${LEZ_HOST_GID:-1000}"
     read_only: true
     security_opt: ["no-new-privileges:true"]
     cap_drop: ["ALL"]
     pids_limit: 1024
-    # the node's 2 CPUs / 4 GB and the indexer's 2 CPUs / 2 GB
-    cpus: 4.0
-    mem_limit: 6g
+    cpus: 2.0
+    mem_limit: 4g
     # The LEZ processes shut down cleanly on Ctrl-C only and ignore SIGTERM, so
     # a default stop waits out the grace period and kills them mid-write.
+    stop_signal: SIGINT
+    stop_grace_period: 30s
+    restart: unless-stopped
+    logging: *default-logging
+
+  indexer:
+    build: ./images/lez-services
+    image: ${LEZ_IMAGE_PREFIX:-lez}-services:${LEZ_IMAGE_TAG:-local}
+    container_name: ${LEZ_STACK_PREFIX:-lez}-indexer
+    entrypoint: ["/usr/local/bin/indexer_service"]
+    command: ["/run-config/indexer_config.json", "--port", "8779", "--data-dir", "/var/lib/indexer_service"]
+    environment:
+      HOME: /tmp
+      RUST_LOG: info,risc0_zkvm=warn,kameo=warn,jsonrpsee_server=warn
+      LOG_FORMAT: text
+      RISC0_SERVER_PATH: /usr/local/bin/r0vm
+    labels:
+      org.logos-co.atomic-swaps.run: market-lez-0001
+      org.logos-co.atomic-swaps.scope: lez-v0.4-local-devnet
+      org.logos-co.atomic-swaps.component: indexer
+    ports:
+      - "127.0.0.1:${LEZ_INDEXER_PORT:-8779}:8779"
+    depends_on:
+      network:
+        condition: service_healthy
+    volumes:
+      - ./runtime/config/indexer_config.json:/run-config/indexer_config.json:ro
+      - ./runtime/indexer:/var/lib/indexer_service
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m,mode=1777
+    networks: [chains]
+    user: "${LEZ_HOST_UID:-1000}:${LEZ_HOST_GID:-1000}"
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    pids_limit: 1024
+    cpus: 2.0
+    mem_limit: 2g
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/lez-runtime-healthcheck", "tcp", "127.0.0.1:8779", "getStatus", "[]"]
+      interval: 10s
+      timeout: 5s
+      retries: 180
+      start_period: 180s
+      start_interval: 2s
     stop_signal: SIGINT
     stop_grace_period: 30s
     restart: unless-stopped
@@ -351,14 +400,24 @@ services:
     image: ${LEZ_IMAGE_PREFIX:-lez}-services:${LEZ_IMAGE_TAG:-local}
     container_name: ${LEZ_STACK_PREFIX:-lez}-sequencer
     entrypoint: ["/usr/local/bin/sequencer_service"]
-    command: ["/run-config/sequencer_config.json", "--port", "3040"]
+    command: ["start", "/var/lib/sequencer_service"]
     environment:
       HOME: /tmp
-      RUST_LOG: info
+      RUST_LOG: info,risc0_zkvm=warn,kameo=warn
+      LOG_FORMAT: text
       RISC0_SERVER_PATH: /usr/local/bin/r0vm
+      SEQUENCER_CONFIG: /run-config/sequencer_config.json
+      # the config's genesis creates the channel on a new chain; an existing
+      # channel is followed and the genesis is not read
+      SEQUENCER_CREATE_CHANNEL: "true"
+      # the Bedrock key that pays for the inscriptions (gen-config.sh: the
+      # node's SDP key, which holds 40 genesis notes for it)
+      SEQUENCER_FUNDING_PUBLIC_KEY: ${LEZ_SEQUENCER_FUNDING_PUBLIC_KEY:-}
+      SEQUENCER_RPC_LISTEN_ADDRESS: 0.0.0.0:3040
+      SEQUENCER_METRICS_LISTEN_ADDRESS: 127.0.0.1:9000
     labels:
       org.logos-co.atomic-swaps.run: market-lez-0001
-      org.logos-co.atomic-swaps.scope: lez-v0.2-local-devnet
+      org.logos-co.atomic-swaps.scope: lez-v0.4-local-devnet
       org.logos-co.atomic-swaps.component: sequencer
     ports:
       - "127.0.0.1:${LEZ_SEQUENCER_PORT:-3040}:3040"
@@ -379,7 +438,7 @@ services:
     cpus: 4.0
     mem_limit: 8g
     healthcheck:
-      test: ["CMD", "/usr/local/bin/lez-runtime-healthcheck", "tcp", "127.0.0.1:3040", "getBlock", "[1]"]
+      test: ["CMD", "/usr/local/bin/lez-runtime-healthcheck", "tcp", "127.0.0.1:3040", "getLastBlockId", "[]"]
       interval: 10s
       timeout: 5s
       retries: 180
@@ -396,7 +455,7 @@ services:
     container_name: ${LEZ_STACK_PREFIX:-lez}-lez-explorer
     profiles: [explorers]
     depends_on:
-      network:
+      indexer:
         condition: service_healthy
     environment:
       LEZ_INDEXER_URL: http://indexer:8779
@@ -439,7 +498,7 @@ services:
         condition: service_healthy
       bitcoin-core:
         condition: service_healthy
-      network:
+      indexer:
         condition: service_healthy
       # started first, so its image gives the shared volume its owner
       zebra:
@@ -463,7 +522,7 @@ services:
       LEZ_SIDECAR_PORT_BASE: "19000"
       LEZ_SEQUENCER_URL: http://127.0.0.1:3040
       LEZ_INDEXER_URL: http://127.0.0.1:8779
-      LEZ_V02_CHANNEL_ID: ${LEZ_V02_CHANNEL_ID}
+      LEZ_CHANNEL_ID: ${LEZ_CHANNEL_ID}
       LEZ_BTC_WALLET: lez-maker
       # Claims pay this role's own wallet, so the desk's balance shows them.
       LEZ_BTC_CLAIM_DESTINATION: ${LEZ_BTC_CLAIM_DESTINATION:-wallet}
@@ -583,7 +642,7 @@ services:
       LEZ_SIDECAR_PORT_BASE: "19500"
       LEZ_SEQUENCER_URL: http://127.0.0.1:3040
       LEZ_INDEXER_URL: http://127.0.0.1:8779
-      LEZ_V02_CHANNEL_ID: ${LEZ_V02_CHANNEL_ID}
+      LEZ_CHANNEL_ID: ${LEZ_CHANNEL_ID}
       # Empty = no node wallet: the owner signs the lock elsewhere (docs/api).
       LEZ_BTC_WALLET: ${LEZ_TAKER_BTC_WALLET-lez-taker}
       # Claims pay this role's own wallet, so the desk's balance shows them.
@@ -672,11 +731,12 @@ services:
 
   # ─── one-shot tools (profile "tools", never a running service) ──────────
   # `docker compose --profile tools run --rm tools '<command>'`: the escrow
-  # deployer and the vault claims of the one-time market bootstrap (through the
-  # LEZ wallet module, lez-wallet-vault-claim), and the identity tool that mints
-  # the wallet identities, all in the wallet-module image. Runs as the host user
-  # so the market root stays the user's; loopback forwarders inside the
-  # container reach sequencer/indexer, whose tools accept only 127.0.0.1.
+  # deployer and its verification in the one-time market bootstrap
+  # (lez-escrow-deployer), and the identity tool that mints the wallet
+  # identities (lez-genesis-identity), all in the wallet-module image. Runs as
+  # the host user so the market root stays the user's; loopback forwarders
+  # inside the container reach sequencer/indexer, as the deployer accepts only
+  # 127.0.0.1.
   tools:
     build: ./images/lez-wallet-module
     image: ${LEZ_IMAGE_PREFIX:-lez}-wallet-module:${LEZ_IMAGE_TAG:-local}
@@ -687,14 +747,8 @@ services:
       MARKET_ROOT: /market
       SEQUENCER_URL: http://127.0.0.1:3040
       INDEXER_URL: http://127.0.0.1:8779
-      ESCROW_PROGRAM_ID: ${LEZ_ESCROW_PROGRAM_ID:-}
-      DEPLOYER: /usr/local/bin/lez-zec-escrow-v02-deployer
-      VAULT_CLAIM_BIN: /usr/local/bin/lez-wallet-vault-claim
-      # The genesis allocations, from runtime.env (gen-config.sh); the bootstrap
-      # refuses to claim without them.
-      LEZ_WALLET_MAKER_ALLOCATION: ${LEZ_WALLET_MAKER_ALLOCATION:-}
-      LEZ_WALLET_TAKER_ALLOCATION: ${LEZ_WALLET_TAKER_ALLOCATION:-}
-      LEZ_HEARTBEAT_ALLOCATION: ${LEZ_HEARTBEAT_ALLOCATION:-0}
+      ESCROW_IMAGE_ID: ${LEZ_ESCROW_IMAGE_ID:-}
+      DEPLOYER: /usr/local/bin/lez-escrow-deployer
     volumes:
       - ${LEZ_MARKET_ROOT}:/market
       - ./scripts:/scripts:ro
@@ -708,14 +762,15 @@ services:
     restart: "no"
     logging: *default-logging
 
-  # The LEZ finality heartbeat (Part C): one authenticated transfer of one unit
-  # from heartbeat-pulse-01 to heartbeat-echo-02 every LEZ_HEARTBEAT_SECONDS,
-  # the sequencer tip and the finalized height on every tick, and a stall
-  # declared (one loud line + runtime/heartbeat/status.json) when finality is
-  # flat for LEZ_HEARTBEAT_STALL_SECONDS while the tip moves. up.sh starts it
-  # when LEZ_HEARTBEAT_SECONDS is not 0. The transfers go through the LEZ wallet
-  # as a Logos module (lez_core in a headless logoscore, the sender's key
-  # imported from the market root, mounted read-only).
+  # The LEZ finality heartbeat (Part C): one native transfer of one unit from
+  # heartbeat-pulse-01 to heartbeat-echo-02 every LEZ_HEARTBEAT_SECONDS, the
+  # sequencer tip and the finalized height on every tick, and a stall declared
+  # (one loud line + runtime/heartbeat/status.json) when finality is flat for
+  # LEZ_HEARTBEAT_STALL_SECONDS while the tip moves. up.sh starts it when
+  # LEZ_HEARTBEAT_SECONDS is not 0. The transfers go through the LEZ wallet as
+  # a Logos module (lez_core in a headless logoscore, the sender's key
+  # imported from the market root, mounted read-only), signed for the zone
+  # the sequencer serves.
   heartbeat:
     build: ./images/lez-wallet-module
     image: ${LEZ_IMAGE_PREFIX:-lez}-wallet-module:${LEZ_IMAGE_TAG:-local}
@@ -727,7 +782,6 @@ services:
       LEZ_HEARTBEAT_STALL_SECONDS: ${LEZ_HEARTBEAT_STALL_SECONDS:-60}
     volumes:
       - ${LEZ_MARKET_ROOT}/identities:/market/identities:ro
-      - ./runtime/market-bootstrap.env:/run-market/market-bootstrap.env:ro
       - ./runtime/heartbeat:/heartbeat
     tmpfs:
       - /tmp:rw,nosuid,size=64m,mode=1777
@@ -740,26 +794,17 @@ services:
     depends_on:
       sequencer:
         condition: service_healthy
-      network:
+      indexer:
         condition: service_healthy
     logging: *default-logging
     entrypoint: ["/bin/bash", "-c"]
     command:
       - |
         set -eu
-        # start.sh bootstraps the market after up.sh has started this service:
-        # wait for the manifest's program id rather than exit and be restarted
-        # (nine restarts on a first start, and "all services up" failed when
-        # verify-all.sh looked between two of them).
-        program=""
-        while [ -z "$$program" ]; do
-          program="$$(sed -n 's/^M3_POC_LEZ_AUTH_TRANSFER_PROGRAM_ID=//p' /run-market/market-bootstrap.env 2>/dev/null | head -1)"
-          [ -n "$$program" ] || sleep 2
-        done
         recipient="$$(jq -r '.account_id_hex' /market/identities/heartbeat-echo-02/identity.json | tr 'A-F' 'a-f')"
         exec lez-wallet-heartbeat --sequencer-url http://sequencer:3040 --indexer-url http://indexer:8779 \
           --private-key-file /market/identities/heartbeat-pulse-01/lez-signer.key \
-          --recipient-account-id "$$recipient" --authenticated-transfer-program-id "$$program" \
+          --recipient-account-id "$$recipient" \
           --interval-seconds "$$LEZ_HEARTBEAT_SECONDS" --stall-seconds "$$LEZ_HEARTBEAT_STALL_SECONDS" \
           --status-file /heartbeat/status.json
 
