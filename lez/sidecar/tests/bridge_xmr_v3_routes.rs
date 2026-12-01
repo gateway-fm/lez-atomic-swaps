@@ -1,527 +1,309 @@
+//! The XMR-native routes of the authenticated bridge server on LEZ v0.4.1:
+//! the escrow pair, the claim authorization, the aggregate-signed claim and
+//! refund (sent only once the finalized escrow allows them), the punishment,
+//! their journals across restarts, and their receipts.
+
 #![cfg(any(target_os = "linux", target_os = "macos"))]
+
+mod support;
 
 use std::{
     fs,
     net::{Ipv4Addr, SocketAddr},
     os::unix::fs::PermissionsExt as _,
     path::Path,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
-    },
+    sync::Arc,
     time::Duration,
 };
 
-use async_trait::async_trait;
-use borsh::BorshDeserialize as _;
-use common::{HashType, transaction::LeeTransaction};
-use indexer_service_protocol::Block;
-use jsonrpsee::{RpcModule, server::ServerBuilder, types::ErrorObjectOwned};
+use lee::{Account, public_transaction::Message};
+use lee_core::signing_key::signature_program_id;
 use lez_bridge_client::{
-    BridgeClient, BridgeClientConfig, BridgeClientError, SidecarCapability, XmrReleaseClient,
+    BridgeClientConfig, BridgeClientError, SidecarCapability, XmrReleaseClient,
 };
 use lez_bridge_protocol::{
     AggregateBip340Signature, ClassifyFinalizedNativeXmrEffectV3Request,
     CompleteNativeXmrClaimV3Request, CompleteNativeXmrRefundV3Request, DiscoveryWindow, ErrorCode,
     FinalizedNativeXmrScanOutcomeV3, FinalizedNativeXmrTransactionTargetV3,
-    FinalizedNativeXmrUnavailableReasonV3, Hex32, MessageContext, Participant,
+    FinalizedNativeXmrUnavailableReasonV3, MessageContext, Participant,
     PrepareNativeXmrClaimAuthorizationV3Request, PrepareNativeXmrClaimV3Request,
     PrepareNativeXmrEscrowV3Request, PrepareNativeXmrPunishV3Request,
     PrepareNativeXmrPunishV3Result, PrepareNativeXmrRefundV3Request, PreparedTransaction,
-    RequestId, RunId, RuntimeCompatibility, RuntimeDescriptor, SubmissionOutcome,
-    SubmitNativeXmrClaimAuthorizationV3Request, SubmitTransactionRequest, TransactionId,
-    XmrClaimPartialV3, XmrNativeEffectV3, XmrNativeEscrowTermsV3, XmrNativeEscrowTermsV3Input,
+    RequestId, SubmissionOutcome, SubmitNativeXmrClaimAuthorizationV3Request,
+    SubmitTransactionRequest, TransactionId, XmrClaimPartialV3, XmrNativeEffectV3,
+    XmrNativeEscrowTermsV3,
 };
-use lez_v0_2_sidecar::{
-    BridgeRuntime, BridgeRuntimeError, BridgeServerCapability, BridgeServerConfig,
-    BridgeServerError, FinalizedIndexerApi, HistoricalAccount, M4StageAFinalizedNonces,
-    M4StageAFutureMessageInput, NativeEscrowPlanner, NativePrepareError, NonceSource,
-    OfficialNodeRpc, ZecEscrowInstruction, decode_official_public_transaction,
-    plan_m4_stage_a_future_messages, prepared_from_transaction, program_id_to_hex,
+use lez_escrow::{
+    ClaimAuthority, ESCROW_STATE_VERSION, EscrowState, EscrowStatus, Message as EscrowMessage,
+    WITNESSED_FEE_BUDGET, witnessed_account_id,
+};
+use lez_sidecar::{
+    BridgeServerCapability, BridgeServerConfig, BridgeServerError, M4StageAFinalizedNonces,
+    M4StageAFutureMessageInput, NativeEscrowPlanner, NativePrepareError,
+    decode_official_public_transaction, plan_m4_stage_a_future_messages, prepared_from_transaction,
+    sequencer_client::{LeeTransaction, TransactionHash},
     start_bridge_server,
+    transactions::{EscrowAddress, aggregate_signed_digest, aggregate_witness, message_hash},
 };
-use nssa::{
-    AccountId, PrivateKey, PublicKey, PublicTransaction, Signature,
-    public_transaction::{Message, WitnessSet},
+use support::{
+    ChainNonces, PROGRAM, XMR_CLAIM_PARTIAL, XMR_SWAP, account_of, aggregate_key, bip340,
+    bridge::{self, Sidecar},
+    context,
+    fake_indexer::FakeIndexer,
+    fake_sequencer::FakeSequencer,
+    h, private_directory, runtime, secret, signed, xmr_terms,
 };
-use sha2::{Digest as _, Sha256};
 use tempfile::TempDir;
 
-const CAPABILITY: &str = "xmr-v3-sidecar-capability-00000001";
-const RUN_ID: &str = "xmr-v3-sidecar-routes";
-const ESCROW_PROGRAM: [u32; 8] = [0x1020_3040; 8];
-const TRANSFER_PROGRAM: [u32; 8] = [0x5060_7080; 8];
-const CLAIM_PARTIAL_COMMITMENT_DOMAIN: &[u8] =
-    b"logos.gateway.lez-xmr.claim-partial-commitment.v1\0";
+const TAKER: u8 = 31;
+const MAKER: u8 = 32;
+const CLAIM: u8 = 33;
+const REFUND: u8 = 34;
+/// The Maker owner's nonce: the punishment the terms commit is planned at it.
+const MAKER_NONCE: u128 = 41;
+const REFUND_AT: u64 = 1_000_000;
+const PUNISH_AT: u64 = 2_000_000;
+/// A sequencer clock that leaves the claim's margin before R.
+const CLAIM_CLOCK: u64 = 500_000;
+/// A sequencer clock inside the refund's window [R, P), before its margin.
+const REFUND_CLOCK: u64 = 1_500_000;
 
-#[derive(Debug)]
-struct FixedNonce;
-
-#[async_trait]
-impl NonceSource for FixedNonce {
-    async fn account_nonce(&self, _account_id: AccountId) -> Result<u128, NativePrepareError> {
-        Ok(41)
-    }
-}
-
-#[derive(Debug)]
-struct CountingNonce {
-    value: u128,
-    calls: AtomicUsize,
-}
-
-#[async_trait]
-impl NonceSource for CountingNonce {
-    async fn account_nonce(&self, _account_id: AccountId) -> Result<u128, NativePrepareError> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        Ok(self.value)
-    }
-}
-
-#[derive(Debug)]
-struct UnavailableIndexer;
-
-#[async_trait]
-impl FinalizedIndexerApi for UnavailableIndexer {
-    async fn last_finalized_block_id(&self) -> Result<Option<u64>, BridgeRuntimeError> {
-        Err(BridgeRuntimeError::Unavailable)
-    }
-
-    async fn block_by_id(&self, _block_id: u64) -> Result<Option<Block>, BridgeRuntimeError> {
-        Err(BridgeRuntimeError::Unavailable)
-    }
-
-    async fn block_by_hash(
-        &self,
-        _block_hash: [u8; 32],
-    ) -> Result<Option<Block>, BridgeRuntimeError> {
-        Err(BridgeRuntimeError::Unavailable)
-    }
-
-    async fn account_at_block(
-        &self,
-        _account_id: [u8; 32],
-        _block_id: u64,
-    ) -> Result<HistoricalAccount, BridgeRuntimeError> {
-        Err(BridgeRuntimeError::Unavailable)
-    }
-}
-
-struct RunningSidecar {
-    client: BridgeClient,
-    server: lez_v0_2_sidecar::BridgeServerHandle,
-    descriptor: RuntimeDescriptor,
-    directory: TempDir,
-}
-
-impl RunningSidecar {
-    fn fresh_client(&self) -> BridgeClient {
-        BridgeClient::connect(BridgeClientConfig::new(
-            self.server.endpoint(),
-            SidecarCapability::new(CAPABILITY).expect("client capability"),
-            RunId::new(RUN_ID).expect("run id"),
-            self.descriptor.clone(),
-            Duration::from_secs(2),
-        ))
-        .expect("bridge client")
-    }
-    fn fresh_release_client(&self) -> XmrReleaseClient {
-        XmrReleaseClient::connect(BridgeClientConfig::new(
-            self.server.endpoint(),
-            SidecarCapability::new(CAPABILITY).expect("release capability"),
-            RunId::new(RUN_ID).expect("run id"),
-            self.descriptor.clone(),
-            Duration::from_secs(2),
-        ))
-        .expect("XMR release client")
-    }
-}
-
-const fn h(byte: u8) -> Hex32 {
-    Hex32::from_bytes([byte; 32])
-}
-
-fn claim_partial_commitment(context_binding: Hex32, claim_partial: [u8; 32]) -> Hex32 {
-    let mut hasher = Sha256::new();
-    hasher.update(CLAIM_PARTIAL_COMMITMENT_DOMAIN);
-    hasher.update(context_binding.as_bytes());
-    hasher.update(claim_partial);
-    Hex32::from_bytes(hasher.finalize().into())
-}
-
-fn account(byte: u8) -> (AccountId, PrivateKey) {
-    let key = PrivateKey::try_new([byte; 32]).expect("valid private key");
-    let public = PublicKey::new_from_private_key(&key);
-    (AccountId::from(&public), key)
-}
-
-fn terms(depositor: AccountId, claimant: AccountId, amount: u128) -> XmrNativeEscrowTermsV3 {
-    let (claim_authority, claim_key) = account(33);
-    let claim_public = PublicKey::new_from_private_key(&claim_key);
-    let (refund_authority, refund_key) = account(34);
-    let refund_public = PublicKey::new_from_private_key(&refund_key);
-    let swap_id = [1; 32];
-    let metadata = lez_v0_2_sidecar::compute_metadata_pda(&ESCROW_PROGRAM, &swap_id);
-    let custody = lez_v0_2_sidecar::compute_custody_pda(&ESCROW_PROGRAM, &swap_id);
-    let claim_message = Message::try_new(
-        ESCROW_PROGRAM,
-        vec![metadata, custody, claimant, claim_authority],
-        vec![41_u128.into()],
-        ZecEscrowInstruction::ClaimNativeXmr { swap_id },
+fn terms_with_amount(amount: u128) -> XmrNativeEscrowTermsV3 {
+    let mut input = xmr_terms(
+        TAKER,
+        MAKER,
+        aggregate_key(CLAIM).0,
+        aggregate_key(REFUND).0,
+        MAKER_NONCE,
     )
-    .expect("canonical tag-15 claim message");
-    let refund_message = Message::try_new(
-        ESCROW_PROGRAM,
-        vec![metadata, custody, depositor, refund_authority],
-        vec![41_u128.into()],
-        ZecEscrowInstruction::RefundNativeXmr { swap_id },
-    )
-    .expect("canonical tag-16 refund message");
-    let punish_message = Message::try_new(
-        ESCROW_PROGRAM,
-        vec![metadata, custody, claimant],
-        vec![41_u128.into()],
-        ZecEscrowInstruction::PunishNativeXmr { swap_id },
-    )
-    .expect("canonical tag-17 punish message");
-    XmrNativeEscrowTermsV3::new(XmrNativeEscrowTermsV3Input {
-        swap_id: Hex32::from_bytes(swap_id),
-        activation_commitment: h(2),
-        escrow_program_id: program_id_to_hex(ESCROW_PROGRAM),
-        authenticated_transfer_program_id: program_id_to_hex(TRANSFER_PROGRAM),
-        metadata_account_id: Hex32::from_bytes(metadata.into_value()),
-        custody_account_id: Hex32::from_bytes(custody.into_value()),
-        depositor: Participant::Taker,
-        depositor_account_id: Hex32::from_bytes(depositor.into_value()),
-        claimant: Participant::Maker,
-        claimant_account_id: Hex32::from_bytes(claimant.into_value()),
-        claim_aggregate_x_only_public_key: Hex32::from_bytes(*claim_public.value()),
-        claim_authority_account_id: Hex32::from_bytes(claim_authority.into_value()),
-        refund_aggregate_x_only_public_key: Hex32::from_bytes(*refund_public.value()),
-        refund_authority_account_id: Hex32::from_bytes(refund_authority.into_value()),
-        maker_dleq_transcript_commitment: h(13),
-        taker_dleq_transcript_commitment: h(14),
-        claim_partial_context_binding: h(15),
-        claim_partial_commitment: claim_partial_commitment(h(15), [77; 32]),
-        amount,
-        refund_at_ms: 10_000,
-        punish_at_ms: 20_000,
-        claim_message_hash: Hex32::from_bytes(claim_message.hash()),
-        refund_message_hash: Hex32::from_bytes(refund_message.hash()),
-        punish_message_hash: Hex32::from_bytes(punish_message.hash()),
-    })
-    .expect("valid XMR v3 terms")
+    .to_input();
+    input.amount = amount;
+    input.refund_at_ms = REFUND_AT;
+    input.punish_at_ms = PUNISH_AT;
+    XmrNativeEscrowTermsV3::new(input).expect("valid XMR terms")
 }
 
-fn runtime(role: Participant, signer: AccountId) -> RuntimeDescriptor {
-    RuntimeDescriptor::new(
-        role,
-        RuntimeCompatibility::LeeV0_2_0,
-        h(40),
-        h(41),
-        h(42),
-        program_id_to_hex(ESCROW_PROGRAM),
-        Hex32::from_bytes(signer.into_value()),
-    )
+fn terms() -> XmrNativeEscrowTermsV3 {
+    terms_with_amount(5_000)
 }
 
-fn context(role: Participant, request_id: &str) -> MessageContext {
-    MessageContext::new(
-        RunId::new(RUN_ID).expect("run id"),
-        RequestId::new(request_id).expect("request id"),
-        role,
-    )
+fn address() -> EscrowAddress {
+    EscrowAddress::new(PROGRAM, XMR_SWAP)
+}
+
+fn ctx(role: Participant, request_id: &str) -> MessageContext {
+    context(bridge::RUN, request_id, role)
 }
 
 fn submission_context(role: Participant, transaction_id: TransactionId) -> MessageContext {
     MessageContext::new(
-        RunId::new(RUN_ID).expect("run id"),
+        bridge::run_id(),
         transaction_id.submission_request_id(),
         role,
     )
 }
 
-#[derive(Clone, Copy)]
-enum SequencerSubmissionReply {
-    Canonical,
-    WrongTransactionId,
-}
-
-#[derive(Clone)]
-struct SequencerFixture {
-    sends: Arc<AtomicUsize>,
-    lookups: Arc<AtomicUsize>,
-    included_transaction: Arc<Mutex<Option<LeeTransaction>>>,
-    submission_reply: SequencerSubmissionReply,
-    /// Lookups still to hold unanswered, as a stopped forwarder does.
-    held_lookups: Arc<AtomicUsize>,
-    /// Sends still to answer with a wrong transaction id (an unknown
-    /// outcome) before the reply mode applies.
-    wrong_replies: Arc<AtomicUsize>,
-    /// Another transaction every lookup finds under the requested hash: a
-    /// definite refusal.
-    foreign_inclusion: Arc<Mutex<Option<LeeTransaction>>>,
-}
-
-impl SequencerFixture {
-    fn include_exact(&self, prepared: &PreparedTransaction) {
-        let transaction = decode_official_public_transaction(prepared.exact_bytes.as_slice())
-            .expect("official prepared transaction");
-        *self
-            .included_transaction
-            .lock()
-            .expect("included transaction lock") = Some(LeeTransaction::Public(transaction));
-    }
-
-    fn send_count(&self) -> usize {
-        self.sends.load(Ordering::SeqCst)
-    }
-
-    fn lookup_count(&self) -> usize {
-        self.lookups.load(Ordering::SeqCst)
-    }
-
-    fn hold_next_lookup(&self) {
-        self.held_lookups.fetch_add(1, Ordering::SeqCst);
-    }
-
-    fn answer_next_send_wrongly(&self) {
-        self.wrong_replies.fetch_add(1, Ordering::SeqCst);
-    }
-
-    fn include_foreign(&self, prepared: &PreparedTransaction) {
-        let transaction = decode_official_public_transaction(prepared.exact_bytes.as_slice())
-            .expect("official prepared transaction");
-        *self
-            .foreign_inclusion
-            .lock()
-            .expect("foreign inclusion lock") = Some(LeeTransaction::Public(transaction));
+/// The escrow state the terms leave in `status`.
+fn xmr_state(terms: &XmrNativeEscrowTermsV3, status: EscrowStatus) -> EscrowState {
+    let input = terms.to_input();
+    let account = |value: lez_bridge_protocol::Hex32| lee::AccountId::new(*value.as_bytes());
+    EscrowState {
+        version: ESCROW_STATE_VERSION,
+        swap_id: *input.swap_id.as_bytes(),
+        terms_hash: *input.activation_commitment.as_bytes(),
+        claim_authority: ClaimAuthority::XmrDualAdaptor {
+            claim_aggregate_x_only_public_key: *input.claim_aggregate_x_only_public_key.as_bytes(),
+            claim_aggregate_account_id: account(input.claim_authority_account_id),
+            refund_aggregate_x_only_public_key: *input
+                .refund_aggregate_x_only_public_key
+                .as_bytes(),
+            refund_aggregate_account_id: account(input.refund_authority_account_id),
+            maker_dleq_transcript_commitment: *input.maker_dleq_transcript_commitment.as_bytes(),
+            taker_dleq_transcript_commitment: *input.taker_dleq_transcript_commitment.as_bytes(),
+            claim_partial_context_binding: *input.claim_partial_context_binding.as_bytes(),
+            claim_partial_commitment: *input.claim_partial_commitment.as_bytes(),
+            punish_at: input.punish_at_ms,
+            claim_fee_budget: WITNESSED_FEE_BUDGET,
+            refund_fee_budget: WITNESSED_FEE_BUDGET,
+        },
+        depositor: account(input.depositor_account_id),
+        claimant: account(input.claimant_account_id),
+        amount: input.amount,
+        refund_at: input.refund_at_ms,
+        status,
     }
 }
 
-async fn start_configurable_sequencer(
-    submission_reply: SequencerSubmissionReply,
-) -> (String, jsonrpsee::server::ServerHandle, SequencerFixture) {
-    let fixture = SequencerFixture {
-        sends: Arc::new(AtomicUsize::new(0)),
-        included_transaction: Arc::new(Mutex::new(None)),
-        lookups: Arc::new(AtomicUsize::new(0)),
-        submission_reply,
-        held_lookups: Arc::new(AtomicUsize::new(0)),
-        wrong_replies: Arc::new(AtomicUsize::new(0)),
-        foreign_inclusion: Arc::new(Mutex::new(None)),
-    };
-    let server = ServerBuilder::default()
-        .build("127.0.0.1:0")
-        .await
-        .expect("sequencer binds");
-    let address = server.local_addr().expect("sequencer address");
-    let mut rpc = RpcModule::new(fixture.clone());
-    rpc.register_method("checkHealth", |_, _, _| Ok::<_, ErrorObjectOwned>(()))
-        .expect("health method");
-    rpc.register_method("getChannelId", |_, _, _| {
-        Ok::<_, ErrorObjectOwned>(hex::encode([41_u8; 32]))
-    })
-    .expect("channel method");
-    rpc.register_async_method("getTransaction", |params, fixture, _| async move {
-        let requested: HashType = params.one()?;
-        fixture.lookups.fetch_add(1, Ordering::SeqCst);
-        if fixture
-            .held_lookups
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |held| {
-                held.checked_sub(1)
-            })
-            .is_ok()
-        {
-            std::future::pending::<()>().await;
-        }
-        if let Some(foreign) = fixture
-            .foreign_inclusion
-            .lock()
-            .expect("foreign inclusion lock")
-            .clone()
-        {
-            return Ok::<_, ErrorObjectOwned>(Some((foreign, 1_u64)));
-        }
-        let observed = fixture
-            .included_transaction
-            .lock()
-            .expect("included transaction lock")
-            .as_ref()
-            .filter(|transaction| transaction.hash() == requested)
-            .cloned()
-            .map(|transaction| (transaction, 1_u64));
-        Ok::<_, ErrorObjectOwned>(observed)
-    })
-    .expect("transaction lookup method");
-    rpc.register_method("sendTransaction", |params, fixture, _| {
-        let transaction: LeeTransaction = params.one()?;
-        fixture.sends.fetch_add(1, Ordering::SeqCst);
-        if fixture
-            .wrong_replies
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
-                left.checked_sub(1)
-            })
-            .is_ok()
-        {
-            return Ok::<_, ErrorObjectOwned>(HashType([99; 32]));
-        }
-        let returned_id = match fixture.submission_reply {
-            SequencerSubmissionReply::Canonical => transaction.hash(),
-            SequencerSubmissionReply::WrongTransactionId => HashType([99; 32]),
-        };
-        Ok::<_, ErrorObjectOwned>(returned_id)
-    })
-    .expect("send method");
-    (format!("http://{address}"), server.start(rpc), fixture)
-}
-
-async fn start_sequencer() -> (String, jsonrpsee::server::ServerHandle, Arc<AtomicUsize>) {
-    let (endpoint, server, fixture) =
-        start_configurable_sequencer(SequencerSubmissionReply::Canonical).await;
-    (endpoint, server, fixture.sends)
-}
-
-async fn start_sidecar(
-    role: Participant,
-    signer: AccountId,
-    signer_key: PrivateKey,
-    sequencer_endpoint: &str,
-) -> RunningSidecar {
-    let descriptor = runtime(role, signer);
-    let directory = TempDir::new().expect("sidecar directory");
-    fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700))
-        .expect("private directory");
-    let planner_directory = directory.path().join("planner");
-    fs::create_dir(&planner_directory).expect("planner directory");
-    fs::set_permissions(&planner_directory, fs::Permissions::from_mode(0o700))
-        .expect("private planner directory");
-    let planner = Arc::new(
-        NativeEscrowPlanner::new_durable(
-            role,
-            signer_key,
-            ESCROW_PROGRAM,
-            TRANSFER_PROGRAM,
-            descriptor.clone(),
-            Arc::new(FixedNonce),
-            planner_directory,
-        )
-        .expect("planner"),
+/// The indexer's finalized escrow in `status` with its custody, and both
+/// aggregate accounts holding their fee budgets at nonce 0.
+fn finalize_escrow(indexer: &FakeIndexer, status: EscrowStatus) {
+    let terms = terms();
+    indexer.set_escrow(
+        1,
+        address().account(),
+        PROGRAM,
+        Some(&xmr_state(&terms, status)),
+        terms.to_input().amount,
     );
-    let runtime = Arc::new(BridgeRuntime::new(
-        descriptor.clone(),
-        planner,
-        Arc::new(OfficialNodeRpc::connect(sequencer_endpoint).expect("official node")),
-        Arc::new(UnavailableIndexer),
-    ));
-    let server = start_bridge_server(
+    for byte in [CLAIM, REFUND] {
+        indexer.set_account(
+            1,
+            witnessed_account_id(&aggregate_key(byte).0),
+            Some(Account::funded(WITNESSED_FEE_BUDGET)),
+        );
+    }
+}
+
+/// Every block of the sequencer carries the timestamp `ms`.
+fn set_clock(sequencer: &FakeSequencer, ms: u64) {
+    let mut chain = sequencer.chain();
+    for block in 1..=64 {
+        chain.timestamps.insert(block, ms);
+    }
+}
+
+fn include_exact(sequencer: &FakeSequencer, prepared: &PreparedTransaction, success: bool) {
+    let transaction = decode_official_public_transaction(prepared.exact_bytes.as_slice())
+        .expect("official prepared transaction");
+    sequencer
+        .chain()
+        .include_transaction(LeeTransaction::Public(transaction), success);
+}
+
+/// Another transaction the sequencer returns under `hash`: a definite
+/// refusal of the transaction of that hash.
+fn include_foreign(sequencer: &FakeSequencer, hash: TransactionId, other: &PreparedTransaction) {
+    let transaction = decode_official_public_transaction(other.exact_bytes.as_slice())
+        .expect("official prepared transaction");
+    sequencer.chain().included.insert(
+        TransactionHash(*hash.as_bytes()),
+        (
+            LeeTransaction::Public(transaction),
+            1,
+            support::fake_sequencer::receipt(true),
+        ),
+    );
+}
+
+/// The planner's reads of a signer's nonce or signing key.
+fn nonce_reads(sequencer: &FakeSequencer) -> usize {
+    let program = signature_program_id().to_string();
+    sequencer.calls("getAccountsNonces")
+        + sequencer
+            .requests()
+            .iter()
+            .filter(|(method, params)| {
+                method == "getAccountView"
+                    && params[0]["program_account_id"].as_str() == Some(program.as_str())
+            })
+            .count()
+}
+
+fn lookups(sequencer: &FakeSequencer) -> usize {
+    sequencer.calls("getTransaction")
+}
+
+fn sends(sequencer: &FakeSequencer) -> usize {
+    sequencer.calls("sendTransaction")
+}
+
+/// A sequencer whose Maker owner is at [`MAKER_NONCE`].
+async fn sequencer() -> FakeSequencer {
+    let sequencer = bridge::sequencer().await;
+    bridge::set_signer(&sequencer, MAKER, MAKER_NONCE, 10_000_000);
+    sequencer
+}
+
+fn byte_of(role: Participant) -> u8 {
+    match role {
+        Participant::Maker => MAKER,
+        Participant::Taker => TAKER,
+    }
+}
+
+async fn start(
+    role: Participant,
+    sequencer: &FakeSequencer,
+    indexer: &Arc<FakeIndexer>,
+) -> (Sidecar, TempDir) {
+    let state = private_directory();
+    let sidecar = start_at(role, sequencer, indexer, state.path()).await;
+    (sidecar, state)
+}
+
+async fn start_at(
+    role: Participant,
+    sequencer: &FakeSequencer,
+    indexer: &Arc<FakeIndexer>,
+    state: &Path,
+) -> Sidecar {
+    bridge::start(role, byte_of(role), sequencer, Arc::clone(indexer), state).await
+}
+
+/// Starts a sidecar on existing state, or the server's start failure.
+async fn try_start_at(
+    role: Participant,
+    sequencer: &FakeSequencer,
+    indexer: &Arc<FakeIndexer>,
+    state: &Path,
+) -> Result<lez_sidecar::BridgeServerHandle, BridgeServerError> {
+    let parts = bridge::parts(
+        role,
+        byte_of(role),
+        sequencer,
+        Arc::<FakeIndexer>::clone(indexer),
+        state,
+    );
+    start_bridge_server(
         BridgeServerConfig::new(
-            RunId::new(RUN_ID).expect("run id"),
-            BridgeServerCapability::new(CAPABILITY).expect("server capability"),
-            directory.path().join("bridge-idempotency.json"),
+            bridge::run_id(),
+            BridgeServerCapability::new(bridge::CAPABILITY).expect("capability"),
+            state.join("bridge-requests.v1.json"),
             SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
         ),
-        runtime,
+        Arc::new(parts.runtime),
     )
     .await
-    .expect("sidecar starts");
-    let client = BridgeClient::connect(BridgeClientConfig::new(
-        server.endpoint(),
-        SidecarCapability::new(CAPABILITY).expect("client capability"),
-        RunId::new(RUN_ID).expect("run id"),
-        descriptor.clone(),
-        Duration::from_secs(2),
+}
+
+fn release_client(sidecar: &Sidecar) -> XmrReleaseClient {
+    XmrReleaseClient::connect(BridgeClientConfig::new(
+        sidecar.server.endpoint(),
+        SidecarCapability::new(bridge::CAPABILITY).expect("release capability"),
+        bridge::run_id(),
+        sidecar.descriptor.clone(),
+        Duration::from_secs(5),
     ))
-    .expect("bridge client");
-    RunningSidecar {
-        client,
-        server,
-        descriptor,
-        directory,
-    }
+    .expect("XMR release client")
 }
 
 async fn prepare_owned_claim_authorization(
-    sidecar: &RunningSidecar,
-    descriptor: RuntimeDescriptor,
-    xmr_terms: &XmrNativeEscrowTermsV3,
+    taker: &Sidecar,
     request_id: &str,
 ) -> PreparedTransaction {
     let escrow_request_id = format!("{request_id}-escrow");
-    let _ = sidecar
-        .fresh_client()
+    let _ = taker
+        .client()
         .prepare_native_xmr_escrow_v3(PrepareNativeXmrEscrowV3Request::new(
-            context(Participant::Taker, &escrow_request_id),
-            descriptor.clone(),
-            *xmr_terms,
+            ctx(Participant::Taker, &escrow_request_id),
+            taker.descriptor.clone(),
+            terms(),
         ))
         .await
         .expect("prepare durable XMR escrow prerequisite");
-
-    sidecar
-        .fresh_client()
+    taker
+        .client()
         .prepare_native_xmr_claim_authorization_v3(
             PrepareNativeXmrClaimAuthorizationV3Request::new(
-                context(Participant::Taker, request_id),
-                descriptor,
-                *xmr_terms,
-                XmrClaimPartialV3::new([77; 32]).expect("claim partial"),
+                ctx(Participant::Taker, request_id),
+                taker.descriptor.clone(),
+                terms(),
+                XmrClaimPartialV3::new(XMR_CLAIM_PARTIAL).expect("claim partial"),
             ),
         )
         .await
         .expect("prepare exact durable claim authorization")
         .authorization
-}
-
-async fn try_start_sidecar_at<N>(
-    role: Participant,
-    signer: AccountId,
-    signer_key: PrivateKey,
-    sequencer_endpoint: &str,
-    directory: &Path,
-    nonce_source: Arc<N>,
-) -> Result<(BridgeClient, lez_v0_2_sidecar::BridgeServerHandle), BridgeServerError>
-where
-    N: NonceSource + 'static,
-{
-    let descriptor = runtime(role, signer);
-    let planner = Arc::new(
-        NativeEscrowPlanner::new_durable(
-            role,
-            signer_key,
-            ESCROW_PROGRAM,
-            TRANSFER_PROGRAM,
-            descriptor.clone(),
-            nonce_source,
-            directory.join("planner"),
-        )
-        .expect("planner opens existing private directory"),
-    );
-    let runtime = Arc::new(BridgeRuntime::new(
-        descriptor.clone(),
-        planner,
-        Arc::new(OfficialNodeRpc::connect(sequencer_endpoint).expect("official node")),
-        Arc::new(UnavailableIndexer),
-    ));
-    let server = start_bridge_server(
-        BridgeServerConfig::new(
-            RunId::new(RUN_ID).expect("run id"),
-            BridgeServerCapability::new(CAPABILITY).expect("server capability"),
-            directory.join("bridge-idempotency.json"),
-            SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
-        ),
-        runtime,
-    )
-    .await?;
-    let client = BridgeClient::connect(BridgeClientConfig::new(
-        server.endpoint(),
-        SidecarCapability::new(CAPABILITY).expect("client capability"),
-        RunId::new(RUN_ID).expect("run id"),
-        descriptor,
-        Duration::from_secs(2),
-    ))
-    .expect("bridge client");
-    Ok((client, server))
 }
 
 fn assert_remote_code<T: std::fmt::Debug>(
@@ -533,106 +315,169 @@ fn assert_remote_code<T: std::fmt::Debug>(
     };
     assert_eq!(error.code(), expected);
 }
+
+/// The claim's message, checked against the terms and the aggregate
+/// account, and the value the claim key signs for it.
+fn claim_message_and_digest(exact_message_bytes: &[u8]) -> (Message, [u8; 32]) {
+    let message: Message = borsh::from_slice(exact_message_bytes).expect("canonical message");
+    let claim_x = aggregate_key(CLAIM).0;
+    assert_eq!(
+        message,
+        address().aggregate_ending(
+            &EscrowMessage::ClaimNativeXmr { swap_id: XMR_SWAP },
+            &claim_x,
+            account_of(MAKER),
+        )
+    );
+    let digest = aggregate_signed_digest(&message, &support::zone(), &claim_x);
+    (message, digest)
+}
+
+fn refund_message_and_digest(exact_message_bytes: &[u8]) -> (Message, [u8; 32]) {
+    let message: Message = borsh::from_slice(exact_message_bytes).expect("canonical message");
+    let refund_x = aggregate_key(REFUND).0;
+    assert_eq!(
+        message,
+        address().aggregate_ending(
+            &EscrowMessage::RefundNativeXmr { swap_id: XMR_SWAP },
+            &refund_x,
+            account_of(TAKER),
+        )
+    );
+    let digest = aggregate_signed_digest(&message, &support::zone(), &refund_x);
+    (message, digest)
+}
+
+/// The Maker's prepared and completed claim, ready for submission.
+async fn completed_claim(
+    maker: &Sidecar,
+    prepare_id: &str,
+    complete_id: &str,
+) -> (
+    PrepareNativeXmrClaimV3Request,
+    CompleteNativeXmrClaimV3Request,
+    PreparedTransaction,
+) {
+    let prepare_request = PrepareNativeXmrClaimV3Request::new(
+        ctx(Participant::Maker, prepare_id),
+        maker.descriptor.clone(),
+        terms(),
+    );
+    let prepared = maker
+        .client()
+        .prepare_native_xmr_claim_v3(prepare_request.clone())
+        .await
+        .expect("prepare the exact claim");
+    let (_, digest) = claim_message_and_digest(prepared.claim.exact_message_bytes.as_slice());
+    let complete_request = CompleteNativeXmrClaimV3Request::new(
+        ctx(Participant::Maker, complete_id),
+        maker.descriptor.clone(),
+        terms(),
+        prepared.claim,
+        AggregateBip340Signature::from_bytes(bip340(&aggregate_key(CLAIM).1, &digest)),
+    )
+    .expect("exact claim completion request");
+    let completed = maker
+        .client()
+        .complete_native_xmr_claim_v3(complete_request.clone())
+        .await
+        .expect("complete the exact claim");
+    (prepare_request, complete_request, completed.claim)
+}
+
+/// The Taker's prepared and completed refund, ready for submission.
+async fn completed_refund(
+    taker: &Sidecar,
+    prepare_id: &str,
+    complete_id: &str,
+) -> PreparedTransaction {
+    let prepared = taker
+        .client()
+        .prepare_native_xmr_refund_v3(PrepareNativeXmrRefundV3Request::new(
+            ctx(Participant::Taker, prepare_id),
+            taker.descriptor.clone(),
+            terms(),
+        ))
+        .await
+        .expect("prepare exact refund");
+    let (_, digest) = refund_message_and_digest(prepared.refund.exact_message_bytes.as_slice());
+    taker
+        .client()
+        .complete_native_xmr_refund_v3(
+            CompleteNativeXmrRefundV3Request::new(
+                ctx(Participant::Taker, complete_id),
+                taker.descriptor.clone(),
+                terms(),
+                prepared.refund,
+                AggregateBip340Signature::from_bytes(bip340(&aggregate_key(REFUND).1, &digest)),
+            )
+            .expect("exact refund completion request"),
+        )
+        .await
+        .expect("complete exact refund")
+        .refund
+}
+
 #[tokio::test]
 #[allow(
     clippy::too_many_lines,
-    reason = "one actor-realistic route test keeps authorization, tag-15 ABI, aggregate completion, and fail-closed bindings joined"
+    reason = "one actor-realistic route test keeps authorization, claim message, aggregate completion, and fail-closed bindings joined"
 )]
-async fn maker_prepares_and_completes_exact_tag_15_after_taker_authorization() {
-    let (depositor, depositor_key) = account(31);
-    let (claimant, claimant_key) = account(32);
-    let xmr_terms = terms(depositor, claimant, 42);
-    let maker_runtime = runtime(Participant::Maker, claimant);
-    let taker_runtime = runtime(Participant::Taker, depositor);
-    let (sequencer_endpoint, sequencer, sequencer_sends) = start_sequencer().await;
-    let maker = start_sidecar(
-        Participant::Maker,
-        claimant,
-        claimant_key.clone(),
-        &sequencer_endpoint,
-    )
-    .await;
-    let taker = start_sidecar(
-        Participant::Taker,
-        depositor,
-        depositor_key,
-        &sequencer_endpoint,
-    )
-    .await;
+async fn maker_prepares_and_completes_exact_claim_after_taker_authorization() {
+    let sequencer = sequencer().await;
+    let indexer = Arc::new(FakeIndexer::new(3));
+    finalize_escrow(&indexer, EscrowStatus::XmrClaimAuthorized);
+    set_clock(&sequencer, CLAIM_CLOCK);
+    let (maker, maker_state) = start(Participant::Maker, &sequencer, &indexer).await;
+    let (taker, _taker_state) = start(Participant::Taker, &sequencer, &indexer).await;
+    let xmr_terms = terms();
 
-    let authorization = prepare_owned_claim_authorization(
-        &taker,
-        taker_runtime.clone(),
-        &xmr_terms,
-        "tag15-authorization",
-    )
-    .await;
-    let authorization_result = taker
-        .fresh_release_client()
+    let authorization = prepare_owned_claim_authorization(&taker, "claim-authorization").await;
+    let authorization_result = release_client(&taker)
         .submit_native_xmr_claim_authorization_v3(SubmitNativeXmrClaimAuthorizationV3Request::new(
-            context(Participant::Taker, "tag15-submit-authorization"),
-            taker_runtime.clone(),
+            ctx(Participant::Taker, "claim-submit-authorization"),
+            taker.descriptor.clone(),
             xmr_terms,
             authorization,
         ))
         .await
-        .expect("Taker publishes the exact durable tag-14 authorization first");
+        .expect("Taker publishes the exact durable claim authorization first");
     assert_eq!(authorization_result.outcome, SubmissionOutcome::Accepted);
-    assert_eq!(sequencer_sends.load(Ordering::SeqCst), 1);
+    assert_eq!(sends(&sequencer), 1);
 
     let prepare_request = PrepareNativeXmrClaimV3Request::new(
-        context(Participant::Maker, "tag15-prepare-claim"),
-        maker_runtime.clone(),
+        ctx(Participant::Maker, "claim-prepare"),
+        maker.descriptor.clone(),
         xmr_terms,
     );
     let prepared = maker
-        .fresh_client()
+        .client()
         .prepare_native_xmr_claim_v3(prepare_request.clone())
         .await
-        .expect("Maker reserves the exact unsigned tag-15 claim message");
+        .expect("Maker reserves the exact unsigned claim message");
     assert_eq!(prepared.context, prepare_request.context);
     assert_eq!(prepared.terms, xmr_terms);
     assert_eq!(
         prepared.claim.preparation_request_id,
         prepare_request.context.request_id
     );
-    let message = Message::try_from_slice(prepared.claim.exact_message_bytes.as_slice())
-        .expect("canonical unsigned claim message");
-    let terms_input = xmr_terms.to_input();
-    let (claim_authority, claim_authority_key) = account(33);
-    assert_eq!(message.hash(), *terms_input.claim_message_hash.as_bytes());
-    assert_eq!(message.program_id, ESCROW_PROGRAM);
-    assert_eq!(
-        message.account_ids,
-        vec![
-            AccountId::new(*terms_input.metadata_account_id.as_bytes()),
-            AccountId::new(*terms_input.custody_account_id.as_bytes()),
-            claimant,
-            claim_authority,
-        ]
-    );
-    assert_eq!(message.nonces, vec![41_u128.into()]);
-    let instruction =
-        risc0_zkvm::serde::from_slice::<ZecEscrowInstruction, u32>(&message.instruction_data)
-            .expect("generated tag-15 instruction");
-    assert!(matches!(
-        instruction,
-        ZecEscrowInstruction::ClaimNativeXmr { swap_id } if swap_id == [1; 32]
-    ));
-
-    let aggregate_signature = Signature::new(&claim_authority_key, &message.hash());
-    let aggregate_signature = AggregateBip340Signature::from_bytes(aggregate_signature.value);
+    let (message, digest) = claim_message_and_digest(prepared.claim.exact_message_bytes.as_slice());
+    // The claim key signs the value the terms commit, in the runtime's zone.
+    assert_eq!(digest, *xmr_terms.to_input().claim_message_hash.as_bytes());
+    assert_eq!(*prepared.claim.message_hash.as_bytes(), digest);
+    let signature = bip340(&aggregate_key(CLAIM).1, &digest);
+    let aggregate_signature = AggregateBip340Signature::from_bytes(signature);
 
     let mut wrong_reservation = prepared.claim.clone();
     wrong_reservation.preparation_request_id =
-        RequestId::new("tag15-wrong-reservation").expect("request id");
+        RequestId::new("claim-wrong-reservation").expect("request id");
     assert_remote_code(
         maker
-            .fresh_client()
+            .client()
             .complete_native_xmr_claim_v3(
                 CompleteNativeXmrClaimV3Request::new(
-                    context(Participant::Maker, "tag15-complete-wrong-reservation"),
-                    maker_runtime.clone(),
+                    ctx(Participant::Maker, "claim-complete-wrong-reservation"),
+                    maker.descriptor.clone(),
                     xmr_terms,
                     wrong_reservation,
                     aggregate_signature,
@@ -642,15 +487,14 @@ async fn maker_prepares_and_completes_exact_tag_15_after_taker_authorization() {
             .await,
         ErrorCode::InvalidTransaction,
     );
-    let wrong_terms = terms(depositor, claimant, 43);
     assert_remote_code(
         maker
-            .fresh_client()
+            .client()
             .complete_native_xmr_claim_v3(
                 CompleteNativeXmrClaimV3Request::new(
-                    context(Participant::Maker, "tag15-complete-wrong-terms"),
-                    maker_runtime.clone(),
-                    wrong_terms,
+                    ctx(Participant::Maker, "claim-complete-wrong-terms"),
+                    maker.descriptor.clone(),
+                    terms_with_amount(5_001),
                     prepared.claim.clone(),
                     aggregate_signature,
                 )
@@ -661,11 +505,11 @@ async fn maker_prepares_and_completes_exact_tag_15_after_taker_authorization() {
     );
     assert_remote_code(
         maker
-            .fresh_client()
+            .client()
             .complete_native_xmr_claim_v3(
                 CompleteNativeXmrClaimV3Request::new(
-                    context(Participant::Maker, "tag15-complete-bad-signature"),
-                    maker_runtime.clone(),
+                    ctx(Participant::Maker, "claim-complete-bad-signature"),
+                    maker.descriptor.clone(),
                     xmr_terms,
                     prepared.claim.clone(),
                     AggregateBip340Signature::from_bytes([41; 64]),
@@ -677,39 +521,30 @@ async fn maker_prepares_and_completes_exact_tag_15_after_taker_authorization() {
     );
 
     let complete_request = CompleteNativeXmrClaimV3Request::new(
-        context(Participant::Maker, "tag15-complete-claim"),
-        maker_runtime.clone(),
+        ctx(Participant::Maker, "claim-complete"),
+        maker.descriptor.clone(),
         xmr_terms,
         prepared.claim.clone(),
         aggregate_signature,
     )
     .expect("exact claim completion request");
     let completed = maker
-        .fresh_client()
+        .client()
         .complete_native_xmr_claim_v3(complete_request.clone())
         .await
-        .expect("aggregate signature completes one exact tag-15 transaction");
+        .expect("aggregate signature completes one exact claim transaction");
     assert_eq!(completed.context, complete_request.context);
     assert_eq!(completed.terms, xmr_terms);
     let transaction = decode_official_public_transaction(completed.claim.exact_bytes.as_slice())
         .expect("canonical completed claim transaction");
     assert_eq!(transaction.message(), &message);
-    let [(observed_signature, observed_key)] =
-        transaction.witness_set().signatures_and_public_keys()
-    else {
-        panic!("one aggregate claim witness")
-    };
     assert_eq!(
-        observed_signature.value,
-        *complete_request.aggregate_signature.as_bytes()
-    );
-    assert_eq!(
-        observed_key.value(),
-        terms_input.claim_aggregate_x_only_public_key.as_bytes()
+        transaction.witness_set(),
+        &aggregate_witness(&aggregate_key(CLAIM).0, &signature)
     );
     assert_eq!(
         maker
-            .fresh_client()
+            .client()
             .prepare_native_xmr_claim_v3(prepare_request.clone())
             .await
             .expect("exact preparation replay"),
@@ -717,24 +552,24 @@ async fn maker_prepares_and_completes_exact_tag_15_after_taker_authorization() {
     );
     assert_eq!(
         maker
-            .fresh_client()
+            .client()
             .complete_native_xmr_claim_v3(complete_request.clone())
             .await
             .expect("exact completion replay"),
         completed
     );
     assert_eq!(
-        sequencer_sends.load(Ordering::SeqCst),
+        sends(&sequencer),
         1,
-        "tag-15 prepare and complete never submit"
+        "claim prepare and complete never submit"
     );
-    let mut wrong_runtime = maker_runtime.clone();
+    let mut wrong_runtime = maker.descriptor.clone();
     wrong_runtime.signer_account_id = h(99);
     assert!(matches!(
         maker
-            .fresh_client()
+            .client()
             .prepare_native_xmr_claim_v3(PrepareNativeXmrClaimV3Request::new(
-                context(Participant::Maker, "tag15-prepare-wrong-runtime"),
+                ctx(Participant::Maker, "claim-prepare-wrong-runtime"),
                 wrong_runtime,
                 xmr_terms,
             ))
@@ -743,10 +578,10 @@ async fn maker_prepares_and_completes_exact_tag_15_after_taker_authorization() {
     ));
     assert!(
         taker
-            .fresh_client()
+            .client()
             .prepare_native_xmr_claim_v3(PrepareNativeXmrClaimV3Request::new(
-                context(Participant::Taker, "tag15-prepare-wrong-role"),
-                taker_runtime,
+                ctx(Participant::Taker, "claim-prepare-wrong-role"),
+                taker.descriptor.clone(),
                 xmr_terms,
             ))
             .await
@@ -754,203 +589,132 @@ async fn maker_prepares_and_completes_exact_tag_15_after_taker_authorization() {
         "the Taker sidecar must fail closed before preparing the Maker's claim"
     );
 
-    let maker_directory = maker.directory.path().to_path_buf();
-    maker.server.stop().await.expect("maker stop");
-    let restart_nonces = Arc::new(CountingNonce {
-        value: 999,
-        calls: AtomicUsize::new(0),
-    });
-    let (restarted_client, restarted_server) = try_start_sidecar_at(
-        Participant::Maker,
-        claimant,
-        claimant_key.clone(),
-        &sequencer_endpoint,
-        &maker_directory,
-        Arc::clone(&restart_nonces),
-    )
-    .await
-    .expect("Maker server and planner restore exact tag-15 durable state");
+    let maker_descriptor = maker.descriptor.clone();
+    maker.stop().await;
+    let reads = nonce_reads(&sequencer);
+    let restarted = start_at(Participant::Maker, &sequencer, &indexer, maker_state.path()).await;
     assert_eq!(
-        restarted_client
+        restarted
+            .client()
             .prepare_native_xmr_claim_v3(prepare_request.clone())
             .await
             .expect("restarted server replays exact preparation"),
         prepared
     );
     assert_eq!(
-        restarted_client
+        restarted
+            .client()
             .complete_native_xmr_claim_v3(complete_request.clone())
             .await
             .expect("restarted server replays exact completion"),
         completed
     );
     assert_eq!(
-        restart_nonces.calls.load(Ordering::SeqCst),
-        0,
+        nonce_reads(&sequencer),
+        reads,
         "startup recovery must not regenerate the aggregate-authority nonce"
     );
-    let submission_request = SubmitTransactionRequest::new(
-        context(Participant::Maker, "tag15-submit-claim"),
-        maker_runtime,
-        completed.claim.clone(),
-    );
-    let submitted = restarted_client
-        .submit_transaction(submission_request)
+    let submitted = restarted
+        .client()
+        .submit_transaction(SubmitTransactionRequest::new(
+            ctx(Participant::Maker, "claim-submit"),
+            maker_descriptor,
+            completed.claim.clone(),
+        ))
         .await
-        .expect("restored Maker submits the exact completed durable tag-15 claim");
+        .expect("restored Maker submits the exact completed durable claim");
     assert_eq!(submitted.transaction_id, completed.claim.transaction_id);
     assert_eq!(submitted.outcome, SubmissionOutcome::Accepted);
-    assert_eq!(sequencer_sends.load(Ordering::SeqCst), 2);
-    restarted_server
-        .stop()
-        .await
-        .expect("restarted Maker stops");
+    assert_eq!(sends(&sequencer), 2);
+    restarted.stop().await;
 
-    let completion_path = maker_directory
-        .join("planner")
+    let completion_path = maker_state
+        .path()
         .join("xmr-native-claim-completion.v3.json");
     let completion_bytes = fs::read(&completion_path).expect("saved completion reservation");
     fs::write(&completion_path, b"{").expect("corrupt completion reservation");
-    let corrupt_nonces = Arc::new(CountingNonce {
-        value: 999,
-        calls: AtomicUsize::new(0),
-    });
-    let corrupt_restart = try_start_sidecar_at(
-        Participant::Maker,
-        claimant,
-        claimant_key.clone(),
-        &sequencer_endpoint,
-        &maker_directory,
-        Arc::clone(&corrupt_nonces),
-    )
-    .await;
+    let reads = nonce_reads(&sequencer);
     assert!(matches!(
-        corrupt_restart,
+        try_start_at(Participant::Maker, &sequencer, &indexer, maker_state.path()).await,
         Err(BridgeServerError::InvalidDurableState)
     ));
-    assert_eq!(corrupt_nonces.calls.load(Ordering::SeqCst), 0);
-    assert_eq!(sequencer_sends.load(Ordering::SeqCst), 2);
+    assert_eq!(nonce_reads(&sequencer), reads);
+    assert_eq!(sends(&sequencer), 2);
     fs::write(&completion_path, completion_bytes).expect("restore completion reservation");
 
     fs::remove_file(
-        maker_directory
-            .join("planner")
+        maker_state
+            .path()
             .join("xmr-native-claim-reservation.v3.json"),
     )
     .expect("remove preparation reservation");
-    let missing_nonces = Arc::new(CountingNonce {
-        value: 41,
-        calls: AtomicUsize::new(0),
-    });
-    let missing_restart = try_start_sidecar_at(
-        Participant::Maker,
-        claimant,
-        claimant_key,
-        &sequencer_endpoint,
-        &maker_directory,
-        Arc::clone(&missing_nonces),
-    )
-    .await;
     assert!(matches!(
-        missing_restart,
+        try_start_at(Participant::Maker, &sequencer, &indexer, maker_state.path()).await,
         Err(BridgeServerError::InvalidDurableState)
     ));
-    assert_eq!(missing_nonces.calls.load(Ordering::SeqCst), 0);
-    assert_eq!(sequencer_sends.load(Ordering::SeqCst), 2);
-
-    taker.server.stop().await.expect("taker stop");
-    sequencer.stop().expect("sequencer stop");
-    sequencer.stopped().await;
+    assert_eq!(nonce_reads(&sequencer), reads);
+    assert_eq!(sends(&sequencer), 2);
+    taker.stop().await;
 }
 
 #[tokio::test]
 #[allow(
     clippy::too_many_lines,
-    reason = "one tag-16 journey keeps exact composition, adversarial bindings, restart recovery, and no-submission proof joined"
+    reason = "one refund journey keeps exact composition, adversarial bindings, restart recovery, and no-submission proof joined"
 )]
-async fn taker_prepares_completes_and_submits_exact_tag_16() {
-    let (depositor, depositor_key) = account(31);
-    let (claimant, claimant_key) = account(32);
-    let xmr_terms = terms(depositor, claimant, 42);
-    let taker_runtime = runtime(Participant::Taker, depositor);
-    let maker_runtime = runtime(Participant::Maker, claimant);
-    let (sequencer_endpoint, sequencer, sequencer_sends) = start_sequencer().await;
-    let taker = start_sidecar(
-        Participant::Taker,
-        depositor,
-        depositor_key.clone(),
-        &sequencer_endpoint,
-    )
-    .await;
-    let maker = start_sidecar(
-        Participant::Maker,
-        claimant,
-        claimant_key,
-        &sequencer_endpoint,
-    )
-    .await;
+async fn taker_prepares_completes_and_submits_exact_refund() {
+    let sequencer = sequencer().await;
+    let indexer = Arc::new(FakeIndexer::new(3));
+    finalize_escrow(&indexer, EscrowStatus::Funded);
+    set_clock(&sequencer, REFUND_CLOCK);
+    let (taker, taker_state) = start(Participant::Taker, &sequencer, &indexer).await;
+    let (maker, _maker_state) = start(Participant::Maker, &sequencer, &indexer).await;
+    let xmr_terms = terms();
 
     let prepare_request = PrepareNativeXmrRefundV3Request::new(
-        context(Participant::Taker, "tag16-prepare-refund"),
-        taker_runtime.clone(),
+        ctx(Participant::Taker, "refund-prepare"),
+        taker.descriptor.clone(),
         xmr_terms,
     );
     let prepared = taker
-        .fresh_client()
+        .client()
         .prepare_native_xmr_refund_v3(prepare_request.clone())
         .await
-        .expect("Taker reserves the exact unsigned tag-16 refund message");
+        .expect("Taker reserves the exact unsigned refund message");
     assert_eq!(prepared.context, prepare_request.context);
     assert_eq!(prepared.terms, xmr_terms);
     assert_eq!(
         prepared.refund.preparation_request_id,
         prepare_request.context.request_id
     );
-    let message = Message::try_from_slice(prepared.refund.exact_message_bytes.as_slice())
-        .expect("canonical unsigned refund message");
-    let terms_input = xmr_terms.to_input();
-    let (refund_authority, refund_authority_key) = account(34);
-    assert_eq!(message.hash(), *terms_input.refund_message_hash.as_bytes());
-    assert_eq!(message.program_id, ESCROW_PROGRAM);
-    assert_eq!(
-        message.account_ids,
-        vec![
-            AccountId::new(*terms_input.metadata_account_id.as_bytes()),
-            AccountId::new(*terms_input.custody_account_id.as_bytes()),
-            depositor,
-            refund_authority,
-        ]
-    );
-    assert_eq!(message.nonces, vec![41_u128.into()]);
+    let (message, digest) =
+        refund_message_and_digest(prepared.refund.exact_message_bytes.as_slice());
+    assert_eq!(digest, *xmr_terms.to_input().refund_message_hash.as_bytes());
     let stage_a_plan = plan_m4_stage_a_future_messages(M4StageAFutureMessageInput::new(
-        ESCROW_PROGRAM,
-        [1; 32],
-        claimant,
-        depositor,
-        *terms_input.claim_aggregate_x_only_public_key.as_bytes(),
-        *terms_input.refund_aggregate_x_only_public_key.as_bytes(),
-        M4StageAFinalizedNonces::new(41, 41, 41, 41),
+        support::zone(),
+        PROGRAM,
+        XMR_SWAP,
+        account_of(MAKER),
+        account_of(TAKER),
+        aggregate_key(CLAIM).0,
+        aggregate_key(REFUND).0,
+        M4StageAFinalizedNonces::new(MAKER_NONCE, 0, 0, 0),
     ))
     .expect("checked Stage-A future-message oracle");
     assert_eq!(message, *stage_a_plan.refund_message());
-    assert!(matches!(
-        risc0_zkvm::serde::from_slice::<ZecEscrowInstruction, u32>(&message.instruction_data)
-            .expect("generated tag-16 instruction"),
-        ZecEscrowInstruction::RefundNativeXmr { swap_id } if swap_id == [1; 32]
-    ));
 
-    let signature = Signature::new(&refund_authority_key, &message.hash());
-    let aggregate_signature = AggregateBip340Signature::from_bytes(signature.value);
+    let signature = bip340(&aggregate_key(REFUND).1, &digest);
+    let aggregate_signature = AggregateBip340Signature::from_bytes(signature);
     let mut wrong_reservation = prepared.refund.clone();
     wrong_reservation.preparation_request_id =
-        RequestId::new("tag16-wrong-reservation").expect("request id");
+        RequestId::new("refund-wrong-reservation").expect("request id");
     assert_remote_code(
         taker
-            .fresh_client()
+            .client()
             .complete_native_xmr_refund_v3(
                 CompleteNativeXmrRefundV3Request::new(
-                    context(Participant::Taker, "tag16-complete-wrong-reservation"),
-                    taker_runtime.clone(),
+                    ctx(Participant::Taker, "refund-complete-wrong-reservation"),
+                    taker.descriptor.clone(),
                     xmr_terms,
                     wrong_reservation,
                     aggregate_signature,
@@ -960,15 +724,14 @@ async fn taker_prepares_completes_and_submits_exact_tag_16() {
             .await,
         ErrorCode::InvalidTransaction,
     );
-    let wrong_terms = terms(depositor, claimant, 43);
     assert_remote_code(
         taker
-            .fresh_client()
+            .client()
             .complete_native_xmr_refund_v3(
                 CompleteNativeXmrRefundV3Request::new(
-                    context(Participant::Taker, "tag16-complete-wrong-terms"),
-                    taker_runtime.clone(),
-                    wrong_terms,
+                    ctx(Participant::Taker, "refund-complete-wrong-terms"),
+                    taker.descriptor.clone(),
+                    terms_with_amount(5_001),
                     prepared.refund.clone(),
                     aggregate_signature,
                 )
@@ -979,11 +742,11 @@ async fn taker_prepares_completes_and_submits_exact_tag_16() {
     );
     assert_remote_code(
         taker
-            .fresh_client()
+            .client()
             .complete_native_xmr_refund_v3(
                 CompleteNativeXmrRefundV3Request::new(
-                    context(Participant::Taker, "tag16-complete-bad-signature"),
-                    taker_runtime.clone(),
+                    ctx(Participant::Taker, "refund-complete-bad-signature"),
+                    taker.descriptor.clone(),
                     xmr_terms,
                     prepared.refund.clone(),
                     AggregateBip340Signature::from_bytes([42; 64]),
@@ -993,13 +756,13 @@ async fn taker_prepares_completes_and_submits_exact_tag_16() {
             .await,
         ErrorCode::InvalidTransaction,
     );
-    let mut wrong_runtime = taker_runtime.clone();
+    let mut wrong_runtime = taker.descriptor.clone();
     wrong_runtime.signer_account_id = h(99);
     assert!(matches!(
         taker
-            .fresh_client()
+            .client()
             .prepare_native_xmr_refund_v3(PrepareNativeXmrRefundV3Request::new(
-                context(Participant::Taker, "tag16-prepare-wrong-runtime"),
+                ctx(Participant::Taker, "refund-prepare-wrong-runtime"),
                 wrong_runtime,
                 xmr_terms,
             ))
@@ -1008,10 +771,10 @@ async fn taker_prepares_completes_and_submits_exact_tag_16() {
     ));
     assert!(
         maker
-            .fresh_client()
+            .client()
             .prepare_native_xmr_refund_v3(PrepareNativeXmrRefundV3Request::new(
-                context(Participant::Maker, "tag16-prepare-wrong-role"),
-                maker_runtime,
+                ctx(Participant::Maker, "refund-prepare-wrong-role"),
+                maker.descriptor.clone(),
                 xmr_terms,
             ))
             .await
@@ -1020,39 +783,30 @@ async fn taker_prepares_completes_and_submits_exact_tag_16() {
     );
 
     let complete_request = CompleteNativeXmrRefundV3Request::new(
-        context(Participant::Taker, "tag16-complete-refund"),
-        taker_runtime.clone(),
+        ctx(Participant::Taker, "refund-complete"),
+        taker.descriptor.clone(),
         xmr_terms,
         prepared.refund.clone(),
         aggregate_signature,
     )
     .expect("exact refund completion request");
     let completed = taker
-        .fresh_client()
+        .client()
         .complete_native_xmr_refund_v3(complete_request.clone())
         .await
-        .expect("aggregate signature completes one exact tag-16 transaction");
+        .expect("aggregate signature completes one exact refund transaction");
     assert_eq!(completed.context, complete_request.context);
     assert_eq!(completed.terms, xmr_terms);
     let transaction = decode_official_public_transaction(completed.refund.exact_bytes.as_slice())
         .expect("canonical completed refund transaction");
     assert_eq!(transaction.message(), &message);
-    let [(observed_signature, observed_key)] =
-        transaction.witness_set().signatures_and_public_keys()
-    else {
-        panic!("one aggregate refund witness")
-    };
     assert_eq!(
-        observed_signature.value,
-        *complete_request.aggregate_signature.as_bytes()
-    );
-    assert_eq!(
-        observed_key.value(),
-        terms_input.refund_aggregate_x_only_public_key.as_bytes()
+        transaction.witness_set(),
+        &aggregate_witness(&aggregate_key(REFUND).0, &signature)
     );
     assert_eq!(
         taker
-            .fresh_client()
+            .client()
             .prepare_native_xmr_refund_v3(prepare_request.clone())
             .await
             .expect("exact refund preparation replay"),
@@ -1060,279 +814,153 @@ async fn taker_prepares_completes_and_submits_exact_tag_16() {
     );
     assert_eq!(
         taker
-            .fresh_client()
+            .client()
             .complete_native_xmr_refund_v3(complete_request.clone())
             .await
             .expect("exact refund completion replay"),
         completed
     );
     let submission_request = SubmitTransactionRequest::new(
-        MessageContext::new(
-            RunId::new(RUN_ID).expect("run id"),
-            completed.refund.transaction_id.submission_request_id(),
-            Participant::Taker,
-        ),
-        taker_runtime.clone(),
+        submission_context(Participant::Taker, completed.refund.transaction_id),
+        taker.descriptor.clone(),
         completed.refund.clone(),
     );
     let submitted = taker
-        .fresh_client()
+        .client()
         .submit_transaction(submission_request.clone())
         .await
-        .expect("Taker submits the exact completed durable tag-16 once");
+        .expect("Taker submits the exact completed durable refund once");
     assert_eq!(submitted.transaction_id, completed.refund.transaction_id);
     assert_eq!(submitted.outcome, SubmissionOutcome::Accepted);
-    assert_eq!(sequencer_sends.load(Ordering::SeqCst), 1);
+    assert_eq!(sends(&sequencer), 1);
     // Accepted is not included: a refund the sequencer admitted and dropped
-    // (its window not yet open at block building) is sent again, the same
-    // bytes under the same request id.
+    // is sent again, the same bytes under the same request id.
     let resent_submission = taker
-        .fresh_client()
+        .client()
         .submit_transaction(submission_request)
         .await
-        .expect("a tag-16 refund not yet included is sent again");
+        .expect("a refund not yet included is sent again");
     assert_eq!(resent_submission, submitted);
-    assert_eq!(sequencer_sends.load(Ordering::SeqCst), 2);
+    assert_eq!(sends(&sequencer), 2);
     assert_remote_code(
         taker
-            .fresh_client()
+            .client()
             .submit_transaction(SubmitTransactionRequest::new(
-                context(Participant::Taker, "tag16-submit-fresh-id"),
-                taker_runtime,
+                ctx(Participant::Taker, "refund-submit-fresh-id"),
+                taker.descriptor.clone(),
                 completed.refund.clone(),
             ))
             .await,
         ErrorCode::InvalidTransaction,
     );
-    assert_eq!(sequencer_sends.load(Ordering::SeqCst), 2);
+    assert_eq!(sends(&sequencer), 2);
 
-    let taker_directory = taker.directory.path().to_path_buf();
-    taker
-        .server
-        .stop()
-        .await
-        .expect("Taker stop before restart");
-    let restart_nonces = Arc::new(CountingNonce {
-        value: 999,
-        calls: AtomicUsize::new(0),
-    });
-    let (restarted_client, restarted_server) = try_start_sidecar_at(
-        Participant::Taker,
-        depositor,
-        depositor_key.clone(),
-        &sequencer_endpoint,
-        &taker_directory,
-        Arc::clone(&restart_nonces),
-    )
-    .await
-    .expect("Taker server and planner restore exact tag-16 durable state");
+    taker.stop().await;
+    let reads = nonce_reads(&sequencer);
+    let restarted = start_at(Participant::Taker, &sequencer, &indexer, taker_state.path()).await;
     assert_eq!(
-        restarted_client
+        restarted
+            .client()
             .prepare_native_xmr_refund_v3(prepare_request.clone())
             .await
             .expect("restarted server replays exact refund preparation"),
         prepared
     );
     assert_eq!(
-        restarted_client
+        restarted
+            .client()
             .complete_native_xmr_refund_v3(complete_request.clone())
             .await
             .expect("restarted server replays exact refund completion"),
         completed
     );
     assert_eq!(
-        restart_nonces.calls.load(Ordering::SeqCst),
-        0,
+        nonce_reads(&sequencer),
+        reads,
         "startup recovery must not regenerate the refund-authority nonce"
     );
-    assert_eq!(sequencer_sends.load(Ordering::SeqCst), 2);
-    restarted_server
-        .stop()
-        .await
-        .expect("restarted Taker stops");
+    assert_eq!(sends(&sequencer), 2);
+    restarted.stop().await;
 
-    let completion_path = taker_directory
-        .join("planner")
+    let completion_path = taker_state
+        .path()
         .join("xmr-native-refund-completion.v3.json");
     let completion_bytes = fs::read(&completion_path).expect("saved refund completion");
     fs::write(&completion_path, b"{").expect("corrupt refund completion");
-    let corrupt_nonces = Arc::new(CountingNonce {
-        value: 999,
-        calls: AtomicUsize::new(0),
-    });
-    let corrupt_restart = try_start_sidecar_at(
-        Participant::Taker,
-        depositor,
-        depositor_key.clone(),
-        &sequencer_endpoint,
-        &taker_directory,
-        Arc::clone(&corrupt_nonces),
-    )
-    .await;
     assert!(matches!(
-        corrupt_restart,
+        try_start_at(Participant::Taker, &sequencer, &indexer, taker_state.path()).await,
         Err(BridgeServerError::InvalidDurableState)
     ));
-    assert_eq!(corrupt_nonces.calls.load(Ordering::SeqCst), 0);
-    assert_eq!(sequencer_sends.load(Ordering::SeqCst), 2);
+    assert_eq!(nonce_reads(&sequencer), reads);
     fs::write(&completion_path, completion_bytes).expect("restore refund completion");
 
     fs::remove_file(
-        taker_directory
-            .join("planner")
+        taker_state
+            .path()
             .join("xmr-native-refund-reservation.v3.json"),
     )
     .expect("remove refund preparation");
-    let missing_nonces = Arc::new(CountingNonce {
-        value: 41,
-        calls: AtomicUsize::new(0),
-    });
-    let missing_restart = try_start_sidecar_at(
-        Participant::Taker,
-        depositor,
-        depositor_key,
-        &sequencer_endpoint,
-        &taker_directory,
-        Arc::clone(&missing_nonces),
-    )
-    .await;
     assert!(matches!(
-        missing_restart,
+        try_start_at(Participant::Taker, &sequencer, &indexer, taker_state.path()).await,
         Err(BridgeServerError::InvalidDurableState)
     ));
-    assert_eq!(missing_nonces.calls.load(Ordering::SeqCst), 0);
-    assert_eq!(sequencer_sends.load(Ordering::SeqCst), 2);
-
-    maker.server.stop().await.expect("maker stop");
-    sequencer.stop().expect("sequencer stop");
-    sequencer.stopped().await;
+    assert_eq!(nonce_reads(&sequencer), reads);
+    assert_eq!(sends(&sequencer), 2);
+    maker.stop().await;
 }
 
 #[tokio::test]
-#[allow(
-    clippy::too_many_lines,
-    reason = "one tag-16 journey keeps the unknown answer, the resends, the restart and the landing joined"
-)]
-async fn tag16_not_included_is_sent_again_until_it_lands() {
-    let (depositor, depositor_key) = account(31);
-    let (claimant, _) = account(32);
-    let xmr_terms = terms(depositor, claimant, 42);
-    let taker_runtime = runtime(Participant::Taker, depositor);
-    let (sequencer_endpoint, sequencer, fixture) =
-        start_configurable_sequencer(SequencerSubmissionReply::WrongTransactionId).await;
-    let taker = start_sidecar(
-        Participant::Taker,
-        depositor,
-        depositor_key.clone(),
-        &sequencer_endpoint,
-    )
-    .await;
-    let prepare_request = PrepareNativeXmrRefundV3Request::new(
-        context(Participant::Taker, "tag16-unknown-prepare"),
-        taker_runtime.clone(),
-        xmr_terms,
-    );
-    let prepared = taker
-        .fresh_client()
-        .prepare_native_xmr_refund_v3(prepare_request)
-        .await
-        .expect("prepare exact refund before unknown submission");
-    let message = Message::try_from_slice(prepared.refund.exact_message_bytes.as_slice())
-        .expect("canonical refund message");
-    let (_, refund_authority_key) = account(34);
-    let signature = Signature::new(&refund_authority_key, &message.hash());
-    let completed = taker
-        .fresh_client()
-        .complete_native_xmr_refund_v3(
-            CompleteNativeXmrRefundV3Request::new(
-                context(Participant::Taker, "tag16-unknown-complete"),
-                taker_runtime.clone(),
-                xmr_terms,
-                prepared.refund,
-                AggregateBip340Signature::from_bytes(signature.value),
-            )
-            .expect("exact refund completion request"),
-        )
-        .await
-        .expect("complete exact refund before unknown submission");
+async fn refund_not_included_is_sent_again_until_it_lands() {
+    let sequencer = sequencer().await;
+    sequencer.chain().wrong_send_replies = usize::MAX;
+    let indexer = Arc::new(FakeIndexer::new(3));
+    finalize_escrow(&indexer, EscrowStatus::Funded);
+    set_clock(&sequencer, REFUND_CLOCK);
+    let (taker, taker_state) = start(Participant::Taker, &sequencer, &indexer).await;
+    let refund =
+        completed_refund(&taker, "refund-unknown-prepare", "refund-unknown-complete").await;
     let submission = SubmitTransactionRequest::new(
-        MessageContext::new(
-            RunId::new(RUN_ID).expect("run id"),
-            completed.refund.transaction_id.submission_request_id(),
-            Participant::Taker,
-        ),
-        taker_runtime,
-        completed.refund,
+        submission_context(Participant::Taker, refund.transaction_id),
+        taker.descriptor.clone(),
+        refund,
     );
+    let first_lookups = lookups(&sequencer);
     assert_remote_code(
-        taker
-            .fresh_client()
-            .submit_transaction(submission.clone())
-            .await,
+        taker.client().submit_transaction(submission.clone()).await,
         ErrorCode::UnknownSubmissionOutcome,
     );
-    assert_eq!(fixture.send_count(), 1);
-    assert_eq!(fixture.lookup_count(), 1);
+    assert_eq!(sends(&sequencer), 1);
+    assert_eq!(lookups(&sequencer), first_lookups + 1);
     // An unknown outcome is no answer: the refund can still land, so the same
     // bytes go out again.
     assert_remote_code(
-        taker
-            .fresh_client()
-            .submit_transaction(submission.clone())
-            .await,
+        taker.client().submit_transaction(submission.clone()).await,
         ErrorCode::UnknownSubmissionOutcome,
     );
-    assert_eq!(fixture.send_count(), 2);
+    assert_eq!(sends(&sequencer), 2);
 
-    let taker_directory = taker.directory.path().to_path_buf();
-    taker
-        .server
-        .stop()
-        .await
-        .expect("Taker stop after unknown send");
-    let restart_nonces = Arc::new(CountingNonce {
-        value: 999,
-        calls: AtomicUsize::new(0),
-    });
-    let (restarted_client, restarted_server) = try_start_sidecar_at(
-        Participant::Taker,
-        depositor,
-        depositor_key,
-        &sequencer_endpoint,
-        &taker_directory,
-        Arc::clone(&restart_nonces),
-    )
-    .await
-    .expect("Taker restarts after unknown tag-16 submission");
+    taker.stop().await;
+    let reads = nonce_reads(&sequencer);
+    let restarted = start_at(Participant::Taker, &sequencer, &indexer, taker_state.path()).await;
     assert_remote_code(
-        restarted_client
+        restarted
+            .client()
             .submit_transaction(submission.clone())
             .await,
         ErrorCode::UnknownSubmissionOutcome,
     );
-    assert_eq!(restart_nonces.calls.load(Ordering::SeqCst), 0);
-    assert_eq!(fixture.send_count(), 3);
+    assert_eq!(nonce_reads(&sequencer), reads);
+    assert_eq!(sends(&sequencer), 3);
     // Once included it is already known, and nothing is sent.
-    fixture.include_exact(&submission.transaction);
-    let landed = BridgeClient::connect(BridgeClientConfig::new(
-        restarted_server.endpoint(),
-        SidecarCapability::new(CAPABILITY).expect("client capability"),
-        RunId::new(RUN_ID).expect("run id"),
-        submission.runtime.clone(),
-        Duration::from_secs(2),
-    ))
-    .expect("bridge client")
-    .submit_transaction(submission)
-    .await
-    .expect("an included tag-16 refund is already known");
-    assert_eq!(landed.outcome, SubmissionOutcome::AlreadyKnown);
-    assert_eq!(fixture.send_count(), 3);
-    restarted_server
-        .stop()
+    include_exact(&sequencer, &submission.transaction, true);
+    let landed = restarted
+        .client()
+        .submit_transaction(submission)
         .await
-        .expect("restarted Taker stops");
-    sequencer.stop().expect("sequencer stop");
-    sequencer.stopped().await;
+        .expect("an included refund is already known");
+    assert_eq!(landed.outcome, SubmissionOutcome::AlreadyKnown);
+    assert_eq!(sends(&sequencer), 3);
+    restarted.stop().await;
 }
 
 /// The sidecar's state directory as a SIGKILL leaves it: every file as it is
@@ -1353,177 +981,125 @@ fn copy_state_directory(from: &Path, to: &Path) {
 }
 
 #[tokio::test]
-#[allow(
-    clippy::too_many_lines,
-    reason = "one tag-15 journey keeps the held lookup, the kill, the restart and the landing joined"
-)]
-async fn tag15_in_flight_at_a_kill_is_decided_again_after_the_restart() {
-    let (depositor, _) = account(31);
-    let (claimant, claimant_key) = account(32);
-    let xmr_terms = terms(depositor, claimant, 42);
-    let maker_runtime = runtime(Participant::Maker, claimant);
-    let (sequencer_endpoint, sequencer, fixture) =
-        start_configurable_sequencer(SequencerSubmissionReply::Canonical).await;
-    let maker = start_sidecar(
-        Participant::Maker,
-        claimant,
-        claimant_key.clone(),
-        &sequencer_endpoint,
+async fn claim_in_flight_at_a_kill_is_decided_again_after_the_restart() {
+    let sequencer = sequencer().await;
+    let indexer = Arc::new(FakeIndexer::new(3));
+    finalize_escrow(&indexer, EscrowStatus::XmrClaimAuthorized);
+    set_clock(&sequencer, CLAIM_CLOCK);
+    let (maker, maker_state) = start(Participant::Maker, &sequencer, &indexer).await;
+    let (prepare_request, complete_request, claim) = completed_claim(
+        &maker,
+        "claim-in-flight-prepare",
+        "claim-in-flight-complete",
     )
     .await;
-    let prepare_request = PrepareNativeXmrClaimV3Request::new(
-        context(Participant::Maker, "tag15-in-flight-prepare"),
-        maker_runtime.clone(),
-        xmr_terms,
-    );
-    let prepared = maker
-        .fresh_client()
-        .prepare_native_xmr_claim_v3(prepare_request.clone())
-        .await
-        .expect("prepare the exact tag-15 claim");
-    let message = Message::try_from_slice(prepared.claim.exact_message_bytes.as_slice())
-        .expect("canonical unsigned claim message");
-    let (_, claim_authority_key) = account(33);
-    let signature = Signature::new(&claim_authority_key, &message.hash());
-    let complete_request = CompleteNativeXmrClaimV3Request::new(
-        context(Participant::Maker, "tag15-in-flight-complete"),
-        maker_runtime.clone(),
-        xmr_terms,
-        prepared.claim.clone(),
-        AggregateBip340Signature::from_bytes(signature.value),
-    )
-    .expect("exact claim completion request");
-    let completed = maker
-        .fresh_client()
-        .complete_native_xmr_claim_v3(complete_request.clone())
-        .await
-        .expect("complete the exact tag-15 claim");
     let submission = SubmitTransactionRequest::new(
-        submission_context(Participant::Maker, completed.claim.transaction_id),
-        maker_runtime,
-        completed.claim.clone(),
+        submission_context(Participant::Maker, claim.transaction_id),
+        maker.descriptor.clone(),
+        claim.clone(),
     );
 
     // The Maker's sequencer forwarder stops: the lookup before the claim's
     // one send is never answered, and the Maker is killed while it waits.
-    fixture.hold_next_lookup();
-    assert!(
-        maker
-            .fresh_client()
-            .submit_transaction(submission.clone())
-            .await
-            .is_err(),
-        "the held submission does not answer"
-    );
-    assert_eq!(fixture.lookup_count(), 1);
-    assert_eq!(fixture.send_count(), 0);
-    let killed = TempDir::new().expect("killed Maker state directory");
-    fs::set_permissions(killed.path(), fs::Permissions::from_mode(0o700))
-        .expect("private killed state directory");
-    copy_state_directory(maker.directory.path(), killed.path());
+    let before = lookups(&sequencer);
+    sequencer.lookup_hold.hold_next();
+    let held = tokio::spawn({
+        let client = maker.client();
+        let submission = submission.clone();
+        async move { client.submit_transaction(submission).await }
+    });
+    sequencer.lookup_hold.held().await;
+    assert_eq!(lookups(&sequencer), before + 1);
+    assert_eq!(sends(&sequencer), 0);
+    let killed = private_directory();
+    copy_state_directory(maker_state.path(), killed.path());
 
-    let (restarted_client, restarted_server) = try_start_sidecar_at(
-        Participant::Maker,
-        claimant,
-        claimant_key,
-        &sequencer_endpoint,
-        killed.path(),
-        Arc::new(FixedNonce),
-    )
-    .await
-    .expect("the Maker's sidecar starts again on the killed state");
+    let restarted = start_at(Participant::Maker, &sequencer, &indexer, killed.path()).await;
     // The claim tool runs again: the same preparation, completion and bytes.
+    let prepared = restarted
+        .client()
+        .prepare_native_xmr_claim_v3(prepare_request)
+        .await
+        .expect("restarted preparation replays");
     assert_eq!(
-        restarted_client
-            .prepare_native_xmr_claim_v3(prepare_request)
-            .await
-            .expect("restarted preparation replays"),
-        prepared
+        prepared.claim.exact_message_bytes.as_slice(),
+        claim_message_bytes(&claim)
     );
     assert_eq!(
-        restarted_client
+        restarted
+            .client()
             .complete_native_xmr_claim_v3(complete_request)
             .await
-            .expect("restarted completion replays"),
-        completed
+            .expect("restarted completion replays")
+            .claim,
+        claim
     );
     // The claim can still land before R and nothing else replaces it: its
     // in-flight marker is no answer, so the chain decides it again.
-    let submitted = restarted_client
+    let submitted = restarted
+        .client()
         .submit_transaction(submission.clone())
         .await
-        .expect("the in-flight tag-15 claim is looked up and sent again");
-    assert_eq!(submitted.transaction_id, completed.claim.transaction_id);
+        .expect("the in-flight claim is looked up and sent again");
+    assert_eq!(submitted.transaction_id, claim.transaction_id);
     assert_eq!(submitted.outcome, SubmissionOutcome::Accepted);
-    assert_eq!(fixture.lookup_count(), 2);
-    assert_eq!(fixture.send_count(), 1);
+    assert_eq!(sends(&sequencer), 1);
     // Once included it is already known, and nothing is sent again.
-    fixture.include_exact(&submission.transaction);
-    let landed = BridgeClient::connect(BridgeClientConfig::new(
-        restarted_server.endpoint(),
-        SidecarCapability::new(CAPABILITY).expect("client capability"),
-        RunId::new(RUN_ID).expect("run id"),
-        submission.runtime.clone(),
-        Duration::from_secs(2),
-    ))
-    .expect("bridge client")
-    .submit_transaction(submission)
-    .await
-    .expect("the landed tag-15 claim is already known");
-    assert_eq!(landed.outcome, SubmissionOutcome::AlreadyKnown);
-    assert_eq!(fixture.send_count(), 1);
-
-    restarted_server
-        .stop()
+    include_exact(&sequencer, &submission.transaction, true);
+    let landed = restarted
+        .client()
+        .submit_transaction(submission)
         .await
-        .expect("restarted Maker stops");
-    sequencer.stop().expect("sequencer stop");
+        .expect("the landed claim is already known");
+    assert_eq!(landed.outcome, SubmissionOutcome::AlreadyKnown);
+    assert_eq!(sends(&sequencer), 1);
+
+    restarted.stop().await;
+    held.abort();
+    sequencer.lookup_hold.release();
+}
+
+fn claim_message_bytes(claim: &PreparedTransaction) -> Vec<u8> {
+    decode_official_public_transaction(claim.exact_bytes.as_slice())
+        .expect("official claim")
+        .message()
+        .to_bytes()
 }
 
 #[tokio::test]
 #[allow(
     clippy::too_many_lines,
-    reason = "one route contract covers all nine additive methods and replay semantics"
+    reason = "one route contract covers the additive methods and replay semantics"
 )]
-async fn xmr_v3_routes_are_authenticated_bound_with_four_official_builders_enabled() {
-    let (depositor, depositor_key) = account(31);
-    let (claimant, claimant_key) = account(32);
-    let xmr_terms = terms(depositor, claimant, 42);
-    let maker_runtime = runtime(Participant::Maker, claimant);
-    let taker_runtime = runtime(Participant::Taker, depositor);
-    let (sequencer_endpoint, sequencer, sequencer_sends) = start_sequencer().await;
-    let maker = start_sidecar(
-        Participant::Maker,
-        claimant,
-        claimant_key,
-        &sequencer_endpoint,
-    )
-    .await;
-    let taker = start_sidecar(
-        Participant::Taker,
-        depositor,
-        depositor_key,
-        &sequencer_endpoint,
-    )
-    .await;
+async fn xmr_v3_routes_are_authenticated_and_bound_to_the_durable_planner() {
+    let sequencer = sequencer().await;
+    let indexer = Arc::new(FakeIndexer::new(3));
+    // The classifier's indexer does not answer.
+    indexer
+        .chain()
+        .unavailable
+        .insert("getLastFinalizedBlockId");
+    let (maker, _maker_state) = start(Participant::Maker, &sequencer, &indexer).await;
+    let (taker, taker_state) = start(Participant::Taker, &sequencer, &indexer).await;
+    let xmr_terms = terms();
 
     let prepared_refund = taker
-        .client
+        .client()
         .prepare_native_xmr_refund_v3(PrepareNativeXmrRefundV3Request::new(
-            context(Participant::Taker, "prepare-refund"),
-            taker_runtime.clone(),
+            ctx(Participant::Taker, "prepare-refund"),
+            taker.descriptor.clone(),
             xmr_terms,
         ))
         .await
-        .expect("tag-16 refund preparation is enabled for the authenticated Taker");
+        .expect("refund preparation is enabled for the authenticated Taker");
     assert_eq!(prepared_refund.terms, xmr_terms);
     assert_remote_code(
         taker
-            .client
+            .client()
             .complete_native_xmr_refund_v3(
                 CompleteNativeXmrRefundV3Request::new(
-                    context(Participant::Taker, "complete-refund"),
-                    taker_runtime.clone(),
+                    ctx(Participant::Taker, "complete-refund"),
+                    taker.descriptor.clone(),
                     xmr_terms,
                     prepared_refund.refund,
                     AggregateBip340Signature::from_bytes([42; 64]),
@@ -1534,30 +1110,30 @@ async fn xmr_v3_routes_are_authenticated_bound_with_four_official_builders_enabl
         ErrorCode::InvalidTransaction,
     );
     let prepared_punish = maker
-        .client
+        .client()
         .prepare_native_xmr_punish_v3(PrepareNativeXmrPunishV3Request::new(
-            context(Participant::Maker, "prepare-punish"),
-            maker_runtime.clone(),
+            ctx(Participant::Maker, "prepare-punish"),
+            maker.descriptor.clone(),
             xmr_terms,
         ))
         .await
-        .expect("tag-17 punishment uses the exact durable Maker planner");
+        .expect("punishment uses the exact durable Maker planner");
     assert_eq!(
         prepared_punish.context.request_id.as_str(),
         "prepare-punish"
     );
     assert_eq!(prepared_punish.terms, xmr_terms);
     let punish = decode_official_public_transaction(prepared_punish.punish.exact_bytes.as_slice())
-        .expect("canonical official tag-17 transaction");
+        .expect("canonical official punish transaction");
     assert_eq!(
-        punish.message().hash(),
+        message_hash(punish.message()),
         *xmr_terms.to_input().punish_message_hash.as_bytes()
     );
     let prepared_escrow = taker
-        .client
+        .client()
         .prepare_native_xmr_escrow_v3(PrepareNativeXmrEscrowV3Request::new(
-            context(Participant::Taker, "prepare-escrow"),
-            taker_runtime.clone(),
+            ctx(Participant::Taker, "prepare-escrow"),
+            taker.descriptor.clone(),
             xmr_terms,
         ))
         .await
@@ -1569,13 +1145,13 @@ async fn xmr_v3_routes_are_authenticated_bound_with_four_official_builders_enabl
     assert_eq!(prepared_escrow.terms, xmr_terms);
     assert_ne!(prepared_escrow.initialization, prepared_escrow.funding);
     let authorization_request = PrepareNativeXmrClaimAuthorizationV3Request::new(
-        context(Participant::Taker, "prepare-authorization"),
-        taker_runtime.clone(),
+        ctx(Participant::Taker, "prepare-authorization"),
+        taker.descriptor.clone(),
         xmr_terms,
-        XmrClaimPartialV3::new([77; 32]).expect("claim partial"),
+        XmrClaimPartialV3::new(XMR_CLAIM_PARTIAL).expect("claim partial"),
     );
     let prepared_authorization = taker
-        .client
+        .client()
         .prepare_native_xmr_claim_authorization_v3(authorization_request.clone())
         .await
         .expect("XMR claim authorization route uses the exact durable planner");
@@ -1586,61 +1162,57 @@ async fn xmr_v3_routes_are_authenticated_bound_with_four_official_builders_enabl
     assert_eq!(prepared_authorization.terms, xmr_terms);
     assert_remote_code(
         taker
-            .client
+            .client()
             .submit_transaction(SubmitTransactionRequest::new(
-                context(Participant::Taker, "submit-authorization"),
-                taker_runtime.clone(),
+                ctx(Participant::Taker, "submit-authorization"),
+                taker.descriptor.clone(),
                 prepared_authorization.authorization.clone(),
             ))
             .await,
         ErrorCode::InvalidTransaction,
     );
-    assert_eq!(sequencer_sends.load(Ordering::SeqCst), 0);
+    assert_eq!(sends(&sequencer), 0);
     let submission_request = SubmitNativeXmrClaimAuthorizationV3Request::new(
-        context(Participant::Taker, "release-authorization"),
-        taker_runtime.clone(),
+        ctx(Participant::Taker, "release-authorization"),
+        taker.descriptor.clone(),
         xmr_terms,
         prepared_authorization.authorization.clone(),
     );
-    let submitted_authorization = taker
-        .fresh_release_client()
+    let submitted_authorization = release_client(&taker)
         .submit_native_xmr_claim_authorization_v3(submission_request.clone())
         .await
-        .expect("dedicated release route accepts exact durable tag 14 once");
+        .expect("dedicated release route accepts the exact durable authorization once");
     assert_eq!(
         submitted_authorization.authorization_transaction_id,
         prepared_authorization.authorization.transaction_id
     );
     assert_eq!(submitted_authorization.outcome, SubmissionOutcome::Accepted);
-    assert_eq!(sequencer_sends.load(Ordering::SeqCst), 1);
-    let replayed_submission = taker
-        .fresh_release_client()
+    assert_eq!(sends(&sequencer), 1);
+    let replayed_submission = release_client(&taker)
         .submit_native_xmr_claim_authorization_v3(submission_request)
         .await
         .expect("successful dedicated submission replays without node I/O");
     assert_eq!(replayed_submission, submitted_authorization);
-    assert_eq!(sequencer_sends.load(Ordering::SeqCst), 1);
+    assert_eq!(sends(&sequencer), 1);
 
     let replayed_authorization = taker
-        .fresh_client()
+        .client()
         .prepare_native_xmr_claim_authorization_v3(authorization_request.clone())
         .await
         .expect("authorization replays byte-identically through a fresh client");
     assert_eq!(replayed_authorization, prepared_authorization);
     fs::remove_file(
-        taker
-            .directory
+        taker_state
             .path()
-            .join("planner/xmr-native-claim-authorization-reservation.v3.json"),
+            .join("xmr-native-claim-authorization-reservation.v3.json"),
     )
     .expect("delete planner authorization reservation");
     assert_remote_code(
-        taker
-            .fresh_release_client()
+        release_client(&taker)
             .submit_native_xmr_claim_authorization_v3(
                 SubmitNativeXmrClaimAuthorizationV3Request::new(
-                    context(Participant::Taker, "release-missing-durable"),
-                    taker_runtime.clone(),
+                    ctx(Participant::Taker, "release-missing-durable"),
+                    taker.descriptor.clone(),
                     xmr_terms,
                     prepared_authorization.authorization.clone(),
                 ),
@@ -1648,21 +1220,21 @@ async fn xmr_v3_routes_are_authenticated_bound_with_four_official_builders_enabl
             .await,
         ErrorCode::InvalidTransaction,
     );
-    assert_eq!(sequencer_sends.load(Ordering::SeqCst), 1);
+    assert_eq!(sends(&sequencer), 1);
     assert_remote_code(
         taker
-            .fresh_client()
+            .client()
             .prepare_native_xmr_claim_authorization_v3(authorization_request)
             .await,
         ErrorCode::InvalidTransaction,
     );
-    assert_eq!(sequencer_sends.load(Ordering::SeqCst), 1);
+    assert_eq!(sends(&sequencer), 1);
 
     let classification = taker
-        .client
+        .client()
         .classify_finalized_native_xmr_effect_v3(ClassifyFinalizedNativeXmrEffectV3Request::new(
-            context(Participant::Taker, "classify-claim"),
-            taker_runtime.clone(),
+            ctx(Participant::Taker, "classify-claim"),
+            taker.descriptor.clone(),
             xmr_terms,
             XmrNativeEffectV3::Claim,
             FinalizedNativeXmrTransactionTargetV3::DiscoverByTerms {},
@@ -1676,266 +1248,198 @@ async fn xmr_v3_routes_are_authenticated_bound_with_four_official_builders_enabl
             FinalizedNativeXmrUnavailableReasonV3::FinalityUnavailable,
         )
     );
-
-    maker.server.stop().await.expect("maker stop");
-    taker.server.stop().await.expect("taker stop");
-    sequencer.stop().expect("sequencer stop");
-    sequencer.stopped().await;
+    maker.stop().await;
+    taker.stop().await;
 }
 
 #[tokio::test]
 async fn xmr_punish_binds_the_committed_message_except_the_claimant_nonce() {
-    let (depositor, _) = account(31);
-    let (claimant, claimant_key) = account(32);
-    let xmr_terms = terms(depositor, claimant, 42);
+    let xmr_terms = terms();
+    let maker = account_of(MAKER);
     let request = PrepareNativeXmrPunishV3Request::new(
-        context(Participant::Maker, "prepare-punish-live-nonce"),
-        runtime(Participant::Maker, claimant),
+        ctx(Participant::Maker, "prepare-punish-live-nonce"),
+        runtime(Participant::Maker, maker, PROGRAM),
         xmr_terms,
     );
     let planner = |nonce: u128| {
+        let nonces = Arc::new(ChainNonces::new(nonce, &[MAKER]));
         NativeEscrowPlanner::new(
             Participant::Maker,
-            PrivateKey::try_new([32; 32]).expect("Maker key"),
-            ESCROW_PROGRAM,
-            TRANSFER_PROGRAM,
-            runtime(Participant::Maker, claimant),
-            Arc::new(CountingNonce {
-                value: nonce,
-                calls: AtomicUsize::new(0),
-            }),
+            secret(MAKER),
+            PROGRAM,
+            runtime(Participant::Maker, maker, PROGRAM),
+            nonces,
         )
         .expect("Maker planner")
     };
 
-    // The fixture commits the message at nonce 41; the shared Maker owner
-    // may be at any nonce by the punish time, 0 included.
-    for nonce in [41, 0, 7] {
-        let maker = planner(nonce);
-        let prepared = maker
+    // The terms commit the message at nonce 41; the shared Maker owner may
+    // be at any nonce by the punish time, 0 included.
+    for nonce in [MAKER_NONCE, 0, 7] {
+        let planner = planner(nonce);
+        let prepared = planner
             .prepare_native_xmr_punish_v3(&request)
             .await
-            .expect("tag 17 at the claimant's live nonce");
+            .expect("punishment at the claimant's live nonce");
         let punish = decode_official_public_transaction(prepared.punish.exact_bytes.as_slice())
             .expect("official punish transaction");
-        assert_eq!(punish.message().nonces, vec![nonce.into()]);
+        assert_eq!(support::nonce_of(&punish, maker), nonce);
         assert_eq!(
-            punish.message().hash() == *xmr_terms.to_input().punish_message_hash.as_bytes(),
-            nonce == 41
+            message_hash(punish.message()) == *xmr_terms.to_input().punish_message_hash.as_bytes(),
+            nonce == MAKER_NONCE
         );
-        maker
+        planner
             .validate_prepared_native_xmr_punish_v3(&request, &prepared)
-            .expect("prepared tag 17 revalidates");
+            .expect("prepared punishment revalidates");
     }
 
-    let maker = planner(7);
-    let swap_id = [1; 32];
-    let metadata = lez_v0_2_sidecar::compute_metadata_pda(&ESCROW_PROGRAM, &swap_id);
-    let custody = lez_v0_2_sidecar::compute_custody_pda(&ESCROW_PROGRAM, &swap_id);
-    let signed = |accounts: Vec<AccountId>, instruction: ZecEscrowInstruction| {
-        let message = Message::try_new(ESCROW_PROGRAM, accounts, vec![7_u128.into()], instruction)
-            .expect("generated message");
-        let witnesses = WitnessSet::for_message(&message, &[&claimant_key]);
+    let planner = planner(7);
+    let signed_result = |message: Message| {
         PrepareNativeXmrPunishV3Result::new(
             request.context.clone(),
             xmr_terms,
-            prepared_from_transaction(&PublicTransaction::new(message, witnesses))
-                .expect("bounded transaction"),
+            prepared_from_transaction(&signed(message, MAKER)).expect("bounded transaction"),
         )
     };
-    let exact = signed(
-        vec![metadata, custody, claimant],
-        ZecEscrowInstruction::PunishNativeXmr { swap_id },
-    );
-    maker
+    let exact = signed_result(address().punish_xmr(maker, 7));
+    planner
         .validate_prepared_native_xmr_punish_v3(&request, &exact)
-        .expect("hand-signed tag 17 at nonce 7");
+        .expect("hand-signed punishment at nonce 7");
     for drift in [
-        signed(
-            vec![metadata, custody, depositor],
-            ZecEscrowInstruction::PunishNativeXmr { swap_id },
-        ),
-        signed(
-            vec![metadata, custody, claimant],
-            ZecEscrowInstruction::PunishNativeXmr { swap_id: [2; 32] },
-        ),
-        signed(
-            vec![metadata, custody, claimant],
-            ZecEscrowInstruction::ClaimNativeXmr { swap_id },
-        ),
+        signed_result(EscrowAddress::new(PROGRAM, [2; 32]).punish_xmr(maker, 7)),
+        signed_result(address().refund(maker, maker, 7)),
         PrepareNativeXmrPunishV3Result::new(
             exact.context.clone(),
-            terms(depositor, claimant, 43),
+            terms_with_amount(5_001),
             exact.punish.clone(),
         ),
     ] {
         assert_eq!(
-            maker.validate_prepared_native_xmr_punish_v3(&request, &drift),
+            planner.validate_prepared_native_xmr_punish_v3(&request, &drift),
             Err(NativePrepareError::InvalidTransactionBytes)
         );
     }
 }
 
 #[tokio::test]
-#[allow(
-    clippy::too_many_lines,
-    reason = "one tag-17 journey keeps the binding, the resends, the restart and the landing joined"
-)]
 async fn durable_xmr_punish_is_transaction_bound_sent_until_it_lands_and_restart_stable() {
-    let (depositor, _) = account(31);
-    let (claimant, claimant_key) = account(32);
-    let xmr_terms = terms(depositor, claimant, 42);
-    let maker_runtime = runtime(Participant::Maker, claimant);
-    let (sequencer_endpoint, sequencer, fixture) =
-        start_configurable_sequencer(SequencerSubmissionReply::Canonical).await;
-    let maker = start_sidecar(
-        Participant::Maker,
-        claimant,
-        claimant_key,
-        &sequencer_endpoint,
-    )
-    .await;
+    let sequencer = sequencer().await;
+    let indexer = Arc::new(FakeIndexer::new(3));
+    let (maker, maker_state) = start(Participant::Maker, &sequencer, &indexer).await;
     let preparation_request = PrepareNativeXmrPunishV3Request::new(
-        context(Participant::Maker, "prepare-punish-one-attempt"),
-        maker_runtime.clone(),
-        xmr_terms,
+        ctx(Participant::Maker, "prepare-punish-one-attempt"),
+        maker.descriptor.clone(),
+        terms(),
     );
     let prepared = maker
-        .fresh_client()
+        .client()
         .prepare_native_xmr_punish_v3(preparation_request.clone())
         .await
-        .expect("prepare exact durable tag-17 punishment");
+        .expect("prepare exact durable punishment");
+    let base = lookups(&sequencer);
 
     assert_remote_code(
         maker
-            .fresh_client()
+            .client()
             .submit_transaction(SubmitTransactionRequest::new(
-                context(Participant::Maker, "arbitrary-punish-release-id"),
-                maker_runtime.clone(),
+                ctx(Participant::Maker, "arbitrary-punish-release-id"),
+                maker.descriptor.clone(),
                 prepared.punish.clone(),
             ))
             .await,
         ErrorCode::InvalidTransaction,
     );
-    assert_eq!(fixture.lookup_count(), 0);
-    assert_eq!(fixture.send_count(), 0);
+    assert_eq!(lookups(&sequencer), base);
+    assert_eq!(sends(&sequencer), 0);
 
     let submission_request = SubmitTransactionRequest::new(
         submission_context(Participant::Maker, prepared.punish.transaction_id),
-        maker_runtime.clone(),
+        maker.descriptor.clone(),
         prepared.punish.clone(),
     );
     let submitted = maker
-        .fresh_client()
+        .client()
         .submit_transaction(submission_request.clone())
         .await
-        .expect("submit exact durable tag-17 punishment");
+        .expect("submit exact durable punishment");
     assert_eq!(submitted.outcome, SubmissionOutcome::Accepted);
     assert_eq!(submitted.transaction_id, prepared.punish.transaction_id);
-    assert_eq!(fixture.lookup_count(), 1);
-    assert_eq!(fixture.send_count(), 1);
+    assert_eq!(lookups(&sequencer), base + 1);
+    assert_eq!(sends(&sequencer), 1);
     // Accepted is not included: the current punishment is decided on the
     // chain again and sent again (after P nothing else moves the escrow).
     assert_eq!(
         maker
-            .fresh_client()
+            .client()
             .submit_transaction(submission_request.clone())
             .await
-            .expect("a tag-17 punishment not yet included is sent again"),
+            .expect("a punishment not yet included is sent again"),
         submitted
     );
-    assert_eq!(fixture.lookup_count(), 2);
-    assert_eq!(fixture.send_count(), 2);
+    assert_eq!(lookups(&sequencer), base + 2);
+    assert_eq!(sends(&sequencer), 2);
 
-    maker.server.stop().await.expect("stop first Maker sidecar");
+    maker.stop().await;
     // The owner's nonce has not passed the punishment's (41): the restart
-    // answers the same bytes after one nonce read (a punishment is decided
-    // again; one whose nonce was passed is re-planned, see
-    // bridge_xmr_punish_replan.rs), without an inclusion lookup.
-    let restarted_nonce = Arc::new(CountingNonce {
-        value: 41,
-        calls: AtomicUsize::new(0),
-    });
-    let (restarted_client, restarted_server) = try_start_sidecar_at(
-        Participant::Maker,
-        claimant,
-        PrivateKey::try_new([32; 32]).expect("same Maker key"),
-        &sequencer_endpoint,
-        maker.directory.path(),
-        Arc::clone(&restarted_nonce),
-    )
-    .await
-    .expect("restart restores exact Tag-17 durable state");
+    // answers the same bytes after one nonce read and one lookup by hash (a
+    // punishment is decided again; one whose nonce was passed is re-planned,
+    // see bridge_xmr_punish_replan.rs).
+    let nonces = sequencer.calls("getAccountsNonces");
+    let restarted = start_at(Participant::Maker, &sequencer, &indexer, maker_state.path()).await;
     assert_eq!(
-        restarted_client
+        restarted
+            .client()
             .prepare_native_xmr_punish_v3(preparation_request)
             .await
             .expect("restart replays byte-identical punishment"),
         prepared
     );
     assert_eq!(
-        restarted_client
+        restarted
+            .client()
             .submit_transaction(submission_request.clone())
             .await
             .expect("after a restart the punishment is sent again"),
         submitted
     );
-    assert_eq!(restarted_nonce.calls.load(Ordering::SeqCst), 1);
-    assert_eq!(fixture.lookup_count(), 3);
-    assert_eq!(fixture.send_count(), 3);
+    assert_eq!(sequencer.calls("getAccountsNonces"), nonces + 1);
+    assert_eq!(lookups(&sequencer), base + 4);
+    assert_eq!(sends(&sequencer), 3);
     // Included: already known, nothing sent.
-    fixture.include_exact(&prepared.punish);
-    let landed = BridgeClient::connect(BridgeClientConfig::new(
-        restarted_server.endpoint(),
-        SidecarCapability::new(CAPABILITY).expect("client capability"),
-        RunId::new(RUN_ID).expect("run id"),
-        maker_runtime,
-        Duration::from_secs(2),
-    ))
-    .expect("bridge client")
-    .submit_transaction(submission_request)
-    .await
-    .expect("an included punishment is already known");
+    include_exact(&sequencer, &prepared.punish, true);
+    let landed = restarted
+        .client()
+        .submit_transaction(submission_request)
+        .await
+        .expect("an included punishment is already known");
     assert_eq!(landed.outcome, SubmissionOutcome::AlreadyKnown);
-    assert_eq!(fixture.send_count(), 3);
-
-    restarted_server.stop().await.expect("stop restarted Maker");
-    sequencer.stop().expect("sequencer stop");
-    sequencer.stopped().await;
+    assert_eq!(sends(&sequencer), 3);
+    restarted.stop().await;
 }
 
 #[tokio::test]
 async fn durable_xmr_escrow_pair_uses_actor_ordered_one_attempt_route() {
-    let (depositor, depositor_key) = account(31);
-    let (claimant, _) = account(32);
-    let xmr_terms = terms(depositor, claimant, 42);
-    let taker_runtime = runtime(Participant::Taker, depositor);
-    let (sequencer_endpoint, sequencer, fixture) =
-        start_configurable_sequencer(SequencerSubmissionReply::Canonical).await;
-    let taker = start_sidecar(
-        Participant::Taker,
-        depositor,
-        depositor_key,
-        &sequencer_endpoint,
-    )
-    .await;
+    let sequencer = sequencer().await;
+    let indexer = Arc::new(FakeIndexer::new(3));
+    let (taker, _state) = start(Participant::Taker, &sequencer, &indexer).await;
     let prepared = taker
-        .fresh_client()
+        .client()
         .prepare_native_xmr_escrow_v3(PrepareNativeXmrEscrowV3Request::new(
-            context(Participant::Taker, "prepare-actor-ordered-escrow"),
-            taker_runtime.clone(),
-            xmr_terms,
+            ctx(Participant::Taker, "prepare-actor-ordered-escrow"),
+            taker.descriptor.clone(),
+            terms(),
         ))
         .await
         .expect("prepare exact durable XMR escrow pair");
+    let base = lookups(&sequencer);
 
     let initialization_request = SubmitTransactionRequest::new(
         submission_context(Participant::Taker, prepared.initialization.transaction_id),
-        taker_runtime.clone(),
+        taker.descriptor.clone(),
         prepared.initialization.clone(),
     );
     let initialization = taker
-        .fresh_client()
+        .client()
         .submit_transaction(initialization_request.clone())
         .await
         .expect("submit durable XMR initialization");
@@ -1944,177 +1448,153 @@ async fn durable_xmr_escrow_pair_uses_actor_ordered_one_attempt_route() {
         prepared.initialization.transaction_id
     );
     assert_eq!(initialization.outcome, SubmissionOutcome::Accepted);
-    assert_eq!(fixture.lookup_count(), 1);
-    assert_eq!(fixture.send_count(), 1);
+    assert_eq!(lookups(&sequencer), base + 1);
+    assert_eq!(sends(&sequencer), 1);
     assert_eq!(
         taker
-            .fresh_client()
+            .client()
             .submit_transaction(initialization_request)
             .await
             .expect("replay XMR initialization"),
         initialization
     );
-    assert_eq!(fixture.lookup_count(), 1);
-    assert_eq!(fixture.send_count(), 1);
+    assert_eq!(lookups(&sequencer), base + 1);
+    assert_eq!(sends(&sequencer), 1);
 
     assert_remote_code(
         taker
-            .fresh_client()
+            .client()
             .submit_transaction(SubmitTransactionRequest::new(
-                context(Participant::Taker, "fresh-id-cannot-rearm-xmr-init"),
-                taker_runtime.clone(),
+                ctx(Participant::Taker, "fresh-id-cannot-rearm-xmr-init"),
+                taker.descriptor.clone(),
                 prepared.initialization.clone(),
             ))
             .await,
         ErrorCode::InvalidTransaction,
     );
-    assert_eq!(fixture.lookup_count(), 1);
-    assert_eq!(fixture.send_count(), 1);
+    assert_eq!(lookups(&sequencer), base + 1);
+    assert_eq!(sends(&sequencer), 1);
 
-    fixture.include_exact(&prepared.initialization);
+    sequencer.include(
+        TransactionHash(*prepared.initialization.transaction_id.as_bytes()),
+        true,
+    );
 
     let funding_request = SubmitTransactionRequest::new(
         submission_context(Participant::Taker, prepared.funding.transaction_id),
-        taker_runtime.clone(),
+        taker.descriptor.clone(),
         prepared.funding.clone(),
     );
     let funding = taker
-        .fresh_client()
+        .client()
         .submit_transaction(funding_request.clone())
         .await
         .expect("submit durable XMR funding");
     assert_eq!(funding.transaction_id, prepared.funding.transaction_id);
     assert_eq!(funding.outcome, SubmissionOutcome::Accepted);
-    assert_eq!(fixture.lookup_count(), 3);
-    assert_eq!(fixture.send_count(), 2);
+    assert_eq!(lookups(&sequencer), base + 3);
+    assert_eq!(sends(&sequencer), 2);
     assert_eq!(
         taker
-            .fresh_client()
+            .client()
             .submit_transaction(funding_request)
             .await
             .expect("replay XMR funding"),
         funding
     );
-    assert_eq!(fixture.lookup_count(), 3);
-    assert_eq!(fixture.send_count(), 2);
-
-    taker.server.stop().await.expect("taker stop");
-    sequencer.stop().expect("sequencer stop");
-    sequencer.stopped().await;
+    assert_eq!(lookups(&sequencer), base + 3);
+    assert_eq!(sends(&sequencer), 2);
+    taker.stop().await;
 }
 
-/// A tag-13 transaction whose send's outcome is unknown (or whose sidecar
-/// was killed while it was in flight) is asked for again before C under its
-/// request id: it is decided on the chain again, not answered
+/// An XMR escrow transaction whose send's outcome is unknown (or whose
+/// sidecar was killed while it was in flight) is asked for again before C
+/// under its request id: it is decided on the chain again, not answered
 /// `unknown_submission_outcome` from the journal until the swap expires.
 #[tokio::test]
 async fn an_unknown_xmr_escrow_submission_is_decided_on_the_chain_again() {
-    let (depositor, depositor_key) = account(31);
-    let (claimant, _) = account(32);
-    let xmr_terms = terms(depositor, claimant, 42);
-    let taker_runtime = runtime(Participant::Taker, depositor);
-    let (sequencer_endpoint, sequencer, fixture) =
-        start_configurable_sequencer(SequencerSubmissionReply::Canonical).await;
-    let taker = start_sidecar(
-        Participant::Taker,
-        depositor,
-        depositor_key,
-        &sequencer_endpoint,
-    )
-    .await;
+    let sequencer = sequencer().await;
+    let indexer = Arc::new(FakeIndexer::new(3));
+    let (taker, _state) = start(Participant::Taker, &sequencer, &indexer).await;
     let prepared = taker
-        .fresh_client()
+        .client()
         .prepare_native_xmr_escrow_v3(PrepareNativeXmrEscrowV3Request::new(
-            context(Participant::Taker, "prepare-unknown-escrow"),
-            taker_runtime.clone(),
-            xmr_terms,
+            ctx(Participant::Taker, "prepare-unknown-escrow"),
+            taker.descriptor.clone(),
+            terms(),
         ))
         .await
         .expect("prepare exact durable XMR escrow pair");
+    let base = lookups(&sequencer);
     let initialization = SubmitTransactionRequest::new(
         submission_context(Participant::Taker, prepared.initialization.transaction_id),
-        taker_runtime,
+        taker.descriptor.clone(),
         prepared.initialization.clone(),
     );
-    fixture.answer_next_send_wrongly();
+    sequencer.chain().wrong_send_replies = 1;
     assert_remote_code(
         taker
-            .fresh_client()
+            .client()
             .submit_transaction(initialization.clone())
             .await,
         ErrorCode::UnknownSubmissionOutcome,
     );
-    assert_eq!(fixture.send_count(), 1);
+    assert_eq!(sends(&sequencer), 1);
     let accepted = taker
-        .fresh_client()
+        .client()
         .submit_transaction(initialization.clone())
         .await
         .expect("the unknown initialization is decided again and accepted");
     assert_eq!(accepted.outcome, SubmissionOutcome::Accepted);
-    assert_eq!(fixture.lookup_count(), 2);
-    assert_eq!(fixture.send_count(), 2);
-    // An acceptance is replayed: the supervisor submits tag 13 on every lock
-    // step until it is final, without first finding it absent, so deciding
-    // it again would re-broadcast it in every send-to-inclusion gap; one the
-    // sequencer dropped ends the swap cleanly at C, nothing locked.
+    assert_eq!(lookups(&sequencer), base + 2);
+    assert_eq!(sends(&sequencer), 2);
+    // An acceptance is replayed: the supervisor submits the pair on every
+    // lock step until it is final, without first finding it absent, so
+    // deciding it again would re-broadcast it in every send-to-inclusion gap;
+    // one the sequencer dropped ends the swap cleanly at C, nothing locked.
     let replayed = taker
-        .fresh_client()
+        .client()
         .submit_transaction(initialization)
         .await
         .expect("the acceptance is replayed");
     assert_eq!(replayed, accepted);
-    assert_eq!(fixture.lookup_count(), 2);
-    assert_eq!(fixture.send_count(), 2);
-
-    taker.server.stop().await.expect("taker stop");
-    sequencer.stop().expect("sequencer stop");
-    sequencer.stopped().await;
+    assert_eq!(lookups(&sequencer), base + 2);
+    assert_eq!(sends(&sequencer), 2);
+    taker.stop().await;
 }
 
-/// A definite refusal of tag 14 (the sequencer holds another transaction
-/// under its hash) is still replayed under the new policy: no second lookup,
+/// A definite refusal of the claim authorization (the sequencer holds
+/// another transaction under its hash) is still replayed: no second lookup,
 /// no send.
 #[tokio::test]
 async fn dedicated_xmr_authorization_refused_by_name_is_still_replayed() {
-    let (depositor, depositor_key) = account(31);
-    let (claimant, _) = account(32);
-    let xmr_terms = terms(depositor, claimant, 42);
-    let taker_runtime = runtime(Participant::Taker, depositor);
-    let (sequencer_endpoint, sequencer, fixture) =
-        start_configurable_sequencer(SequencerSubmissionReply::Canonical).await;
-    let taker = start_sidecar(
-        Participant::Taker,
-        depositor,
-        depositor_key,
-        &sequencer_endpoint,
-    )
-    .await;
-    let authorization = prepare_owned_claim_authorization(
-        &taker,
-        taker_runtime.clone(),
-        &xmr_terms,
-        "prepare-refused-by-name",
-    )
-    .await;
+    let sequencer = sequencer().await;
+    let indexer = Arc::new(FakeIndexer::new(3));
+    let (taker, _state) = start(Participant::Taker, &sequencer, &indexer).await;
+    let authorization = prepare_owned_claim_authorization(&taker, "prepare-refused-by-name").await;
     let escrow = taker
-        .fresh_client()
+        .client()
         .prepare_native_xmr_escrow_v3(PrepareNativeXmrEscrowV3Request::new(
-            context(Participant::Taker, "prepare-refused-by-name-escrow"),
-            taker_runtime.clone(),
-            xmr_terms,
+            ctx(Participant::Taker, "prepare-refused-by-name-escrow"),
+            taker.descriptor.clone(),
+            terms(),
         ))
         .await
         .expect("the escrow preparation replays");
-    fixture.include_foreign(&escrow.initialization);
+    include_foreign(
+        &sequencer,
+        authorization.transaction_id,
+        &escrow.initialization,
+    );
+    let base = lookups(&sequencer);
     let request = SubmitNativeXmrClaimAuthorizationV3Request::new(
-        context(Participant::Taker, "submit-refused-by-name"),
-        taker_runtime,
-        xmr_terms,
+        ctx(Participant::Taker, "submit-refused-by-name"),
+        taker.descriptor.clone(),
+        terms(),
         authorization,
     );
     for _ in 0..2 {
-        let refused = taker
-            .fresh_release_client()
+        let refused = release_client(&taker)
             .submit_native_xmr_claim_authorization_v3(request.clone())
             .await;
         let Err(BridgeClientError::Remote(error)) = refused else {
@@ -2124,232 +1604,375 @@ async fn dedicated_xmr_authorization_refused_by_name_is_still_replayed() {
         assert_ne!(error.code(), ErrorCode::Unavailable);
     }
     assert_eq!(
-        fixture.lookup_count(),
-        1,
+        lookups(&sequencer),
+        base + 1,
         "the refusal is replayed, not decided again"
     );
-    assert_eq!(fixture.send_count(), 0);
-
-    taker.server.stop().await.expect("taker stop");
-    sequencer.stop().expect("sequencer stop");
-    sequencer.stopped().await;
+    assert_eq!(sends(&sequencer), 0);
+    taker.stop().await;
 }
 
 #[tokio::test]
 async fn xmr_escrow_submission_requires_the_owner_only_durable_pair() {
-    let (depositor, depositor_key) = account(31);
-    let (claimant, _) = account(32);
-    let taker_runtime = runtime(Participant::Taker, depositor);
-    let (sequencer_endpoint, sequencer, fixture) =
-        start_configurable_sequencer(SequencerSubmissionReply::Canonical).await;
-    let taker = start_sidecar(
-        Participant::Taker,
-        depositor,
-        depositor_key,
-        &sequencer_endpoint,
-    )
-    .await;
+    let sequencer = sequencer().await;
+    let indexer = Arc::new(FakeIndexer::new(3));
+    let (taker, state) = start(Participant::Taker, &sequencer, &indexer).await;
     let prepared = taker
-        .fresh_client()
+        .client()
         .prepare_native_xmr_escrow_v3(PrepareNativeXmrEscrowV3Request::new(
-            context(Participant::Taker, "prepare-missing-durable-pair"),
-            taker_runtime.clone(),
-            terms(depositor, claimant, 42),
+            ctx(Participant::Taker, "prepare-missing-durable-pair"),
+            taker.descriptor.clone(),
+            terms(),
         ))
         .await
         .expect("prepare exact durable XMR escrow pair");
-    fs::remove_file(
-        taker
-            .directory
-            .path()
-            .join("planner/xmr-native-escrow-reservation.v3.json"),
-    )
-    .expect("delete durable XMR escrow reservation");
-
+    fs::remove_file(state.path().join("xmr-native-escrow-reservation.v3.json"))
+        .expect("delete durable XMR escrow reservation");
+    let base = lookups(&sequencer);
     assert_remote_code(
         taker
-            .fresh_client()
+            .client()
             .submit_transaction(SubmitTransactionRequest::new(
                 submission_context(Participant::Taker, prepared.initialization.transaction_id),
-                taker_runtime,
+                taker.descriptor.clone(),
                 prepared.initialization,
             ))
             .await,
         ErrorCode::InvalidTransaction,
     );
-    assert_eq!(fixture.lookup_count(), 0);
-    assert_eq!(fixture.send_count(), 0);
-
-    taker.server.stop().await.expect("taker stop");
-    sequencer.stop().expect("sequencer stop");
-    sequencer.stopped().await;
+    assert_eq!(lookups(&sequencer), base);
+    assert_eq!(sends(&sequencer), 0);
+    taker.stop().await;
 }
 
 #[tokio::test]
 async fn xmr_funding_before_initialization_is_terminal_and_zero_send() {
-    let (depositor, depositor_key) = account(31);
-    let (claimant, _) = account(32);
-    let taker_runtime = runtime(Participant::Taker, depositor);
-    let (sequencer_endpoint, sequencer, fixture) =
-        start_configurable_sequencer(SequencerSubmissionReply::Canonical).await;
-    let taker = start_sidecar(
-        Participant::Taker,
-        depositor,
-        depositor_key,
-        &sequencer_endpoint,
-    )
-    .await;
+    let sequencer = sequencer().await;
+    let indexer = Arc::new(FakeIndexer::new(3));
+    let (taker, _state) = start(Participant::Taker, &sequencer, &indexer).await;
     let prepared = taker
-        .fresh_client()
+        .client()
         .prepare_native_xmr_escrow_v3(PrepareNativeXmrEscrowV3Request::new(
-            context(Participant::Taker, "prepare-fund-before-init"),
-            taker_runtime.clone(),
-            terms(depositor, claimant, 42),
+            ctx(Participant::Taker, "prepare-fund-before-init"),
+            taker.descriptor.clone(),
+            terms(),
         ))
         .await
         .expect("prepare exact durable XMR escrow pair");
+    let base = lookups(&sequencer);
     let funding_request = SubmitTransactionRequest::new(
         submission_context(Participant::Taker, prepared.funding.transaction_id),
-        taker_runtime,
+        taker.descriptor.clone(),
         prepared.funding,
     );
+    for _ in 0..2 {
+        assert_remote_code(
+            taker
+                .client()
+                .submit_transaction(funding_request.clone())
+                .await,
+            ErrorCode::InvalidTransaction,
+        );
+        assert_eq!(lookups(&sequencer), base + 1);
+        assert_eq!(sends(&sequencer), 0);
+    }
 
+    taker.stop().await;
+}
+
+// A reverted initialization is no predecessor either: the funding could only
+// revert, so it is refused and never sent.
+#[tokio::test]
+async fn xmr_funding_after_a_reverted_initialization_is_refused() {
+    let sequencer = sequencer().await;
+    let indexer = Arc::new(FakeIndexer::new(3));
+    let (taker, _state) = start(Participant::Taker, &sequencer, &indexer).await;
+    let prepared = taker
+        .client()
+        .prepare_native_xmr_escrow_v3(PrepareNativeXmrEscrowV3Request::new(
+            ctx(Participant::Taker, "prepare-fund-after-reverted-init"),
+            taker.descriptor.clone(),
+            terms(),
+        ))
+        .await
+        .expect("prepare exact durable XMR escrow pair");
+    include_exact(&sequencer, &prepared.initialization, false);
     assert_remote_code(
         taker
-            .fresh_client()
-            .submit_transaction(funding_request.clone())
+            .client()
+            .submit_transaction(SubmitTransactionRequest::new(
+                submission_context(Participant::Taker, prepared.funding.transaction_id),
+                taker.descriptor.clone(),
+                prepared.funding,
+            ))
             .await,
         ErrorCode::InvalidTransaction,
     );
-    assert_eq!(fixture.lookup_count(), 1);
-    assert_eq!(fixture.send_count(), 0);
-
-    assert_remote_code(
-        taker
-            .fresh_client()
-            .submit_transaction(funding_request)
-            .await,
-        ErrorCode::InvalidTransaction,
-    );
-    assert_eq!(fixture.lookup_count(), 1);
-    assert_eq!(fixture.send_count(), 0);
-
-    taker.server.stop().await.expect("taker stop");
-    sequencer.stop().expect("sequencer stop");
-    sequencer.stopped().await;
+    assert_eq!(sends(&sequencer), 0);
+    taker.stop().await;
 }
 
 #[tokio::test]
 async fn dedicated_xmr_authorization_already_known_uses_exact_lookup_without_send() {
-    let (depositor, depositor_key) = account(31);
-    let (claimant, _) = account(32);
-    let xmr_terms = terms(depositor, claimant, 42);
-    let taker_runtime = runtime(Participant::Taker, depositor);
-    let (sequencer_endpoint, sequencer, fixture) =
-        start_configurable_sequencer(SequencerSubmissionReply::Canonical).await;
-    let taker = start_sidecar(
-        Participant::Taker,
-        depositor,
-        depositor_key,
-        &sequencer_endpoint,
-    )
-    .await;
-    let authorization = prepare_owned_claim_authorization(
-        &taker,
-        taker_runtime.clone(),
-        &xmr_terms,
-        "prepare-already-known",
-    )
-    .await;
-    fixture.include_exact(&authorization);
+    let sequencer = sequencer().await;
+    let indexer = Arc::new(FakeIndexer::new(3));
+    let (taker, _state) = start(Participant::Taker, &sequencer, &indexer).await;
+    let authorization = prepare_owned_claim_authorization(&taker, "prepare-already-known").await;
+    include_exact(&sequencer, &authorization, true);
+    let base = lookups(&sequencer);
     let request = SubmitNativeXmrClaimAuthorizationV3Request::new(
-        context(Participant::Taker, "submit-already-known"),
-        taker_runtime,
-        xmr_terms,
+        ctx(Participant::Taker, "submit-already-known"),
+        taker.descriptor.clone(),
+        terms(),
         authorization.clone(),
     );
-
-    let result = taker
-        .fresh_release_client()
+    let result = release_client(&taker)
         .submit_native_xmr_claim_authorization_v3(request.clone())
         .await
         .expect("exact canonical authorization is already known");
     assert_eq!(result.context, request.context);
-    assert_eq!(result.terms, xmr_terms);
+    assert_eq!(result.terms, terms());
     assert_eq!(
         result.authorization_transaction_id,
         authorization.transaction_id
     );
     assert_eq!(result.outcome, SubmissionOutcome::AlreadyKnown);
-    assert_eq!(fixture.lookup_count(), 1);
-    assert_eq!(fixture.send_count(), 0);
+    assert_eq!(lookups(&sequencer), base + 1);
+    assert_eq!(sends(&sequencer), 0);
+    taker.stop().await;
+}
 
-    taker.server.stop().await.expect("taker stop");
-    sequencer.stop().expect("sequencer stop");
-    sequencer.stopped().await;
+// An authorization the sequencer included and reverted is terminal for its
+// bytes: answered `reverted` with its block, never sent again.
+#[tokio::test]
+async fn dedicated_xmr_authorization_reverted_is_answered_reverted_without_send() {
+    let sequencer = sequencer().await;
+    let indexer = Arc::new(FakeIndexer::new(3));
+    let (taker, _state) = start(Participant::Taker, &sequencer, &indexer).await;
+    let authorization = prepare_owned_claim_authorization(&taker, "prepare-reverted").await;
+    include_exact(&sequencer, &authorization, false);
+    let block_id = sequencer.chain().head;
+    let result = release_client(&taker)
+        .submit_native_xmr_claim_authorization_v3(SubmitNativeXmrClaimAuthorizationV3Request::new(
+            ctx(Participant::Taker, "submit-reverted"),
+            taker.descriptor.clone(),
+            terms(),
+            authorization,
+        ))
+        .await
+        .expect("a reverted authorization is answered");
+    assert_eq!(result.outcome, SubmissionOutcome::Reverted { block_id });
+    assert_eq!(sends(&sequencer), 0);
+    taker.stop().await;
 }
 
 #[tokio::test]
 async fn dedicated_xmr_authorization_wrong_returned_id_is_unknown_and_decided_again() {
-    let (depositor, depositor_key) = account(31);
-    let (claimant, _) = account(32);
-    let xmr_terms = terms(depositor, claimant, 42);
-    let taker_runtime = runtime(Participant::Taker, depositor);
-    let (sequencer_endpoint, sequencer, fixture) =
-        start_configurable_sequencer(SequencerSubmissionReply::WrongTransactionId).await;
-    let taker = start_sidecar(
-        Participant::Taker,
-        depositor,
-        depositor_key,
-        &sequencer_endpoint,
-    )
-    .await;
-    let authorization = prepare_owned_claim_authorization(
-        &taker,
-        taker_runtime.clone(),
-        &xmr_terms,
-        "prepare-wrong-returned-id",
-    )
-    .await;
+    let sequencer = sequencer().await;
+    sequencer.chain().wrong_send_replies = usize::MAX;
+    let indexer = Arc::new(FakeIndexer::new(3));
+    let (taker, _state) = start(Participant::Taker, &sequencer, &indexer).await;
+    let authorization =
+        prepare_owned_claim_authorization(&taker, "prepare-wrong-returned-id").await;
+    let base = lookups(&sequencer);
     let request = SubmitNativeXmrClaimAuthorizationV3Request::new(
-        context(Participant::Taker, "submit-wrong-returned-id"),
-        taker_runtime,
-        xmr_terms,
+        ctx(Participant::Taker, "submit-wrong-returned-id"),
+        taker.descriptor.clone(),
+        terms(),
         authorization,
     );
-
     assert_remote_code(
-        taker
-            .fresh_release_client()
+        release_client(&taker)
             .submit_native_xmr_claim_authorization_v3(request.clone())
             .await,
         ErrorCode::UnknownSubmissionOutcome,
     );
-    assert_eq!(fixture.lookup_count(), 1);
-    assert_eq!(fixture.send_count(), 1);
-
+    assert_eq!(lookups(&sequencer), base + 1);
+    assert_eq!(sends(&sequencer), 1);
     // An unknown outcome is no answer: the supervisor asks again only before
     // R, and the same bytes are looked up and sent again.
     assert_remote_code(
-        taker
-            .fresh_release_client()
+        release_client(&taker)
             .submit_native_xmr_claim_authorization_v3(request.clone())
             .await,
         ErrorCode::UnknownSubmissionOutcome,
     );
-    assert_eq!(fixture.lookup_count(), 2);
-    assert_eq!(fixture.send_count(), 2);
+    assert_eq!(lookups(&sequencer), base + 2);
+    assert_eq!(sends(&sequencer), 2);
     // Once included it is already known, and nothing is sent.
-    fixture.include_exact(&request.authorization);
-    let landed = taker
-        .fresh_release_client()
+    include_exact(&sequencer, &request.authorization, true);
+    let landed = release_client(&taker)
         .submit_native_xmr_claim_authorization_v3(request)
         .await
-        .expect("an included tag 14 is already known");
+        .expect("an included authorization is already known");
     assert_eq!(landed.outcome, SubmissionOutcome::AlreadyKnown);
-    assert_eq!(fixture.send_count(), 2);
+    assert_eq!(sends(&sequencer), 2);
+    taker.stop().await;
+}
 
-    taker.server.stop().await.expect("taker stop");
-    sequencer.stop().expect("sequencer stop");
-    sequencer.stopped().await;
+// The claim is aggregate-signed at the claim account's only nonce: a revert
+// burns it and the presigned path with it. It is sent only once the indexer's
+// finalized escrow is claim-authorized, with the custody and the fee budget
+// in place, and the newest block leaves the margin before R. Until then
+// nothing is sent and the same request is tried again.
+#[tokio::test]
+async fn an_xmr_claim_is_sent_only_once_the_finalized_escrow_allows_it() {
+    let sequencer = sequencer().await;
+    let indexer = Arc::new(FakeIndexer::new(3));
+    set_clock(&sequencer, CLAIM_CLOCK);
+    let (maker, _state) = start(Participant::Maker, &sequencer, &indexer).await;
+    let (_, _, claim) = completed_claim(&maker, "gate-claim-prepare", "gate-claim-complete").await;
+    let submission = SubmitTransactionRequest::new(
+        submission_context(Participant::Maker, claim.transaction_id),
+        maker.descriptor.clone(),
+        claim,
+    );
+
+    // Nothing finalized yet, then a funded escrow whose authorization is
+    // not finalized: not yet, nothing sent.
+    for status in [None, Some(EscrowStatus::Funded)] {
+        if let Some(status) = status {
+            finalize_escrow(&indexer, status);
+        }
+        assert_remote_code(
+            maker.client().submit_transaction(submission.clone()).await,
+            ErrorCode::Unavailable,
+        );
+        assert_eq!(sends(&sequencer), 0);
+    }
+    // Authorized, but the fee budget of the claim account is not on chain.
+    finalize_escrow(&indexer, EscrowStatus::XmrClaimAuthorized);
+    indexer.set_account(
+        1,
+        witnessed_account_id(&aggregate_key(CLAIM).0),
+        Some(Account::funded(WITNESSED_FEE_BUDGET - 1)),
+    );
+    assert_remote_code(
+        maker.client().submit_transaction(submission.clone()).await,
+        ErrorCode::Unavailable,
+    );
+    assert_eq!(sends(&sequencer), 0);
+
+    finalize_escrow(&indexer, EscrowStatus::XmrClaimAuthorized);
+    let accepted = maker
+        .client()
+        .submit_transaction(submission)
+        .await
+        .expect("the finalized escrow allows the claim");
+    assert_eq!(accepted.outcome, SubmissionOutcome::Accepted);
+    assert_eq!(sends(&sequencer), 1);
+    maker.stop().await;
+}
+
+// Within the margin before R the claim could be included after R and
+// revert: it is refused and not sent, and the refusal is kept.
+#[tokio::test]
+async fn an_xmr_claim_within_the_margin_before_its_window_closes_is_not_sent() {
+    let sequencer = sequencer().await;
+    let indexer = Arc::new(FakeIndexer::new(3));
+    finalize_escrow(&indexer, EscrowStatus::XmrClaimAuthorized);
+    set_clock(&sequencer, REFUND_AT - 60_000);
+    let (maker, _state) = start(Participant::Maker, &sequencer, &indexer).await;
+    let (_, _, claim) =
+        completed_claim(&maker, "margin-claim-prepare", "margin-claim-complete").await;
+    assert_remote_code(
+        maker
+            .client()
+            .submit_transaction(SubmitTransactionRequest::new(
+                submission_context(Participant::Maker, claim.transaction_id),
+                maker.descriptor.clone(),
+                claim,
+            ))
+            .await,
+        ErrorCode::InvalidTransaction,
+    );
+    assert_eq!(sends(&sequencer), 0);
+    maker.stop().await;
+}
+
+// The refund is sent only inside [R, P) less the margin, and only while the
+// refund account's only nonce is unspent.
+#[tokio::test]
+async fn an_xmr_refund_is_sent_only_inside_its_finalized_window() {
+    let sequencer = sequencer().await;
+    let indexer = Arc::new(FakeIndexer::new(3));
+    finalize_escrow(&indexer, EscrowStatus::Funded);
+    set_clock(&sequencer, REFUND_AT - 1);
+    let (taker, _state) = start(Participant::Taker, &sequencer, &indexer).await;
+    let refund = completed_refund(&taker, "gate-refund-prepare", "gate-refund-complete").await;
+    let submission = SubmitTransactionRequest::new(
+        submission_context(Participant::Taker, refund.transaction_id),
+        taker.descriptor.clone(),
+        refund,
+    );
+    // Before R: it would revert; not sent. The refund is decided again on
+    // every submission, so the refusal lifts with time.
+    assert_remote_code(
+        taker.client().submit_transaction(submission.clone()).await,
+        ErrorCode::InvalidTransaction,
+    );
+    // The refund account's nonce 0 is spent: its only transaction is gone.
+    set_clock(&sequencer, REFUND_CLOCK);
+    let mut spent = Account::funded(WITNESSED_FEE_BUDGET);
+    spent.nonce.0 = 1;
+    indexer.set_account(
+        2,
+        witnessed_account_id(&aggregate_key(REFUND).0),
+        Some(spent),
+    );
+    assert_remote_code(
+        taker.client().submit_transaction(submission.clone()).await,
+        ErrorCode::InvalidTransaction,
+    );
+    assert_eq!(sends(&sequencer), 0);
+
+    indexer.set_account(
+        2,
+        witnessed_account_id(&aggregate_key(REFUND).0),
+        Some(Account::funded(WITNESSED_FEE_BUDGET)),
+    );
+    let accepted = taker
+        .client()
+        .submit_transaction(submission)
+        .await
+        .expect("inside the window the refund is sent");
+    assert_eq!(accepted.outcome, SubmissionOutcome::Accepted);
+    assert_eq!(sends(&sequencer), 1);
+    taker.stop().await;
+}
+
+// A claim the sequencer included and reverted burned the claim account's
+// nonce 0: terminal, answered `reverted` with its block, never sent again.
+#[tokio::test]
+async fn a_reverted_xmr_claim_is_answered_reverted_and_never_sent_again() {
+    let sequencer = sequencer().await;
+    let indexer = Arc::new(FakeIndexer::new(3));
+    finalize_escrow(&indexer, EscrowStatus::XmrClaimAuthorized);
+    set_clock(&sequencer, CLAIM_CLOCK);
+    let (maker, _state) = start(Participant::Maker, &sequencer, &indexer).await;
+    let (_, _, claim) =
+        completed_claim(&maker, "reverted-claim-prepare", "reverted-claim-complete").await;
+    let submission = SubmitTransactionRequest::new(
+        submission_context(Participant::Maker, claim.transaction_id),
+        maker.descriptor.clone(),
+        claim,
+    );
+    sequencer.chain().include_on_send = Some(false);
+    let accepted = maker
+        .client()
+        .submit_transaction(submission.clone())
+        .await
+        .expect("sent once");
+    assert_eq!(accepted.outcome, SubmissionOutcome::Accepted);
+    let block_id = sequencer.chain().head;
+    for _ in 0..2 {
+        let reverted = maker
+            .client()
+            .submit_transaction(submission.clone())
+            .await
+            .expect("answered from the chain");
+        assert_eq!(reverted.outcome, SubmissionOutcome::Reverted { block_id });
+    }
+    assert_eq!(sends(&sequencer), 1);
+    maker.stop().await;
 }

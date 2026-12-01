@@ -84,6 +84,9 @@ pub struct Chain {
     /// When set, every sent transaction is included at once, succeeded
     /// (`true`) or reverted (`false`).
     pub include_on_send: Option<bool>,
+    /// How many more sends are answered with a hash other than the sent
+    /// transaction's (an unknown outcome to the sender); `usize::MAX`: all.
+    pub wrong_send_replies: usize,
 }
 
 /// Holds one `getTransaction` lookup until the test releases it.
@@ -246,6 +249,7 @@ impl FakeSequencer {
             requests: Vec::new(),
             failures: HashMap::new(),
             include_on_send: None,
+            wrong_send_replies: 0,
         }));
         let lookup_hold = Arc::new(LookupHold::default());
         let mut module = RpcModule::new(Arc::clone(&chain));
@@ -341,6 +345,12 @@ impl FakeSequencer {
                 return Err(ErrorObjectOwned::owned(code, message, None::<()>));
             }
             let hash = transaction.hash();
+            if chain.wrong_send_replies > 0 {
+                if chain.wrong_send_replies != usize::MAX {
+                    chain.wrong_send_replies -= 1;
+                }
+                return Ok(TransactionHash([99; 32]));
+            }
             if let Some(success) = chain.include_on_send {
                 chain.include_transaction(transaction, success);
             } else {

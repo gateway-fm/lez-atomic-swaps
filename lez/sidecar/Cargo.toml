@@ -168,8 +168,20 @@ name = "bridge_witnessed_claim_resend"
 path = "tests/bridge_witnessed_claim_resend.rs"
 
 [[test]]
+name = "bridge_xmr_escrow_prepare"
+path = "tests/bridge_xmr_escrow_prepare.rs"
+
+[[test]]
 name = "bridge_xmr_fund_classification"
 path = "tests/bridge_xmr_fund_classification.rs"
+
+[[test]]
+name = "bridge_xmr_punish_replan"
+path = "tests/bridge_xmr_punish_replan.rs"
+
+[[test]]
+name = "bridge_xmr_v3_routes"
+path = "tests/bridge_xmr_v3_routes.rs"
 
 [[test]]
 name = "current_clock_observation"
