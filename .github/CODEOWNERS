@@ -11,3 +11,4 @@
 /Cargo.lock @gateway-fm/core-r-d @gateway-fm/security-admin
 /crates/ @gateway-fm/core-r-d @gateway-fm/security-admin
 /compat/ @gateway-fm/core-r-d @gateway-fm/security-admin
+/lez/ @gateway-fm/core-r-d @gateway-fm/security-admin

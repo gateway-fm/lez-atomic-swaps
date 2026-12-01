@@ -4,7 +4,7 @@
 .e2e/
 target/
 **/target/
-compat/lez-v0_2-sidecar/target/
+lez/sidecar/target/
 fuzz/target/
 
 # Local editor/agent state is not a build input.

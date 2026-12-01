@@ -246,7 +246,8 @@ licence, architecture, DCO, and security-review requirements.
 | Path | What lives there |
 |---|---|
 | [`crates/`](crates/) | Protocol types, the [LEZ/BTC swap SDK](docs/sdk-lez-btc.md), durable stores, Maker daemon, Taker service, and runners |
-| [`compat/`](compat/) | Isolated compatibility packages for pinned LEZ interfaces |
+| [`lez/`](lez/) | The [LEZ escrow](lez/escrow/README.md) (program, guest build and deployer) and the LEZ sidecar |
+| [`compat/`](compat/) | The separately locked M4 XMR release service |
 | [`apps/basecamp/`](apps/basecamp/) | Buildable Maker and Taker Logos Basecamp packages |
 | [`apps/m6-prototypes/`](apps/m6-prototypes/) | Fast, no-effects product journey prototypes |
 | [`deploy/`](deploy/) | Dockerized chains, services, explorers, UI, evidence, and operator scripts |
