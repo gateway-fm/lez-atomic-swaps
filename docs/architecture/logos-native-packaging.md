@@ -34,9 +34,17 @@ is marked as a proposal or a guess.
 
 The run used the packages as built at 13:13Z on 2026-11-10, before commit
 `22196d30` (smaller upstream patches; the signer socket moved from lez_core
-into lez_swap_node). Today's patched versions are lez_core `0.4.1-sign.4` and
-lez_indexer_module `1.1.1-rpc.4` (`deploy/builder/patches/README.md`). The
-transcript has not been rerun on those packages.
+into lez_swap_node). The transcript has not been rerun on later packages.
+
+Since the port to LEZ v0.4.1 the LEZ packages differ from everything this
+note observed: the patched lez_core is `0.8.0-sign.1` (built on lez_core
+0.8.0, which targets LEZ v0.4.1; it signs a transaction message, ADR 0226),
+blockchain_module is the released 0.4.0, and no lez_indexer_module is built:
+no indexer module has a release for LEZ 0.4.x, and the devnet runs
+upstream's `indexer_service` as a plain service. lez_core 0.8.0 and
+blockchain_module 0.4.0 speak Logos protocol 0.9.0, which Basecamp 0.2.0
+cannot call; the desks need Basecamp 0.4.0 to load them. The observations
+and version tables below are of the LEZ v0.2.4 packages.
 
 Packages (all unsigned; S08–S20):
 
