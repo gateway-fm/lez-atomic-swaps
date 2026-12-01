@@ -46,7 +46,7 @@ use crate::{
 };
 
 const ROLE_CONFIG_SCHEMA_VERSION: u16 = 1;
-const STAGE_A_PLAN_SCHEMA_VERSION: u16 = 1;
+const STAGE_A_PLAN_SCHEMA_VERSION: u16 = 2;
 /// The schema of `xmr_reserve_v1` and the ceremony rounds over Chat.
 pub(crate) const XMR_CHAT_SCHEMA_VERSION: u16 = 1;
 const MAX_ROLE_CONFIG_BYTES: u64 = 16 * 1024;
@@ -124,7 +124,7 @@ pub struct XmrRoleConfigV1 {
     funding_cutoff_seconds: u64,
     refund_seconds: u64,
     punish_seconds: u64,
-    /// The chain-free `lez-v02-xmr-stage-a-plan` binary, pinned at load.
+    /// The chain-free `lez-xmr-stage-a-plan` binary, pinned at load.
     stage_a_planner: PathBuf,
     /// Per-slot effect tool programs; their digests are taken at Node start.
     #[serde(default)]
@@ -349,9 +349,11 @@ fn file_sha256(path: &Path) -> Result<[u8; 32]> {
 
 /// Everything the Stage-A planner composes from: both canonical packets and
 /// the reservation's few public facts (the planner's stdin, as JSON). The
-/// claim, refund and punish message hashes it adds are derived from these;
-/// the LEZ authenticated-transfer program is compiled into the planner.
-/// This is `lez-v02-xmr-stage-a-plan`'s input, field for field.
+/// claim, refund and punish message hashes it adds are derived from these.
+/// The escrow program is named by its account id, the identity of its
+/// deployment on the LEZ chain (schema 2; schema 1 relied on a program id
+/// compiled into the planner, which LEZ v0.4.1 has no equivalent of).
+/// This is `lez-xmr-stage-a-plan`'s input, field for field.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct XmrStageAPlanInputV1 {
@@ -365,6 +367,8 @@ pub struct XmrStageAPlanInputV1 {
     pub monero_genesis_hash: Hex32,
     pub lez_channel_id: Hex32,
     pub lez_genesis_hash: Hex32,
+    /// The escrow program's account id on that chain: the role runtime's.
+    pub lez_escrow_program_id: Hex32,
     pub maker_xmr_funding_cutoff_ms: u64,
     pub refund_at_ms: u64,
     pub punish_at_ms: u64,
@@ -397,7 +401,7 @@ pub trait XmrStageAPlanner {
     fn plan(&self, input: &XmrStageAPlanInputV1) -> Result<Vec<u8>>;
 }
 
-/// The `lez-v02-xmr-stage-a-plan` child process: one JSON object on stdin,
+/// The `lez-xmr-stage-a-plan` child process: one JSON object on stdin,
 /// the unsigned Stage-A wire on stdout. Its digest is pinned when the role
 /// config loads and checked before every run.
 #[derive(Clone, Debug)]
@@ -870,6 +874,7 @@ fn plan_input(
         monero_genesis_hash: Hex32::from_bytes(monero_genesis),
         lez_channel_id: lez.runtime.channel_id,
         lez_genesis_hash: lez.runtime.genesis_block_hash,
+        lez_escrow_program_id: lez.runtime.escrow_program_id,
         maker_xmr_funding_cutoff_ms: windows.maker_xmr_funding_cutoff_ms(),
         refund_at_ms: windows.refund_at_ms(),
         punish_at_ms: windows.punish_at_ms(),
@@ -911,6 +916,7 @@ fn body_has_terms(
         && body.lez().amount() == input.lez_amount
         && body.lez().channel_id() == *input.lez_channel_id.as_bytes()
         && body.lez().genesis_hash() == *input.lez_genesis_hash.as_bytes()
+        && body.lez().escrow_program_id() == *input.lez_escrow_program_id.as_bytes()
         && body.lez().depositor_account() == taker
         && body.lez().claimant_account() == maker
         && body
@@ -1062,7 +1068,7 @@ pub(crate) mod tests {
                 XmrLezTermsV1::new(
                     *input.lez_channel_id.as_bytes(),
                     *input.lez_genesis_hash.as_bytes(),
-                    [42; 32],
+                    *input.lez_escrow_program_id.as_bytes(),
                     [0; 32],
                     profile.required_lez_finality_units(),
                     [44; 32],
@@ -1415,6 +1421,21 @@ pub(crate) mod tests {
             )
             .is_err()
         );
+        // A Taker whose runtime names another escrow program deployment.
+        let mut other_program = lez(BridgeParticipant::Taker, TAKER_ACCOUNT);
+        other_program.runtime.escrow_program_id = Hex32::from_bytes([4; 32]);
+        assert!(
+            check_xmr_taker_role(
+                &round.config(),
+                &FixturePlanner,
+                &terms(),
+                &other_program,
+                &round.taker_root,
+                honest,
+                &check,
+            )
+            .is_err()
+        );
         // Nothing was written by the refusals; the honest answer still passes.
         assert!(!round.taker_root.join(XMR_STAGE_A_FILE).exists());
         assert!(!round.taker_root.join(XMR_MAKER_PACKET_FILE).exists());
@@ -1467,6 +1488,49 @@ pub(crate) mod tests {
             );
         }
         attempt(&taker, "d").unwrap();
+    }
+
+    /// A planner that composes for another escrow program than the input
+    /// names: its Stage A is refused before it is signed.
+    struct OtherProgramPlanner;
+
+    impl XmrStageAPlanner for OtherProgramPlanner {
+        fn plan(&self, input: &XmrStageAPlanInputV1) -> Result<Vec<u8>> {
+            let mut input = input.clone();
+            input.lez_escrow_program_id = Hex32::from_bytes([4; 32]);
+            FixturePlanner.plan(&input)
+        }
+    }
+
+    #[test]
+    fn the_plan_input_names_the_runtimes_escrow_program_and_the_plan_must_commit_it() {
+        let round = reserve();
+        let root = fs::canonicalize(round.directory.path()).unwrap();
+        let taker = xmr_taker_contribution(&round.taker_root).unwrap();
+        let lez = lez(BridgeParticipant::Maker, MAKER_ACCOUNT);
+        let reserved =
+            ValidatedXmrAgreementBodyV1::from_unsigned_wire(&round.maker.unsigned_stage_a_wire)
+                .unwrap();
+        assert_eq!(
+            reserved.body().lez().escrow_program_id(),
+            *lez.runtime.escrow_program_id.as_bytes()
+        );
+        assert!(
+            reserve_xmr_maker_role(
+                &round.config(),
+                &OtherProgramPlanner,
+                &terms(),
+                &lez,
+                &Zeroizing::new(MAKER_SECRET),
+                &taker,
+                monero(),
+                4,
+                NOW,
+                &root.join("maker").join("other-program"),
+            )
+            .is_err()
+        );
+        assert!(!root.join("maker").join("other-program").exists());
     }
 
     /// Q8 of the M4 design: a Taker packet whose DLEQ proof carries one extra

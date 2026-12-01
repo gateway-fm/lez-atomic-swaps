@@ -797,7 +797,7 @@ pub(super) mod tests {
                 XmrLezTermsV1::new(
                     *input.lez_channel_id.as_bytes(),
                     *input.lez_genesis_hash.as_bytes(),
-                    [42; 32],
+                    *input.lez_escrow_program_id.as_bytes(),
                     [0; 32],
                     profile.required_lez_finality_units(),
                     [44; 32],
