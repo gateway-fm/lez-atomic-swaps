@@ -33,7 +33,10 @@ construction.
    bytes, refuses anything that is not exactly a public message, requires the
    held account to be the message's **only** signer, takes the nonce from the
    message, derives the key at that nonce and the key at the next, recomputes
-   the signed value and signs it. It signs no value its caller computed.
+   the signed value in the zone of the chain the wallet is connected to (LEZ
+   v0.4.1 binds every signature to a zone: the hash of the channel id and the
+   genesis block hash) and signs it. It signs no value its caller computed and
+   takes no zone from its caller.
 3. **One signer per role transaction.** Every transaction a sidecar plans for
    its role has the role account as its only signer and its fee payer. The
    aggregate-signed transactions are not the wallet's
@@ -45,7 +48,7 @@ construction.
    sidecar's own key-file signer derives the same keys from it.
 6. **The patched module says what it is.** Its display name and description
    name Gateway's build and the two added calls; its version is
-   `0.6.0-sign.1`. The package name stays `lez_core`, which the desks and
+   `0.8.0-sign.1` (built on `lez_core` 0.8.0, the release that targets LEZ v0.4.1). The package name stays `lez_core`, which the desks and
    `lez_swap_node` load by name.
 
 The socket protocol: one request per connection on the owner-only Unix
@@ -89,5 +92,6 @@ socket, one JSON line each way.
 
 - `lez/core_ffi/src/wallet/signing.rs` in the patch: entries at nonce 0 and 1
   are accepted by LEZ's state machine; bytes that are not exactly a message,
-  another signer and a second signer are refused.
+  another signer and a second signer are refused; an entry signed in one zone
+  authorises nothing in another.
 - The module patch's `sign_public_transaction_message_*` tests.
