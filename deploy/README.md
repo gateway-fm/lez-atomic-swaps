@@ -165,8 +165,9 @@ every second (`block_create_timeout`, upstream 10 s), Bedrock has one-second slo
 (upstream 4 s) and finality depth 2 (`security_param`, upstream 3, so an epoch lasts
 40 s). gen-config.sh renders these from the upstream files in `assets/lez-source`.
 Measured on a fresh devnet chain on an x86_64 host (LEZ v0.4.1, logos-blockchain
-0.4.0): a LEZ block every 1.25 s on average; a heartbeat transfer is included in
-about 1 s and final at the indexer 3 to 8 s later (5 s typical). The v0.2.4 devnet
+0.4.0, heartbeat running): a LEZ block every 1.03 s on average over 25 minutes; a
+heartbeat transfer is included in about 1 s and final at the indexer 5 s later
+(median of 71; 1.6 to 17.9 s). The v0.2.4 devnet
 had a block every second and finality ~5 s after sending.
 
 Each new chain is made by gen-config.sh: its Bedrock genesis by upstream's genesis

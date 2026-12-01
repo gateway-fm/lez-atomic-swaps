@@ -28,7 +28,8 @@ v0.2.4 indexer module's patches are gone.
   (back to 0.3 GB), a 4.3 GB sawtooth for a store whose tables hold a few
   megabytes. The v0.2.4 sequencer had the same cause (one family takes the
   whole state every block, the small families keep every log alive) with a
-  higher bound (13 GB). Nothing else changes.
+  higher bound (13 GB). Nothing else changes. Patched, on a fresh chain with
+  the heartbeat: the store stayed between 35 and 270 MB over 30 minutes.
 - `0002-lez-v0.4.1-indexer-breakpoint-interval.patch` — `lez/storage`: a
   state snapshot every 10 blocks instead of every 100 (`BREAKPOINT_INTERVAL`,
   used only by the indexer's store). Measured unpatched on the same idle
@@ -39,9 +40,14 @@ v0.2.4 indexer module's patches are gone.
   interval, so an index written with the other interval must be rebuilt (a
   fresh chain, or `scripts/repair-indexer.sh`). Upstream: make it
   configurable. Their `indexer_core` and storage tests are written for 100.
-
-Not carried: the v0.2.4 indexer's 256 MiB write-ahead-log bound. The v0.4.1
-indexer's store grew ~0.9 MB a minute (28 MB in 25 minutes) on the same chain.
+  Patched, with the heartbeat: 0.3 to 0.6 s 90 to 99 blocks past a 100-block
+  boundary, 0.07 to 0.19 s right after one.
+- `0003-lez-v0.4.1-indexer-bound-wal.patch` — `lez/storage`, the indexer's
+  store: `max_total_wal_size` = 256 MiB. Without the 10-block snapshots the
+  indexer's store grew ~0.9 MB a minute (28 MB in 25 minutes); with them only
+  `cf_breakpoint` fills memtables, the other families keep every log alive,
+  and the write-ahead log grew 10.5 MB a minute (318 MB after 30 minutes, the
+  store 503 MB) with no flush in sight, as the v0.2.4 indexer's did.
 
 ## logos-execution-zone-module (github.com/logos-blockchain/logos-execution-zone-module)
 
@@ -100,6 +106,7 @@ inside Basecamp and serves that role's signer socket) is not an upstream patch.
 |---|---|---|---|
 | lez-v0.4.1/0001 sequencer-bound-wal | 29 | logos-execution-zone `347821138182` (v0.4.1) | not yet offered |
 | lez-v0.4.1/0002 indexer-breakpoint-interval | 13 | logos-execution-zone `347821138182` (v0.4.1) | not offered (upstream: make the interval configurable) |
+| lez-v0.4.1/0003 indexer-bound-wal | 28 | logos-execution-zone `347821138182` (v0.4.1) | not yet offered |
 | logos-execution-zone-module/0001 wallet-ffi-sign-public-transaction-message | 428 | logos-execution-zone `347821138182` (v0.4.1) | not yet offered (#197; related: logos-execution-zone-module#73, message signing) |
 | logos-execution-zone-module/0002 | 246 | logos-execution-zone-module `0fd841766ad6` (lez_core 0.8.0) | not yet offered (#197) |
 | logos-chat-module/0001 delivery-config | 66 | logos-chat-module `dfe8ccf3eff3` | not yet offered (upstream: the host owns Delivery's lifecycle); draft issue with the `logos.test` measurements: [logos-chat-delivery-report.md](../../../docs/upstream/logos-chat-delivery-report.md) |
