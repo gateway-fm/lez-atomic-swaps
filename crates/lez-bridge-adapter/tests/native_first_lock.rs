@@ -49,10 +49,8 @@ use lez_zec_swap_sdk::{
     TakerFirstLockObservationV1, ZEC_CONCRETE_AGREEMENT_SCHEMA_V2, ZcashTransparentDestinationV1,
     ZecAgreementBodyV1, ZecAgreementRecordV1, ZecAgreementV1, ZecLezTermsV1, ZecPairSdk,
     ZecParticipantIdentityV1, ZecParticipantsV1, ZecProfileId, ZecProfileRecordV1, ZecRefundPlanV1,
-    ZecSwapBinding, ZecSwapBindingRecordV1, ZecTransactionPolicyV1, derive_lez_metadata_account_v1,
-    derive_lez_native_custody_account_v1, derive_lez_swap_id_v1,
-    derive_nssa_v0_1_2_metadata_account_v1, derive_nssa_v0_1_2_native_custody_account_v1,
-    derive_nssa_v0_1_2_token_account_v1,
+    ZecSwapBinding, ZecSwapBindingRecordV1, ZecTransactionPolicyV1, derive_lez_escrow_account,
+    derive_lez_swap_id_v1,
 };
 use secp256k1::{Message, PublicKey, Secp256k1, SecretKey};
 use sha2::{Digest as _, Sha256};
@@ -455,6 +453,8 @@ enum RefundBehavior {
     WrongSubmitContext,
     WrongSubmitId,
     ZeroPreparedId,
+    /// The node reports the exact refund included and reverted.
+    RevertedSubmit,
 }
 
 impl RefundTransport {
@@ -546,7 +546,11 @@ impl LezBridgeRefundTransport for RefundTransport {
         Ok(SubmitTransactionResult::new(
             context,
             transaction_id,
-            SubmissionOutcome::Accepted,
+            if matches!(self.behavior, RefundBehavior::RevertedSubmit) {
+                SubmissionOutcome::Reverted { block_id: 7 }
+            } else {
+                SubmissionOutcome::Accepted
+            },
         ))
     }
 }
@@ -883,6 +887,8 @@ enum ClaimBehavior {
     ZeroPreparedId,
     /// The sidecar re-plans the claim it is asked to supersede (index 1).
     Supersede,
+    /// The node reports the exact claim included and reverted.
+    RevertedSubmit,
 }
 
 impl ClaimTransport {
@@ -1005,7 +1011,11 @@ impl LezBridgeClaimTransport for ClaimTransport {
         Ok(SubmitTransactionResult::new(
             context,
             transaction_id,
-            SubmissionOutcome::Accepted,
+            if matches!(self.behavior, ClaimBehavior::RevertedSubmit) {
+                SubmissionOutcome::Reverted { block_id: 8 }
+            } else {
+                SubmissionOutcome::Accepted
+            },
         ))
     }
 }
@@ -1169,8 +1179,7 @@ async fn revealing_claim_roles_and_discovery_hold_for_both_signed_directions() {
         ),
         (
             agreement_for_direction(
-                LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility,
-                false,
+                LezEnvironmentV1::DeterministicLocalV0_4,
                 SwapDirection::TakerSellsForeign,
             ),
             Participant::Taker,
@@ -1634,45 +1643,6 @@ async fn revealing_claim_wrong_step_runtime_environment_and_asset_fail_before_tr
         }
         assert!(transport.prepare_requests.lock().expect("log").is_empty());
     }
-
-    for (unsupported, expected) in [
-        (
-            agreement_for(LezEnvironmentV1::DeterministicLocalV0_2, false),
-            "environment",
-        ),
-        (
-            agreement_for(
-                LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility,
-                true,
-            ),
-            "asset",
-        ),
-    ] {
-        let claimant = unsupported.lez_claimant();
-        let transport = ClaimTransport::new([]);
-        let adapter = claim_adapter(transport.clone(), &unsupported, claimant);
-        let error = adapter
-            .prepare_native_revealing_claim(
-                &unsupported,
-                RequestId::new(format!("claim-unsupported-{expected}")).expect("request id"),
-                TransactionId::from_bytes([0x22; 32]),
-                &ClaimPreimage::new([0x91; 32]),
-            )
-            .await
-            .expect_err("unsupported terms fail closed");
-        match expected {
-            "environment" => assert!(matches!(
-                error,
-                NativeRevealingClaimAdapterError::IncompatibleEnvironment
-            )),
-            "asset" => assert!(matches!(
-                error,
-                NativeRevealingClaimAdapterError::UnsupportedAsset
-            )),
-            _ => unreachable!("fixed case"),
-        }
-        assert!(transport.prepare_requests.lock().expect("log").is_empty());
-    }
 }
 
 fn prepared_claim_submission() -> PreparedClaimSubmissionV1 {
@@ -1720,7 +1690,7 @@ fn claim_found_observation(
     let metadata = Hex32::from_bytes(*agreement.lez_terms().metadata_account());
     let custody = Hex32::from_bytes(*agreement.lez_terms().custody_account());
     let claimant = Hex32::from_bytes(*agreement.lez_account(agreement.lez_claimant()));
-    let program = Hex32::from_bytes(program_bytes(agreement.lez_terms().escrow_program_id()));
+    let program = Hex32::from_bytes(*agreement.lez_terms().escrow_program_id());
     ObserveRevealingClaimResult::new(
         context,
         tip,
@@ -1730,6 +1700,7 @@ fn claim_found_observation(
                 ExactTransactionBytes::new(vec![0xca, 0xfe]).expect("claim bytes"),
                 ChainPosition::new(Hex32::from_bytes([0x82; 32]), 11, 0),
                 AccountIds::new(vec![claimant]).expect("one claimant signer"),
+                true,
                 true,
             ),
             NativeClaimInstructionFacts::new(
@@ -1910,8 +1881,7 @@ async fn signed_refund_roles_hold_for_both_swap_directions() {
         ),
         (
             agreement_for_direction(
-                LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility,
-                false,
+                LezEnvironmentV1::DeterministicLocalV0_4,
                 SwapDirection::TakerSellsForeign,
             ),
             Participant::Maker,
@@ -2357,39 +2327,6 @@ async fn wrong_refund_step_and_runtime_terms_fail_before_transport() {
         }
         assert!(transport.observe_requests.lock().expect("log").is_empty());
     }
-
-    for (unsupported, expected) in [
-        (
-            agreement_for(LezEnvironmentV1::DeterministicLocalV0_2, false),
-            "environment",
-        ),
-        (
-            agreement_for(
-                LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility,
-                true,
-            ),
-            "asset",
-        ),
-    ] {
-        let transport = RefundTransport::new([]);
-        let adapter = refund_adapter(transport.clone(), &unsupported, Participant::Taker);
-        let error = adapter
-            .observe_native_refund_eligibility(
-                &unsupported,
-                RequestId::new(format!("refund-unsupported-{expected}")).expect("request id"),
-            )
-            .await
-            .expect_err("unsupported signed terms fail closed");
-        match expected {
-            "environment" => assert!(matches!(
-                error,
-                NativeRefundAdapterError::IncompatibleEnvironment
-            )),
-            "asset" => assert!(matches!(error, NativeRefundAdapterError::UnsupportedAsset)),
-            _ => unreachable!("fixed case"),
-        }
-        assert!(transport.observe_requests.lock().expect("log").is_empty());
-    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -2628,7 +2565,7 @@ fn refund_found_observation(
     let metadata = Hex32::from_bytes(*agreement.lez_terms().metadata_account());
     let custody = Hex32::from_bytes(*agreement.lez_terms().custody_account());
     let depositor = Hex32::from_bytes(*agreement.lez_account(agreement.lez_depositor()));
-    let program = Hex32::from_bytes(program_bytes(agreement.lez_terms().escrow_program_id()));
+    let program = Hex32::from_bytes(*agreement.lez_terms().escrow_program_id());
     ObserveNativeRefundResult::new(
         context,
         clock,
@@ -2639,6 +2576,7 @@ fn refund_found_observation(
                 ExactTransactionBytes::new(vec![0xee, 0xff]).expect("refund bytes"),
                 ChainPosition::new(Hex32::from_bytes([0x82; 32]), 11, 0),
                 AccountIds::new(Vec::new()).expect("empty official witness set"),
+                true,
                 true,
             ),
             NativeRefundInstructionFacts::new(
@@ -2732,6 +2670,7 @@ struct ObservationTransport {
     responses: Arc<Mutex<VecDeque<ObserveEscrowResult>>>,
     attempts: Arc<AtomicUsize>,
     fail_submit: bool,
+    reverted_submit: bool,
 }
 
 impl ObservationTransport {
@@ -2746,11 +2685,17 @@ impl ObservationTransport {
             responses: Arc::new(Mutex::new(responses.into_iter().collect())),
             attempts: Arc::default(),
             fail_submit: false,
+            reverted_submit: false,
         }
     }
 
     fn failing_submit(mut self) -> Self {
         self.fail_submit = true;
+        self
+    }
+
+    fn reverting_submit(mut self) -> Self {
+        self.reverted_submit = true;
         self
     }
 }
@@ -2804,7 +2749,11 @@ impl LezBridgeFirstLockTransport for ObservationTransport {
         Ok(SubmitTransactionResult::new(
             request.context,
             request.transaction.transaction_id,
-            SubmissionOutcome::Accepted,
+            if self.reverted_submit {
+                SubmissionOutcome::Reverted { block_id: 9 }
+            } else {
+                SubmissionOutcome::Accepted
+            },
         ))
     }
 }
@@ -3382,8 +3331,7 @@ async fn first_lock_submit_passes_a_named_escrow_refusal_on_instead_of_unknown()
 #[tokio::test]
 async fn reverse_taker_discovers_the_maker_funded_lez_lock() {
     let agreement = agreement_for_direction(
-        LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility,
-        false,
+        LezEnvironmentV1::DeterministicLocalV0_4,
         SwapDirection::TakerSellsForeign,
     );
     let context = observation_context(Participant::Taker, "observe-reverse-maker");
@@ -3448,7 +3396,7 @@ async fn owner_exact_observation_uses_the_caller_owned_ids() {
 }
 
 #[tokio::test]
-async fn v0_1_2_observation_rejects_v0_2_metadata_version() {
+async fn observation_rejects_a_metadata_version_other_than_the_v04_state() {
     let agreement = agreement();
     let request_id = "observe-wrong-metadata-version";
     let context = observation_context(Participant::Taker, request_id);
@@ -3665,53 +3613,6 @@ async fn observation_runtime_mismatches_are_rejected_without_transport() {
 }
 
 #[tokio::test]
-async fn unsupported_observation_agreements_are_rejected_without_transport() {
-    for (agreement, expected, request_id) in [
-        (
-            agreement_for(LezEnvironmentV1::DeterministicLocalV0_2, false),
-            "environment",
-            "observe-v02",
-        ),
-        (
-            agreement_for(
-                LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility,
-                true,
-            ),
-            "asset",
-            "observe-token",
-        ),
-    ] {
-        let context = observation_context(Participant::Taker, request_id);
-        let response = ObserveEscrowResult::new(
-            context,
-            ChainTip::new(Hex32::from_bytes([1; 32]), 1),
-            InitializationObservation::Absent,
-            FundingObservation::Absent,
-            ChainTip::new(Hex32::from_bytes([1; 32]), 1),
-        );
-        let transport = ObservationTransport::new(response);
-        let adapter = observation_adapter(transport.clone(), &agreement, Participant::Taker);
-        let error = adapter
-            .observe_native_escrow(
-                &agreement,
-                RequestId::new(request_id).expect("request id"),
-                exact_target(),
-            )
-            .await
-            .expect_err("unsupported agreement");
-        match expected {
-            "environment" => assert!(matches!(
-                error,
-                ObserveNativeEscrowError::IncompatibleEnvironment
-            )),
-            "asset" => assert!(matches!(error, ObserveNativeEscrowError::UnsupportedAsset)),
-            _ => unreachable!("fixed expected category"),
-        }
-        assert_eq!(transport.attempts.load(Ordering::SeqCst), 0);
-    }
-}
-
-#[tokio::test]
 async fn absent_unknown_and_partial_states_never_create_evidence() {
     let agreement = agreement();
     for (initialization, funding, expected) in [
@@ -3915,7 +3816,7 @@ async fn signed_native_terms_prepare_an_exact_lez_first_lock_plan() {
     assert_eq!(request.terms.refund_at_ms(), agreement.lez_refund_at_ms());
     assert_eq!(
         request.terms.authenticated_transfer_program_id().as_bytes(),
-        &program_bytes(&[2; 8])
+        &[0; 32]
     );
 
     let FirstLockPlanV1::Lez { initialize, fund } = plan else {
@@ -3938,11 +3839,11 @@ async fn non_depositor_is_rejected_before_randomized_preparation() {
         RunId::new("native-run-0001").expect("run id"),
         RuntimeDescriptor::new(
             BridgeParticipant::Maker,
-            RuntimeCompatibility::NssaV0_1_2,
+            RuntimeCompatibility::LeeV0_4_1,
             Hex32::from_bytes([6; 32]),
             Hex32::from_bytes(*agreement.lez_terms().chain().channel_id()),
             Hex32::from_bytes(*agreement.lez_terms().chain().genesis_block_hash()),
-            Hex32::from_bytes(program_bytes(agreement.lez_terms().escrow_program_id())),
+            Hex32::from_bytes(*agreement.lez_terms().escrow_program_id()),
             Hex32::from_bytes(*agreement.lez_account(Participant::Maker)),
         ),
         Participant::Maker,
@@ -3993,44 +3894,6 @@ async fn runtime_identity_mismatches_are_rejected_before_preparation() {
         "wrong-signer",
     )
     .await;
-}
-
-#[tokio::test]
-async fn incompatible_environment_and_token_are_rejected_without_transport() {
-    for (agreement, expected, request_id) in [
-        (
-            agreement_for(LezEnvironmentV1::DeterministicLocalV0_2, false),
-            "environment",
-            "bad-environment",
-        ),
-        (
-            agreement_for(
-                LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility,
-                true,
-            ),
-            "asset",
-            "bad-token-asset",
-        ),
-    ] {
-        let transport = FakeTransport::default();
-        let adapter = adapter(transport.clone(), &agreement);
-        let error = adapter
-            .prepare_native_first_lock(&agreement, RequestId::new(request_id).expect("request id"))
-            .await
-            .expect_err("unsupported signed terms fail closed");
-        match expected {
-            "environment" => assert!(matches!(
-                error,
-                PrepareNativeFirstLockError::IncompatibleEnvironment
-            )),
-            "asset" => assert!(matches!(
-                error,
-                PrepareNativeFirstLockError::UnsupportedAsset
-            )),
-            _ => unreachable!("fixed case"),
-        }
-        assert!(transport.requests.lock().expect("request log").is_empty());
-    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -4173,11 +4036,11 @@ fn adapter(
 fn runtime(agreement: &ZecAgreementV1) -> RuntimeDescriptor {
     RuntimeDescriptor::new(
         BridgeParticipant::Taker,
-        RuntimeCompatibility::NssaV0_1_2,
+        RuntimeCompatibility::LeeV0_4_1,
         Hex32::from_bytes([6; 32]),
         Hex32::from_bytes(*agreement.lez_terms().chain().channel_id()),
         Hex32::from_bytes(*agreement.lez_terms().chain().genesis_block_hash()),
-        Hex32::from_bytes(program_bytes(agreement.lez_terms().escrow_program_id())),
+        Hex32::from_bytes(*agreement.lez_terms().escrow_program_id()),
         Hex32::from_bytes(*agreement.lez_account(Participant::Taker)),
     )
 }
@@ -4231,17 +4094,11 @@ enum RuntimeMutation {
 #[test]
 fn runtime_binding_validator_accepts_only_exact_local_generations_and_redacts_both_roles() {
     for participant in [Participant::Maker, Participant::Taker] {
-        for (environment, compatibility) in [
-            (
-                LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility,
-                RuntimeCompatibility::NssaV0_1_2,
-            ),
-            (
-                LezEnvironmentV1::DeterministicLocalV0_2,
-                RuntimeCompatibility::LeeV0_2_0,
-            ),
-        ] {
-            let agreement = agreement_for(environment, false);
+        for (environment, compatibility) in [(
+            LezEnvironmentV1::DeterministicLocalV0_4,
+            RuntimeCompatibility::LeeV0_4_1,
+        )] {
+            let agreement = agreement_for(environment);
             let mut matching = runtime_for_participant(&agreement, participant);
             matching.compatibility = compatibility;
             validate_runtime_binding(&agreement, &matching, participant)
@@ -4286,28 +4143,6 @@ fn runtime_binding_validator_accepts_only_exact_local_generations_and_redacts_bo
                 }
                 assert_runtime_binding_error(&agreement, &runtime, participant, expected, display);
             }
-        }
-
-        for (environment, compatibility) in [
-            (
-                LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility,
-                RuntimeCompatibility::LeeV0_2_0,
-            ),
-            (
-                LezEnvironmentV1::DeterministicLocalV0_2,
-                RuntimeCompatibility::NssaV0_1_2,
-            ),
-        ] {
-            let agreement = agreement_for(environment, false);
-            let mut runtime = runtime_for_participant(&agreement, participant);
-            runtime.compatibility = compatibility;
-            assert_runtime_binding_error(
-                &agreement,
-                &runtime,
-                participant,
-                LezRuntimeBindingError::IncompatibleEnvironment,
-                "signed LEZ environment is not compatible with this bridge",
-            );
         }
     }
 }
@@ -4582,10 +4417,7 @@ fn changed_native_terms(agreement: &ZecAgreementV1) -> NativeEscrowTerms {
 fn native_terms(agreement: &ZecAgreementV1) -> NativeEscrowTerms {
     let LezAssetV1::Native {
         authenticated_transfer_program_id,
-    } = agreement.lez_terms().asset()
-    else {
-        panic!("native fixture")
-    };
+    } = agreement.lez_terms().asset();
     let depositor = agreement.lez_depositor();
     let claimant = agreement.lez_claimant();
     NativeEscrowTerms::new(NativeEscrowTermsInput {
@@ -4604,9 +4436,7 @@ fn native_terms(agreement: &ZecAgreementV1) -> NativeEscrowTerms {
         claimant_account_id: Hex32::from_bytes(*agreement.lez_account(claimant)),
         amount: agreement.lez_terms().amount(),
         refund_at_ms: agreement.lez_refund_at_ms(),
-        authenticated_transfer_program_id: Hex32::from_bytes(program_bytes(
-            authenticated_transfer_program_id,
-        )),
+        authenticated_transfer_program_id: Hex32::from_bytes(*authenticated_transfer_program_id),
     })
     .expect("valid native terms")
 }
@@ -4617,20 +4447,9 @@ fn metadata_facts_for_agreement(
     status: EscrowState,
 ) -> EscrowMetadataFacts {
     let metadata = Hex32::from_bytes(*agreement.lez_terms().metadata_account());
-    let program = Hex32::from_bytes(program_bytes(agreement.lez_terms().escrow_program_id()));
+    let program = Hex32::from_bytes(*agreement.lez_terms().escrow_program_id());
     let custody = Hex32::from_bytes(*agreement.lez_terms().custody_account());
-    match agreement.lez_terms().chain().environment() {
-        LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility => {
-            EscrowMetadataFacts::from_nssa_v0_1_2_native_terms(
-                metadata, program, custody, terms, status,
-            )
-        }
-        LezEnvironmentV1::DeterministicLocalV0_2 | LezEnvironmentV1::PublicTestnetV0_2 => {
-            EscrowMetadataFacts::from_lee_v0_2_native_terms(
-                metadata, program, custody, terms, status,
-            )
-        }
-    }
+    EscrowMetadataFacts::from_native_terms(metadata, program, custody, terms, status)
 }
 
 fn canonical_observation(
@@ -4652,8 +4471,7 @@ fn escrow_observation(
     custody_balance: u128,
 ) -> ObserveEscrowResult {
     let terms = native_terms(agreement);
-    let escrow_program =
-        Hex32::from_bytes(program_bytes(agreement.lez_terms().escrow_program_id()));
+    let escrow_program = Hex32::from_bytes(*agreement.lez_terms().escrow_program_id());
     let metadata_account = Hex32::from_bytes(*agreement.lez_terms().metadata_account());
     let custody_account = Hex32::from_bytes(*agreement.lez_terms().custody_account());
     let depositor = Hex32::from_bytes(*agreement.lez_account(agreement.lez_depositor()));
@@ -4666,6 +4484,7 @@ fn escrow_observation(
             ExactTransactionBytes::new(vec![0xa1, 0xb1]).expect("init bytes"),
             ChainPosition::new(Hex32::from_bytes([0x81; 32]), 10, 1),
             signers.clone(),
+            true,
             true,
         ),
         NativeInitializeInstructionFacts::new(
@@ -4682,6 +4501,7 @@ fn escrow_observation(
             ExactTransactionBytes::new(vec![0xa2, 0xb2]).expect("fund bytes"),
             ChainPosition::new(Hex32::from_bytes([0x82; 32]), 11, 0),
             signers,
+            true,
             true,
         ),
         NativeFundInstructionFacts::new(
@@ -4736,15 +4556,11 @@ fn initialization_only_observation(
 }
 
 fn agreement() -> ZecAgreementV1 {
-    agreement_for(
-        LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility,
-        false,
-    )
+    agreement_for(LezEnvironmentV1::DeterministicLocalV0_4)
 }
 
-#[allow(clippy::too_many_lines)]
-fn agreement_for(environment: LezEnvironmentV1, token: bool) -> ZecAgreementV1 {
-    agreement_for_direction(environment, token, SwapDirection::TakerSellsLez)
+fn agreement_for(environment: LezEnvironmentV1) -> ZecAgreementV1 {
+    agreement_for_direction(environment, SwapDirection::TakerSellsLez)
 }
 
 /// The fixture's profile, Zcash refund height and refund plan per direction:
@@ -4773,7 +4589,6 @@ fn fixture_profile(direction: SwapDirection) -> (ZecProfileId, BranchId, u32, Ze
 #[allow(clippy::too_many_lines)]
 fn agreement_for_direction(
     environment: LezEnvironmentV1,
-    token: bool,
     direction: SwapDirection,
 ) -> ZecAgreementV1 {
     let maker_secret = SecretKey::from_slice(&[1; 32]).expect("maker key");
@@ -4804,64 +4619,24 @@ fn agreement_for_direction(
         ),
     )
     .expect("profile binding");
-    let id = match (environment, token, direction) {
-        (
-            LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility,
-            false,
-            SwapDirection::TakerSellsForeign,
-        ) => "lez-bridge-native-reverse-test",
-        (LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility, false, _) => {
+    let id = match (environment, direction) {
+        (LezEnvironmentV1::DeterministicLocalV0_4, SwapDirection::TakerSellsForeign) => {
+            "lez-bridge-native-reverse-test"
+        }
+        (LezEnvironmentV1::DeterministicLocalV0_4, SwapDirection::TakerSellsLez) => {
             "lez-bridge-native-test"
         }
-        (LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility, true, _) => {
-            "lez-bridge-token-test"
-        }
-        (LezEnvironmentV1::DeterministicLocalV0_2, false, _) => "lez-bridge-v02-test",
-        (LezEnvironmentV1::PublicTestnetV0_2, _, _)
-        | (LezEnvironmentV1::DeterministicLocalV0_2, true, _) => {
-            unreachable!("test fixtures cover supported deterministic combinations")
+        (LezEnvironmentV1::PublicTestnetV0_4, _) => {
+            unreachable!("the deterministic fixture profiles sign the local environment")
         }
     };
-    let escrow_program = [1; 8];
+    let escrow_program = [1; 32];
     let onchain_id = derive_lez_swap_id_v1(id.as_bytes());
-    let metadata = if environment == LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility {
-        derive_nssa_v0_1_2_metadata_account_v1(&escrow_program, &onchain_id)
-    } else {
-        derive_lez_metadata_account_v1(&escrow_program, &onchain_id)
-    };
-    let (asset, custody) = if token {
-        let definition_account = [9; 32];
-        let token_program_id = [3; 8];
-        let ata_program_id = [4; 8];
-        (
-            LezAssetV1::FungibleToken {
-                definition_account,
-                token_program_id,
-                ata_program_id,
-                depositor_ata: derive_nssa_v0_1_2_token_account_v1(
-                    &ata_program_id,
-                    &[4; 32],
-                    &definition_account,
-                ),
-                claimant_ata: derive_nssa_v0_1_2_token_account_v1(
-                    &ata_program_id,
-                    &[3; 32],
-                    &definition_account,
-                ),
-            },
-            derive_nssa_v0_1_2_token_account_v1(&ata_program_id, &metadata, &definition_account),
-        )
-    } else {
-        (
-            LezAssetV1::Native {
-                authenticated_transfer_program_id: [2; 8],
-            },
-            if environment == LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility {
-                derive_nssa_v0_1_2_native_custody_account_v1(&escrow_program, &onchain_id)
-            } else {
-                derive_lez_native_custody_account_v1(&escrow_program, &onchain_id)
-            },
-        )
+    // One escrow account: the metadata account is the custody account.
+    let metadata = derive_lez_escrow_account(&escrow_program, &onchain_id);
+    let custody = metadata;
+    let asset = LezAssetV1::Native {
+        authenticated_transfer_program_id: [0; 32],
     };
     let body = ZecAgreementBodyV1::new(
         id,
@@ -4931,14 +4706,6 @@ fn pubkey_hash(bytes: &[u8; 33]) -> [u8; 20] {
         TransparentAddress::PublicKeyHash(hash) => hash,
         TransparentAddress::ScriptHash(_) => unreachable!("public keys produce P2PKH"),
     }
-}
-
-fn program_bytes(words: &[u32; 8]) -> [u8; 32] {
-    let mut bytes = [0_u8; 32];
-    for (chunk, word) in bytes.chunks_exact_mut(4).zip(words) {
-        chunk.copy_from_slice(&word.to_le_bytes());
-    }
-    bytes
 }
 
 /// A sidecar that re-plans: it echoes the superseded pair it was given, keeps
@@ -5084,5 +4851,240 @@ async fn a_fund_re_plan_keeps_the_initialization_and_links_both_generations() {
             )
             .await,
         Err(PrepareNativeFirstLockError::SupersessionMismatch)
+    ));
+}
+
+fn reverted_at(byte: u8) -> (TransactionId, ChainPosition) {
+    (
+        TransactionId::from_bytes([byte; 32]),
+        ChainPosition::new(Hex32::from_bytes([0x82; 32]), 11, 0),
+    )
+}
+
+#[tokio::test]
+async fn a_reverted_first_lock_submission_is_terminal_not_accepted() {
+    let agreement = agreement();
+    let plan = native_first_lock_plan();
+    let FirstLockPlanV1::Lez { fund, .. } = &plan else {
+        panic!("native LEZ plan")
+    };
+    let transport = ObservationTransport::new(canonical_observation(
+        &agreement,
+        observation_context(Participant::Taker, "unused-reverted-observation"),
+    ))
+    .reverting_submit();
+    let adapter = observation_adapter(transport.clone(), &agreement, Participant::Taker);
+    assert_eq!(
+        adapter
+            .submit_native_first_lock_step(
+                &agreement,
+                RequestId::new("submit-fund-reverted").expect("request id"),
+                &plan,
+                fund,
+            )
+            .await
+            .expect("a reverted submission is an outcome"),
+        NativeFirstLockSubmitOutcome::Reverted { block_id: 9 }
+    );
+    assert_eq!(transport.submit_requests.lock().expect("log").len(), 1);
+}
+
+#[tokio::test]
+async fn the_depositors_reverted_first_lock_step_is_terminal() {
+    let agreement = agreement();
+    let plan = native_first_lock_plan();
+    let FirstLockPlanV1::Lez { initialize, fund } = &plan else {
+        panic!("native LEZ plan")
+    };
+    for (suffix, step, reverted_initialization) in
+        [("init", initialize, true), ("fund", fund, false)]
+    {
+        let request_id = format!("observe-reverted-{suffix}");
+        let mut response = canonical_observation(
+            &agreement,
+            observation_context(Participant::Taker, &request_id),
+        );
+        if reverted_initialization {
+            let (id, position) = reverted_at(0x11);
+            response.initialization = InitializationObservation::reverted(id, position);
+            response.funding = FundingObservation::Absent;
+        } else {
+            let (id, position) = reverted_at(0x22);
+            response.funding = FundingObservation::reverted(id, position);
+        }
+        let transport = ObservationTransport::new(response);
+        let adapter = observation_adapter(transport, &agreement, Participant::Taker);
+        assert!(
+            matches!(
+                adapter
+                    .observe_native_first_lock_step(
+                        &agreement,
+                        RequestId::new(request_id).expect("request id"),
+                        &plan,
+                        step,
+                    )
+                    .await,
+                Err(ObserveNativeEscrowError::Reverted)
+            ),
+            "{suffix}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn discovery_reads_a_reverted_counterparty_lock_as_no_lock() {
+    let agreement = agreement();
+    // A reverted funding after a found initialization: not funded yet.
+    let request_id = "discover-reverted-funding";
+    let mut response = canonical_observation(
+        &agreement,
+        observation_context(Participant::Maker, request_id),
+    );
+    let (id, position) = reverted_at(0x22);
+    response.funding = FundingObservation::reverted(id, position);
+    let adapter = observation_adapter(
+        ObservationTransport::new(response),
+        &agreement,
+        Participant::Maker,
+    );
+    assert!(matches!(
+        adapter
+            .observe_native_escrow(
+                &agreement,
+                RequestId::new(request_id).expect("request id"),
+                EscrowObservationTarget::DiscoverByTerms {
+                    window: DiscoveryWindow::new(4, 8).expect("window"),
+                },
+            )
+            .await
+            .expect("discovery"),
+        TakerFirstLockObservationV1::Unstable
+    ));
+
+    // A reverted initialization in a fully covered window: absent.
+    let request_id = "discover-reverted-initialization";
+    let mut response = canonical_observation(
+        &agreement,
+        observation_context(Participant::Maker, request_id),
+    );
+    let (id, position) = reverted_at(0x11);
+    response.initialization = InitializationObservation::reverted(id, position);
+    response.funding = FundingObservation::Absent;
+    let adapter = observation_adapter(
+        ObservationTransport::new(response),
+        &agreement,
+        Participant::Maker,
+    );
+    assert!(matches!(
+        adapter
+            .observe_native_escrow(
+                &agreement,
+                RequestId::new(request_id).expect("request id"),
+                EscrowObservationTarget::DiscoverByTerms {
+                    window: DiscoveryWindow::new(4, 8).expect("window"),
+                },
+            )
+            .await
+            .expect("discovery"),
+        TakerFirstLockObservationV1::Absent
+    ));
+}
+
+#[tokio::test]
+async fn a_reverted_revealing_claim_is_terminal_for_its_claimant_and_no_claim_for_the_depositor() {
+    let agreement = agreement();
+    let transport = ClaimTransport::new([]).with_behavior(ClaimBehavior::RevertedSubmit);
+    let adapter = claim_adapter(transport, &agreement, Participant::Maker);
+    assert_eq!(
+        adapter
+            .submit_native_revealing_claim(
+                &agreement,
+                RequestId::new("claim-submit-reverted").expect("request id"),
+                &prepared_claim_submission(),
+            )
+            .await
+            .expect("a reverted submission is an outcome"),
+        RevealingClaimSubmitOutcome::Reverted { block_id: 8 }
+    );
+
+    let (id, position) = reverted_at(0x34);
+    let mut exact = claim_found_observation(
+        &agreement,
+        claim_context(Participant::Maker, "claim-observe-reverted"),
+    );
+    exact.claim = RevealingClaimObservation::reverted(id, position);
+    let adapter = claim_adapter(ClaimTransport::new([exact]), &agreement, Participant::Maker);
+    assert!(matches!(
+        adapter
+            .observe_prepared_native_revealing_claim(
+                &agreement,
+                RequestId::new("claim-observe-reverted").expect("request id"),
+                &prepared_claim_submission(),
+            )
+            .await,
+        Err(NativeRevealingClaimAdapterError::Reverted)
+    ));
+
+    let mut discovered = claim_found_observation(
+        &agreement,
+        claim_context(Participant::Taker, "claim-discover-reverted"),
+    );
+    discovered.claim = RevealingClaimObservation::reverted(id, position);
+    let adapter = claim_adapter(
+        ClaimTransport::new([discovered]),
+        &agreement,
+        Participant::Taker,
+    );
+    assert!(matches!(
+        adapter
+            .observe_counterparty_native_revealing_claim(
+                &agreement,
+                RequestId::new("claim-discover-reverted").expect("request id"),
+                DiscoveryWindow::new(4, 8).expect("window"),
+            )
+            .await
+            .expect("discovery"),
+        RevealingClaimObservationV1::Absent
+    ));
+}
+
+#[tokio::test]
+async fn a_reverted_refund_is_rejected_and_terminal_for_its_owner() {
+    let agreement = agreement();
+    let transport = RefundTransport::new([]).with_behavior(RefundBehavior::RevertedSubmit);
+    let adapter = refund_adapter(transport, &agreement, Participant::Taker);
+    assert_eq!(
+        adapter
+            .submit_native_refund(
+                &agreement,
+                RequestId::new("refund-submit-reverted").expect("request id"),
+                &prepared_refund_submission(),
+            )
+            .await
+            .expect("a reverted submission is an outcome"),
+        RefundSubmitOutcomeV1::DefinitivelyRejected
+    );
+
+    let (id, position) = reverted_at(0x33);
+    let mut exact = refund_state_observation(
+        &agreement,
+        refund_context(Participant::Taker, "refund-observe-reverted"),
+    );
+    exact.refund = NativeRefundObservation::reverted(id, position);
+    let adapter = refund_adapter(
+        RefundTransport::new([exact]),
+        &agreement,
+        Participant::Taker,
+    );
+    assert!(matches!(
+        adapter
+            .observe_prepared_native_refund(
+                &agreement,
+                RequestId::new("refund-observe-reverted").expect("request id"),
+                &prepared_refund_submission(),
+                DiscoveryWindow::new(4, 8).expect("window"),
+            )
+            .await,
+        Err(NativeRefundAdapterError::Reverted)
     ));
 }

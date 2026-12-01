@@ -450,9 +450,6 @@ pub enum PrepareNativeFirstLockError<E: std::error::Error + 'static> {
     /// The sidecar signer is not the agreement-bound depositor account.
     #[error("LEZ sidecar signer differs from the signed depositor account")]
     SignerAccountMismatch,
-    /// The isolated official compatibility bridge currently supports only native escrow.
-    #[error("LEZ bridge does not support this signed asset")]
-    UnsupportedAsset,
     /// Exact signed terms could not form a valid primitive bridge request.
     #[error("signed LEZ terms are invalid at the bridge boundary")]
     Protocol(#[source] ProtocolValueError),
@@ -512,9 +509,6 @@ pub enum ObserveNativeEscrowError<E: std::error::Error + 'static> {
     /// The sidecar signer is not the agreement-bound local account.
     #[error("LEZ sidecar signer differs from the signed local account")]
     SignerAccountMismatch,
-    /// The isolated official compatibility bridge currently supports only native escrow.
-    #[error("LEZ bridge does not support this signed asset")]
-    UnsupportedAsset,
     /// Exact signed terms could not form a valid primitive bridge request.
     #[error("signed LEZ terms are invalid at the bridge boundary")]
     Protocol(#[source] ProtocolValueError),
@@ -539,6 +533,10 @@ pub enum ObserveNativeEscrowError<E: std::error::Error + 'static> {
     /// SDK first-lock evidence construction rejected the canonical primitive facts.
     #[error("LEZ first-lock observation evidence is invalid")]
     FirstLock(#[source] FirstLockTransitionError),
+    /// One of the depositor's own exact first-lock transactions is included
+    /// and reverted: its bytes are spent and the plan cannot complete.
+    #[error("LEZ first-lock transaction is included and reverted")]
+    Reverted,
 }
 
 /// Conservative result of one exact first-lock submission attempt.
@@ -556,6 +554,13 @@ pub enum NativeFirstLockSubmitOutcome {
         planned_nonce: u128,
         /// Signer nonce the account reports now.
         live_nonce: u128,
+    },
+    /// The exact bytes are included and their action reverted: the fee is
+    /// charged and the signer nonce consumed. Terminal for these bytes; they
+    /// are never resent.
+    Reverted {
+        /// Numeric id of the block that includes the reverted transaction.
+        block_id: u64,
     },
 }
 
@@ -583,9 +588,6 @@ pub enum NativeRefundAdapterError<E: std::error::Error + 'static> {
     /// Sidecar signer differs from the agreement-bound local account.
     #[error("LEZ sidecar signer differs from the signed local account")]
     SignerAccountMismatch,
-    /// The compatibility bridge currently supports only native escrow.
-    #[error("LEZ refund bridge does not support this signed asset")]
-    UnsupportedAsset,
     /// Signed terms or durable bytes were invalid at the protocol boundary.
     #[error("signed LEZ refund values are invalid at the bridge boundary")]
     Protocol(#[source] ProtocolValueError),
@@ -610,6 +612,10 @@ pub enum NativeRefundAdapterError<E: std::error::Error + 'static> {
     /// SDK refund evidence or prepared-submission validation failed.
     #[error("LEZ refund evidence is invalid")]
     Refund(#[source] RefundError),
+    /// The depositor's own exact refund is included and reverted: its bytes
+    /// are spent and nothing was refunded.
+    #[error("LEZ refund transaction is included and reverted")]
+    Reverted,
 }
 
 /// Validated refund observation plus private page-progression evidence.
@@ -656,6 +662,13 @@ pub enum RevealingClaimSubmitOutcome {
         /// Signer nonce the account reports now.
         live_nonce: u128,
     },
+    /// The exact claim is included and its action reverted: the fee is
+    /// charged, the signer nonce consumed and nothing was claimed. Terminal
+    /// for these bytes; they are never resent.
+    Reverted {
+        /// Numeric id of the block that includes the reverted transaction.
+        block_id: u64,
+    },
 }
 
 /// Failure binding one native revealing-claim operation to the accepted agreement.
@@ -682,9 +695,6 @@ pub enum NativeRevealingClaimAdapterError<E: std::error::Error + 'static> {
     /// Sidecar signer differs from the agreement-bound local account.
     #[error("LEZ sidecar signer differs from the signed local account")]
     SignerAccountMismatch,
-    /// The compatibility bridge currently supports only native escrow.
-    #[error("LEZ revealing-claim bridge does not support this signed asset")]
-    UnsupportedAsset,
     /// Signed terms, funding identity, or durable bytes are invalid at the protocol boundary.
     #[error("signed LEZ revealing-claim values are invalid at the bridge boundary")]
     Protocol(#[source] ProtocolValueError),
@@ -709,6 +719,10 @@ pub enum NativeRevealingClaimAdapterError<E: std::error::Error + 'static> {
     /// Canonical SDK claim-snapshot validation failed.
     #[error("LEZ revealing-claim evidence is invalid")]
     Canonical(#[source] LezClaimObservationError),
+    /// The claimant's own exact claim is included and reverted: its bytes are
+    /// spent and nothing was claimed.
+    #[error("LEZ revealing-claim transaction is included and reverted")]
+    Reverted,
 }
 
 impl<T: LezBridgeTransport> LezBridgeAdapter<T> {
@@ -733,36 +747,12 @@ impl<T: LezBridgeTransport> LezBridgeAdapter<T> {
         }
         validate_runtime_binding(agreement, &self.runtime, self.local_participant)
             .map_err(map_runtime_prepare_error)?;
-        let authenticated_transfer_program_id = match agreement.lez_terms().asset() {
-            LezAssetV1::Native {
-                authenticated_transfer_program_id,
-            } => Hex32::from_bytes(program_id_bytes(authenticated_transfer_program_id)),
-            LezAssetV1::FungibleToken { .. } => {
-                return Err(PrepareNativeFirstLockError::UnsupportedAsset);
-            }
-        };
         let context = MessageContext::new(
             self.run_id.clone(),
             request_id,
             bridge_participant(self.local_participant),
         );
-        let terms = NativeEscrowTerms::new(NativeEscrowTermsInput {
-            swap_id: Hex32::from_bytes(*agreement.onchain_swap_id()),
-            terms_hash: Hex32::from_bytes(*agreement.agreement_commitment()),
-            secret_digest: Hex32::from_bytes(*agreement.secret_digest()),
-            depositor: bridge_participant(agreement.lez_depositor()),
-            depositor_account_id: Hex32::from_bytes(
-                *agreement.lez_account(agreement.lez_depositor()),
-            ),
-            claimant: bridge_participant(agreement.lez_claimant()),
-            claimant_account_id: Hex32::from_bytes(
-                *agreement.lez_account(agreement.lez_claimant()),
-            ),
-            amount: agreement.lez_terms().amount(),
-            refund_at_ms: agreement.lez_refund_at_ms(),
-            authenticated_transfer_program_id,
-        })
-        .map_err(PrepareNativeFirstLockError::Protocol)?;
+        let terms = native_terms(agreement).map_err(PrepareNativeFirstLockError::Protocol)?;
         let response = self
             .transport
             .prepare_native_escrow(PrepareNativeEscrowRequest::new(
@@ -940,10 +930,7 @@ impl<T: LezBridgeFirstLockTransport> LezBridgeAdapter<T> {
         let (initialize, fund) = complete_lez_plan(plan, submission)?;
         validate_runtime_binding(agreement, &self.runtime, self.local_participant)
             .map_err(map_runtime_observation_error)?;
-        let terms = native_terms(agreement).map_err(|error| match error {
-            NativeTermsError::UnsupportedAsset => ObserveNativeEscrowError::UnsupportedAsset,
-            NativeTermsError::Protocol(source) => ObserveNativeEscrowError::Protocol(source),
-        })?;
+        let terms = native_terms(agreement).map_err(ObserveNativeEscrowError::Protocol)?;
         let target = EscrowObservationTarget::Exact {
             initialization_transaction_id: TransactionId::from_bytes(
                 *initialize.expected_submission_id(),
@@ -967,9 +954,13 @@ impl<T: LezBridgeFirstLockTransport> LezBridgeAdapter<T> {
         if !tip_extends(&response.tip_before, &response.tip_after) {
             return Err(ObserveNativeEscrowError::UnstableTip);
         }
+        if own_pair_reverted(&response) {
+            return Err(ObserveNativeEscrowError::Reverted);
+        }
 
         match submission.step() {
             FirstLockStepV1::LezInitialize => match &response.initialization {
+                InitializationObservation::Reverted(_) => Err(ObserveNativeEscrowError::Reverted),
                 InitializationObservation::Absent => {
                     if matches!(&response.funding, FundingObservation::Found(_)) {
                         Err(ObserveNativeEscrowError::InconsistentFacts)
@@ -980,7 +971,9 @@ impl<T: LezBridgeFirstLockTransport> LezBridgeAdapter<T> {
                 InitializationObservation::UnknownOrPending => {
                     if matches!(
                         &response.funding,
-                        FundingObservation::Absent | FundingObservation::UnknownOrPending
+                        FundingObservation::Absent
+                            | FundingObservation::UnknownOrPending
+                            | FundingObservation::Reverted(_)
                     ) {
                         Ok(FirstLockObservation::Absent)
                     } else {
@@ -1092,6 +1085,8 @@ impl<T: LezBridgeFirstLockTransport> LezBridgeAdapter<T> {
                     InitializationObservation::Absent,
                     FundingObservation::Absent | FundingObservation::UnknownOrPending,
                 ) => Ok(FirstLockObservation::Unstable),
+                (InitializationObservation::Reverted(_), _)
+                | (_, FundingObservation::Reverted(_)) => Err(ObserveNativeEscrowError::Reverted),
             },
             FirstLockStepV1::ZcashFund => Err(ObserveNativeEscrowError::PreparedPlanMismatch),
         }
@@ -1115,15 +1110,7 @@ impl<T: LezBridgeFirstLockTransport> LezBridgeAdapter<T> {
         }
         validate_runtime_binding(agreement, &self.runtime, self.local_participant)
             .map_err(map_runtime_prepare_error)?;
-        match native_terms(agreement) {
-            Ok(_) => {}
-            Err(NativeTermsError::UnsupportedAsset) => {
-                return Err(PrepareNativeFirstLockError::UnsupportedAsset);
-            }
-            Err(NativeTermsError::Protocol(source)) => {
-                return Err(PrepareNativeFirstLockError::Protocol(source));
-            }
-        }
+        let _terms = native_terms(agreement).map_err(PrepareNativeFirstLockError::Protocol)?;
         let (initialize, fund) = complete_lez_plan_for_submit(plan, submission)?;
         let selected = match submission.step() {
             FirstLockStepV1::LezInitialize => initialize,
@@ -1174,6 +1161,9 @@ impl<T: LezBridgeFirstLockTransport> LezBridgeAdapter<T> {
                 planned_nonce,
                 live_nonce,
             },
+            SubmissionOutcome::Reverted { block_id } => {
+                NativeFirstLockSubmitOutcome::Reverted { block_id }
+            }
         })
     }
 }
@@ -1276,6 +1266,9 @@ impl<T: LezBridgeObservationTransport> LezBridgeAdapter<T> {
         }
     }
 
+    // Keeping every initialization/funding combination in one match keeps
+    // the discovery classification auditable in one place.
+    #[allow(clippy::too_many_lines)]
     async fn observe_native_escrow_target(
         &self,
         agreement: &ZecAgreementV1,
@@ -1298,10 +1291,7 @@ impl<T: LezBridgeObservationTransport> LezBridgeAdapter<T> {
         }
         validate_runtime_binding(agreement, &self.runtime, self.local_participant)
             .map_err(map_runtime_observation_error)?;
-        let terms = native_terms(agreement).map_err(|error| match error {
-            NativeTermsError::UnsupportedAsset => ObserveNativeEscrowError::UnsupportedAsset,
-            NativeTermsError::Protocol(source) => ObserveNativeEscrowError::Protocol(source),
-        })?;
+        let terms = native_terms(agreement).map_err(ObserveNativeEscrowError::Protocol)?;
         let context = MessageContext::new(
             self.run_id.clone(),
             request_id,
@@ -1323,8 +1313,16 @@ impl<T: LezBridgeObservationTransport> LezBridgeAdapter<T> {
         if !tip_extends(&response.tip_before, &response.tip_after) {
             return Err(ObserveNativeEscrowError::UnstableTip);
         }
+        if matches!(target, EscrowObservationTarget::Exact { .. }) && own_pair_reverted(&response) {
+            return Err(ObserveNativeEscrowError::Reverted);
+        }
+        // Discovery: a reverted initialization or funding locked nothing and
+        // reads as the absence of that step.
         match (&response.initialization, &response.funding) {
-            (InitializationObservation::Absent, FundingObservation::Absent) => {
+            (
+                InitializationObservation::Absent | InitializationObservation::Reverted(_),
+                FundingObservation::Absent | FundingObservation::Reverted(_),
+            ) => {
                 if discovery_window_is_fully_covered(&target, response.tip_after.height) {
                     Ok(TakerFirstLockObservationV1::Absent)
                 } else {
@@ -1333,12 +1331,14 @@ impl<T: LezBridgeObservationTransport> LezBridgeAdapter<T> {
             }
             (InitializationObservation::UnknownOrPending, _)
             | (_, FundingObservation::UnknownOrPending)
-            | (InitializationObservation::Found(_), FundingObservation::Absent) => {
-                Ok(TakerFirstLockObservationV1::Unstable)
-            }
-            (InitializationObservation::Absent, FundingObservation::Found(_)) => {
-                Err(ObserveNativeEscrowError::InconsistentFacts)
-            }
+            | (
+                InitializationObservation::Found(_),
+                FundingObservation::Absent | FundingObservation::Reverted(_),
+            ) => Ok(TakerFirstLockObservationV1::Unstable),
+            (
+                InitializationObservation::Absent | InitializationObservation::Reverted(_),
+                FundingObservation::Found(_),
+            ) => Err(ObserveNativeEscrowError::InconsistentFacts),
             (
                 InitializationObservation::Found(initialization),
                 FundingObservation::Found(funding),
@@ -1616,9 +1616,12 @@ impl<T: LezBridgeRefundTransport> LezBridgeAdapter<T> {
             SubmissionOutcome::Accepted | SubmissionOutcome::AlreadyKnown => {
                 RefundSubmitOutcomeV1::Accepted
             }
-            // Nothing was submitted; the refund is not re-planned here, the
-            // caller observes and decides.
-            SubmissionOutcome::Superseded { .. } => RefundSubmitOutcomeV1::DefinitivelyRejected,
+            // Superseded: nothing was submitted. Reverted: included, and the
+            // bytes are spent and never resent. Neither is re-planned here;
+            // the caller observes and decides.
+            SubmissionOutcome::Superseded { .. } | SubmissionOutcome::Reverted { .. } => {
+                RefundSubmitOutcomeV1::DefinitivelyRejected
+            }
         })
     }
 
@@ -1647,7 +1650,13 @@ impl<T: LezBridgeRefundTransport> LezBridgeAdapter<T> {
             NativeRefundObservation::NotRequested => {
                 Err(NativeRefundAdapterError::InconsistentFacts)
             }
-            NativeRefundObservation::Absent => {
+            NativeRefundObservation::Reverted(_)
+                if matches!(target, NativeRefundObservationTarget::Exact { .. }) =>
+            {
+                Err(NativeRefundAdapterError::Reverted)
+            }
+            // A reverted refund moved nothing: for discovery it is no refund.
+            NativeRefundObservation::Absent | NativeRefundObservation::Reverted(_) => {
                 let fully_covered_miss =
                     refund_window_is_fully_covered(target, response.clock_after.height);
                 if matches!(
@@ -1902,6 +1911,9 @@ impl<T: LezBridgeClaimTransport> LezBridgeAdapter<T> {
                 planned_nonce,
                 live_nonce,
             },
+            SubmissionOutcome::Reverted { block_id } => {
+                RevealingClaimSubmitOutcome::Reverted { block_id }
+            }
         })
     }
 
@@ -1931,7 +1943,13 @@ impl<T: LezBridgeClaimTransport> LezBridgeAdapter<T> {
             return Ok(RevealingClaimObservationV1::Unstable);
         }
         match &response.claim {
-            RevealingClaimObservation::Absent => {
+            RevealingClaimObservation::Reverted(_)
+                if matches!(target, RevealingClaimObservationTarget::Exact { .. }) =>
+            {
+                Err(NativeRevealingClaimAdapterError::Reverted)
+            }
+            // A reverted claim moved nothing: for discovery it is no claim.
+            RevealingClaimObservation::Absent | RevealingClaimObservation::Reverted(_) => {
                 if claim_discovery_window_is_fully_covered(target, response.tip_after.height) {
                     Ok(RevealingClaimObservationV1::Absent)
                 } else {
@@ -1965,12 +1983,6 @@ impl<T: LezBridgeClaimTransport> LezBridgeAdapter<T> {
         }
         Ok(())
     }
-}
-
-#[derive(Debug)]
-enum NativeTermsError {
-    UnsupportedAsset,
-    Protocol(ProtocolValueError),
 }
 
 /// Failure binding a signed agreement to one role-local LEZ runtime.
@@ -2023,9 +2035,7 @@ pub fn validate_runtime_binding(
     {
         return Err(LezRuntimeBindingError::ChainIdentityMismatch);
     }
-    if runtime.escrow_program_id
-        != Hex32::from_bytes(program_id_bytes(agreement.lez_terms().escrow_program_id()))
-    {
+    if runtime.escrow_program_id != Hex32::from_bytes(*agreement.lez_terms().escrow_program_id()) {
         return Err(LezRuntimeBindingError::EscrowProgramMismatch);
     }
     if runtime.signer_account_id != Hex32::from_bytes(*agreement.lez_account(local_participant)) {
@@ -2110,6 +2120,15 @@ fn complete_lez_plan_for_submit<'a, E: std::error::Error + 'static>(
     Ok((initialize, fund))
 }
 
+/// Whether either of the depositor's exact first-lock transactions is
+/// included and reverted.
+const fn own_pair_reverted(response: &ObserveEscrowResult) -> bool {
+    matches!(
+        response.initialization,
+        InitializationObservation::Reverted(_)
+    ) || matches!(response.funding, FundingObservation::Reverted(_))
+}
+
 fn validate_found_initialization<E: std::error::Error + 'static>(
     agreement: &ZecAgreementV1,
     terms: &NativeEscrowTerms,
@@ -2130,16 +2149,14 @@ fn validate_found_initialization<E: std::error::Error + 'static>(
         Hex32::from_bytes(*agreement.lez_account(agreement.lez_claimant())),
     ])
     .expect("four accounts are bounded");
-    let escrow_program =
-        Hex32::from_bytes(program_id_bytes(agreement.lez_terms().escrow_program_id()));
+    let escrow_program = Hex32::from_bytes(*agreement.lez_terms().escrow_program_id());
     if !matches!(
         initialization.metadata.status,
         EscrowState::Empty | EscrowState::Funded
     ) {
         return Err(ObserveNativeEscrowError::InconsistentFacts);
     }
-    let expected_metadata = native_metadata_facts_for_agreement(
-        agreement,
+    let expected_metadata = EscrowMetadataFacts::from_native_terms(
         Hex32::from_bytes(*agreement.lez_terms().metadata_account()),
         escrow_program,
         Hex32::from_bytes(*agreement.lez_terms().custody_account()),
@@ -2205,10 +2222,8 @@ fn validate_settled_own_pair<E: std::error::Error + 'static>(
     let fund = &funding.transaction;
     let depositor = Hex32::from_bytes(*agreement.lez_account(agreement.lez_depositor()));
     let expected_signers = AccountIds::new(vec![depositor]).expect("one signer is bounded");
-    let escrow_program =
-        Hex32::from_bytes(program_id_bytes(agreement.lez_terms().escrow_program_id()));
-    let expected_metadata = native_metadata_facts_for_agreement(
-        agreement,
+    let escrow_program = Hex32::from_bytes(*agreement.lez_terms().escrow_program_id());
+    let expected_metadata = EscrowMetadataFacts::from_native_terms(
         Hex32::from_bytes(*agreement.lez_terms().metadata_account()),
         escrow_program,
         Hex32::from_bytes(*agreement.lez_terms().custody_account()),
@@ -2278,13 +2293,11 @@ fn confirmed_first_lock_observation<E: std::error::Error + 'static>(
     .map_err(ObserveNativeEscrowError::FirstLock)
 }
 
-fn native_terms(agreement: &ZecAgreementV1) -> Result<NativeEscrowTerms, NativeTermsError> {
-    let authenticated_transfer_program_id = match agreement.lez_terms().asset() {
-        LezAssetV1::Native {
-            authenticated_transfer_program_id,
-        } => Hex32::from_bytes(program_id_bytes(authenticated_transfer_program_id)),
-        LezAssetV1::FungibleToken { .. } => return Err(NativeTermsError::UnsupportedAsset),
-    };
+fn native_terms(agreement: &ZecAgreementV1) -> Result<NativeEscrowTerms, ProtocolValueError> {
+    let LezAssetV1::Native {
+        authenticated_transfer_program_id,
+    } = agreement.lez_terms().asset();
+    let authenticated_transfer_program_id = Hex32::from_bytes(*authenticated_transfer_program_id);
     NativeEscrowTerms::new(NativeEscrowTermsInput {
         swap_id: Hex32::from_bytes(*agreement.onchain_swap_id()),
         terms_hash: Hex32::from_bytes(*agreement.agreement_commitment()),
@@ -2297,7 +2310,6 @@ fn native_terms(agreement: &ZecAgreementV1) -> Result<NativeEscrowTerms, NativeT
         refund_at_ms: agreement.lez_refund_at_ms(),
         authenticated_transfer_program_id,
     })
-    .map_err(NativeTermsError::Protocol)
 }
 
 fn refund_terms<E: std::error::Error + 'static>(
@@ -2321,10 +2333,7 @@ fn refund_terms<E: std::error::Error + 'static>(
             }
         },
     )?;
-    native_terms(agreement).map_err(|error| match error {
-        NativeTermsError::UnsupportedAsset => NativeRefundAdapterError::UnsupportedAsset,
-        NativeTermsError::Protocol(source) => NativeRefundAdapterError::Protocol(source),
-    })
+    native_terms(agreement).map_err(NativeRefundAdapterError::Protocol)
 }
 
 fn claim_terms<E: std::error::Error + 'static>(
@@ -2348,10 +2357,7 @@ fn claim_terms<E: std::error::Error + 'static>(
             }
         },
     )?;
-    native_terms(agreement).map_err(|error| match error {
-        NativeTermsError::UnsupportedAsset => NativeRevealingClaimAdapterError::UnsupportedAsset,
-        NativeTermsError::Protocol(source) => NativeRevealingClaimAdapterError::Protocol(source),
-    })
+    native_terms(agreement).map_err(NativeRevealingClaimAdapterError::Protocol)
 }
 
 fn prepared_claim_transaction<E: std::error::Error + 'static>(
@@ -2449,7 +2455,7 @@ fn canonical_claim_snapshot(
         LezClaimTransactionSnapshotV1::new(
             *transaction.transaction_id.as_bytes(),
             *transaction.transaction_id.as_bytes(),
-            words_from_bytes(instruction.program_id.as_bytes()),
+            *instruction.program_id.as_bytes(),
             claimant,
             instruction
                 .ordered_account_ids
@@ -2470,7 +2476,7 @@ fn canonical_claim_snapshot(
             // Pending is the conservative projection accepted only by local compatibility.
             LezInclusionStatusV1::Pending,
         ),
-        words_from_bytes(metadata.owner_program_id.as_bytes()),
+        *metadata.owner_program_id.as_bytes(),
         *metadata.account_id.as_bytes(),
         metadata_snapshot(metadata),
         *found.custody.account_id.as_bytes(),
@@ -2489,8 +2495,8 @@ fn metadata_snapshot(metadata: &EscrowMetadataFacts) -> LezEscrowMetadataSnapsho
         *metadata.claimant_account_id.as_bytes(),
         *metadata.claimant_asset_account_id.as_bytes(),
         *metadata.custody_account_id.as_bytes(),
-        words_from_bytes(metadata.asset_program_id.as_bytes()),
-        words_from_bytes(metadata.custody_program_id.as_bytes()),
+        *metadata.asset_program_id.as_bytes(),
+        *metadata.custody_program_id.as_bytes(),
         *metadata.asset_definition.as_bytes(),
         metadata.amount.as_u128(),
         metadata.refund_at_ms,
@@ -2503,39 +2509,9 @@ fn metadata_snapshot(metadata: &EscrowMetadataFacts) -> LezEscrowMetadataSnapsho
     )
 }
 
-fn native_metadata_facts_for_agreement(
-    agreement: &ZecAgreementV1,
-    account_id: Hex32,
-    owner_program_id: Hex32,
-    custody_account_id: Hex32,
-    terms: &NativeEscrowTerms,
-    status: EscrowState,
-) -> EscrowMetadataFacts {
-    match agreement.lez_terms().chain().environment() {
-        LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility => {
-            EscrowMetadataFacts::from_nssa_v0_1_2_native_terms(
-                account_id,
-                owner_program_id,
-                custody_account_id,
-                terms,
-                status,
-            )
-        }
-        LezEnvironmentV1::DeterministicLocalV0_2 | LezEnvironmentV1::PublicTestnetV0_2 => {
-            EscrowMetadataFacts::from_lee_v0_2_native_terms(
-                account_id,
-                owner_program_id,
-                custody_account_id,
-                terms,
-                status,
-            )
-        }
-    }
-}
-
 fn custody_snapshot(custody: &NativeCustodyFacts) -> LezCustodySnapshotV1 {
     LezCustodySnapshotV1::Native {
-        program_owner: words_from_bytes(custody.owner_program_id.as_bytes()),
+        program_owner: *custody.owner_program_id.as_bytes(),
         balance: custody.balance.as_u128(),
     }
 }
@@ -2574,10 +2550,8 @@ fn validate_refund_account_facts<E: std::error::Error + 'static>(
 ) -> Result<(), NativeRefundAdapterError<E>> {
     let metadata_account = Hex32::from_bytes(*agreement.lez_terms().metadata_account());
     let custody_account = Hex32::from_bytes(*agreement.lez_terms().custody_account());
-    let escrow_program =
-        Hex32::from_bytes(program_id_bytes(agreement.lez_terms().escrow_program_id()));
-    let expected_metadata = native_metadata_facts_for_agreement(
-        agreement,
+    let escrow_program = Hex32::from_bytes(*agreement.lez_terms().escrow_program_id());
+    let expected_metadata = EscrowMetadataFacts::from_native_terms(
         metadata_account,
         escrow_program,
         custody_account,
@@ -2670,8 +2644,7 @@ fn validate_refund_found<E: std::error::Error + 'static>(
     let depositor = Hex32::from_bytes(*agreement.lez_account(agreement.lez_depositor()));
     let expected_accounts = AccountIds::new(vec![metadata_account, custody_account, depositor])
         .expect("three refund accounts are bounded");
-    let escrow_program =
-        Hex32::from_bytes(program_id_bytes(agreement.lez_terms().escrow_program_id()));
+    let escrow_program = Hex32::from_bytes(*agreement.lez_terms().escrow_program_id());
     let same_height_wrong_hash = transaction.position.height == response.clock_after.height
         && transaction.position.block_hash != response.clock_after.block_hash;
     if !transaction.is_public
@@ -2762,10 +2735,8 @@ fn validate_found_pair<E: std::error::Error + 'static>(
         depositor,
     ])
     .expect("three accounts are bounded");
-    let escrow_program =
-        Hex32::from_bytes(program_id_bytes(agreement.lez_terms().escrow_program_id()));
-    let expected_metadata = native_metadata_facts_for_agreement(
-        agreement,
+    let escrow_program = Hex32::from_bytes(*agreement.lez_terms().escrow_program_id());
+    let expected_metadata = EscrowMetadataFacts::from_native_terms(
         Hex32::from_bytes(*agreement.lez_terms().metadata_account()),
         escrow_program,
         Hex32::from_bytes(*agreement.lez_terms().custody_account()),
@@ -2856,7 +2827,7 @@ fn canonical_snapshot(
             // the conservative projection; deterministic compatibility policy uses depth.
             LezInclusionStatusV1::Pending,
         ),
-        words_from_bytes(metadata.owner_program_id.as_bytes()),
+        *metadata.owner_program_id.as_bytes(),
         *metadata.account_id.as_bytes(),
         LezEscrowMetadataSnapshotV1::new(
             metadata.version,
@@ -2868,8 +2839,8 @@ fn canonical_snapshot(
             *metadata.claimant_account_id.as_bytes(),
             *metadata.claimant_asset_account_id.as_bytes(),
             *metadata.custody_account_id.as_bytes(),
-            words_from_bytes(metadata.asset_program_id.as_bytes()),
-            words_from_bytes(metadata.custody_program_id.as_bytes()),
+            *metadata.asset_program_id.as_bytes(),
+            *metadata.custody_program_id.as_bytes(),
             *metadata.asset_definition.as_bytes(),
             metadata.amount.as_u128(),
             metadata.refund_at_ms,
@@ -2882,7 +2853,7 @@ fn canonical_snapshot(
         ),
         *funding.custody.account_id.as_bytes(),
         LezCustodySnapshotV1::Native {
-            program_owner: words_from_bytes(funding.custody.owner_program_id.as_bytes()),
+            program_owner: *funding.custody.owner_program_id.as_bytes(),
             balance: funding.custody.balance.as_u128(),
         },
     )
@@ -2895,22 +2866,6 @@ const fn bridge_participant(participant: Participant) -> BridgeParticipant {
     }
 }
 
-fn program_id_bytes(program_id: &[u32; 8]) -> [u8; 32] {
-    let mut bytes = [0_u8; 32];
-    for (chunk, word) in bytes.chunks_exact_mut(4).zip(program_id) {
-        chunk.copy_from_slice(&word.to_le_bytes());
-    }
-    bytes
-}
-
-fn words_from_bytes(bytes: &[u8; 32]) -> [u32; 8] {
-    let mut words = [0_u32; 8];
-    for (word, chunk) in words.iter_mut().zip(bytes.chunks_exact(4)) {
-        *word = u32::from_le_bytes(chunk.try_into().expect("four-byte chunk"));
-    }
-    words
-}
-
 const fn runtime_generation_is_compatible(
     environment: LezEnvironmentV1,
     compatibility: RuntimeCompatibility,
@@ -2918,11 +2873,8 @@ const fn runtime_generation_is_compatible(
     matches!(
         (environment, compatibility),
         (
-            LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility,
-            RuntimeCompatibility::NssaV0_1_2,
-        ) | (
-            LezEnvironmentV1::DeterministicLocalV0_2 | LezEnvironmentV1::PublicTestnetV0_2,
-            RuntimeCompatibility::LeeV0_2_0,
+            LezEnvironmentV1::DeterministicLocalV0_4 | LezEnvironmentV1::PublicTestnetV0_4,
+            RuntimeCompatibility::LeeV0_4_1,
         )
     )
 }
@@ -2932,43 +2884,15 @@ mod runtime_generation_tests {
     use super::*;
 
     #[test]
-    fn accepts_exact_local_and_public_v02_generations_and_rejects_cross_pairs() {
-        for (environment, compatibility, expected) in [
-            (
-                LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility,
-                RuntimeCompatibility::NssaV0_1_2,
-                true,
-            ),
-            (
-                LezEnvironmentV1::DeterministicLocalV0_2,
-                RuntimeCompatibility::LeeV0_2_0,
-                true,
-            ),
-            (
-                LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility,
-                RuntimeCompatibility::LeeV0_2_0,
-                false,
-            ),
-            (
-                LezEnvironmentV1::DeterministicLocalV0_2,
-                RuntimeCompatibility::NssaV0_1_2,
-                false,
-            ),
-            (
-                LezEnvironmentV1::PublicTestnetV0_2,
-                RuntimeCompatibility::NssaV0_1_2,
-                false,
-            ),
-            (
-                LezEnvironmentV1::PublicTestnetV0_2,
-                RuntimeCompatibility::LeeV0_2_0,
-                true,
-            ),
+    fn accepts_local_and_public_v04_environments_on_the_v041_runtime() {
+        for environment in [
+            LezEnvironmentV1::DeterministicLocalV0_4,
+            LezEnvironmentV1::PublicTestnetV0_4,
         ] {
-            assert_eq!(
-                runtime_generation_is_compatible(environment, compatibility),
-                expected
-            );
+            assert!(runtime_generation_is_compatible(
+                environment,
+                RuntimeCompatibility::LeeV0_4_1
+            ));
         }
     }
 }

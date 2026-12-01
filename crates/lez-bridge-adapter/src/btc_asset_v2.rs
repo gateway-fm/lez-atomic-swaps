@@ -4,28 +4,23 @@ use async_trait::async_trait;
 use lez_bridge_client::{BridgeClient, BridgeClientError};
 use lez_bridge_protocol::{
     AggregateBip340Signature, ClassifyFinalizedWitnessedAssetClaimV2Request,
-    ClassifyFinalizedWitnessedAssetClaimV2Result,
-    ClassifyFinalizedWitnessedAssetCustodyCreationV2Request,
-    ClassifyFinalizedWitnessedAssetCustodyCreationV2Result,
-    ClassifyFinalizedWitnessedAssetFundingV2Request,
+    ClassifyFinalizedWitnessedAssetClaimV2Result, ClassifyFinalizedWitnessedAssetFundingV2Request,
     ClassifyFinalizedWitnessedAssetFundingV2Result,
     ClassifyFinalizedWitnessedAssetInitializationV2Request,
     ClassifyFinalizedWitnessedAssetInitializationV2Result, CompleteWitnessedAssetClaimV2Request,
     CompleteWitnessedAssetClaimV2Result, DiscoveryWindow, FinalizedWitnessedAssetClaimFactsV2,
-    FinalizedWitnessedAssetCustodyCreationFactsV2, FinalizedWitnessedAssetFundingFactsV2,
-    FinalizedWitnessedAssetInitializationFactsV2, FinalizedWitnessedAssetScanOutcomeV2,
-    FinalizedWitnessedAssetTransactionTargetV2, FinalizedWitnessedClaimObservationTarget, Hex32,
-    MessageContext, NativeRefundObservationTarget, ObserveFinalizedWitnessedAssetClaimV2Request,
-    ObserveFinalizedWitnessedAssetClaimV2Result, ObserveWitnessedAssetEscrowV2Request,
-    ObserveWitnessedAssetEscrowV2Result, ObserveWitnessedAssetRefundV2Request,
-    ObserveWitnessedAssetRefundV2Result, Participant as BridgeParticipant,
-    PrepareWitnessedAssetClaimV2Request, PrepareWitnessedAssetClaimV2Result,
-    PrepareWitnessedAssetEscrowV2Request, PrepareWitnessedAssetEscrowV2Result,
-    PrepareWitnessedAssetRefundV2Request, PrepareWitnessedAssetRefundV2Result,
-    PreparedWitnessedClaim, ProtocolValueError, RequestId, RuntimeCompatibility, TransactionId,
-    WitnessedAssetPreparedEffectV2, WitnessedLezAssetTermsV2, WitnessedLezAssetV2,
-    WitnessedNativeEscrowTerms, WitnessedNativeEscrowTermsInput, WitnessedTokenEscrowTermsV2,
-    WitnessedTokenEscrowTermsV2Input,
+    FinalizedWitnessedAssetFundingFactsV2, FinalizedWitnessedAssetInitializationFactsV2,
+    FinalizedWitnessedAssetScanOutcomeV2, FinalizedWitnessedAssetTransactionTargetV2,
+    FinalizedWitnessedClaimObservationTarget, Hex32, MessageContext, NativeRefundObservationTarget,
+    ObserveFinalizedWitnessedAssetClaimV2Request, ObserveFinalizedWitnessedAssetClaimV2Result,
+    ObserveWitnessedAssetEscrowV2Request, ObserveWitnessedAssetEscrowV2Result,
+    ObserveWitnessedAssetRefundV2Request, ObserveWitnessedAssetRefundV2Result,
+    Participant as BridgeParticipant, PrepareWitnessedAssetClaimV2Request,
+    PrepareWitnessedAssetClaimV2Result, PrepareWitnessedAssetEscrowV2Request,
+    PrepareWitnessedAssetEscrowV2Result, PrepareWitnessedAssetRefundV2Request,
+    PrepareWitnessedAssetRefundV2Result, PreparedWitnessedClaim, ProtocolValueError, RequestId,
+    RuntimeCompatibility, TransactionId, WitnessedAssetPreparedEffectV2, WitnessedLezAssetTermsV2,
+    WitnessedNativeEscrowTerms, WitnessedNativeEscrowTermsInput,
 };
 use lez_btc_swap_sdk::{
     BtcAgreementV1, BtcLezAssetExtensionV1, BtcLezAssetExtensionV1Error, BtcLezAssetV1,
@@ -57,8 +52,7 @@ pub struct BtcLezAssetBridgeBindingV2 {
 impl BtcLezAssetBridgeBindingV2 {
     /// Maps one validated BTC agreement and extension into exact bridge-v2 terms.
     ///
-    /// `expected_asset` is application-owned local policy. For custom tokens it
-    /// must name every exact program, definition, owner, and ATA.
+    /// `expected_asset` is application-owned local policy.
     ///
     /// # Errors
     ///
@@ -105,33 +99,6 @@ impl BtcLezAssetBridgeBindingV2 {
                     ),
                 })?;
                 WitnessedLezAssetTermsV2::native(native)
-            }
-            BtcLezAssetV1::CustomToken(token) => {
-                let token = WitnessedTokenEscrowTermsV2::new(WitnessedTokenEscrowTermsV2Input {
-                    swap_id: common.swap_id,
-                    terms_hash: common.terms_hash,
-                    depositor: common.depositor,
-                    depositor_owner_account_id: Hex32::from_bytes(*token.depositor_owner_account()),
-                    depositor_ata_account_id: Hex32::from_bytes(*token.depositor_ata_account()),
-                    claimant: common.claimant,
-                    claimant_owner_account_id: Hex32::from_bytes(*token.claimant_owner_account()),
-                    claimant_ata_account_id: Hex32::from_bytes(*token.claimant_ata_account()),
-                    custody_ata_account_id: Hex32::from_bytes(*token.custody_ata_account()),
-                    token_program_id: Hex32::from_bytes(*token.token_program_id()),
-                    ata_program_id: Hex32::from_bytes(*token.ata_program_id()),
-                    token_definition_account_id: Hex32::from_bytes(
-                        *token.token_definition_account(),
-                    ),
-                    aggregate_authority_account_id: Hex32::from_bytes(
-                        *token.aggregate_authority_account(),
-                    ),
-                    aggregate_x_only_public_key: Hex32::from_bytes(
-                        *token.aggregate_x_only_public_key(),
-                    ),
-                    amount: token.amount(),
-                    refund_at_ms: token.refund_at_ms(),
-                })?;
-                WitnessedLezAssetTermsV2::custom_token(token)
             }
         };
 
@@ -221,7 +188,7 @@ pub trait LezBridgeAssetV2Transport: Send + Sync {
     /// Concrete transport or client validation failure.
     type Error: std::error::Error + Send + Sync + 'static;
 
-    /// Prepares the complete native or token escrow plan once.
+    /// Prepares the complete native escrow plan once.
     async fn prepare_witnessed_asset_escrow_v2(
         &self,
         request: PrepareWitnessedAssetEscrowV2Request,
@@ -268,12 +235,6 @@ pub trait LezBridgeAssetV2Transport: Send + Sync {
         &self,
         request: ClassifyFinalizedWitnessedAssetInitializationV2Request,
     ) -> Result<ClassifyFinalizedWitnessedAssetInitializationV2Result, Self::Error>;
-
-    /// Classifies finalized token custody creation once.
-    async fn classify_finalized_witnessed_asset_custody_creation_v2(
-        &self,
-        request: ClassifyFinalizedWitnessedAssetCustodyCreationV2Request,
-    ) -> Result<ClassifyFinalizedWitnessedAssetCustodyCreationV2Result, Self::Error>;
 
     /// Classifies finalized funding once.
     async fn classify_finalized_witnessed_asset_funding_v2(
@@ -348,13 +309,6 @@ impl LezBridgeAssetV2Transport for BridgeClient {
         BridgeClient::classify_finalized_witnessed_asset_initialization_v2(self, request).await
     }
 
-    async fn classify_finalized_witnessed_asset_custody_creation_v2(
-        &self,
-        request: ClassifyFinalizedWitnessedAssetCustodyCreationV2Request,
-    ) -> Result<ClassifyFinalizedWitnessedAssetCustodyCreationV2Result, Self::Error> {
-        BridgeClient::classify_finalized_witnessed_asset_custody_creation_v2(self, request).await
-    }
-
     async fn classify_finalized_witnessed_asset_funding_v2(
         &self,
         request: ClassifyFinalizedWitnessedAssetFundingV2Request,
@@ -373,7 +327,7 @@ impl LezBridgeAssetV2Transport for BridgeClient {
 /// Failure to perform one policy-bound BTC witnessed-asset bridge operation.
 #[derive(Debug, Error)]
 pub enum BtcLezAssetBridgeV2Error<E: std::error::Error + 'static> {
-    /// The sidecar is not the pinned official Lee v0.2 compatibility runtime.
+    /// The sidecar is not the pinned official LEZ v0.4.1 runtime.
     #[error("LEZ asset bridge runtime is incompatible")]
     IncompatibleRuntime,
     /// Runtime channel or genesis differs from the countersigned agreement.
@@ -391,9 +345,6 @@ pub enum BtcLezAssetBridgeV2Error<E: std::error::Error + 'static> {
     /// Claim preparation and completion are restricted to the agreement claimant.
     #[error("local participant is not the LEZ asset claimant")]
     WrongClaimant,
-    /// Native assets have no distinct custody-ATA creation effect.
-    #[error("custody creation classification requires a custom token")]
-    CustodyCreationRequiresCustomToken,
     /// The request could not form strict bridge-protocol values.
     #[error("LEZ asset request is invalid at the bridge boundary")]
     Protocol(#[source] ProtocolValueError),
@@ -425,7 +376,7 @@ impl<T> LezBridgeAdapter<T>
 where
     T: LezBridgeAssetV2Transport,
 {
-    /// Prepares one complete native or token escrow plan exactly once.
+    /// Prepares one complete native escrow plan exactly once.
     ///
     /// # Errors
     ///
@@ -664,50 +615,6 @@ where
         Ok(response.outcome)
     }
 
-    /// Classifies token custody-ATA creation without collapsing uncertainty once.
-    ///
-    /// # Errors
-    ///
-    /// Rejects native assets, runtime/participant/echo drift, or transport uncertainty.
-    pub async fn classify_finalized_btc_asset_custody_creation_v2(
-        &self,
-        binding: &BtcLezAssetBridgeBindingV2,
-        request_id: RequestId,
-        target: FinalizedWitnessedAssetTransactionTargetV2,
-        window: DiscoveryWindow,
-    ) -> Result<
-        FinalizedWitnessedAssetScanOutcomeV2<FinalizedWitnessedAssetCustodyCreationFactsV2>,
-        BtcLezAssetBridgeV2Error<T::Error>,
-    > {
-        self.validate_asset_operation(binding, RequiredRole::EitherParticipant)?;
-        if matches!(binding.terms.asset(), WitnessedLezAssetV2::Native(_)) {
-            return Err(BtcLezAssetBridgeV2Error::CustodyCreationRequiresCustomToken);
-        }
-        let context = self.asset_context(request_id);
-        let response = self
-            .transport
-            .classify_finalized_witnessed_asset_custody_creation_v2(
-                ClassifyFinalizedWitnessedAssetCustodyCreationV2Request {
-                    context: context.clone(),
-                    runtime: self.runtime.clone(),
-                    terms: binding.terms.clone(),
-                    target: target.clone(),
-                    window,
-                },
-            )
-            .await
-            .map_err(BtcLezAssetBridgeV2Error::Transport)?;
-        validate_classifier_echo(
-            binding,
-            &context,
-            &target,
-            &response.context,
-            &response.terms,
-            &response.target,
-        )?;
-        Ok(response.outcome)
-    }
-
     /// Classifies finalized funding without collapsing uncertainty once.
     ///
     /// # Errors
@@ -808,7 +715,7 @@ where
         binding: &BtcLezAssetBridgeBindingV2,
         required_role: RequiredRole,
     ) -> Result<(), BtcLezAssetBridgeV2Error<T::Error>> {
-        if self.runtime.compatibility != RuntimeCompatibility::LeeV0_2_0 {
+        if self.runtime.compatibility != RuntimeCompatibility::LeeV0_4_1 {
             return Err(BtcLezAssetBridgeV2Error::IncompatibleRuntime);
         }
         if self.runtime.channel_id.as_bytes() != &binding.channel_id
