@@ -1,31 +1,25 @@
 [workspace]
 
 [package]
-name = "lez-zec-escrow-v02-methods"
+name = "lez-escrow-methods"
 version = "0.0.0"
 edition = "2024"
-rust-version = "1.94"
+rust-version = "1.98"
 publish = false
 license = "MIT OR Apache-2.0"
 
 [build-dependencies]
-risc0-build = "=3.0.5"
-
-[dependencies]
-risc0-zkvm = { version = "=3.0.5", features = ["std"] }
+risc0-binfmt = "=3.0.6"
+risc0-build = "=3.0.7"
 
 [dev-dependencies]
-ata_core = { package = "associated_token_account_core", version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.2.4" }
-borsh = { version = "=1.7.0", features = ["derive"] }
-lez-zec-escrow-v02 = { version = "=0.0.0", path = ".." }
+borsh = { version = "=1.6.1", features = ["derive"] }
+lee = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.0", features = ["test-utils"] }
+lee_core = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.0", features = ["host"] }
+lez-escrow = { version = "=0.0.0", path = "../program" }
 musig2 = { version = "=0.4.1", default-features = false, features = ["secp256k1"] }
-nssa = { package = "lee", version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.2.4" }
-nssa_core = { package = "lee_core", version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.2.4", features = ["host"] }
-programs = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.2.4", features = ["artifacts"] }
-serde = { version = "=1.0.228", features = ["derive"] }
+risc0-zkvm = { version = "=3.1.0", features = ["std"] }
 sha2 = "=0.10.9"
-spel-framework-core = { version = "=0.6.0", git = "https://github.com/logos-co/spel.git", rev = "7f13e71f91372a32e26b71d19dbbb60532711048" }
-token_core = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.2.4" }
 
 [package.metadata.risc0]
 methods = ["guest"]

@@ -1,5 +1,7 @@
+[workspace]
+
 [package]
-name = "lez-zec-escrow-v02"
+name = "lez-escrow"
 version = "0.0.0"
 edition = "2024"
 rust-version = "1.94"
@@ -7,11 +9,11 @@ publish = false
 license = "MIT OR Apache-2.0"
 
 [dependencies]
-ata_core = { package = "associated_token_account_core", version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.2.4" }
-authenticated_transfer_core = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.2.4" }
-borsh = { version = "=1.7.0", features = ["derive"] }
-nssa_core = { package = "lee_core", version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.2.4", features = ["host"] }
-serde = { version = "=1.0.228", features = ["derive"] }
+borsh = { version = "=1.6.1", features = ["derive"] }
+lee_core = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.0" }
 sha2 = "=0.10.9"
-spel-framework = { version = "=0.6.0", git = "https://github.com/logos-co/spel.git", rev = "7f13e71f91372a32e26b71d19dbbb60532711048" }
-token_core = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.2.4" }
+thiserror = "=2.0.18"
+
+[dev-dependencies]
+# `Response` is `Debug` only with the host feature.
+lee_core = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.0", features = ["host"] }
