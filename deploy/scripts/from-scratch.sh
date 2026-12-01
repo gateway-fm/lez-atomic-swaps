@@ -813,7 +813,8 @@ build_identities() {
 # runs as the released blockchain_module (stage). Only the tools crate is
 # built (~10 min cold).
 build_bedrock_tools() {
-  local out="$PROVISION/bedrock-tools" stamp="$LOGOS_BLOCKCHAIN_COMMIT-$(uname -m)"
+  local out="$PROVISION/bedrock-tools" stamp arch
+  arch="$(uname -m)"; stamp="$LOGOS_BLOCKCHAIN_COMMIT-$arch"
   [[ -x "$out/logos-blockchain-tools-genesis" && "$(cat "$out/source.stamp" 2>/dev/null)" == "$stamp" ]] && return 0
   log "building the Bedrock genesis tool from logos-blockchain $LOGOS_BLOCKCHAIN_TAG (rust $LOGOS_BLOCKCHAIN_RUST, release, locked; ~10 min cold)"
   builder_run -e CARGO_INCREMENTAL=0 -e HOME=/cache/target/home -- \
