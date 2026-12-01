@@ -4,7 +4,6 @@
 .e2e/
 target/
 **/target/
-compat/spel-zec-escrow/methods/guest/target/
 compat/lez-v0_2-sidecar/target/
 fuzz/target/
 

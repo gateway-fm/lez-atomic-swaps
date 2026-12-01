@@ -16,8 +16,6 @@ readonly ci_workflow=".github/workflows/ci.yml"
 readonly provisional_verifier="scripts/verify-lez-v02-provisional.sh"
 readonly sidecar_verifier="scripts/verify-lez-v02-sidecar.sh"
 readonly release_service_verifier="scripts/verify-lez-v02-xmr-release-service.sh"
-readonly spel_verifier="scripts/verify-spel-compatibility.sh"
-readonly standalone_runner="scripts/run-lez-standalone-e2e.sh"
 
 fail() {
   echo "check-all workspace policy: $*" >&2
@@ -133,16 +131,5 @@ for needle in \
     || fail "${release_service_verifier} no longer runs: ${needle} (update ${check_all} with it)"
 done
 require_fixed 'run: ./scripts/verify-lez-v02-xmr-release-service.sh' "$ci_workflow"
-
-# SPEL v0.1 escrow and the standalone LEZ end-to-end workspaces.
-require_fixed 'fixture="compat/spel-zec-escrow/Cargo.toml"' "$spel_verifier"
-require_fixed 'cargo clippy --locked --manifest-path "$fixture" --all-targets -- -D warnings' "$spel_verifier"
-require_fixed 'RUSTDOCFLAGS="-D warnings" cargo doc --locked --manifest-path "$fixture" --no-deps' "$spel_verifier"
-require_fixed 'guest_manifest="compat/spel-zec-escrow/methods/guest/Cargo.toml"' "$standalone_runner"
-require_fixed 'methods_manifest="compat/spel-zec-escrow/methods/Cargo.toml"' "$standalone_runner"
-require_fixed 'standalone_manifest="compat/lez-standalone-e2e/Cargo.toml"' "$standalone_runner"
-require_fixed 'cargo clippy --locked --manifest-path "$guest_manifest" -- -D warnings' "$standalone_runner"
-require_fixed 'cargo clippy --locked --manifest-path "$methods_manifest" --all-targets -- -D warnings' "$standalone_runner"
-require_fixed 'cargo clippy --locked --manifest-path "$standalone_manifest" --all-targets -- -D warnings' "$standalone_runner"
 
 echo "check-all covers the $(wc -l <<<"$found" | tr -d ' ') Cargo workspaces of the tree with the flags CI and the verifiers use"

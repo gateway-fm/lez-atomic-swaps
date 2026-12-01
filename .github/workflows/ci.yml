@@ -99,13 +99,8 @@ jobs:
               compat/lez-v0.2-provisional/escrow/methods/guest/Cargo.toml
               compat/lez-v0.2-provisional/escrow/methods/Cargo.toml
               compat/lez-v0.2-provisional/escrow/deployer/Cargo.toml
-          - shard: sidecar, SPEL escrow and standalone
-            manifests: >-
-              compat/lez-v0_2-sidecar/Cargo.toml
-              compat/spel-zec-escrow/Cargo.toml
-              compat/spel-zec-escrow/methods/guest/Cargo.toml
-              compat/spel-zec-escrow/methods/Cargo.toml
-              compat/lez-standalone-e2e/Cargo.toml
+          - shard: sidecar
+            manifests: compat/lez-v0_2-sidecar/Cargo.toml
           - shard: M4 XMR release service
             manifests: compat/lez-v0_2-xmr-release-service/Cargo.toml
     runs-on: ubuntu-24.04
@@ -170,7 +165,6 @@ jobs:
           persist-credentials: false
       - name: Install checksum-pinned ripgrep
         run: ./scripts/install-ci-ripgrep.sh
-      - run: ./scripts/test-lez-cost-evidence.sh
       - run: ./scripts/test-ci-hardening-policy.sh
       - run: ./scripts/test-ci-cache-scripts.sh
       - run: ./scripts/test-spin-lock-remediation.sh

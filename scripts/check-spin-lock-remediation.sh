@@ -9,28 +9,20 @@ readonly spin_checksum="3763264f6b73151db08c50ff20d7d8a0b8796e021cdea7ceedad07b8
 
 readonly -a lockfiles=(
   Cargo.lock
-  compat/lez-standalone-e2e/Cargo.lock
   compat/lez-v0.2-provisional/Cargo.lock
   compat/lez-v0.2-provisional/escrow/deployer/Cargo.lock
   compat/lez-v0.2-provisional/escrow/methods/Cargo.lock
   compat/lez-v0.2-provisional/escrow/methods/guest/Cargo.lock
-  compat/lez-v0_1_2-sidecar/Cargo.lock
   compat/lez-v0_2-sidecar/Cargo.lock
-  compat/spel-zec-escrow/Cargo.lock
-  compat/spel-zec-escrow/methods/Cargo.lock
-  compat/spel-zec-escrow/methods/guest/Cargo.lock
 )
 
 readonly -a policies=(
   deny.toml
-  compat/lez-standalone-e2e/deny.toml
   compat/lez-v0.2-provisional/deny.toml
   compat/lez-v0.2-provisional/escrow/deployer/deny.toml
   compat/lez-v0.2-provisional/escrow/methods/deny.toml
   compat/lez-v0.2-provisional/escrow/methods/guest/deny.toml
-  compat/lez-v0_1_2-sidecar/deny.toml
   compat/lez-v0_2-sidecar/deny.toml
-  compat/spel-zec-escrow/deny.toml
 )
 
 fail() {

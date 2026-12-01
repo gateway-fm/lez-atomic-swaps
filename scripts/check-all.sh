@@ -22,9 +22,7 @@
 #
 # The commands are those of the rust job in .github/workflows/ci.yml and of
 # scripts/verify-lez-v02-provisional.sh, verify-lez-v02-sidecar.sh,
-# verify-lez-v02-xmr-release-service.sh, verify-spel-compatibility.sh and
-# run-lez-standalone-e2e.sh. Those still run
-# their own checks; scripts/test-check-all-workspaces.sh fails when this list
+# verify-lez-v02-xmr-release-service.sh. Those still run their own checks; scripts/test-check-all-workspaces.sh fails when this list
 # and the tree, or these commands and theirs, drift apart. Workspaces that
 # embed a Risc0 guest are linted with RISC0_SKIP_BUILD=1: no guest build and
 # no container. The pinned guest itself is built and checked by the slow jobs.
@@ -70,8 +68,6 @@ done
 #   sidecar      scripts/verify-lez-v02-sidecar.sh; needs RAPIDSNARK_LIB_DIR
 #   xmr-release-service
 #                scripts/verify-lez-v02-xmr-release-service.sh; Linux only
-#   spel-*       scripts/verify-spel-compatibility.sh and
-#                scripts/run-lez-standalone-e2e.sh
 #   fmt-only     no CI job or verifier lints it; fmt only
 readonly workspaces=(
   "Cargo.toml|root"
@@ -81,11 +77,6 @@ readonly workspaces=(
   "compat/lez-v0.2-provisional/escrow/methods/Cargo.toml|provisional-methods"
   "compat/lez-v0.2-provisional/escrow/deployer/Cargo.toml|provisional-deployer"
   "compat/lez-v0_2-sidecar/Cargo.toml|sidecar"
-  "compat/spel-zec-escrow/Cargo.toml|spel-fixture"
-  "compat/spel-zec-escrow/methods/guest/Cargo.toml|spel-guest"
-  "compat/spel-zec-escrow/methods/Cargo.toml|spel-methods"
-  "compat/lez-standalone-e2e/Cargo.toml|spel-standalone"
-  "compat/lez-v0_1_2-sidecar/Cargo.toml|fmt-only"
   "compat/lez-v0_2-xmr-release-service/Cargo.toml|xmr-release-service"
   "compat/lez-v0.2-sequencer-reproducers/Cargo.toml|fmt-only"
   "compat/lez-v0.2-sequencer-reproducers/guest/Cargo.toml|fmt-only"
@@ -247,7 +238,7 @@ lint_workspace() {
       run "doc ${manifest}" rustdoc_strict cargo doc --locked --workspace --no-deps \
         ${root_exclude_args[@]+"${root_exclude_args[@]}"}
       ;;
-    provisional-root|spel-fixture)
+    provisional-root)
       run "clippy ${manifest}" in_nested_target cargo clippy --locked \
         --manifest-path "$manifest" --all-targets -- -D warnings
       run "doc ${manifest}" rustdoc_strict in_nested_target cargo doc --locked \
@@ -290,22 +281,6 @@ lint_workspace() {
         --manifest-path "$manifest" --locked --all-targets --all-features -- -D warnings
       run "doc ${manifest}" in_nested_target cargo +1.96.0 rustdoc \
         --manifest-path "$manifest" --locked --all-features --lib -- -D warnings
-      ;;
-    spel-guest)
-      run "clippy ${manifest}" in_nested_target cargo clippy --locked \
-        --manifest-path "$manifest" -- -D warnings
-      ;;
-    spel-methods)
-      run "clippy ${manifest} (RISC0_SKIP_BUILD=1)" skip_guest_build cargo clippy --locked \
-        --manifest-path "$manifest" --all-targets -- -D warnings
-      ;;
-    spel-standalone)
-      if [[ ! -d "${LOGOS_BLOCKCHAIN_CIRCUITS:-${HOME}/.logos-blockchain-circuits}" ]]; then
-        note_skip "clippy of ${manifest}: its build scripts need the logos-blockchain-circuits release (set LOGOS_BLOCKCHAIN_CIRCUITS to run it; scripts/run-lez-standalone-e2e.sh downloads it, Linux only)"
-        return
-      fi
-      run "clippy ${manifest}" in_nested_target cargo clippy --locked \
-        --manifest-path "$manifest" --all-targets -- -D warnings
       ;;
     fmt-only)
       note_skip "clippy and doc of ${manifest}: no CI job or verifier lints it"

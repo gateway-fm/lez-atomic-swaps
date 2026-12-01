@@ -15,8 +15,6 @@ trap 'rm -rf "$fixture"' EXIT
 readonly -a guarded_paths=(
   Cargo.lock
   deny.toml
-  compat/lez-standalone-e2e/Cargo.lock
-  compat/lez-standalone-e2e/deny.toml
   compat/lez-v0.2-provisional/Cargo.lock
   compat/lez-v0.2-provisional/deny.toml
   compat/lez-v0.2-provisional/escrow/deployer/Cargo.lock
@@ -25,15 +23,9 @@ readonly -a guarded_paths=(
   compat/lez-v0.2-provisional/escrow/methods/deny.toml
   compat/lez-v0.2-provisional/escrow/methods/guest/Cargo.lock
   compat/lez-v0.2-provisional/escrow/methods/guest/deny.toml
-  compat/lez-v0_1_2-sidecar/Cargo.lock
-  compat/lez-v0_1_2-sidecar/deny.toml
   compat/lez-v0_2-sidecar/Cargo.lock
   compat/lez-v0_2-sidecar/check-dependency-policy.sh
   compat/lez-v0_2-sidecar/deny.toml
-  compat/spel-zec-escrow/Cargo.lock
-  compat/spel-zec-escrow/deny.toml
-  compat/spel-zec-escrow/methods/Cargo.lock
-  compat/spel-zec-escrow/methods/guest/Cargo.lock
 )
 
 restore_fixture() {
