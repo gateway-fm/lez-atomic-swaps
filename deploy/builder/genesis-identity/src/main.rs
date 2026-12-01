@@ -50,17 +50,26 @@ fn identity_json(secret: &PublicAccountSecret) -> String {
 }
 
 fn read_secret(path: &Path) -> Result<PublicAccountSecret, String> {
-    let text = fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let text =
+        fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     let text = text.trim();
     if text.len() != 64 {
-        return Err(format!("{} does not hold the 64 hex digits of a secret", path.display()));
+        return Err(format!(
+            "{} does not hold the 64 hex digits of a secret",
+            path.display()
+        ));
     }
-    text.parse()
-        .map_err(|_e| format!("{} does not hold the 64 hex digits of a secret", path.display()))
+    text.parse().map_err(|_e| {
+        format!(
+            "{} does not hold the 64 hex digits of a secret",
+            path.display()
+        )
+    })
 }
 
 fn mint(directory: &Path) -> Result<String, String> {
-    fs::create_dir_all(directory).map_err(|e| format!("cannot create {}: {e}", directory.display()))?;
+    fs::create_dir_all(directory)
+        .map_err(|e| format!("cannot create {}: {e}", directory.display()))?;
     let secret_path = directory.join(SECRET_FILE);
     let identity_path = directory.join(IDENTITY_FILE);
     if secret_path.exists() || identity_path.exists() {
@@ -73,7 +82,8 @@ fn mint(directory: &Path) -> Result<String, String> {
         .mode(0o600)
         .open(&secret_path)
         .map_err(|e| format!("cannot create {}: {e}", secret_path.display()))?;
-    writeln!(file, "{secret}").map_err(|e| format!("cannot write {}: {e}", secret_path.display()))?;
+    writeln!(file, "{secret}")
+        .map_err(|e| format!("cannot write {}: {e}", secret_path.display()))?;
     let identity = identity_json(&secret);
     fs::write(&identity_path, format!("{identity}\n"))
         .map_err(|e| format!("cannot write {}: {e}", identity_path.display()))?;
@@ -82,9 +92,13 @@ fn mint(directory: &Path) -> Result<String, String> {
 
 fn run(args: &[String]) -> Result<String, String> {
     match args {
-        [flag, path] if flag == "--secret-file" => Ok(identity_json(&read_secret(&PathBuf::from(path))?)),
+        [flag, path] if flag == "--secret-file" => {
+            Ok(identity_json(&read_secret(&PathBuf::from(path))?))
+        }
         [flag, directory] if flag == "--mint" => mint(&PathBuf::from(directory)),
-        _ => Err("usage: lez-genesis-identity --secret-file <file> | --mint <directory>".to_owned()),
+        _ => {
+            Err("usage: lez-genesis-identity --secret-file <file> | --mint <directory>".to_owned())
+        }
     }
 }
 
@@ -110,18 +124,26 @@ mod tests {
     /// `wallet account import public --secret 10a2…7c4d` prints this account.
     #[test]
     fn upstream_vector() {
-        let secret: PublicAccountSecret = "10a26a9aec7d34b82364eeae45c5294dbb0a764b000b94eeb9b58511dc487c4d"
-            .parse()
-            .unwrap();
+        let secret: PublicAccountSecret =
+            "10a26a9aec7d34b82364eeae45c5294dbb0a764b000b94eeb9b58511dc487c4d"
+                .parse()
+                .unwrap();
         let identity = identity_json(&secret);
         assert!(
-            identity.starts_with("{\"account_id\":\"7VDm7YRPvimbZgCzuFqCGf6RwPsTV3XY5W9DzT71oain\","),
+            identity
+                .starts_with("{\"account_id\":\"7VDm7YRPvimbZgCzuFqCGf6RwPsTV3XY5W9DzT71oain\","),
             "{identity}"
         );
         let key = initial_key(&secret).to_string();
         assert_eq!(key.len(), 66);
-        assert!(key.starts_with("00"), "the initial key is a Schnorr key state: {key}");
-        assert!(identity.ends_with(&format!("\"initial_key\":\"{key}\"}}")), "{identity}");
+        assert!(
+            key.starts_with("00"),
+            "the initial key is a Schnorr key state: {key}"
+        );
+        assert!(
+            identity.ends_with(&format!("\"initial_key\":\"{key}\"}}")),
+            "{identity}"
+        );
         // the id is the id of that initial key, as the genesis derives it
         assert_eq!(
             lee::AccountId::for_initial_key(&initial_key(&secret)).unwrap(),
@@ -131,12 +153,24 @@ mod tests {
 
     #[test]
     fn mint_writes_a_readable_identity_once() {
-        let directory = std::env::temp_dir().join(format!("lez-genesis-identity-{}", std::process::id()));
+        let directory =
+            std::env::temp_dir().join(format!("lez-genesis-identity-{}", std::process::id()));
         let _unused = fs::remove_dir_all(&directory);
         let minted = mint(&directory).unwrap();
-        assert_eq!(identity_json(&read_secret(&directory.join(SECRET_FILE)).unwrap()), minted);
-        assert_eq!(fs::read_to_string(directory.join(IDENTITY_FILE)).unwrap().trim(), minted);
-        assert!(mint(&directory).is_err(), "a second mint must not replace the secret");
+        assert_eq!(
+            identity_json(&read_secret(&directory.join(SECRET_FILE)).unwrap()),
+            minted
+        );
+        assert_eq!(
+            fs::read_to_string(directory.join(IDENTITY_FILE))
+                .unwrap()
+                .trim(),
+            minted
+        );
+        assert!(
+            mint(&directory).is_err(),
+            "a second mint must not replace the secret"
+        );
         fs::remove_dir_all(&directory).unwrap();
     }
 }

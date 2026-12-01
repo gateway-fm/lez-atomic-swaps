@@ -118,6 +118,11 @@ require_fixed 'methods_manifest="lez/escrow/methods/Cargo.toml"' "$escrow_verifi
 require_fixed 'guest_manifest="lez/escrow/methods/guest/Cargo.toml"' "$escrow_verifier"
 require_fixed 'deployer_manifest="lez/escrow/deployer/Cargo.toml"' "$escrow_verifier"
 
+# The devnet's genesis identity tool: linted by check-all.sh on the escrow
+# toolchain, tested by the lez-escrow job.
+require_fixed 'run: cargo test --locked --manifest-path deploy/builder/genesis-identity/Cargo.toml' "$ci_workflow"
+require_fixed '"deploy/builder/genesis-identity/Cargo.toml|genesis-identity"' "$check_all"
+
 # LEZ sidecar.
 sidecar_flags="$(tr -s ' \\\n' ' ' <"$sidecar_verifier")"
 for needle in \

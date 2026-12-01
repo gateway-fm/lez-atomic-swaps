@@ -98,11 +98,12 @@ jobs:
             # its target, where that job's identical clippy and doc runs left
             # the dependency builds.
             escrow-cache: true
-          - shard: LEZ escrow guest, methods and deployer
+          - shard: LEZ escrow guest, methods and deployer, genesis identity tool
             manifests: >-
               lez/escrow/methods/guest/Cargo.toml
               lez/escrow/methods/Cargo.toml
               lez/escrow/deployer/Cargo.toml
+              deploy/builder/genesis-identity/Cargo.toml
           - shard: sidecar
             manifests: lez/sidecar/Cargo.toml
           - shard: M4 XMR release service
@@ -676,6 +677,10 @@ jobs:
         env:
           RZUP_GITHUB_TOKEN: ${{ github.token }}
         run: ./scripts/verify-lez-escrow.sh
+      # The devnet's identity tool shares the escrow crates' toolchain and
+      # LEZ graph; check-all.sh lints it in the lint-separate job.
+      - name: Test the devnet's genesis identity tool
+        run: cargo test --locked --manifest-path deploy/builder/genesis-identity/Cargo.toml
       - name: Measure the LEZ escrow RISC Zero tools before saving
         id: tools-gate
         env:

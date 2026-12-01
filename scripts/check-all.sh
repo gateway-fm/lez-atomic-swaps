@@ -71,6 +71,9 @@ done
 #   sidecar      scripts/verify-lez-sidecar.sh
 #   xmr-release-service
 #                scripts/verify-lez-xmr-release-service.sh; Linux only
+#   genesis-identity
+#                the devnet's identity tool (deploy/builder), on the escrow
+#                toolchain; the lez-escrow job of ci.yml tests it
 #   fmt-only     no CI job or verifier lints it; fmt only
 readonly workspaces=(
   "Cargo.toml|root"
@@ -81,6 +84,7 @@ readonly workspaces=(
   "lez/escrow/deployer/Cargo.toml|escrow-deployer"
   "lez/sidecar/Cargo.toml|sidecar"
   "lez/xmr-release-service/Cargo.toml|xmr-release-service"
+  "deploy/builder/genesis-identity/Cargo.toml|genesis-identity"
 )
 # The Rust toolchain of the escrow crates, as scripts/verify-lez-escrow.sh
 # names it.
@@ -228,7 +232,7 @@ fmt_workspace() {
   local manifest="$1"
   if [[ "$manifest" == Cargo.toml ]]; then
     cargo fmt --all --check
-  elif [[ "$manifest" == lez/escrow/* ]]; then
+  elif [[ "$manifest" == lez/escrow/* || "$manifest" == deploy/builder/genesis-identity/* ]]; then
     cargo "+${escrow_rust_version}" fmt --manifest-path "$manifest" -- --check
   elif [[ "$manifest" == lez/sidecar/Cargo.toml ]]; then
     cargo "+${sidecar_rust_version}" fmt --manifest-path "$manifest" --all -- --check
@@ -288,6 +292,12 @@ lint_workspace() {
         --manifest-path "$manifest" --locked --all-targets --all-features -- -D warnings
       run "doc ${manifest}" in_nested_target cargo +1.98.1 rustdoc \
         --manifest-path "$manifest" --locked --all-features --lib -- -D warnings
+      ;;
+    genesis-identity)
+      run "clippy ${manifest}" in_nested_target cargo "+${escrow_rust_version}" clippy --locked \
+        --manifest-path "$manifest" --all-targets -- -D warnings
+      run "doc ${manifest}" rustdoc_strict in_nested_target cargo "+${escrow_rust_version}" doc --locked \
+        --manifest-path "$manifest" --no-deps
       ;;
     fmt-only)
       note_skip "clippy and doc of ${manifest}: no CI job or verifier lints it"
