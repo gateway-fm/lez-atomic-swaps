@@ -235,7 +235,6 @@ Useful focused gates:
 ./scripts/verify-public-repository.sh
 ./scripts/test-v0-1-1-release-media-contract.sh
 ./scripts/check-bitcoin-core-isolation.sh
-./scripts/check-lez-v02-docker-isolation.sh
 npm run test:m6:basecamp:contract
 ```
 

@@ -171,7 +171,6 @@ jobs:
       - run: ./scripts/check-github-action-pins.sh
       - run: ./scripts/run-ci-quality-gates.sh
       - run: ./scripts/check-bitcoin-core-isolation.sh
-      - run: ./scripts/check-lez-v02-docker-isolation.sh
       - run: ./scripts/check-runtime-profiles.py
       - run: python3 -m unittest discover -s deploy/tests
 

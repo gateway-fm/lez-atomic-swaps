@@ -532,8 +532,6 @@ trivy_fail_hard_steps="$(rg -c 'exit-code: "1"' "$ci_workflow")"
 
 rg -F './scripts/check-bitcoin-core-isolation.sh' "$ci_workflow" >/dev/null \
   || fail "Bitcoin isolation contract is not enforced"
-rg -F './scripts/check-lez-v02-docker-isolation.sh' "$ci_workflow" >/dev/null \
-  || fail "LEZ isolation contract is not enforced"
 
 assert_trivy_step \
   'Scan repository-owned runtime base for high and critical vulnerabilities' \

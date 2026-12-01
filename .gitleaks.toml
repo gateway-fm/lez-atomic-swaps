@@ -13,10 +13,12 @@ condition = "AND"
 regexTarget = "line"
 paths = [
   '''^crates/btc-swap-sdk/tests/vectors/lez-btc-adaptor-v1\.json$''',
+  # Retained for the full-history scan after these checkers were removed
+  # (the LEZ v0.2 local stack's, and the deferred Monero release's).
   '''^scripts/check-lez-v02-docker-isolation\.sh$''',
-  # Retained for the full-history scan after this deferred release checker was removed.
   '''^scripts/check-monero-isolation\.sh$''',
   '''^scripts/run-bitcoin-core-e2e\.sh$''',
+  # Retained for the full-history scan after the LEZ v0.2 local stack was removed.
   '''^scripts/run-lez-v02-stack\.sh$''',
   '''^scripts/run-m3-actor-local-poc\.sh$''',
   '''^scripts/run-m3-lez-bootstrap\.sh$''',
