@@ -1,4 +1,7 @@
-//! Bounded SDK-side client for the isolated official LEZ compatibility sidecar.
+//! Bounded SDK-side client of the LEZ sidecar (LEZ v0.4.0).
+//!
+//! The sidecar is the only process that links LEZ; this crate has no LEZ
+//! dependency and checks what the sidecar returns against the request.
 //!
 //! This client accepts only an explicit loopback IP literal over plain HTTP.
 //! `jsonrpsee`'s direct Hyper connector does not follow redirects or consult
@@ -24,10 +27,7 @@ use jsonrpsee_http_client::{HeaderMap, HeaderValue, HttpClient, HttpClientBuilde
 use lez_bridge_protocol::{
     ChainClock, ChainTip, ClassifyFinalizedNativeXmrEffectV3Request,
     ClassifyFinalizedNativeXmrEffectV3Result, ClassifyFinalizedWitnessedAssetClaimV2Request,
-    ClassifyFinalizedWitnessedAssetClaimV2Result,
-    ClassifyFinalizedWitnessedAssetCustodyCreationV2Request,
-    ClassifyFinalizedWitnessedAssetCustodyCreationV2Result,
-    ClassifyFinalizedWitnessedAssetFundingV2Request,
+    ClassifyFinalizedWitnessedAssetClaimV2Result, ClassifyFinalizedWitnessedAssetFundingV2Request,
     ClassifyFinalizedWitnessedAssetFundingV2Result,
     ClassifyFinalizedWitnessedAssetInitializationV2Request,
     ClassifyFinalizedWitnessedAssetInitializationV2Result, ClassifyFinalizedWitnessedClaimResult,
@@ -73,13 +73,12 @@ use lez_bridge_protocol::{
     SupersedeRevealingClaimRequest, SupersedeRevealingClaimResult,
     VerifyCurrentProfileClockRequest, VerifyCurrentProfileClockResult,
     WitnessedAssetPreparedEffectV2, WitnessedAssetRefundObservationV2,
-    WitnessedEscrowMetadataFacts, WitnessedLezAssetTermsV2, WitnessedLezAssetV2,
-    WitnessedNativeEscrowTerms, XmrNativeEffectV3, XmrNativeEscrowTermsV3,
+    WitnessedEscrowMetadataFacts, WitnessedLezAssetTermsV2, WitnessedNativeEscrowTerms,
+    XmrNativeEffectV3, XmrNativeEscrowTermsV3,
 };
 pub use lez_bridge_protocol::{
     MAX_NATIVE_ESCROW_REPLANS, MAX_RPC_BODY_BYTES, METHOD_CLASSIFY_FINALIZED_NATIVE_XMR_EFFECT_V3,
     METHOD_CLASSIFY_FINALIZED_WITNESSED_ASSET_CLAIM_V2,
-    METHOD_CLASSIFY_FINALIZED_WITNESSED_ASSET_CUSTODY_CREATION_V2,
     METHOD_CLASSIFY_FINALIZED_WITNESSED_ASSET_FUNDING_V2,
     METHOD_CLASSIFY_FINALIZED_WITNESSED_ASSET_INITIALIZATION_V2,
     METHOD_CLASSIFY_FINALIZED_WITNESSED_CLAIM, METHOD_CLASSIFY_FINALIZED_WITNESSED_FUNDING,
@@ -267,7 +266,7 @@ pub enum BridgeOperation {
     ObserveNativeRefund,
     /// Exact transaction submission.
     SubmitTransaction,
-    /// Ordered native-or-token witnessed escrow preparation.
+    /// Ordered witnessed escrow preparation (native asset).
     PrepareWitnessedAssetEscrowV2,
     /// Exact ordered witnessed-asset escrow observation.
     ObserveWitnessedAssetEscrowV2,
@@ -283,8 +282,6 @@ pub enum BridgeOperation {
     ObserveWitnessedAssetRefundV2,
     /// Finalized witnessed-asset initialization classification.
     ClassifyFinalizedWitnessedAssetInitializationV2,
-    /// Finalized token custody-ATA creation classification.
-    ClassifyFinalizedWitnessedAssetCustodyCreationV2,
     /// Finalized witnessed-asset funding classification.
     ClassifyFinalizedWitnessedAssetFundingV2,
     /// Finalized witnessed-asset claim classification.
@@ -706,7 +703,7 @@ impl BridgeClient {
         Ok(result)
     }
 
-    /// Reads one stable current canonical clock from the official LEZ node.
+    /// Reads one stable current canonical clock from the LEZ sequencer.
     ///
     /// # Errors
     ///
@@ -734,7 +731,7 @@ impl BridgeClient {
         Ok(result)
     }
 
-    /// Reads one stable genesis-bound finalized clock from the official LEZ indexer.
+    /// Reads one stable genesis-bound finalized clock from the LEZ indexer.
     ///
     /// # Errors
     ///
@@ -867,6 +864,11 @@ impl BridgeClient {
         let expected_attempts = match request.submission.outcome {
             SubmissionOutcome::Accepted => 1,
             SubmissionOutcome::AlreadyKnown | SubmissionOutcome::Superseded { .. } => 0,
+            // An included, reverted clock transaction moved nothing and can
+            // never verify; it is refused here, before transport.
+            SubmissionOutcome::Reverted { .. } => {
+                return Err(BridgeClientError::MalformedObservation { operation });
+            }
         };
         if result.runtime != request.runtime
             || result.terms != preparation.terms
@@ -1104,7 +1106,7 @@ impl BridgeClient {
         Ok(result)
     }
 
-    /// Prepares one ordered native or custom-token witnessed escrow plan exactly once.
+    /// Prepares one ordered witnessed escrow plan (initialize, fund) exactly once.
     ///
     /// # Errors
     ///
@@ -1139,7 +1141,7 @@ impl BridgeClient {
         Ok(result)
     }
 
-    /// Observes one exact persisted native or token preparation plan exactly once.
+    /// Observes one exact persisted preparation plan exactly once.
     ///
     /// # Errors
     ///
@@ -1190,7 +1192,7 @@ impl BridgeClient {
         Ok(result)
     }
 
-    /// Reserves one exact witnessed native-or-token claim transcript exactly once.
+    /// Reserves one exact witnessed claim transcript exactly once.
     ///
     /// # Errors
     ///
@@ -1428,51 +1430,6 @@ impl BridgeClient {
         Ok(result)
     }
 
-    /// Classifies finalized custom-token custody-ATA creation exactly once.
-    ///
-    /// # Errors
-    ///
-    /// Fails closed on native terms, request/response echoes, malformed exact
-    /// bytes, incomplete coverage, timeout, transport, or strict response errors.
-    pub async fn classify_finalized_witnessed_asset_custody_creation_v2(
-        &self,
-        request: ClassifyFinalizedWitnessedAssetCustodyCreationV2Request,
-    ) -> Result<ClassifyFinalizedWitnessedAssetCustodyCreationV2Result, BridgeClientError> {
-        let operation = BridgeOperation::ClassifyFinalizedWitnessedAssetCustodyCreationV2;
-        let context = request.context.clone();
-        let expected_terms = request.terms.clone();
-        let expected_target = request.target.clone();
-        let expected_window = request.window;
-        self.validate_request_runtime(operation, &context, &request.runtime)?;
-        validate_asset_operation_role(
-            operation,
-            &request.runtime,
-            &request.terms,
-            AssetOperationRole::EitherParticipant,
-        )?;
-        validate_asset_target(operation, &request.target)?;
-        self.reserve_context(operation, &context)?;
-        let result: ClassifyFinalizedWitnessedAssetCustodyCreationV2Result = self
-            .request(
-                operation,
-                METHOD_CLASSIFY_FINALIZED_WITNESSED_ASSET_CUSTODY_CREATION_V2,
-                request,
-                &context,
-            )
-            .await?;
-        Self::validate_response_context(operation, &context, &result.context)?;
-        validate_asset_classifier_echo(
-            operation,
-            &expected_terms,
-            &expected_target,
-            expected_window,
-            &result.terms,
-            &result.target,
-            &result.outcome,
-        )?;
-        Ok(result)
-    }
-
     /// Classifies finalized witnessed-asset funding exactly once.
     ///
     /// # Errors
@@ -1659,6 +1616,9 @@ impl BridgeClient {
                     scanned_window: result.scanned_window,
                 })
             }
+            FinalizedWitnessedFundingScanOutcome::Reverted { .. } => {
+                Err(BridgeClientError::MalformedObservation { operation })
+            }
         }
     }
 
@@ -1672,7 +1632,7 @@ impl BridgeClient {
     /// # Errors
     ///
     /// Fails closed on context/runtime drift, request-ID reuse, substituted
-    /// bytes or identity, decoded signer/instruction/account mismatch, unstable
+    /// bytes or identity, decoded signer/message/account mismatch, unstable
     /// or incomplete finality, timeout, transport uncertainty, or typed remote
     /// error.
     pub async fn classify_finalized_witnessed_initialization(
@@ -1748,6 +1708,9 @@ impl BridgeClient {
                     finalized_clock: result.finalized_clock,
                     scanned_window: result.scanned_window,
                 })
+            }
+            FinalizedWitnessedInitializationScanOutcome::Reverted { .. } => {
+                Err(BridgeClientError::MalformedObservation { operation })
             }
         }
     }
@@ -1933,28 +1896,7 @@ impl BridgeClient {
             .await
         {
             Ok(result) => result,
-            Err(BridgeClientError::Remote(remote)) => {
-                return match remote.code() {
-                    ErrorCode::Unavailable => Ok(FinalizedWitnessedClaimPresence::Unavailable(
-                        FinalizedWitnessedClaimUnavailable::NodeFinalityOrHistory,
-                    )),
-                    ErrorCode::MovingTip => Ok(FinalizedWitnessedClaimPresence::Unavailable(
-                        FinalizedWitnessedClaimUnavailable::MovingTip,
-                    )),
-                    _ => Err(BridgeClientError::Remote(remote)),
-                };
-            }
-            Err(BridgeClientError::Timeout { .. }) => {
-                return Ok(FinalizedWitnessedClaimPresence::Uncertain(
-                    FinalizedWitnessedClaimUncertain::Timeout,
-                ));
-            }
-            Err(BridgeClientError::Transport { .. }) => {
-                return Ok(FinalizedWitnessedClaimPresence::Uncertain(
-                    FinalizedWitnessedClaimUncertain::Transport,
-                ));
-            }
-            Err(error) => return Err(error),
+            Err(error) => return claim_presence_without_response(error),
         };
         Self::validate_response_context(operation, &context, &result.context)?;
         let (window_start, window_end, window_complete) = validate_scanned_tip_prefix(
@@ -2002,6 +1944,9 @@ impl BridgeClient {
                     finalized_tip: result.finalized_tip,
                     scanned_window: result.scanned_window,
                 })
+            }
+            FinalizedWitnessedClaimScanOutcome::Reverted { .. } => {
+                Err(BridgeClientError::MalformedObservation { operation })
             }
         }
     }
@@ -2106,7 +2051,7 @@ impl BridgeClient {
     /// # Errors
     ///
     /// Fails closed unless the dedicated Maker runtime, agreement, response
-    /// echo, and returned official message are all exact.
+    /// echo, and returned transaction message are all exact.
     pub async fn prepare_native_xmr_claim_v3(
         &self,
         request: PrepareNativeXmrClaimV3Request,
@@ -2179,7 +2124,7 @@ impl BridgeClient {
     /// # Errors
     ///
     /// Fails closed unless the dedicated Taker runtime, agreement, response
-    /// echo, and returned official message are all exact.
+    /// echo, and returned transaction message are all exact.
     pub async fn prepare_native_xmr_refund_v3(
         &self,
         request: PrepareNativeXmrRefundV3Request,
@@ -2655,6 +2600,32 @@ impl XmrReleaseClient {
     }
 }
 
+/// Classifies a claim-presence request that produced no accepted response:
+/// node unavailability and ambiguous delivery are typed non-authorizing
+/// presence states, every other failure stays an error.
+fn claim_presence_without_response(
+    error: BridgeClientError,
+) -> Result<FinalizedWitnessedClaimPresence, BridgeClientError> {
+    match error {
+        BridgeClientError::Remote(remote) => match remote.code() {
+            ErrorCode::Unavailable => Ok(FinalizedWitnessedClaimPresence::Unavailable(
+                FinalizedWitnessedClaimUnavailable::NodeFinalityOrHistory,
+            )),
+            ErrorCode::MovingTip => Ok(FinalizedWitnessedClaimPresence::Unavailable(
+                FinalizedWitnessedClaimUnavailable::MovingTip,
+            )),
+            _ => Err(BridgeClientError::Remote(remote)),
+        },
+        BridgeClientError::Timeout { .. } => Ok(FinalizedWitnessedClaimPresence::Uncertain(
+            FinalizedWitnessedClaimUncertain::Timeout,
+        )),
+        BridgeClientError::Transport { .. } => Ok(FinalizedWitnessedClaimPresence::Uncertain(
+            FinalizedWitnessedClaimUncertain::Transport,
+        )),
+        error => Err(error),
+    }
+}
+
 fn validate_terms_echo(
     operation: BridgeOperation,
     expected: &WitnessedLezAssetTermsV2,
@@ -2741,6 +2712,9 @@ fn validate_xmr_classifier_echo(
             scanned_window,
         } => Some((*finalized_clock, *scanned_window)),
         FinalizedNativeXmrScanOutcomeV3::Unavailable { .. } => None,
+        FinalizedNativeXmrScanOutcomeV3::Reverted { .. } => {
+            return Err(BridgeClientError::MalformedObservation { operation });
+        }
     };
     if let Some((clock, window)) = coverage {
         let window_end = expected_window
@@ -2769,20 +2743,13 @@ fn validate_asset_operation_role(
     terms: &WitnessedLezAssetTermsV2,
     required_role: AssetOperationRole,
 ) -> Result<(), BridgeClientError> {
-    let (depositor, depositor_account, claimant, claimant_account) = match terms.asset() {
-        WitnessedLezAssetV2::Native(terms) => (
-            terms.depositor(),
-            terms.depositor_account_id(),
-            terms.claimant(),
-            terms.claimant_account_id(),
-        ),
-        WitnessedLezAssetV2::CustomToken(terms) => (
-            terms.depositor(),
-            terms.depositor_owner_account_id(),
-            terms.claimant(),
-            terms.claimant_owner_account_id(),
-        ),
-    };
+    let native = terms.asset().native();
+    let (depositor, depositor_account, claimant, claimant_account) = (
+        native.depositor(),
+        native.depositor_account_id(),
+        native.claimant(),
+        native.claimant_account_id(),
+    );
     let depositor_valid =
         runtime.sidecar_role == depositor && runtime.signer_account_id == depositor_account;
     let claimant_valid =
@@ -2991,6 +2958,9 @@ fn validate_asset_classifier_echo<T>(
             scanned_window,
         } => Some((*finalized_clock, *scanned_window)),
         FinalizedWitnessedAssetScanOutcomeV2::Unavailable { .. } => None,
+        FinalizedWitnessedAssetScanOutcomeV2::Reverted { .. } => {
+            return Err(BridgeClientError::MalformedObservation { operation });
+        }
     };
     if let Some((clock, window)) = coverage {
         let window_end = expected_window
@@ -3432,14 +3402,14 @@ mod tests {
                 aggregate_x_only_public_key: Hex32::from_bytes([6; 32]),
                 amount: 7,
                 refund_at_ms: 8,
-                authenticated_transfer_program_id: Hex32::from_bytes([9; 32]),
+                authenticated_transfer_program_id: Hex32::from_bytes([0; 32]),
             })
             .unwrap(),
         );
         let runtime = |role, signer_account_id| {
             RuntimeDescriptor::new(
                 role,
-                RuntimeCompatibility::LeeV0_2_0,
+                RuntimeCompatibility::LeeV0_4_0,
                 Hex32::from_bytes([10; 32]),
                 Hex32::from_bytes([11; 32]),
                 Hex32::from_bytes([12; 32]),

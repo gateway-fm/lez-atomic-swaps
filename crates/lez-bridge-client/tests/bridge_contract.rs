@@ -61,6 +61,8 @@ const MAKER_CAPABILITY: &str = "maker-capability-00000000000000000001";
 const TAKER_CAPABILITY: &str = "taker-capability-00000000000000000001";
 const TEST_RUN: &str = "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr";
 const MAX_TRANSACTION_BYTES: usize = 2_000_000;
+/// The native token program id of LEZ v0.4.0: the asset program of every escrow.
+const NATIVE_TOKEN_PROGRAM_ID: Hex32 = Hex32::from_bytes([0; 32]);
 // Keep a wide scheduling margin so a loaded CI runner dispatches the request
 // before the client deadline while the handler still cannot complete in time.
 const TIMEOUT_TEST_CLIENT_DEADLINE: Duration = Duration::from_millis(100);
@@ -78,7 +80,6 @@ fn v2_asset_operations_are_distinct_client_classifications() {
         BridgeOperation::PrepareWitnessedAssetRefundV2,
         BridgeOperation::ObserveWitnessedAssetRefundV2,
         BridgeOperation::ClassifyFinalizedWitnessedAssetInitializationV2,
-        BridgeOperation::ClassifyFinalizedWitnessedAssetCustodyCreationV2,
         BridgeOperation::ClassifyFinalizedWitnessedAssetFundingV2,
         BridgeOperation::ClassifyFinalizedWitnessedAssetClaimV2,
     ];
@@ -88,7 +89,7 @@ fn v2_asset_operations_are_distinct_client_classifications() {
             .iter()
             .collect::<std::collections::BTreeSet<_>>()
             .len(),
-        11
+        10
     );
 }
 
@@ -615,6 +616,7 @@ fn register_finalized_witnessed_initialization_presence_method(module: &mut RpcM
                         ChainPosition::new(Hex32::from_bytes([99; 32]), 60, 0),
                         AccountIds::new(vec![request.terms.depositor_account_id()]).unwrap(),
                         true,
+                        true,
                     ),
                     WitnessedNativeInitializeInstructionFacts::new(
                         request.runtime.escrow_program_id,
@@ -732,6 +734,7 @@ fn finalized_witnessed_funding_transaction(
         ChainPosition::new(position_hash, position_height, 0),
         AccountIds::new(vec![signer]).unwrap(),
         !matches!(behavior, Behavior::MutatedFinalizedFundingVisibility),
+        true,
     )
 }
 
@@ -944,6 +947,7 @@ fn finalized_witnessed_claim_result(
         prepared.exact_bytes,
         ChainPosition::new(Hex32::from_bytes([80; 32]), block_id, 0),
         AccountIds::new(vec![request.terms.aggregate_authority_account_id()]).unwrap(),
+        true,
         true,
     );
     let mut metadata = WitnessedEscrowMetadataFacts::from_witnessed_native_terms(
@@ -1281,7 +1285,7 @@ fn clock(byte: u8) -> ChainClock {
 fn runtime(role: Participant, byte: u8) -> RuntimeDescriptor {
     RuntimeDescriptor::new(
         role,
-        RuntimeCompatibility::NssaV0_1_2,
+        RuntimeCompatibility::LeeV0_4_0,
         hex32(byte),
         hex32(byte + 1),
         hex32(byte + 2),
@@ -1301,7 +1305,7 @@ fn terms() -> NativeEscrowTerms {
         claimant_account_id: hex32(5),
         amount: 10,
         refund_at_ms: 1_800_000_000_000,
-        authenticated_transfer_program_id: hex32(6),
+        authenticated_transfer_program_id: NATIVE_TOKEN_PROGRAM_ID,
     })
     .expect("valid terms")
 }
@@ -1318,7 +1322,7 @@ fn witnessed_terms(runtime: &RuntimeDescriptor) -> WitnessedNativeEscrowTerms {
         aggregate_x_only_public_key: aggregate_x_only_public_key(11),
         amount: 20,
         refund_at_ms: 1_800_000_000_001,
-        authenticated_transfer_program_id: hex32(16),
+        authenticated_transfer_program_id: NATIVE_TOKEN_PROGRAM_ID,
     })
     .expect("valid witnessed terms")
 }
@@ -1342,7 +1346,7 @@ fn witnessed_deposit_terms(runtime: &RuntimeDescriptor) -> WitnessedNativeEscrow
         aggregate_x_only_public_key: hex32(21),
         amount: 30,
         refund_at_ms: 1_800_000_000_002,
-        authenticated_transfer_program_id: hex32(22),
+        authenticated_transfer_program_id: NATIVE_TOKEN_PROGRAM_ID,
     })
     .expect("valid witnessed deposit terms")
 }

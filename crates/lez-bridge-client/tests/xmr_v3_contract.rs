@@ -44,6 +44,10 @@ const CAPABILITY: &str = "xmr-v3-capability-000000000000000001";
 const TEST_RUN: &str = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
 const SLOW_DELAY: Duration = Duration::from_millis(300);
 const CLIENT_TIMEOUT: Duration = Duration::from_millis(50);
+/// The native token program id of LEZ v0.4.0: the asset program of every escrow.
+const NATIVE_TOKEN_PROGRAM_ID: Hex32 = h(0);
+/// The one escrow account of the swap: it carries the state and the balance.
+const ESCROW_ACCOUNT_ID: Hex32 = h(5);
 const METHODS: [&str; 8] = [
     METHOD_PREPARE_NATIVE_XMR_CLAIM_V3,
     METHOD_COMPLETE_NATIVE_XMR_CLAIM_V3,
@@ -326,7 +330,7 @@ fn register_methods(module: &mut RpcModule<Fixture>) {
                     sender_before: clock_account(h(7), 10, 2, h(46)),
                     recipient_before: clock_account(h(8), 5, 1, h(47)),
                     metadata_account_sha256_before: h(48),
-                    custody_account_sha256_before: h(49),
+                    custody_account_sha256_before: h(48),
                 })
             },
         )
@@ -997,7 +1001,7 @@ fn release_client(
 fn runtime(role: Participant) -> RuntimeDescriptor {
     RuntimeDescriptor::new(
         role,
-        RuntimeCompatibility::LeeV0_2_0,
+        RuntimeCompatibility::LeeV0_4_0,
         h(40),
         h(41),
         h(42),
@@ -1022,9 +1026,9 @@ fn terms_with_hashes(
         swap_id: h(1),
         activation_commitment: h(2),
         escrow_program_id: h(3),
-        authenticated_transfer_program_id: h(4),
-        metadata_account_id: h(5),
-        custody_account_id: h(6),
+        authenticated_transfer_program_id: NATIVE_TOKEN_PROGRAM_ID,
+        metadata_account_id: ESCROW_ACCOUNT_ID,
+        custody_account_id: ESCROW_ACCOUNT_ID,
         depositor: Participant::Taker,
         depositor_account_id: h(7),
         claimant: Participant::Maker,
@@ -1099,5 +1103,11 @@ fn clock_account(
     nonce: u128,
     account_sha256: Hex32,
 ) -> CurrentProfileClockAccountSnapshot {
-    CurrentProfileClockAccountSnapshot::new(account_id, balance, nonce, h(4), account_sha256)
+    CurrentProfileClockAccountSnapshot::new(
+        account_id,
+        balance,
+        nonce,
+        NATIVE_TOKEN_PROGRAM_ID,
+        account_sha256,
+    )
 }
