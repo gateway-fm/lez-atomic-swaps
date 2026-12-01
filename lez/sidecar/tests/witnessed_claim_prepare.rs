@@ -72,6 +72,7 @@ fn planner(nonces: &Arc<ChainNonces>, directory: Option<&std::path::Path>) -> Na
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)]
 async fn exact_unsigned_message_completes_to_one_aggregate_signed_public_transaction() {
     let (x_only, aggregate_secret) = aggregate_key(AGGREGATE);
     let aggregate = witnessed_account_id(&x_only);
@@ -118,7 +119,7 @@ async fn exact_unsigned_message_completes_to_one_aggregate_signed_public_transac
     );
     // `message_hash` is the value the aggregate key signs, not the plain
     // message hash.
-    let digest = aggregate_signed_digest(&message, &x_only);
+    let digest = aggregate_signed_digest(&message, &support::zone(), &x_only);
     assert_eq!(prepared.claim.message_hash, Hex32::from_bytes(digest));
     assert_ne!(digest, lez_sidecar::transactions::message_hash(&message));
 
@@ -147,12 +148,22 @@ async fn exact_unsigned_message_completes_to_one_aggregate_signed_public_transac
     let signature = bip340(&aggregate_secret, &digest);
     let complete = completion(&prepared, signature, "witnessed-claim-complete-0001");
     let completed = planner.complete_witnessed_claim(&complete).await.unwrap();
-    let transaction = decode_prepared_for_signer(&completed.claim, aggregate).unwrap();
+    let transaction =
+        decode_prepared_for_signer(&completed.claim, aggregate, &support::zone()).unwrap();
     assert_eq!(transaction.message(), &message);
     // The complete witness is what the sequencer checks at nonce 0.
     assert!(witness_binds(
         transaction.witness_set(),
         &message,
+        &support::zone(),
+        aggregate,
+        None
+    ));
+    // In the zone of another chain the same witness does not bind.
+    assert!(!witness_binds(
+        transaction.witness_set(),
+        &message,
+        &[0x5B; 32],
         aggregate,
         None
     ));
@@ -267,7 +278,8 @@ async fn rejects_role_authority_and_transcript_drift_before_reserving_completion
     );
     wrong_bytes.claim.exact_message_bytes =
         lez_bridge_protocol::ExactMessageBytes::new(other.to_bytes()).unwrap();
-    wrong_bytes.claim.message_hash = Hex32::from_bytes(aggregate_signed_digest(&other, &x_only));
+    wrong_bytes.claim.message_hash =
+        Hex32::from_bytes(aggregate_signed_digest(&other, &support::zone(), &x_only));
     for mutated in [wrong_digest, wrong_bytes] {
         assert_eq!(
             planner

@@ -108,8 +108,10 @@ async fn exact_native_plan_is_initialize_then_fund_at_consecutive_depositor_nonc
         )
     );
     let initialization =
-        decode_prepared_for_signer(&initialization.transaction, depositor).unwrap();
-    let funding = decode_prepared_for_signer(&funding.transaction, depositor).unwrap();
+        decode_prepared_for_signer(&initialization.transaction, depositor, &support::zone())
+            .unwrap();
+    let funding =
+        decode_prepared_for_signer(&funding.transaction, depositor, &support::zone()).unwrap();
     assert_eq!(nonce_of(&initialization, depositor), 31);
     assert_eq!(nonce_of(&funding, depositor), 32);
     assert!(matches!(
@@ -166,7 +168,7 @@ async fn exact_native_claim_transcript_completes_with_only_the_aggregate_account
             account_of(CLAIMANT)
         )
     );
-    let digest = aggregate_signed_digest(&message, &x_only);
+    let digest = aggregate_signed_digest(&message, &support::zone(), &x_only);
     assert_eq!(prepared.claim.message_hash, Hex32::from_bytes(digest));
 
     let complete = |signature, request_id| {
@@ -196,7 +198,8 @@ async fn exact_native_claim_transcript_completes_with_only_the_aggregate_account
         .complete_witnessed_asset_claim_v2(&request)
         .await
         .unwrap();
-    let transaction = decode_prepared_for_signer(&completed.claim, aggregate).unwrap();
+    let transaction =
+        decode_prepared_for_signer(&completed.claim, aggregate, &support::zone()).unwrap();
     assert_eq!(transaction.message(), &message);
     assert_eq!(nonce_of(&transaction, aggregate), 0);
     planner
@@ -231,7 +234,7 @@ async fn exact_native_refund_is_signed_by_the_depositor_and_replanned_by_inclusi
     planner
         .validate_prepared_witnessed_asset_refund_v2(&request, &prepared)
         .unwrap();
-    let refund = decode_prepared_for_signer(&prepared.refund, depositor).unwrap();
+    let refund = decode_prepared_for_signer(&prepared.refund, depositor, &support::zone()).unwrap();
     assert_eq!(
         refund.message(),
         &EscrowAddress::new(PROGRAM, SWAP).refund(depositor, depositor, 40)
@@ -258,7 +261,7 @@ async fn exact_native_refund_is_signed_by_the_depositor_and_replanned_by_inclusi
         .unwrap();
     assert_eq!(
         nonce_of(
-            &decode_prepared_for_signer(&replanned.refund, depositor).unwrap(),
+            &decode_prepared_for_signer(&replanned.refund, depositor, &support::zone()).unwrap(),
             depositor
         ),
         41

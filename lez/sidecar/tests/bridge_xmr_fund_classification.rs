@@ -480,7 +480,7 @@ fn finalized_effect_indexer(
     status: EscrowStatus,
     custody_balance: u128,
 ) -> Arc<FixtureIndexer> {
-    let public = decode_prepared_for_signer(prepared, signer).expect("exact public transaction");
+    let public = decode_prepared_for_signer(prepared, signer, &support::zone()).expect("exact public transaction");
     let effect_block = finalized_block(
         FUNDING_BLOCK,
         vec![Transaction::Public(indexed_public(&public))],
@@ -581,7 +581,7 @@ fn finalized_indexer(
     xmr_terms: &XmrNativeEscrowTermsV3,
     depositor: AccountId,
 ) -> Arc<FixtureIndexer> {
-    let funding = decode_prepared_for_signer(&prepared.funding, depositor).expect("exact funding");
+    let funding = decode_prepared_for_signer(&prepared.funding, depositor, &support::zone()).expect("exact funding");
     let funding_block = finalized_block(
         FUNDING_BLOCK,
         vec![Transaction::Public(indexed_public(&funding))],
@@ -629,7 +629,7 @@ fn finalized_initialization_indexer(
     xmr_terms: &XmrNativeEscrowTermsV3,
     depositor: AccountId,
 ) -> Arc<FixtureIndexer> {
-    let initialization = decode_prepared_for_signer(&prepared.initialization, depositor)
+    let initialization = decode_prepared_for_signer(&prepared.initialization, depositor, &support::zone())
         .expect("exact initialization");
     let initialization_block = finalized_block(
         FUNDING_BLOCK,
@@ -1719,7 +1719,7 @@ async fn authenticated_exact_persisted_fund_requires_stable_finalized_history() 
             .expect("invalid-facts sidecar stops");
     }
 
-    let exact_funding = decode_prepared_for_signer(&prepared.funding, depositor)
+    let exact_funding = decode_prepared_for_signer(&prepared.funding, depositor, &support::zone())
         .expect("persisted funding decodes");
     let mut alternate_message = exact_funding.message().clone();
     alternate_message.nonces[0] = 43_u128.into();

@@ -288,7 +288,7 @@ fn submit_request(signer: AccountId, prepared: &PreparedTransaction) -> SubmitTr
 }
 
 fn nonce_of(prepared: &PreparedTransaction, signer: AccountId) -> u128 {
-    let transaction = decode_prepared_for_signer(prepared, signer).expect("signer transaction");
+    let transaction = decode_prepared_for_signer(prepared, signer, &support::zone()).expect("signer transaction");
     let [nonce] = transaction.message().nonces.as_slice() else {
         panic!("one signer nonce");
     };

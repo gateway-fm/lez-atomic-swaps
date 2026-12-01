@@ -61,13 +61,13 @@ async fn prepares_exact_witnessed_refund_signed_and_paid_by_the_depositor() {
     let request = refund_request("native-refund-prepare-0001");
 
     let prepared = planner.prepare_native_refund(&request).await.unwrap();
-    // On LEZ v0.4.0 the refund has a signer who pays its fee: one nonce read.
+    // On LEZ v0.4.1 the refund has a signer who pays its fee: one nonce read.
     assert_eq!(nonces.calls(), 1);
     assert_eq!(prepared.context, request.context);
     planner
         .validate_prepared_refund(&request, &prepared)
         .unwrap();
-    let refund = decode_prepared_for_signer(&prepared.refund, depositor).unwrap();
+    let refund = decode_prepared_for_signer(&prepared.refund, depositor, &support::zone()).unwrap();
     let address = EscrowAddress::new(PROGRAM, SWAP);
     assert_eq!(nonce_of(&refund, depositor), 151);
     assert_eq!(
@@ -142,10 +142,10 @@ async fn hashlock_refund_is_the_same_message_as_the_witnessed_one() {
     // The escrow program has one refund for both authorities. (Signatures
     // are randomized, so the messages are compared.)
     assert_eq!(
-        decode_prepared_for_signer(&from_hashlock.refund, depositor)
+        decode_prepared_for_signer(&from_hashlock.refund, depositor, &support::zone())
             .unwrap()
             .message(),
-        decode_prepared_for_signer(&from_witnessed.refund, depositor)
+        decode_prepared_for_signer(&from_witnessed.refund, depositor, &support::zone())
             .unwrap()
             .message()
     );
@@ -192,7 +192,7 @@ async fn rejects_refund_destination_message_nonce_and_witness_mutations() {
         NativePrepareError::WrongSigner
     );
     // A witness of another nonce over this message.
-    let refund = decode_prepared_for_signer(&prepared.refund, depositor).unwrap();
+    let refund = decode_prepared_for_signer(&prepared.refund, depositor, &support::zone()).unwrap();
     let transplanted = with(lee::PublicTransaction::new(
         refund.message().clone(),
         signed(address.refund(depositor, depositor, 152), DEPOSITOR)
@@ -327,7 +327,7 @@ async fn a_refund_is_replanned_when_reverted_or_absent_past_its_nonce_never_when
         .supersede_native_refund(&request, id, 152, REVERTED)
         .await
         .unwrap();
-    let decoded = decode_prepared_for_signer(&second.refund, depositor).unwrap();
+    let decoded = decode_prepared_for_signer(&second.refund, depositor, &support::zone()).unwrap();
     assert_eq!(nonce_of(&decoded, depositor), 152);
     // The superseded bytes are never admitted again; the new ones are.
     assert!(!planner.native_refund_submission(&original.refund).await);
@@ -359,7 +359,7 @@ async fn a_refund_is_replanned_when_reverted_or_absent_past_its_nonce_never_when
         .unwrap();
     assert_eq!(
         nonce_of(
-            &decode_prepared_for_signer(&third.refund, depositor).unwrap(),
+            &decode_prepared_for_signer(&third.refund, depositor, &support::zone()).unwrap(),
             depositor
         ),
         155

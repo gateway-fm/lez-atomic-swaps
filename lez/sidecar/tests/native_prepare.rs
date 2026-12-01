@@ -113,8 +113,10 @@ async fn prepares_one_exact_v04_pair_with_owned_consecutive_nonces() {
     assert_eq!(nonces.calls(), 1);
     assert_eq!(prepared.context, request.context);
     planner.validate_prepared(&request, &prepared).unwrap();
-    let initialization = decode_prepared_for_signer(&prepared.initialization, depositor).unwrap();
-    let funding = decode_prepared_for_signer(&prepared.funding, depositor).unwrap();
+    let initialization =
+        decode_prepared_for_signer(&prepared.initialization, depositor, &support::zone()).unwrap();
+    let funding =
+        decode_prepared_for_signer(&prepared.funding, depositor, &support::zone()).unwrap();
     let swap_id = *request.terms.swap_id().as_bytes();
     let address = EscrowAddress::new(PROGRAM, swap_id);
 
@@ -221,7 +223,7 @@ async fn above_nonce_zero_nothing_is_signed_without_the_accounts_stored_key() {
         .await
         .unwrap();
     assert_eq!(
-        decode_prepared_for_signer(&prepared.funding, depositor)
+        decode_prepared_for_signer(&prepared.funding, depositor, &support::zone())
             .unwrap()
             .message()
             .nonces,
@@ -355,13 +357,14 @@ async fn exact_decoder_rejects_signer_id_signature_and_byte_substitution() {
         .unwrap();
 
     assert_eq!(
-        decode_prepared_for_signer(&prepared.initialization, account_of(53)).unwrap_err(),
+        decode_prepared_for_signer(&prepared.initialization, account_of(53), &support::zone())
+            .unwrap_err(),
         NativePrepareError::WrongSigner
     );
     let mut wrong_id = prepared.initialization.clone();
     wrong_id.transaction_id = TransactionId::from_bytes([99; 32]);
     assert_eq!(
-        decode_prepared_for_signer(&wrong_id, depositor).unwrap_err(),
+        decode_prepared_for_signer(&wrong_id, depositor, &support::zone()).unwrap_err(),
         NativePrepareError::WrongTransactionId
     );
 
@@ -373,7 +376,7 @@ async fn exact_decoder_rejects_signer_id_signature_and_byte_substitution() {
         WitnessSet::from_raw_parts(Vec::new()),
     ));
     assert_eq!(
-        decode_prepared_for_signer(&unsigned, depositor).unwrap_err(),
+        decode_prepared_for_signer(&unsigned, depositor, &support::zone()).unwrap_err(),
         NativePrepareError::InvalidSignature
     );
     // A well-formed witness whose signature is over another message.
@@ -386,7 +389,7 @@ async fn exact_decoder_rejects_signer_id_signature_and_byte_substitution() {
         other.witness_set().clone(),
     ));
     assert_eq!(
-        decode_prepared_for_signer(&transplanted, depositor).unwrap_err(),
+        decode_prepared_for_signer(&transplanted, depositor, &support::zone()).unwrap_err(),
         NativePrepareError::InvalidSignature
     );
 
@@ -395,7 +398,7 @@ async fn exact_decoder_rejects_signer_id_signature_and_byte_substitution() {
     bytes.push(0);
     substituted.exact_bytes = ExactTransactionBytes::new(bytes).unwrap();
     assert_eq!(
-        decode_prepared_for_signer(&substituted, depositor).unwrap_err(),
+        decode_prepared_for_signer(&substituted, depositor, &support::zone()).unwrap_err(),
         NativePrepareError::InvalidTransactionBytes
     );
 }
@@ -410,7 +413,8 @@ async fn recovered_pair_rejects_validly_signed_actor_message_and_nonce_substitut
     let prepared = planner.prepare(request.clone()).await.unwrap();
     let swap_id = *request.terms.swap_id().as_bytes();
     let address = EscrowAddress::new(PROGRAM, swap_id);
-    let initialization = decode_prepared_for_signer(&prepared.initialization, depositor).unwrap();
+    let initialization =
+        decode_prepared_for_signer(&prepared.initialization, depositor, &support::zone()).unwrap();
     let Some(message) = escrow_message_of(&initialization, PROGRAM) else {
         panic!("an initialization")
     };
@@ -571,7 +575,7 @@ async fn a_funding_is_replanned_only_after_an_applied_initialization() {
     );
     assert_eq!(replanned.replan_index, 1);
     assert_eq!(
-        decode_prepared_for_signer(&replanned.funding, depositor)
+        decode_prepared_for_signer(&replanned.funding, depositor, &support::zone())
             .unwrap()
             .message()
             .nonces,
@@ -675,7 +679,7 @@ async fn an_initialization_is_replanned_when_absent_past_its_nonce_or_reverted()
     assert_eq!(second.replan_index, 2);
     for (transaction, nonce) in [(&second.initialization, 12), (&second.funding, 13)] {
         assert_eq!(
-            decode_prepared_for_signer(transaction, depositor)
+            decode_prepared_for_signer(transaction, depositor, &support::zone())
                 .unwrap()
                 .message()
                 .nonces,
@@ -738,7 +742,7 @@ async fn a_revealing_claim_is_replanned_when_reverted_or_absent_past_its_nonce_n
         .await
         .unwrap()
         .claim;
-    let decoded = decode_prepared_for_signer(&claim, claimant).unwrap();
+    let decoded = decode_prepared_for_signer(&claim, claimant, &support::zone()).unwrap();
     assert_eq!(
         decoded.message(),
         &EscrowAddress::new(PROGRAM, [4; 32]).claim_with_preimage([12; 32], claimant, 4)
@@ -829,7 +833,7 @@ async fn the_nonce_thief_is_one_unit_to_the_depositor_at_the_claims_nonce() {
         .claim;
     let theft = planner.revealing_claim_nonce_theft(&claim).await.unwrap();
     assert_eq!(
-        decode_prepared_for_signer(&theft, claimant)
+        decode_prepared_for_signer(&theft, claimant, &support::zone())
             .unwrap()
             .message(),
         &lez_sidecar::transactions::native_transfer(claimant, account_of(102), 1, 4, None)

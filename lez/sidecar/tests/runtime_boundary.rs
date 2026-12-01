@@ -20,11 +20,11 @@ use lez_bridge_protocol::{
 use lez_escrow::{ClaimAuthority, ESCROW_STATE_VERSION, EscrowState, EscrowStatus};
 use lez_sidecar::{
     DescribeServerCapability, DescribeServerConfig, DescribeServerHandle, HealthProbe,
-    NativePrepareError, NonceSource as _, OfficialNodeRpc, RuntimeBoundary, RuntimeBoundaryError,
-    RuntimeHealth, decode_official_public_transaction,
+    NativePrepareError, NonceSource as _, OfficialNodeRpc, PINNED_ESCROW_IMAGE_ID, RuntimeBoundary,
+    RuntimeBoundaryError, RuntimeHealth, decode_official_public_transaction,
     sequencer_client::{LeeTransaction, SequencerApi as _, TransactionHash, TransactionInclusion},
     start_describe_server,
-    transactions::{EscrowAddress, native_transfer},
+    transactions::{EscrowAddress, genesis_zone, native_transfer},
 };
 use program_loader_core::{LoaderActorState as _, ProgramSegment};
 use support::{
@@ -40,10 +40,15 @@ fn signer(byte: u8) -> (AccountId, Hex32) {
     (account_id, hex32(account_id))
 }
 
+/// The zone of the descriptor's channel `h(2)` and genesis block `h(3)`.
+fn zone() -> [u8; 32] {
+    genesis_zone(&[2; 32], &[3; 32])
+}
+
 fn runtime(role: Participant, signer_account_id: Hex32) -> RuntimeDescriptor {
     RuntimeDescriptor::new(
         role,
-        RuntimeCompatibility::LeeV0_4_0,
+        RuntimeCompatibility::LeeV0_4_1,
         h(1),
         h(2),
         h(3),
@@ -77,6 +82,7 @@ async fn start_healthy_taker_server(run_id: RunId) -> (DescribeServerHandle, Run
         official_signer,
         Arc::new(FixedHealth {
             channel_id: [2; 32],
+            zone_id: zone(),
             healthy: true,
         }),
     )
@@ -93,6 +99,7 @@ async fn start_healthy_taker_server(run_id: RunId) -> (DescribeServerHandle, Run
 #[derive(Debug)]
 struct FixedHealth {
     channel_id: [u8; 32],
+    zone_id: [u8; 32],
     healthy: bool,
 }
 
@@ -100,7 +107,7 @@ struct FixedHealth {
 impl HealthProbe for FixedHealth {
     async fn check_health(&self) -> Result<RuntimeHealth, RuntimeBoundaryError> {
         if self.healthy {
-            Ok(RuntimeHealth::new(self.channel_id))
+            Ok(RuntimeHealth::new(self.channel_id, self.zone_id))
         } else {
             Err(RuntimeBoundaryError::NodeUnavailable)
         }
@@ -117,6 +124,7 @@ async fn accepts_only_the_exact_lee_v0_4_role_signer_and_channel() {
         official_signer,
         Arc::new(FixedHealth {
             channel_id: [2; 32],
+            zone_id: zone(),
             healthy: true,
         }),
     )
@@ -133,6 +141,7 @@ async fn accepts_only_the_exact_lee_v0_4_role_signer_and_channel() {
             wrong_signer,
             Arc::new(FixedHealth {
                 channel_id: [2; 32],
+                zone_id: zone(),
                 healthy: true,
             }),
         )
@@ -146,6 +155,7 @@ async fn accepts_only_the_exact_lee_v0_4_role_signer_and_channel() {
             official_signer,
             Arc::new(FixedHealth {
                 channel_id: [2; 32],
+                zone_id: zone(),
                 healthy: true,
             }),
         )
@@ -158,8 +168,8 @@ async fn accepts_only_the_exact_lee_v0_4_role_signer_and_channel() {
         assert!(serde_json::from_str::<RuntimeCompatibility>(legacy).is_err());
     }
     assert_eq!(
-        serde_json::to_string(&RuntimeCompatibility::LeeV0_4_0).unwrap(),
-        "\"lee_v0_4_0\""
+        serde_json::to_string(&RuntimeCompatibility::LeeV0_4_1).unwrap(),
+        "\"lee_v0_4_1\""
     );
     let mut zero_program = descriptor.clone();
     zero_program.escrow_program_id = h(0);
@@ -170,6 +180,7 @@ async fn accepts_only_the_exact_lee_v0_4_role_signer_and_channel() {
             official_signer,
             Arc::new(FixedHealth {
                 channel_id: [2; 32],
+                zone_id: zone(),
                 healthy: true,
             }),
         )
@@ -183,6 +194,7 @@ async fn accepts_only_the_exact_lee_v0_4_role_signer_and_channel() {
         official_signer,
         Arc::new(FixedHealth {
             channel_id: [9; 32],
+            zone_id: zone(),
             healthy: true,
         }),
     )
@@ -190,6 +202,25 @@ async fn accepts_only_the_exact_lee_v0_4_role_signer_and_channel() {
     assert_eq!(
         wrong_channel.verify_health().await.unwrap_err(),
         RuntimeBoundaryError::WrongChannel,
+    );
+
+    // A sequencer on the descriptor's channel that verifies signatures in
+    // another zone (a chain recreated on the channel) is refused.
+    let (official_signer, signer_id) = signer(11);
+    let wrong_zone = RuntimeBoundary::new(
+        runtime(Participant::Maker, signer_id),
+        Participant::Maker,
+        official_signer,
+        Arc::new(FixedHealth {
+            channel_id: [2; 32],
+            zone_id: genesis_zone(&[2; 32], &[9; 32]),
+            healthy: true,
+        }),
+    )
+    .unwrap();
+    assert_eq!(
+        wrong_zone.verify_health().await.unwrap_err(),
+        RuntimeBoundaryError::WrongZone,
     );
 }
 
@@ -222,6 +253,7 @@ async fn health_gates_an_authenticated_role_bound_describe_only_server() {
         official_signer,
         Arc::new(FixedHealth {
             channel_id: [2; 32],
+            zone_id: zone(),
             healthy: false,
         }),
     )
@@ -399,7 +431,7 @@ fn official_public_node_route_accepts_only_the_exact_testnet_origin() {
 }
 
 // ---------------------------------------------------------------------
-// The node boundary against the in-process LEZ v0.4.0 sequencer.
+// The node boundary against the in-process LEZ v0.4.1 sequencer.
 
 const HEADER_ACCOUNT: AccountId = AccountId::new([0x5A; 32]);
 const IMAGE_ID: [u32; 8] = [7; 8];
@@ -593,6 +625,72 @@ async fn one_escrow_account_gives_the_state_and_the_custody_at_one_tip() {
     assert_eq!(
         facts.escrow_state().unwrap_err(),
         RuntimeBoundaryError::InvalidAccountState
+    );
+}
+
+#[test]
+fn the_pinned_image_id_is_the_deployment_manifests() {
+    let bytes: Vec<u8> = PINNED_ESCROW_IMAGE_ID
+        .iter()
+        .flat_map(|word| word.to_le_bytes())
+        .collect();
+    let manifest = include_str!("../../escrow/methods/guest/deployment-manifest.toml");
+    assert!(manifest.contains(&format!("\nimage_id = \"{}\"\n", hex::encode(&bytes))));
+    assert_eq!(
+        hex::encode(bytes),
+        "c9f70441a02c4a568ad538f5092e3c3df29a54d8c70885e8dcba34dc11cda27d"
+    );
+}
+
+#[tokio::test]
+async fn a_header_without_the_pinned_image_id_is_refused() {
+    let (sequencer, node) = node().await;
+    let header = |image_id| {
+        loader_account(
+            ProgramHeader {
+                image_id,
+                ..header(true)
+            }
+            .to_loader_actor_state(),
+        )
+    };
+    sequencer.set_account(HEADER_ACCOUNT, header(IMAGE_ID));
+    assert_eq!(
+        node.verify_pinned_escrow_program(HEADER_ACCOUNT)
+            .await
+            .unwrap_err(),
+        RuntimeBoundaryError::EscrowProgramImageMismatch
+    );
+    sequencer.set_account(HEADER_ACCOUNT, header(PINNED_ESCROW_IMAGE_ID));
+    node.verify_pinned_escrow_program(HEADER_ACCOUNT)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_sequencer_whose_zone_is_not_its_channel_and_genesis_is_refused() {
+    let (sequencer, node) = node().await;
+    let (address, _) = escrow_fixture();
+    let genesis = sequencer.client().block(1).await.unwrap().unwrap();
+    let health = node.check_health().await.unwrap();
+    assert_eq!(
+        health.zone_id(),
+        &genesis_zone(&[2; 32], &genesis.header.hash)
+    );
+    let _facts = node
+        .native_escrow_facts(address, account_of(21), account_of(22))
+        .await
+        .unwrap();
+
+    // getZoneId names a zone the channel and the genesis block do not give:
+    // what the sidecar signs would not verify there, so nothing is read for
+    // planning.
+    sequencer.chain().zone_id = Some([9; 32]);
+    assert_eq!(
+        node.native_escrow_facts(address, account_of(21), account_of(22))
+            .await
+            .unwrap_err(),
+        RuntimeBoundaryError::WrongZone
     );
 }
 

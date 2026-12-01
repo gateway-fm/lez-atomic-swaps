@@ -1,10 +1,12 @@
-//! Deterministic LEZ v0.4.0 messages committed before M4 Stage A.
+//! Deterministic LEZ v0.4.1 messages committed before M4 Stage A.
 //!
 //! The claim (tag 15) and the refund (tag 16) are signed by their aggregate
 //! accounts alone, at nonce 0, the only nonce such an account has; their
 //! bytes depend on nothing a role account does later. The value an agreement
-//! commits for each is the 32-byte value the aggregate key signs
-//! ([`crate::transactions::aggregate_signed_digest`]). The punishment
+//! commits for each is the 32-byte value the aggregate key signs in the
+//! chain's zone ([`crate::transactions::aggregate_signed_digest`]); the zone
+//! is the one of the LEZ channel and genesis block the agreement names
+//! ([`crate::transactions::genesis_zone`]). The punishment
 //! (tag 17) is signed by the claimant's own account at a planned nonce; the
 //! value committed for it is the plain hash of the planned message
 //! ([`crate::transactions::message_hash`]), an identifier of those bytes.
@@ -53,6 +55,7 @@ impl M4StageAFinalizedNonces {
 /// calls and accepts no precomputed or placeholder message hashes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct M4StageAFutureMessageInput {
+    zone: [u8; 32],
     escrow_program_id: AccountId,
     swap_id: [u8; 32],
     maker_owner: AccountId,
@@ -63,10 +66,13 @@ pub struct M4StageAFutureMessageInput {
 }
 
 impl M4StageAFutureMessageInput {
-    /// Creates an untrusted future-message input.
+    /// Creates an untrusted future-message input. `zone` is the zone of the
+    /// LEZ chain the agreement names: `genesis_zone(channel id, genesis
+    /// block hash)`.
     #[allow(clippy::too_many_arguments)]
     #[must_use]
     pub const fn new(
+        zone: [u8; 32],
         escrow_program_id: AccountId,
         swap_id: [u8; 32],
         maker_owner: AccountId,
@@ -76,6 +82,7 @@ impl M4StageAFutureMessageInput {
         finalized_nonces: M4StageAFinalizedNonces,
     ) -> Self {
         Self {
+            zone,
             escrow_program_id,
             swap_id,
             maker_owner,
@@ -157,9 +164,10 @@ impl M4StageAPlannedNonces {
     }
 }
 
-/// Exact LEZ v0.4.0 messages and the values committed into M4 Stage A.
+/// Exact LEZ v0.4.1 messages and the values committed into M4 Stage A.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct M4StageAFutureMessagePlan {
+    zone: [u8; 32],
     claim_authority: AccountId,
     refund_authority: AccountId,
     nonces: M4StageAPlannedNonces,
@@ -211,7 +219,11 @@ impl M4StageAFutureMessagePlan {
     /// claim aggregate key signs for the claim.
     #[must_use]
     pub fn claim_hash(&self) -> [u8; 32] {
-        aggregate_signed_digest(&self.claim_message, &self.claim_aggregate_x_only_public_key)
+        aggregate_signed_digest(
+            &self.claim_message,
+            &self.zone,
+            &self.claim_aggregate_x_only_public_key,
+        )
     }
 
     /// The value committed as the Stage-A signed-refund message: the 32
@@ -220,6 +232,7 @@ impl M4StageAFutureMessagePlan {
     pub fn refund_hash(&self) -> [u8; 32] {
         aggregate_signed_digest(
             &self.refund_message,
+            &self.zone,
             &self.refund_aggregate_x_only_public_key,
         )
     }
@@ -289,6 +302,7 @@ pub fn plan_m4_stage_a_future_messages(
     let address = EscrowAddress::new(input.escrow_program_id, input.swap_id);
     let swap_id = input.swap_id;
     let plan = M4StageAFutureMessagePlan {
+        zone: input.zone,
         claim_authority,
         refund_authority,
         nonces,
@@ -319,7 +333,8 @@ fn validate_identities(
     input: &M4StageAFutureMessageInput,
 ) -> Result<(AccountId, AccountId), M4StageAFutureMessagePlanError> {
     let zero = AccountId::new([0; 32]);
-    if input.escrow_program_id == zero
+    if input.zone == [0; 32]
+        || input.escrow_program_id == zero
         || input.swap_id == [0; 32]
         || input.maker_owner == zero
         || input.taker_owner == zero

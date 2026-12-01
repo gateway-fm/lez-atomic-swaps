@@ -1,4 +1,4 @@
-//! The planner: the exact LEZ v0.4.0 transactions of one swap role, reserved
+//! The planner: the exact LEZ v0.4.1 transactions of one swap role, reserved
 //! before they are exposed.
 //!
 //! Every transaction is built by [`crate::transactions`] and signed through
@@ -15,7 +15,7 @@
 //! never be included; the step is then planned again at the account's live
 //! nonce (new bytes, the next lineage slot of its durable reservation). The
 //! planner compares nonces only. A nonce above the planned one does not say
-//! who consumed it: on LEZ v0.4.0 the planned transaction itself consumes its
+//! who consumed it: on LEZ v0.4.1 the planned transaction itself consumes its
 //! nonce when it is included, whether its action was applied or reverted.
 //! Every caller of a re-plan function therefore classifies the planned
 //! transaction by its hash first
@@ -85,6 +85,7 @@ use crate::durable_reservation::{
 };
 use crate::{
     message_signer::{KeyFileSigner, MessageSigner, witness_binds},
+    runtime::descriptor_zone,
     sequencer_client::TransactionInclusion,
     transactions::{EscrowAddress, aggregate_signed_digest, aggregate_witness, native_transfer},
 };
@@ -184,7 +185,7 @@ pub const fn replan_allowed(
     }
 }
 
-/// Fail-closed errors while preparing LEZ v0.4.0 escrow transactions.
+/// Fail-closed errors while preparing LEZ v0.4.1 escrow transactions.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum NativePrepareError {
     /// Owner-only durable reservation validation or persistence failed closed.
@@ -314,7 +315,7 @@ pub enum NativePrepareError {
     #[error("official transaction exceeds the bounded bridge protocol")]
     ProtocolEncoding,
     /// Exact bytes are not one canonical official public transaction.
-    #[error("exact bytes are not a canonical LEZ v0.4.0 public transaction")]
+    #[error("exact bytes are not a canonical LEZ v0.4.1 public transaction")]
     InvalidTransactionBytes,
     /// The official transaction hash differs from its persisted ID.
     #[error("official transaction hash differs from the persisted transaction ID")]
@@ -398,8 +399,9 @@ struct ClaimSupersession {
 fn prepared_signer_nonce(
     prepared: &PreparedTransaction,
     signer: AccountId,
+    zone: &[u8; 32],
 ) -> Result<u128, NativePrepareError> {
-    sole_nonce(decode_prepared_for_signer(prepared, signer)?.message())
+    sole_nonce(decode_prepared_for_signer(prepared, signer, zone)?.message())
 }
 
 fn xmr_effect_owner(effect: XmrNativeEffectV3) -> Participant {
@@ -528,7 +530,7 @@ struct ActiveRefundPrepare {
 
 /// The most re-plans of one refund (its lineage slots).
 ///
-/// On LEZ v0.4.0 a refund is signed by the depositor's account at its nonce,
+/// On LEZ v0.4.1 a refund is signed by the depositor's account at its nonce,
 /// which the account's other transactions also consume. A refund has no
 /// upper window and nothing else returns the escrowed amount, so one that
 /// can still land is never given up for its count; the bound only keeps the
@@ -577,7 +579,7 @@ pub(crate) enum OwnedSubmission {
     CurrentProfileClock,
 }
 
-/// One-role, one-signer LEZ v0.4.0 escrow planner.
+/// One-role, one-signer LEZ v0.4.1 escrow planner.
 ///
 /// Every operation is prepared as exact transaction bytes. On Linux and
 /// macOS an owner-only durable store reserves those bytes before they are
@@ -667,7 +669,7 @@ impl NativeEscrowPlanner {
         if expected_runtime.sidecar_role != role {
             return Err(NativePrepareError::WrongRole);
         }
-        if expected_runtime.compatibility != RuntimeCompatibility::LeeV0_4_0 {
+        if expected_runtime.compatibility != RuntimeCompatibility::LeeV0_4_1 {
             return Err(NativePrepareError::WrongRuntime);
         }
         if expected_runtime.signer_account_id != hex32(signer_account_id) {
@@ -773,6 +775,13 @@ impl NativeEscrowPlanner {
 
     fn address(&self, swap_id: Hex32) -> EscrowAddress {
         EscrowAddress::new(self.escrow_program_id, *swap_id.as_bytes())
+    }
+
+    /// The zone this planner signs in and checks signatures in: the zone of
+    /// its runtime descriptor's channel and genesis block. The runtime
+    /// boundary refuses a sequencer whose `getZoneId` is another.
+    fn zone(&self) -> [u8; 32] {
+        descriptor_zone(&self.expected_runtime)
     }
 
     /// The signer's live nonce and, when the source knows it, the signing
@@ -952,7 +961,8 @@ impl NativeEscrowPlanner {
         {
             return Err(NativePrepareError::InvalidTransactionBytes);
         }
-        let transaction = decode_prepared_for_signer(&result.transaction, self.signer_account_id)?;
+        let transaction =
+            decode_prepared_for_signer(&result.transaction, self.signer_account_id, &self.zone())?;
         let nonce = sole_nonce(transaction.message())?;
         if nonce != result.sender_before.nonce
             || transaction.message() != &self.current_profile_clock_message(request, nonce)
@@ -1183,8 +1193,9 @@ impl NativeEscrowPlanner {
         let (live_nonce, stored_key) = live;
         let (initialization_inclusion, funding_inclusion) = inclusion;
         let initialization_nonce =
-            prepared_signer_nonce(current_initialization, self.signer_account_id)?;
-        let funding_nonce = prepared_signer_nonce(current_funding, self.signer_account_id)?;
+            prepared_signer_nonce(current_initialization, self.signer_account_id, &self.zone())?;
+        let funding_nonce =
+            prepared_signer_nonce(current_funding, self.signer_account_id, &self.zone())?;
         match step {
             NativeEscrowStep::Fund => {
                 // A funding follows only an applied initialization: after a
@@ -1328,7 +1339,7 @@ impl NativeEscrowPlanner {
         if !Self::lineage_contains(&state, prepared) {
             return Ok(None);
         }
-        prepared_signer_nonce(prepared, self.signer_account_id).map(Some)
+        prepared_signer_nonce(prepared, self.signer_account_id, &self.zone()).map(Some)
     }
 
     /// When `prepared` is an initialization of the native escrow lineage (the
@@ -1498,16 +1509,24 @@ impl NativeEscrowPlanner {
         {
             return Err(NativePrepareError::InvalidTransactionBytes);
         }
-        let initialization =
-            decode_prepared_for_signer(&result.initialization, self.signer_account_id)?;
-        let funding = decode_prepared_for_signer(&result.funding, self.signer_account_id)?;
+        let initialization = decode_prepared_for_signer(
+            &result.initialization,
+            self.signer_account_id,
+            &self.zone(),
+        )?;
+        let funding =
+            decode_prepared_for_signer(&result.funding, self.signer_account_id, &self.zone())?;
         let initialization_nonce = sole_nonce(initialization.message())?;
         let funding_nonce = sole_nonce(funding.message())?;
         let consistent = match request.step {
             NativeEscrowStep::Fund => {
                 &result.initialization == predecessor_initialization
                     && result.superseded_nonce
-                        == prepared_signer_nonce(predecessor_funding, self.signer_account_id)?
+                        == prepared_signer_nonce(
+                            predecessor_funding,
+                            self.signer_account_id,
+                            &self.zone(),
+                        )?
                     && result.replanned_nonce == funding_nonce
             }
             NativeEscrowStep::Initialize => {
@@ -1516,6 +1535,7 @@ impl NativeEscrowPlanner {
                         == prepared_signer_nonce(
                             predecessor_initialization,
                             self.signer_account_id,
+                            &self.zone(),
                         )?
                     && result.replanned_nonce == initialization_nonce
             }
@@ -1780,7 +1800,12 @@ impl NativeEscrowPlanner {
         let result = PrepareNativeXmrClaimV3Result::new(
             request.context.clone(),
             request.terms,
-            prepared_witnessed_from_message(request.context.request_id.clone(), &message, &x_only)?,
+            prepared_witnessed_from_message(
+                request.context.request_id.clone(),
+                &message,
+                &self.zone(),
+                &x_only,
+            )?,
         )?;
         self.validate_prepared_native_xmr_claim_v3(request, &result)?;
         #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -1858,6 +1883,7 @@ impl NativeEscrowPlanner {
             .as_bytes();
         let prepared = complete_aggregate(
             &active.result.claim,
+            &self.zone(),
             &x_only,
             request.aggregate_signature.as_bytes(),
         )?;
@@ -2028,7 +2054,12 @@ impl NativeEscrowPlanner {
         let result = PrepareNativeXmrRefundV3Result::new(
             request.context.clone(),
             request.terms,
-            prepared_witnessed_from_message(request.context.request_id.clone(), &message, &x_only)?,
+            prepared_witnessed_from_message(
+                request.context.request_id.clone(),
+                &message,
+                &self.zone(),
+                &x_only,
+            )?,
         )?;
         self.validate_prepared_native_xmr_refund_v3(request, &result)?;
         #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -2106,6 +2137,7 @@ impl NativeEscrowPlanner {
             .as_bytes();
         let prepared = complete_aggregate(
             &active.result.refund,
+            &self.zone(),
             &x_only,
             request.aggregate_signature.as_bytes(),
         )?;
@@ -2315,7 +2347,7 @@ impl NativeEscrowPlanner {
         punish: &PreparedTransaction,
         live_nonce: u128,
     ) -> Result<bool, NativePrepareError> {
-        Ok(prepared_signer_nonce(punish, self.signer_account_id)? < live_nonce)
+        Ok(prepared_signer_nonce(punish, self.signer_account_id, &self.zone())? < live_nonce)
     }
 
     /// Re-plans the current tag-17 punishment `superseded` at `live_nonce`.
@@ -2359,7 +2391,7 @@ impl NativeEscrowPlanner {
         replan_allowed(
             PlannedSigner::Role,
             inclusion,
-            prepared_signer_nonce(&active.result.punish, self.signer_account_id)?,
+            prepared_signer_nonce(&active.result.punish, self.signer_account_id, &self.zone())?,
             live_nonce,
         )?;
         let index = active
@@ -2629,7 +2661,12 @@ impl NativeEscrowPlanner {
         let result = PrepareWitnessedAssetClaimV2Result::new(
             request.context.clone(),
             request.terms.clone(),
-            prepared_witnessed_from_message(request.context.request_id.clone(), &message, &x_only)?,
+            prepared_witnessed_from_message(
+                request.context.request_id.clone(),
+                &message,
+                &self.zone(),
+                &x_only,
+            )?,
         );
         self.validate_prepared_witnessed_asset_claim_v2(request, &result)?;
         #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -2658,7 +2695,7 @@ impl NativeEscrowPlanner {
 
     /// Prepares one exact fixed-destination v2 witnessed-asset refund.
     ///
-    /// On LEZ v0.4.0 every transaction has a signer who pays its fee: the
+    /// On LEZ v0.4.1 every transaction has a signer who pays its fee: the
     /// refund is signed by the depositor's own account at its live nonce and
     /// pays the depositor. The exact bytes are durably installed before they
     /// can be returned or admitted by the generic submission boundary. A
@@ -2776,7 +2813,7 @@ impl NativeEscrowPlanner {
         replan_allowed(
             PlannedSigner::Role,
             inclusion,
-            prepared_signer_nonce(&active.result.refund, self.signer_account_id)?,
+            prepared_signer_nonce(&active.result.refund, self.signer_account_id, &self.zone())?,
             live_nonce,
         )?;
         let index = u32::try_from(active.superseded.len())
@@ -2816,7 +2853,7 @@ impl NativeEscrowPlanner {
 
     /// Prepares one exact fixed-destination native refund.
     ///
-    /// On LEZ v0.4.0 every transaction has a signer who pays its fee: the
+    /// On LEZ v0.4.1 every transaction has a signer who pays its fee: the
     /// refund is signed by the depositor's own account at its live nonce and
     /// pays the depositor. The exact bytes are durably installed before they
     /// can be returned or admitted by the generic submission boundary. A
@@ -2926,7 +2963,7 @@ impl NativeEscrowPlanner {
         replan_allowed(
             PlannedSigner::Role,
             inclusion,
-            prepared_signer_nonce(&active.result.refund, self.signer_account_id)?,
+            prepared_signer_nonce(&active.result.refund, self.signer_account_id, &self.zone())?,
             live_nonce,
         )?;
         let index = u32::try_from(active.superseded.len())
@@ -3077,7 +3114,12 @@ impl NativeEscrowPlanner {
         let (message, x_only) = self.witnessed_claim_message(request)?;
         let result = PrepareWitnessedClaimResult::new(
             request.context.clone(),
-            prepared_witnessed_from_message(request.context.request_id.clone(), &message, &x_only)?,
+            prepared_witnessed_from_message(
+                request.context.request_id.clone(),
+                &message,
+                &self.zone(),
+                &x_only,
+            )?,
         );
         self.validate_prepared_witnessed_claim(request, &result)?;
         #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -3156,6 +3198,7 @@ impl NativeEscrowPlanner {
             .as_bytes();
         let prepared = complete_aggregate(
             &active.result.claim,
+            &self.zone(),
             &x_only,
             request.aggregate_signature.as_bytes(),
         )?;
@@ -3243,6 +3286,7 @@ impl NativeEscrowPlanner {
             .as_bytes();
         let prepared = complete_aggregate(
             &active.result.claim,
+            &self.zone(),
             &x_only,
             request.aggregate_signature.as_bytes(),
         )?;
@@ -3440,7 +3484,7 @@ impl NativeEscrowPlanner {
         if Self::claim_lineage_member(&state, prepared.transaction_id).as_ref() != Some(prepared) {
             return Ok(None);
         }
-        prepared_signer_nonce(prepared, self.signer_account_id).map(Some)
+        prepared_signer_nonce(prepared, self.signer_account_id, &self.zone()).map(Some)
     }
 
     /// TEST-ONLY (feature `test-hooks`): one unit from the signer to the
@@ -3471,7 +3515,7 @@ impl NativeEscrowPlanner {
                 .as_bytes(),
         );
         drop(state);
-        let nonce = prepared_signer_nonce(punish, self.signer_account_id)?;
+        let nonce = prepared_signer_nonce(punish, self.signer_account_id, &self.zone())?;
         let stored_key = self.stored_key_at(nonce).await;
         self.prepare_message(
             native_transfer(self.signer_account_id, depositor, 1, nonce, None),
@@ -3506,7 +3550,7 @@ impl NativeEscrowPlanner {
                 .as_bytes(),
         );
         drop(state);
-        let nonce = prepared_signer_nonce(claim, self.signer_account_id)?;
+        let nonce = prepared_signer_nonce(claim, self.signer_account_id, &self.zone())?;
         let stored_key = self.stored_key_at(nonce).await;
         self.prepare_message(
             native_transfer(self.signer_account_id, depositor, 1, nonce, None),
@@ -3612,9 +3656,9 @@ impl NativeEscrowPlanner {
             || result.replan_index > MAX_REVEALING_CLAIM_REPLANS
             || result.replanned_nonce <= result.superseded_nonce
             || result.superseded_nonce
-                != prepared_signer_nonce(predecessor, self.signer_account_id)?
+                != prepared_signer_nonce(predecessor, self.signer_account_id, &self.zone())?
             || result.replanned_nonce
-                != prepared_signer_nonce(&result.claim, self.signer_account_id)?
+                != prepared_signer_nonce(&result.claim, self.signer_account_id, &self.zone())?
         {
             return Err(NativePrepareError::InvalidTransactionBytes);
         }
@@ -3725,7 +3769,8 @@ impl NativeEscrowPlanner {
             .and_then(|count| count.checked_add(1))
             .filter(|index| *index <= MAX_REVEALING_CLAIM_REPLANS)
             .ok_or(NativePrepareError::ReplanExhausted)?;
-        let superseded_nonce = prepared_signer_nonce(&current, self.signer_account_id)?;
+        let superseded_nonce =
+            prepared_signer_nonce(&current, self.signer_account_id, &self.zone())?;
         let (live_nonce, stored_key) = self.signer_state().await?;
         replan_allowed(
             PlannedSigner::Role,
@@ -4568,8 +4613,15 @@ impl NativeEscrowPlanner {
                         .last()
                         .ok_or(DurableReservationError::CorruptReservation)?;
                     if slot_request != stored_request
-                        || prepared_signer_nonce(&slot_result.punish, self.signer_account_id)?
-                            <= prepared_signer_nonce(&predecessor.punish, self.signer_account_id)?
+                        || prepared_signer_nonce(
+                            &slot_result.punish,
+                            self.signer_account_id,
+                            &self.zone(),
+                        )? <= prepared_signer_nonce(
+                            &predecessor.punish,
+                            self.signer_account_id,
+                            &self.zone(),
+                        )?
                     {
                         return Err(DurableReservationError::CorruptReservation.into());
                     }
@@ -4759,8 +4811,15 @@ impl NativeEscrowPlanner {
                 (Some((slot_request, slot_result)), false) => {
                     self.validate_prepared_witnessed_asset_refund_v2(&slot_request, &slot_result)?;
                     if slot_request != stored_request
-                        || prepared_signer_nonce(&slot_result.refund, self.signer_account_id)?
-                            <= prepared_signer_nonce(&result.refund, self.signer_account_id)?
+                        || prepared_signer_nonce(
+                            &slot_result.refund,
+                            self.signer_account_id,
+                            &self.zone(),
+                        )? <= prepared_signer_nonce(
+                            &result.refund,
+                            self.signer_account_id,
+                            &self.zone(),
+                        )?
                     {
                         return Err(DurableReservationError::CorruptReservation.into());
                     }
@@ -4815,8 +4874,15 @@ impl NativeEscrowPlanner {
                 (Some((slot_request, slot_result)), false) => {
                     self.validate_prepared_refund(&slot_request, &slot_result)?;
                     if slot_request != stored_request
-                        || prepared_signer_nonce(&slot_result.refund, self.signer_account_id)?
-                            <= prepared_signer_nonce(&result.refund, self.signer_account_id)?
+                        || prepared_signer_nonce(
+                            &slot_result.refund,
+                            self.signer_account_id,
+                            &self.zone(),
+                        )? <= prepared_signer_nonce(
+                            &result.refund,
+                            self.signer_account_id,
+                            &self.zone(),
+                        )?
                     {
                         return Err(DurableReservationError::CorruptReservation.into());
                     }
@@ -4952,9 +5018,13 @@ impl NativeEscrowPlanner {
         {
             return Err(NativePrepareError::InvalidTransactionBytes);
         }
-        let initialization =
-            decode_prepared_for_signer(&result.initialization, self.signer_account_id)?;
-        let funding = decode_prepared_for_signer(&result.funding, self.signer_account_id)?;
+        let initialization = decode_prepared_for_signer(
+            &result.initialization,
+            self.signer_account_id,
+            &self.zone(),
+        )?;
+        let funding =
+            decode_prepared_for_signer(&result.funding, self.signer_account_id, &self.zone())?;
         let initialization_nonce = sole_nonce(initialization.message())?;
         let expected_funding_nonce = initialization_nonce
             .checked_add(1)
@@ -5006,8 +5076,11 @@ impl NativeEscrowPlanner {
         if result.context != request.context || result.terms != request.terms {
             return Err(NativePrepareError::InvalidTransactionBytes);
         }
-        let authorization =
-            decode_prepared_for_signer(&result.authorization, self.signer_account_id)?;
+        let authorization = decode_prepared_for_signer(
+            &result.authorization,
+            self.signer_account_id,
+            &self.zone(),
+        )?;
         let authorization_nonce = sole_nonce(authorization.message())?;
         if authorization_nonce < self.xmr_claim_authorization_lowest_nonce(request)?.0 {
             return Err(NativePrepareError::InvalidTransactionBytes);
@@ -5042,7 +5115,8 @@ impl NativeEscrowPlanner {
         if result.context != request.context || result.terms != request.terms {
             return Err(NativePrepareError::InvalidTransactionBytes);
         }
-        let transaction = decode_prepared_for_signer(&result.punish, self.signer_account_id)?;
+        let transaction =
+            decode_prepared_for_signer(&result.punish, self.signer_account_id, &self.zone())?;
         let nonce = sole_nonce(transaction.message())?;
         let expected = self.xmr_punish_v3_message(request, nonce)?;
         if transaction.message() != &expected {
@@ -5070,7 +5144,7 @@ impl NativeEscrowPlanner {
         {
             return Err(NativePrepareError::InvalidTransactionBytes);
         }
-        if decode_witnessed_message(&result.claim, &x_only)? != expected {
+        if decode_witnessed_message(&result.claim, &self.zone(), &x_only)? != expected {
             return Err(NativePrepareError::InvalidTransactionBytes);
         }
         Ok(())
@@ -5116,6 +5190,7 @@ impl NativeEscrowPlanner {
         validate_completed_aggregate(
             &active.result.claim,
             &result.claim,
+            &self.zone(),
             &x_only,
             request.aggregate_signature.as_bytes(),
         )
@@ -5180,7 +5255,7 @@ impl NativeEscrowPlanner {
         {
             return Err(NativePrepareError::InvalidTransactionBytes);
         }
-        if decode_witnessed_message(&result.refund, &x_only)? != expected {
+        if decode_witnessed_message(&result.refund, &self.zone(), &x_only)? != expected {
             return Err(NativePrepareError::InvalidTransactionBytes);
         }
         Ok(())
@@ -5226,6 +5301,7 @@ impl NativeEscrowPlanner {
         validate_completed_aggregate(
             &active.result.refund,
             &result.refund,
+            &self.zone(),
             &x_only,
             request.aggregate_signature.as_bytes(),
         )
@@ -5309,9 +5385,13 @@ impl NativeEscrowPlanner {
         {
             return Err(NativePrepareError::InvalidTransactionBytes);
         }
-        let initialization =
-            decode_prepared_for_signer(&result.initialization, self.signer_account_id)?;
-        let funding = decode_prepared_for_signer(&result.funding, self.signer_account_id)?;
+        let initialization = decode_prepared_for_signer(
+            &result.initialization,
+            self.signer_account_id,
+            &self.zone(),
+        )?;
+        let funding =
+            decode_prepared_for_signer(&result.funding, self.signer_account_id, &self.zone())?;
         let initialization_nonce = sole_nonce(initialization.message())?;
         let funding_nonce = initialization_nonce
             .checked_add(1)
@@ -5353,10 +5433,16 @@ impl NativeEscrowPlanner {
         {
             return Err(NativePrepareError::InvalidTransactionBytes);
         }
-        let initialization =
-            decode_prepared_for_signer(&initialization_effect.transaction, self.signer_account_id)?;
-        let funding =
-            decode_prepared_for_signer(&funding_effect.transaction, self.signer_account_id)?;
+        let initialization = decode_prepared_for_signer(
+            &initialization_effect.transaction,
+            self.signer_account_id,
+            &self.zone(),
+        )?;
+        let funding = decode_prepared_for_signer(
+            &funding_effect.transaction,
+            self.signer_account_id,
+            &self.zone(),
+        )?;
         let initialization_nonce = sole_nonce(initialization.message())?;
         let funding_nonce = initialization_nonce
             .checked_add(1)
@@ -5396,7 +5482,7 @@ impl NativeEscrowPlanner {
         {
             return Err(NativePrepareError::InvalidTransactionBytes);
         }
-        if decode_witnessed_message(&result.claim, &x_only)? != expected {
+        if decode_witnessed_message(&result.claim, &self.zone(), &x_only)? != expected {
             return Err(NativePrepareError::InvalidTransactionBytes);
         }
         Ok(())
@@ -5442,6 +5528,7 @@ impl NativeEscrowPlanner {
         validate_completed_aggregate(
             &active.result.claim,
             &result.claim,
+            &self.zone(),
             &x_only,
             request.aggregate_signature.as_bytes(),
         )
@@ -5463,7 +5550,8 @@ impl NativeEscrowPlanner {
         if result.context != request.context || result.terms != request.terms {
             return Err(NativePrepareError::InvalidTransactionBytes);
         }
-        let refund = decode_prepared_for_signer(&result.refund, self.signer_account_id)?;
+        let refund =
+            decode_prepared_for_signer(&result.refund, self.signer_account_id, &self.zone())?;
         if refund.message()
             != &self.witnessed_asset_refund_v2_message(request, sole_nonce(refund.message())?)?
         {
@@ -5488,7 +5576,8 @@ impl NativeEscrowPlanner {
         if result.context != request.context {
             return Err(NativePrepareError::InvalidTransactionBytes);
         }
-        let refund = decode_prepared_for_signer(&result.refund, self.signer_account_id)?;
+        let refund =
+            decode_prepared_for_signer(&result.refund, self.signer_account_id, &self.zone())?;
         if refund.message() != &self.refund_message(request, sole_nonce(refund.message())?)? {
             return Err(NativePrepareError::InvalidTransactionBytes);
         }
@@ -5510,7 +5599,8 @@ impl NativeEscrowPlanner {
         if result.context != request.context {
             return Err(NativePrepareError::InvalidTransactionBytes);
         }
-        let claim = decode_prepared_for_signer(&result.claim, self.signer_account_id)?;
+        let claim =
+            decode_prepared_for_signer(&result.claim, self.signer_account_id, &self.zone())?;
         let nonce = sole_nonce(claim.message())?;
         if claim.message() != &self.claim_message(request, nonce)? {
             return Err(NativePrepareError::InvalidTransactionBytes);
@@ -5535,7 +5625,7 @@ impl NativeEscrowPlanner {
         {
             return Err(NativePrepareError::InvalidTransactionBytes);
         }
-        if decode_witnessed_message(&result.claim, &x_only)? != expected {
+        if decode_witnessed_message(&result.claim, &self.zone(), &x_only)? != expected {
             return Err(NativePrepareError::InvalidTransactionBytes);
         }
         Ok(())
@@ -5578,6 +5668,7 @@ impl NativeEscrowPlanner {
         validate_completed_aggregate(
             &active.result.claim,
             &result.claim,
+            &self.zone(),
             &x_only,
             request.aggregate_signature.as_bytes(),
         )
@@ -5638,7 +5729,8 @@ impl NativeEscrowPlanner {
         );
         // The claim's bytes are fixed by the terms alone, so the value the
         // agreement committed for it is the value this message is signed by.
-        if terms.claim_message_hash != Hex32::from_bytes(aggregate_signed_digest(&message, &x_only))
+        if terms.claim_message_hash
+            != Hex32::from_bytes(aggregate_signed_digest(&message, &self.zone(), &x_only))
         {
             return Err(NativePrepareError::CommittedMessageMismatch);
         }
@@ -5663,7 +5755,7 @@ impl NativeEscrowPlanner {
         );
         // As for the claim: the committed value is the signed one.
         if terms.refund_message_hash
-            != Hex32::from_bytes(aggregate_signed_digest(&message, &x_only))
+            != Hex32::from_bytes(aggregate_signed_digest(&message, &self.zone(), &x_only))
         {
             return Err(NativePrepareError::CommittedMessageMismatch);
         }
@@ -5746,8 +5838,11 @@ impl NativeEscrowPlanner {
             {
                 return Err(NativePrepareError::InvalidTransactionBytes);
             }
-            let funding =
-                decode_prepared_for_signer(&stored_result.funding, self.signer_account_id)?;
+            let funding = decode_prepared_for_signer(
+                &stored_result.funding,
+                self.signer_account_id,
+                &self.zone(),
+            )?;
             let [entry] = funding.witness_set().entries() else {
                 return Err(NativePrepareError::InvalidSignature);
             };
@@ -5774,7 +5869,7 @@ impl NativeEscrowPlanner {
             return Err(NativePrepareError::WrongRole);
         }
         if runtime != &self.expected_runtime
-            || runtime.compatibility != RuntimeCompatibility::LeeV0_4_0
+            || runtime.compatibility != RuntimeCompatibility::LeeV0_4_1
             || (*terms).validate_runtime_binding(context, runtime).is_err()
         {
             return Err(NativePrepareError::WrongRuntime);
@@ -6049,7 +6144,7 @@ impl NativeEscrowPlanner {
             return Err(NativePrepareError::WrongRole);
         }
         if runtime != &self.expected_runtime
-            || runtime.compatibility != RuntimeCompatibility::LeeV0_4_0
+            || runtime.compatibility != RuntimeCompatibility::LeeV0_4_1
         {
             return Err(NativePrepareError::WrongRuntime);
         }
@@ -6549,9 +6644,15 @@ impl NativeEscrowPlanner {
         }
         let witnesses = self
             .signer
-            .witness(&message)
+            .witness(&message, &self.zone())
             .map_err(|_| NativePrepareError::InvalidSignature)?;
-        if !witness_binds(&witnesses, &message, self.signer_account_id, stored_key) {
+        if !witness_binds(
+            &witnesses,
+            &message,
+            &self.zone(),
+            self.signer_account_id,
+            stored_key,
+        ) {
             return Err(NativePrepareError::InvalidSignature);
         }
         let [entry] = witnesses.entries() else {
@@ -6582,23 +6683,25 @@ impl NativeEscrowPlanner {
 fn prepared_witnessed_from_message(
     preparation_request_id: lez_bridge_protocol::RequestId,
     message: &Message,
+    zone: &[u8; 32],
     x_only: &[u8; 32],
 ) -> Result<PreparedWitnessedClaim, NativePrepareError> {
     Ok(PreparedWitnessedClaim::new(
         preparation_request_id,
-        Hex32::from_bytes(aggregate_signed_digest(message, x_only)),
+        Hex32::from_bytes(aggregate_signed_digest(message, zone, x_only)),
         ExactMessageBytes::new(message.to_bytes())?,
     ))
 }
 
 fn decode_witnessed_message(
     prepared: &PreparedWitnessedClaim,
+    zone: &[u8; 32],
     x_only: &[u8; 32],
 ) -> Result<Message, NativePrepareError> {
     let message: Message = borsh::from_slice(prepared.exact_message_bytes.as_slice())
         .map_err(|_| NativePrepareError::InvalidTransactionBytes)?;
     if message.to_bytes() != prepared.exact_message_bytes.as_slice()
-        || aggregate_signed_digest(&message, x_only) != *prepared.message_hash.as_bytes()
+        || aggregate_signed_digest(&message, zone, x_only) != *prepared.message_hash.as_bytes()
     {
         return Err(NativePrepareError::InvalidTransactionBytes);
     }
@@ -6609,20 +6712,21 @@ fn decode_witnessed_message(
 /// parties produced over its signed digest, under the aggregate x-only key.
 fn complete_aggregate(
     prepared: &PreparedWitnessedClaim,
+    zone: &[u8; 32],
     x_only: &[u8; 32],
     signature: &[u8; 64],
 ) -> Result<PreparedTransaction, NativePrepareError> {
-    let message = decode_witnessed_message(prepared, x_only)?;
+    let message = decode_witnessed_message(prepared, zone, x_only)?;
     let public_key =
         PublicKey::try_new(*x_only).map_err(|_| NativePrepareError::WrongAggregateAuthority)?;
-    let digest = aggregate_signed_digest(&message, x_only);
+    let digest = aggregate_signed_digest(&message, zone, x_only);
     if !(Signature { value: *signature }).is_valid_for(&digest, &public_key) {
         return Err(NativePrepareError::InvalidSignature);
     }
     let witness = aggregate_witness(x_only, signature);
     // The complete witness as the sequencer checks it at nonce 0: the
     // initial key gives the aggregate account and verifies the signature.
-    if !witness_binds(&witness, &message, witnessed_account_id(x_only), None) {
+    if !witness_binds(&witness, &message, zone, witnessed_account_id(x_only), None) {
         return Err(NativePrepareError::InvalidSignature);
     }
     prepared_from_transaction(&PublicTransaction::new(message, witness))
@@ -6633,11 +6737,12 @@ fn complete_aggregate(
 fn validate_completed_aggregate(
     prepared: &PreparedWitnessedClaim,
     completed: &PreparedTransaction,
+    zone: &[u8; 32],
     x_only: &[u8; 32],
     signature: &[u8; 64],
 ) -> Result<(), NativePrepareError> {
-    let transaction = decode_prepared_for_signer(completed, witnessed_account_id(x_only))?;
-    if transaction.message() != &decode_witnessed_message(prepared, x_only)? {
+    let transaction = decode_prepared_for_signer(completed, witnessed_account_id(x_only), zone)?;
+    if transaction.message() != &decode_witnessed_message(prepared, zone, x_only)? {
         return Err(NativePrepareError::InvalidTransactionBytes);
     }
     if transaction.witness_set() != &aggregate_witness(x_only, signature) {
@@ -6677,8 +6782,9 @@ pub(crate) fn validate_prepared_native_xmr_escrow_v3_public(
         return Err(NativePrepareError::InvalidTransactionBytes);
     }
     let signer = account(expected_runtime.signer_account_id);
-    let initialization = decode_prepared_for_signer(&result.initialization, signer)?;
-    let funding = decode_prepared_for_signer(&result.funding, signer)?;
+    let zone = descriptor_zone(expected_runtime);
+    let initialization = decode_prepared_for_signer(&result.initialization, signer, &zone)?;
+    let funding = decode_prepared_for_signer(&result.funding, signer, &zone)?;
     let initialization_nonce = sole_nonce(initialization.message())?;
     if expected_initialization_nonce.is_some_and(|expected| expected != initialization_nonce) {
         return Err(NativePrepareError::InvalidTransactionBytes);
@@ -6715,7 +6821,7 @@ fn validate_xmr_escrow_v3_request_public(
         return Err(NativePrepareError::WrongRole);
     }
     if &request.runtime != expected_runtime
-        || request.runtime.compatibility != RuntimeCompatibility::LeeV0_4_0
+        || request.runtime.compatibility != RuntimeCompatibility::LeeV0_4_1
         || request
             .terms
             .validate_runtime_binding(&request.context, &request.runtime)
@@ -6831,6 +6937,7 @@ pub fn prepared_from_transaction(
 pub fn decode_prepared_for_signer(
     prepared: &PreparedTransaction,
     expected_signer: AccountId,
+    zone: &[u8; 32],
 ) -> Result<PublicTransaction, NativePrepareError> {
     let transaction = PublicTransaction::from_bytes(prepared.exact_bytes.as_slice())
         .map_err(|_| NativePrepareError::InvalidTransactionBytes)?;
@@ -6846,7 +6953,7 @@ pub fn decode_prepared_for_signer(
     if signers != [expected_signer] {
         return Err(NativePrepareError::WrongSigner);
     }
-    if !signature_is_intact(&transaction, expected_signer) {
+    if !signature_is_intact(&transaction, expected_signer, zone) {
         return Err(NativePrepareError::InvalidSignature);
     }
     Ok(transaction)
@@ -6855,13 +6962,17 @@ pub fn decode_prepared_for_signer(
 /// Whether the one witness entry of `transaction` carries a signature over
 /// its message that verifies: at nonce 0 under the initial key that gives
 /// `signer`, later under the key the entry reveals.
-fn signature_is_intact(transaction: &PublicTransaction, signer: AccountId) -> bool {
+fn signature_is_intact(
+    transaction: &PublicTransaction,
+    signer: AccountId,
+    zone: &[u8; 32],
+) -> bool {
     let message = transaction.message();
     let Ok(nonce) = sole_nonce(message) else {
         return false;
     };
     if nonce == 0 {
-        return witness_binds(transaction.witness_set(), message, signer, None);
+        return witness_binds(transaction.witness_set(), message, zone, signer, None);
     }
     let [entry] = transaction.witness_set().entries() else {
         return false;
@@ -6871,7 +6982,7 @@ fn signature_is_intact(transaction: &PublicTransaction, signer: AccountId) -> bo
     };
     authenticate(
         &witnessed_key_state(revealed),
-        &message.message_with_keys(&[entry.next]),
+        &message.message_with_keys(zone, &[entry.next]),
         &entry.auth_data,
         &entry.next,
     )

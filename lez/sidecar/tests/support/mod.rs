@@ -72,13 +72,18 @@ pub fn bip340(key: &PrivateKey, digest: &[u8; 32]) -> [u8; 64] {
 pub fn runtime(role: Participant, signer: AccountId, program: AccountId) -> RuntimeDescriptor {
     RuntimeDescriptor::new(
         role,
-        RuntimeCompatibility::LeeV0_4_0,
+        RuntimeCompatibility::LeeV0_4_1,
         h(1),
         h(2),
         h(3),
         hex32(program),
         hex32(signer),
     )
+}
+
+/// The zone of the fixtures' runtime: channel `h(2)`, genesis block `h(3)`.
+pub fn zone() -> [u8; 32] {
+    lez_sidecar::transactions::genesis_zone(&[2; 32], &[3; 32])
 }
 
 /// Signs `message` as the account of the secret `[byte; 32]`, at the nonce
@@ -91,7 +96,7 @@ pub fn signed(message: Message, byte: u8) -> PublicTransaction {
         KeyType::Schnorr,
         KeyType::Schnorr,
     );
-    let witness = WitnessSet::sign(&message, &[signer]);
+    let witness = WitnessSet::sign(&message, &zone(), &[signer]);
     PublicTransaction::new(message, witness)
 }
 
@@ -269,6 +274,7 @@ pub fn xmr_terms(
     let escrow = lez_sidecar::transactions::EscrowAddress::new(PROGRAM, XMR_SWAP).account();
     let plan =
         lez_sidecar::plan_m4_stage_a_future_messages(lez_sidecar::M4StageAFutureMessageInput::new(
+            zone(),
             PROGRAM,
             XMR_SWAP,
             account_of(maker),

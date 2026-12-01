@@ -85,6 +85,7 @@ fn authorization_request(
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)]
 async fn xmr_native_pair_is_exact_durable_and_recovered_without_nonce_or_submission() {
     let taker = account_of(TAKER);
     let (claim_key, refund_key) = (aggregate_key(CLAIM).0, aggregate_key(REFUND).0);
@@ -101,8 +102,9 @@ async fn xmr_native_pair_is_exact_durable_and_recovered_without_nonce_or_submiss
     planner
         .validate_prepared_native_xmr_escrow_v3(&request, &prepared)
         .unwrap();
-    let initialization = decode_prepared_for_signer(&prepared.initialization, taker).unwrap();
-    let funding = decode_prepared_for_signer(&prepared.funding, taker).unwrap();
+    let initialization =
+        decode_prepared_for_signer(&prepared.initialization, taker, &support::zone()).unwrap();
+    let funding = decode_prepared_for_signer(&prepared.funding, taker, &support::zone()).unwrap();
     assert_eq!(nonce_of(&initialization, taker), 17);
     assert_eq!(nonce_of(&funding, taker), 18);
     let input = terms().to_input();
@@ -252,13 +254,14 @@ async fn authorization_requires_durable_escrow_and_reserves_nothing_on_wrong_par
         .prepare_native_xmr_claim_authorization_v3(&request)
         .await
         .unwrap();
-    let authorization = decode_prepared_for_signer(&prepared.authorization, taker).unwrap();
+    let authorization =
+        decode_prepared_for_signer(&prepared.authorization, taker, &support::zone()).unwrap();
     assert_eq!(nonce_of(&authorization, taker), 19);
     assert_eq!(
         authorization.message(),
         &EscrowAddress::new(PROGRAM, XMR_SWAP).authorize_xmr_claim(XMR_CLAIM_PARTIAL, taker, 19)
     );
-    let funding = decode_prepared_for_signer(&escrow.funding, taker).unwrap();
+    let funding = decode_prepared_for_signer(&escrow.funding, taker, &support::zone()).unwrap();
     assert_eq!(
         Some(funding.witness_set().entries()[0].next),
         stored_key(TAKER, 19)
@@ -302,7 +305,8 @@ async fn authorization_after_another_transaction_of_the_owner_carries_the_live_n
         .prepare_native_xmr_claim_authorization_v3(&request)
         .await
         .unwrap();
-    let authorization = decode_prepared_for_signer(&prepared.authorization, taker).unwrap();
+    let authorization =
+        decode_prepared_for_signer(&prepared.authorization, taker, &support::zone()).unwrap();
     assert_eq!(nonce_of(&authorization, taker), 21);
 
     // The reservation is answered again after a restart, at the same nonce.
@@ -318,6 +322,7 @@ async fn authorization_after_another_transaction_of_the_owner_carries_the_live_n
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)]
 async fn refund_is_aggregate_signed_and_punishment_is_replanned_by_inclusion() {
     let maker = account_of(MAKER);
     let (refund_key, refund_secret) = aggregate_key(REFUND);
@@ -360,7 +365,8 @@ async fn refund_is_aggregate_signed_and_punishment_is_replanned_by_inclusion() {
         .complete_native_xmr_refund_v3(&completion)
         .await
         .unwrap();
-    let transaction = decode_prepared_for_signer(&completed.refund, refund_authority).unwrap();
+    let transaction =
+        decode_prepared_for_signer(&completed.refund, refund_authority, &support::zone()).unwrap();
     assert_eq!(nonce_of(&transaction, refund_authority), 0);
     assert_eq!(
         escrow_message_of(&transaction, PROGRAM),
@@ -403,7 +409,7 @@ async fn refund_is_aggregate_signed_and_punishment_is_replanned_by_inclusion() {
         .unwrap();
     let id = punish.punish.transaction_id;
     assert_eq!(
-        decode_prepared_for_signer(&punish.punish, maker)
+        decode_prepared_for_signer(&punish.punish, maker, &support::zone())
             .unwrap()
             .message(),
         &EscrowAddress::new(PROGRAM, XMR_SWAP).punish_xmr(maker, 6)
@@ -443,7 +449,7 @@ async fn refund_is_aggregate_signed_and_punishment_is_replanned_by_inclusion() {
         .unwrap();
     assert_eq!(
         nonce_of(
-            &decode_prepared_for_signer(&second.punish, maker).unwrap(),
+            &decode_prepared_for_signer(&second.punish, maker, &support::zone()).unwrap(),
             maker
         ),
         7
@@ -530,7 +536,8 @@ fn current_profile_clock_reservation_is_create_once_under_concurrency() {
             .collect()
     });
     assert!(results.windows(2).all(|pair| pair[0] == pair[1]));
-    let transaction = decode_prepared_for_signer(&results[0].transaction, taker).unwrap();
+    let transaction =
+        decode_prepared_for_signer(&results[0].transaction, taker, &support::zone()).unwrap();
     // One unit from the Taker to the claimant, a plain native transfer.
     assert_eq!(
         transaction.message(),

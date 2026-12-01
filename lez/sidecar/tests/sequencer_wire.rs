@@ -1,5 +1,5 @@
 //! `HttpSequencer` against the in-process sequencer: every method's request
-//! parameters and response, as literal JSON of the LEZ v0.4.0 sequencer RPC.
+//! parameters and response, as literal JSON of the LEZ v0.4.1 sequencer RPC.
 
 mod support;
 
@@ -42,7 +42,7 @@ fn last_params(sequencer: &FakeSequencer, method: &str) -> Value {
 }
 
 #[tokio::test]
-async fn parameterless_methods_have_the_v040_shapes() {
+async fn parameterless_methods_have_the_v041_shapes() {
     let sequencer = FakeSequencer::start().await;
     let client = sequencer.client();
     let raw = raw(&sequencer);
@@ -63,6 +63,21 @@ async fn parameterless_methods_have_the_v040_shapes() {
             .await
             .unwrap(),
         json!("0202020202020202020202020202020202020202020202020202020202020202")
+    );
+
+    // The zone id is a hex string: by default the zone of the channel and
+    // the genesis block.
+    let zone = sequencer.chain().zone();
+    assert_eq!(
+        zone,
+        lez_sidecar::transactions::genesis_zone(&[2; 32], &support::fake_sequencer::block_hash(1))
+    );
+    assert_eq!(client.zone_id().await.unwrap(), zone);
+    assert_eq!(
+        raw.request::<Value, _>("getZoneId", rpc_params![])
+            .await
+            .unwrap(),
+        json!(hex::encode(zone))
     );
 
     assert_eq!(client.last_block_id().await.unwrap(), 9);
@@ -120,6 +135,7 @@ async fn parameterless_methods_have_the_v040_shapes() {
     for method in [
         "checkHealth",
         "getChannelId",
+        "getZoneId",
         "getLastBlockId",
         "getSequencerStatus",
         "getFeeState",
@@ -139,7 +155,7 @@ async fn parameterless_methods_have_the_v040_shapes() {
 }
 
 #[tokio::test]
-async fn account_methods_have_the_v040_shapes() {
+async fn account_methods_have_the_v041_shapes() {
     let sequencer = FakeSequencer::start().await;
     let client = sequencer.client();
     let raw = raw(&sequencer);
@@ -235,7 +251,7 @@ fn nonces_json() -> Value {
     clippy::too_many_lines,
     reason = "one transaction is followed through every transaction method"
 )]
-async fn transaction_methods_have_the_v040_shapes() {
+async fn transaction_methods_have_the_v041_shapes() {
     let sequencer = FakeSequencer::start().await;
     let client = sequencer.client();
     let raw = raw(&sequencer);

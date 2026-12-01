@@ -1,12 +1,14 @@
-//! The sidecar's transaction builders against a real LEZ v0.4.0 standalone
-//! sequencer: deploy of the escrow, a hashlock swap claimed with a real fee,
-//! a witnessed claim paid from the aggregate account's budget, a refund, and
-//! a deliberately reverted transaction classified by its receipt.
+//! The sidecar's transaction builders against a real LEZ v0.4.1 standalone
+//! sequencer: deploy of the escrow and the check of its pinned, immutable
+//! header, a hashlock swap claimed with a real fee, a witnessed claim paid
+//! from the aggregate account's budget, a refund, a deliberately reverted
+//! transaction classified by its receipt, and a transaction signed in another
+//! zone, which the sequencer refuses.
 //!
 //! Needs two files the repository does not build in a plain `cargo test`, so
 //! the test is ignored unless both are named:
 //!
-//! - `LEZ_SEQUENCER_SERVICE_BIN`: `sequencer_service` of LEZ v0.4.0 built with
+//! - `LEZ_SEQUENCER_SERVICE_BIN`: `sequencer_service` of LEZ v0.4.1 built with
 //!   the `standalone` feature;
 //! - `LEZ_ESCROW_PROGRAM_BIN`: the escrow guest's program binary
 //!   (`lez_escrow.bin`, built by `lez/escrow/methods`).
@@ -20,6 +22,7 @@ use std::{
     net::TcpListener,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
+    sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -40,14 +43,15 @@ use lez_escrow::{
     witnessed_account_id,
 };
 use lez_sidecar::{
+    NonceSource as _, OfficialNodeRpc, PINNED_ESCROW_IMAGE_ID,
     message_signer::{KeyFileSigner, MessageSigner as _, witness_binds},
     sequencer_client::{
-        HttpSequencer, LeeTransaction, SequencerApi, SequencerStatus, TransactionInclusion,
-        TransactionReceipt,
+        HttpSequencer, LeeTransaction, SendFailure, SequencerApi, SequencerStatus,
+        TransactionInclusion, TransactionReceipt,
     },
     transactions::{
         AggregateSubmissionFacts, EscrowAddress, aggregate_signed_digest,
-        aggregate_submission_is_safe, aggregate_witness,
+        aggregate_submission_is_safe, aggregate_witness, genesis_zone, native_transfer,
     },
 };
 use program_loader_core::{LoaderActorState as _, build_segments, segment_count};
@@ -250,24 +254,39 @@ async fn escrow_state(client: &HttpSequencer, escrow: &EscrowAddress) -> Option<
     (!bytes.is_empty()).then(|| borsh::from_slice(bytes).expect("escrow state"))
 }
 
-/// Signs `message` as the role account `secret` through the key-file signer.
+/// Signs `message` as the role account `secret` through the key-file signer,
+/// in `zone`, and checks the entry against the key the account holds on
+/// chain, as the planner does.
 async fn role_signed(
     client: &HttpSequencer,
+    zone: &[u8; 32],
     secret: [u8; 32],
     build: impl FnOnce(AccountId, u128) -> TransactionMessage,
 ) -> PublicTransaction {
     let signer = KeyFileSigner::new(zeroize::Zeroizing::new(secret));
     let account_id = signer.account_id();
-    let message = build(account_id, nonce(client, account_id).await);
-    let witness = signer.witness(&message).expect("witness");
-    assert!(witness_binds(&witness, &message, account_id, None));
+    let node = OfficialNodeRpc::from_sequencer(Arc::new(client.clone()), true);
+    let (nonce, stored_key) = node
+        .account_signing_state(account_id)
+        .await
+        .expect("signing state");
+    let message = build(account_id, nonce);
+    let witness = signer.witness(&message, zone).expect("witness");
+    assert!(witness_binds(
+        &witness, &message, zone, account_id, stored_key
+    ));
     PublicTransaction::new(message, witness)
 }
 
 /// A minimal loader client: one `WriteSegment` per chunk, tail to head, then
 /// `CreateHeaderOf` pinning the image id, immutable. Each target account
 /// signs for itself; `payer` co-signs and pays.
-async fn deploy(client: &HttpSequencer, program: &Program, payer: [u8; 32]) -> AccountId {
+async fn deploy(
+    client: &HttpSequencer,
+    zone: &[u8; 32],
+    program: &Program,
+    payer: [u8; 32],
+) -> AccountId {
     let user_elf = program.user_elf().expect("user elf");
     let segment_secrets: Vec<[u8; 32]> = (0..segment_count(&user_elf))
         .map(|index| [0x70 + u8::try_from(index).unwrap(); 32])
@@ -305,6 +324,7 @@ async fn deploy(client: &HttpSequencer, program: &Program, payer: [u8; 32]) -> A
         );
         let witness = WitnessSet::sign(
             &message,
+            zone,
             &[
                 Signer::new(&target_secret, Nonce(0), KeyType::Schnorr, KeyType::Schnorr),
                 Signer::new(
@@ -371,7 +391,15 @@ async fn the_builders_drive_an_escrow_on_a_standalone_sequencer() {
         "fee state: base_fee_exec={}, base_fee_stor={}",
         quote.base_fee_exec, quote.base_fee_stor
     );
-    assert_eq!(client.channel_id().await.expect("channel"), [1; 32]);
+    let channel = client.channel_id().await.expect("channel");
+    assert_eq!(channel, [1; 32]);
+    // The zone every signature binds to is the one of the channel and the
+    // genesis block, as the sidecar derives it from its runtime descriptor.
+    let genesis = client.block(1).await.expect("genesis").expect("block 1");
+    let zone = client.zone_id().await.expect("zone");
+    assert_eq!(zone, genesis_zone(&channel, &genesis.header.hash));
+    println!("zone: {}", hex::encode(zone));
+    let node = OfficialNodeRpc::from_sequencer(Arc::new(client.clone()), true);
     let (depositor, claimant) = (account(DEPOSITOR), account(CLAIMANT));
     assert_eq!(
         balance(client, depositor).await,
@@ -379,7 +407,7 @@ async fn the_builders_drive_an_escrow_on_a_standalone_sequencer() {
     );
 
     // Deploy, then verify the header the way a counterparty must.
-    let program_id = deploy(client, &program, STRANGER).await;
+    let program_id = deploy(client, &zone, &program, STRANGER).await;
     let header_account = client
         .account_view(Actor::new(program_id, PROGRAM_LOADER_ACCOUNT_ID))
         .await
@@ -391,6 +419,29 @@ async fn the_builders_drive_an_escrow_on_a_standalone_sequencer() {
     .expect("a program header");
     assert_eq!(header.image_id, program.id());
     assert!(header.immutable);
+    // The program is the one this tree pins, and the sidecar's check of the
+    // header accepts it.
+    assert_eq!(program.id(), PINNED_ESCROW_IMAGE_ID);
+    node.verify_pinned_escrow_program(program_id)
+        .await
+        .expect("the pinned, immutable escrow");
+    println!(
+        "escrow program account: {}",
+        hex::encode(program_id.value())
+    );
+
+    // A transaction signed in another zone verifies nowhere on this chain:
+    // the sequencer refuses it before its mempool.
+    let foreign = role_signed(client, &[0x5B; 32], STRANGER, |id, n| {
+        native_transfer(id, account(DEPOSITOR), 1, n, None)
+    })
+    .await;
+    let refusal = client
+        .send_transaction(LeeTransaction::from(foreign))
+        .await
+        .expect_err("a transaction of another zone is refused");
+    assert_eq!(refusal.send_failure(), SendFailure::Refused, "{refusal}");
+    println!("transaction signed in another zone: refused ({refusal})");
 
     let far = now_ms() + 3_600_000;
 
@@ -409,7 +460,7 @@ async fn the_builders_drive_an_escrow_on_a_standalone_sequencer() {
     let included = submit(
         client,
         "InitializeNative",
-        role_signed(client, DEPOSITOR, |id, n| {
+        role_signed(client, &zone, DEPOSITOR, |id, n| {
             hashlock.initialize(&initialize, id, n)
         })
         .await,
@@ -430,7 +481,7 @@ async fn the_builders_drive_an_escrow_on_a_standalone_sequencer() {
     let included = submit(
         client,
         "FundNative (hashlock)",
-        role_signed(client, DEPOSITOR, |id, n| hashlock.fund(id, n, &[])).await,
+        role_signed(client, &zone, DEPOSITOR, |id, n| hashlock.fund(id, n, &[])).await,
     )
     .await;
     assert!(included.receipt().success);
@@ -451,7 +502,7 @@ async fn the_builders_drive_an_escrow_on_a_standalone_sequencer() {
     let reverted = submit(
         client,
         "ClaimNative with a wrong preimage",
-        role_signed(client, CLAIMANT, |id, n| {
+        role_signed(client, &zone, CLAIMANT, |id, n| {
             hashlock.claim_with_preimage([0; 32], id, n)
         })
         .await,
@@ -479,7 +530,7 @@ async fn the_builders_drive_an_escrow_on_a_standalone_sequencer() {
     let included = submit(
         client,
         "ClaimNative",
-        role_signed(client, CLAIMANT, |id, n| {
+        role_signed(client, &zone, CLAIMANT, |id, n| {
             hashlock.claim_with_preimage(PREIMAGE, id, n)
         })
         .await,
@@ -524,7 +575,7 @@ async fn the_builders_drive_an_escrow_on_a_standalone_sequencer() {
     );
     let signature = Signature::new(
         &aggregate_private,
-        &aggregate_signed_digest(&claim, &x_only),
+        &aggregate_signed_digest(&claim, &zone, &x_only),
     )
     .value;
     let claim = PublicTransaction::new(claim, aggregate_witness(&x_only, &signature));
@@ -533,7 +584,7 @@ async fn the_builders_drive_an_escrow_on_a_standalone_sequencer() {
         submit(
             client,
             "InitializeNativeWitnessed",
-            role_signed(client, DEPOSITOR, |id, n| witnessed.initialize(
+            role_signed(client, &zone, DEPOSITOR, |id, n| witnessed.initialize(
                 &initialize,
                 id,
                 n
@@ -548,7 +599,10 @@ async fn the_builders_drive_an_escrow_on_a_standalone_sequencer() {
     let included = submit(
         client,
         "FundNative (witnessed)",
-        role_signed(client, DEPOSITOR, |id, n| witnessed.fund(id, n, &[x_only])).await,
+        role_signed(client, &zone, DEPOSITOR, |id, n| {
+            witnessed.fund(id, n, &[x_only])
+        })
+        .await,
     )
     .await;
     assert!(included.receipt().success);
@@ -604,7 +658,7 @@ async fn the_builders_drive_an_escrow_on_a_standalone_sequencer() {
         submit(
             client,
             "InitializeNative (refund swap)",
-            role_signed(client, DEPOSITOR, |id, n| refundable.initialize(
+            role_signed(client, &zone, DEPOSITOR, |id, n| refundable.initialize(
                 &initialize,
                 id,
                 n
@@ -619,7 +673,12 @@ async fn the_builders_drive_an_escrow_on_a_standalone_sequencer() {
         submit(
             client,
             "FundNative (refund swap)",
-            role_signed(client, DEPOSITOR, |id, n| refundable.fund(id, n, &[])).await,
+            role_signed(client, &zone, DEPOSITOR, |id, n| refundable.fund(
+                id,
+                n,
+                &[]
+            ))
+            .await,
         )
         .await
         .receipt()
@@ -632,7 +691,7 @@ async fn the_builders_drive_an_escrow_on_a_standalone_sequencer() {
     let included = submit(
         client,
         "RefundNative",
-        role_signed(client, STRANGER, |id, n| {
+        role_signed(client, &zone, STRANGER, |id, n| {
             refundable.refund(id, depositor, n)
         })
         .await,

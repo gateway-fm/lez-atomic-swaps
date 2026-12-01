@@ -70,8 +70,10 @@ async fn prepares_exact_witnessed_initialization_and_funding_pair() {
     planner
         .validate_prepared_witnessed_escrow(&request, &prepared)
         .unwrap();
-    let initialization = decode_prepared_for_signer(&prepared.initialization, depositor).unwrap();
-    let funding = decode_prepared_for_signer(&prepared.funding, depositor).unwrap();
+    let initialization =
+        decode_prepared_for_signer(&prepared.initialization, depositor, &support::zone()).unwrap();
+    let funding =
+        decode_prepared_for_signer(&prepared.funding, depositor, &support::zone()).unwrap();
     assert_eq!(nonce_of(&initialization, depositor), 61);
     assert_eq!(nonce_of(&funding, depositor), 62);
     // The claim fee budget is the program's constant, never a term.

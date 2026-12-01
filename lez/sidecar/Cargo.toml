@@ -8,7 +8,7 @@ publish = false
 license = "MIT OR Apache-2.0"
 rust-version = "1.98"
 # Targets are declared one by one: a test, binary or example is listed here
-# once it is ported to LEZ v0.4.0.
+# once it is ported to LEZ v0.4.1.
 autobins = false
 autotests = false
 autoexamples = false
@@ -26,12 +26,12 @@ test-hooks = []
 [dependencies]
 base64 = "=0.22.1"
 borsh = { version = "=1.6.1", features = ["derive"] }
-indexer_service_protocol = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.0", default-features = false }
-indexer_service_rpc = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.0", default-features = false, features = ["client"] }
-lee = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.0" }
-lee_core = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.0", features = ["host"] }
+indexer_service_protocol = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1", default-features = false }
+indexer_service_rpc = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1", default-features = false, features = ["client"] }
+lee = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1" }
+lee_core = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1", features = ["host"] }
 lez-escrow = { version = "=0.0.0", path = "../escrow/program" }
-program_loader_core = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.0" }
+program_loader_core = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1" }
 anyhow = "=1.0.103"
 async-trait = "=0.1.89"
 clap = { version = "=4.6.1", features = ["derive"] }
@@ -57,7 +57,7 @@ zeroize = "=1.9.0"
 # STAGE-3 (bridge runtime, server, m4): the Stage-A composer needs
 # xmr-reference-actor again. Its optional dependency lez-bridge-adapter reaches
 # lez-btc-swap-sdk and lez-zec-swap-sdk, which pin borsh =1.7.0, while
-# lez-escrow pins borsh =1.6.1 (the version LEZ v0.4.0 locks): cargo cannot
+# lez-escrow pins borsh =1.6.1 (the version LEZ v0.4.1 locks): cargo cannot
 # resolve the two together, so the dependency stays out until those pins
 # agree. Re-enable, in each of the two target tables below:
 #   xmr-reference-actor = { version = "=0.1.0", path = "../../crates/xmr-reference-actor", default-features = false }

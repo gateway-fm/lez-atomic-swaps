@@ -1,6 +1,6 @@
 //! The devnet finality heartbeat's transaction: one native transfer of one
 //! LEZ unit from a funded devnet account to another, signed locally. It is
-//! the smallest state change a plain funded account can make on LEZ v0.4.0
+//! the smallest state change a plain funded account can make on LEZ v0.4.1
 //! and carries no escrow, no terms and no program deployment; the heartbeat
 //! service (`lez-heartbeat`) submits one every few seconds to keep finality
 //! moving on an otherwise quiet devnet chain (logos-blockchain#3643).
@@ -29,6 +29,7 @@ use crate::{
 /// transaction over the protocol's exact-byte bound.
 pub fn prepare_unit_transfer(
     signer: &dyn MessageSigner,
+    zone: &[u8; 32],
     recipient: AccountId,
     nonce: u128,
     stored_key: Option<SigningKeyState>,
@@ -39,9 +40,9 @@ pub fn prepare_unit_transfer(
     }
     let message = native_transfer(sender, recipient, 1, nonce, None);
     let witnesses = signer
-        .witness(&message)
+        .witness(&message, zone)
         .map_err(|_| NativePrepareError::InvalidSignature)?;
-    if !witness_binds(&witnesses, &message, sender, stored_key) {
+    if !witness_binds(&witnesses, &message, zone, sender, stored_key) {
         return Err(NativePrepareError::InvalidSignature);
     }
     prepared_from_transaction(&PublicTransaction::new(message, witnesses))

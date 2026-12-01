@@ -1,9 +1,9 @@
-//! An in-process LEZ v0.4.0 sequencer for tests: a JSON-RPC server with the
-//! method names, positional parameters and result shapes of the v0.4.0
+//! An in-process LEZ v0.4.1 sequencer for tests: a JSON-RPC server with the
+//! method names, positional parameters and result shapes of the v0.4.1
 //! sequencer (`lez/sequencer/service/rpc/src/lib.rs` of the tag), over a
 //! programmable chain state.
 //!
-//! It serves `checkHealth`, `getChannelId`, `getSequencerStatus`,
+//! It serves `checkHealth`, `getChannelId`, `getZoneId`, `getSequencerStatus`,
 //! `getLastBlockId`, `getBlock`, `getFeeState`, `getAccount`,
 //! `getAccountView`, `getAccountsNonces`, `sendTransaction`,
 //! `getTransaction` and `getTransactionReceipt`.
@@ -30,6 +30,7 @@ use lez_sidecar::sequencer_client::{
     BedrockStatus, BlockHeader, FeeReceipt, FeeStateQuote, HttpSequencer, LeeTransaction,
     SequencerBlock, SequencerStatus, TransactionHash, TransactionReceipt,
 };
+use lez_sidecar::transactions::genesis_zone;
 use sha2::{Digest as _, Sha256};
 
 /// The timestamp of block 1, in Unix milliseconds; each later block is one
@@ -56,6 +57,9 @@ pub const fn receipt(success: bool) -> TransactionReceipt {
 pub struct Chain {
     pub healthy: bool,
     pub channel_id: [u8; 32],
+    /// The zone `getZoneId` serves when set; otherwise the zone of the
+    /// channel and the genesis block, as a v0.4.1 sequencer derives it.
+    pub zone_id: Option<[u8; 32]>,
     pub head: u64,
     pub accounts: HashMap<AccountId, Account>,
     /// Transactions admitted by `sendTransaction` and not included yet.
@@ -71,14 +75,25 @@ pub struct Chain {
     pub requests: Vec<(String, serde_json::Value)>,
 }
 
+/// The hash of the fake's block at `height`.
+#[must_use]
+pub fn block_hash(height: u64) -> [u8; 32] {
+    Sha256::digest([b"fake-block".as_slice(), &height.to_le_bytes()].concat()).into()
+}
+
 impl Chain {
+    /// The zone `getZoneId` serves.
+    #[must_use]
+    pub fn zone(&self) -> [u8; 32] {
+        self.zone_id
+            .unwrap_or_else(|| genesis_zone(&self.channel_id, &block_hash(1)))
+    }
+
     fn block(&self, block_id: u64) -> Option<SequencerBlock> {
         if block_id == 0 || block_id > self.head {
             return None;
         }
-        let hash_of = |height: u64| -> [u8; 32] {
-            Sha256::digest([b"fake-block".as_slice(), &height.to_le_bytes()].concat()).into()
-        };
+        let hash_of = block_hash;
         let mut body: Vec<_> = self
             .included
             .iter()
@@ -163,6 +178,7 @@ impl FakeSequencer {
         let chain = Arc::new(Mutex::new(Chain {
             healthy: true,
             channel_id: [2; 32],
+            zone_id: None,
             head: 1,
             accounts: HashMap::new(),
             pending: HashMap::new(),
@@ -194,6 +210,9 @@ impl FakeSequencer {
         });
         method!("getChannelId", |chain, _params| Ok::<_, ErrorObjectOwned>(
             hex::encode(chain.channel_id)
+        ));
+        method!("getZoneId", |chain, _params| Ok::<_, ErrorObjectOwned>(
+            hex::encode(chain.zone())
         ));
         method!("getSequencerStatus", |chain, _params| {
             Ok::<_, ErrorObjectOwned>(SequencerStatus::Online {

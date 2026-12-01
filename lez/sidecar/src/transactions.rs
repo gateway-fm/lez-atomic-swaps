@@ -1,4 +1,4 @@
-//! Hand-written LEZ v0.4.0 transaction messages for the escrow (ADR 0222).
+//! Hand-written LEZ v0.4.1 transaction messages for the escrow (ADR 0222).
 //!
 //! Every escrow transaction is one root call to the swap's escrow actor
 //! `(escrow account, escrow program account)`, declaring every actor a
@@ -323,20 +323,42 @@ impl EscrowAddress {
     }
 }
 
-/// The 32-byte value the aggregate key signs for `message`: the message
-/// hashed with the key the aggregate account rotates to, which is the same
-/// aggregate key.
+/// The zone of a LEZ chain: the hash of its Bedrock channel id and its
+/// genesis block hash, `SHA256(b"/LEZ/v0.4/GenesisZone" || channel_id ||
+/// genesis_block_hash)` (`chain_state::apply::genesis_zone` of LEZ v0.4.1).
+/// Every signature on the chain is bound to it, so a signature made for one
+/// chain is refused on another, and on a chain recreated on the same
+/// channel. The sequencer serves it as `getZoneId`.
+#[must_use]
+pub fn genesis_zone(channel_id: &[u8; 32], genesis_block_hash: &[u8; 32]) -> [u8; 32] {
+    use sha2::{Digest as _, Sha256};
+
+    Sha256::new()
+        .chain_update(GENESIS_ZONE_DOMAIN)
+        .chain_update(channel_id)
+        .chain_update(genesis_block_hash)
+        .finalize()
+        .into()
+}
+
+/// The domain of [`genesis_zone`].
+pub const GENESIS_ZONE_DOMAIN: &[u8] = b"/LEZ/v0.4/GenesisZone";
+
+/// The 32-byte value the aggregate key signs for `message` in `zone`: the
+/// message hashed with the zone and the key the aggregate account rotates
+/// to, which is the same aggregate key.
 #[must_use]
 pub fn aggregate_signed_digest(
     message: &TransactionMessage,
+    zone: &[u8; 32],
     aggregate_x_only_key: &[u8; 32],
 ) -> [u8; 32] {
-    message.message_with_keys(&[witnessed_key_state(aggregate_x_only_key)])
+    message.message_with_keys(zone, &[witnessed_key_state(aggregate_x_only_key)])
 }
 
 /// The plain hash of `message`: `SHA256(PREFIX || borsh(message))` with the
-/// public-message domain of LEZ v0.4.0. Nobody signs this value (a signer
-/// signs it together with the key it rotates to); it identifies the planned
+/// public-message domain of LEZ v0.4.1. Nobody signs this value (a signer
+/// signs it together with the zone and the key it rotates to); it identifies the planned
 /// bytes of a role-signed message.
 #[must_use]
 pub fn message_hash(message: &TransactionMessage) -> [u8; 32] {
@@ -516,6 +538,7 @@ mod tests {
     const DEPOSITOR: AccountId = AccountId::new([1; 32]);
     const CLAIMANT: AccountId = AccountId::new([2; 32]);
     const KEY: [u8; 32] = [21; 32];
+    const ZONE: [u8; 32] = [0x5A; 32];
 
     fn address() -> EscrowAddress {
         EscrowAddress::new(PROGRAM, SWAP)
@@ -619,8 +642,13 @@ mod tests {
         assert_eq!(entry.auth_data.len(), 33 + 64 + 32);
         assert_eq!(entry.next, witnessed_key_state(&KEY));
         assert_eq!(
-            aggregate_signed_digest(&message, &KEY),
-            message.message_with_keys(&[entry.next])
+            aggregate_signed_digest(&message, &ZONE, &KEY),
+            message.message_with_keys(&ZONE, &[entry.next])
+        );
+        // The signed value is bound to the chain's zone.
+        assert_ne!(
+            aggregate_signed_digest(&message, &ZONE, &KEY),
+            aggregate_signed_digest(&message, &[0x5B; 32], &KEY)
         );
     }
 
@@ -697,15 +725,36 @@ mod tests {
         prefixed.resize(32, 0);
         prefixed.extend_from_slice(&message.to_bytes());
         assert_eq!(plain, <[u8; 32]>::from(Sha256::digest(&prefixed)));
-        // lee derives the signed value from this hash and the next key.
+        // lee derives the signed value from the zone, this hash and the
+        // next key.
         let next = witnessed_key_state(&KEY);
-        let mut keyed = b"/LEE/v0.3/KeyedMessage/Public/".to_vec();
+        let mut keyed = b"/LEE/v0.4/KeyedMessage/Public/".to_vec();
         keyed.resize(32, 0);
+        keyed.extend_from_slice(&ZONE);
         keyed.extend_from_slice(&plain);
         keyed.extend_from_slice(&borsh::to_vec(&next).unwrap());
         assert_eq!(
-            message.message_with_keys(&[next]),
+            message.message_with_keys(&ZONE, &[next]),
             <[u8; 32]>::from(Sha256::digest(&keyed))
+        );
+    }
+
+    #[test]
+    fn the_zone_is_the_hash_of_the_channel_and_the_genesis_block() {
+        use sha2::{Digest as _, Sha256};
+
+        let channel = [1; 32];
+        let genesis = [2; 32];
+        let mut preimage = b"/LEZ/v0.4/GenesisZone".to_vec();
+        preimage.extend_from_slice(&channel);
+        preimage.extend_from_slice(&genesis);
+        assert_eq!(
+            genesis_zone(&channel, &genesis),
+            <[u8; 32]>::from(Sha256::digest(&preimage))
+        );
+        assert_ne!(
+            genesis_zone(&channel, &genesis),
+            genesis_zone(&channel, &[3; 32])
         );
     }
 

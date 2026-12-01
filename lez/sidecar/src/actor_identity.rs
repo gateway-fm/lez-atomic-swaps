@@ -1,4 +1,4 @@
-//! Local-only provisioning of a LEZ v0.4.0 public actor identity.
+//! Local-only provisioning of a LEZ v0.4.1 public actor identity.
 //!
 //! An identity is one 32-byte account secret
 //! (`lee::signature::PublicAccountSecret`). The account id is

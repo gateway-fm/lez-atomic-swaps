@@ -2,12 +2,24 @@
 //!
 //! The planner builds every message, chooses every nonce and fee and records
 //! the exact bytes it will submit; a signer only turns one message into its
-//! witness entry. On LEZ v0.4.0 an account's signing key rotates with every
-//! nonce and the signed value covers the key the account rotates to, so a
-//! signer is handed the whole message, not a hash: it recomputes the hash
-//! itself, requires that its account is the message's only signer, derives
-//! the key at the nonce the message names and the key at the next nonce, and
-//! returns `auth_data` and `next`.
+//! witness entry. On LEZ v0.4.1 an account's signing key rotates with every
+//! nonce and the signed value covers the chain's zone and the key the account
+//! rotates to, so a signer is handed the whole message, not a hash: it
+//! recomputes the hash itself, requires that its account is the message's
+//! only signer, derives the key at the nonce the message names and the key at
+//! the next nonce, and returns `auth_data` and `next`.
+//!
+//! # Zone
+//!
+//! The signed value is `message.message_with_keys(zone, &[next])`, where the
+//! zone is the chain's [`crate::transactions::genesis_zone`]. The sidecar
+//! derives the zone it expects from its runtime descriptor's channel id and
+//! genesis block hash and refuses a sequencer whose `getZoneId` differs. A
+//! [`KeyFileSigner`] signs in the zone it is given. The wallet module signs in
+//! its own zone (its configured `zone_id`, else the sequencer's `getZoneId`);
+//! the socket carries no zone, so the sidecar checks the returned entry with
+//! [`witness_binds`] in the zone it expects, and a wallet attached to another
+//! chain produces an entry that does not bind.
 //!
 //! Two signers exist: the role's own account secret ([`KeyFileSigner`]) and
 //! the LEZ wallet as a Logos module holding that secret
@@ -39,7 +51,7 @@
 //! bytes decode to a message with nothing trailing, and the message's
 //! `nonces` map has exactly one entry, for `account_id`. It then signs as
 //! `lee::signature::Signer::new(secret, nonce, Schnorr, Schnorr)` over
-//! `message.message_with_keys(&[signer.next()])`.
+//! `message.message_with_keys(zone, &[signer.next()])` in its own zone.
 //!
 //! Response, success:
 //!
@@ -137,13 +149,16 @@ pub trait MessageSigner: Send + Sync + fmt::Debug {
     /// The account whose key signs.
     fn account_id(&self) -> AccountId;
 
-    /// The witness over exactly `message`, whose only signer must be
-    /// [`Self::account_id`].
+    /// The witness over exactly `message` in `zone`, whose only signer must
+    /// be [`Self::account_id`]. A signer that holds its own zone (the wallet
+    /// module) signs in that one; the caller checks the entry with
+    /// [`witness_binds`] in `zone` before it submits.
     ///
     /// # Errors
     ///
     /// Returns why no witness is available; the caller never submits without one.
-    fn witness(&self, message: &Message) -> Result<WitnessSet, MessageSignerError>;
+    fn witness(&self, message: &Message, zone: &[u8; 32])
+    -> Result<WitnessSet, MessageSignerError>;
 }
 
 /// The role's own account secret, held in zeroizing memory.
@@ -195,11 +210,15 @@ impl MessageSigner for KeyFileSigner {
         self.account_id
     }
 
-    fn witness(&self, message: &Message) -> Result<WitnessSet, MessageSignerError> {
+    fn witness(
+        &self,
+        message: &Message,
+        zone: &[u8; 32],
+    ) -> Result<WitnessSet, MessageSignerError> {
         let nonce = sole_signer_nonce(message, self.account_id)?;
         let secret = PublicAccountSecret::new(*self.secret_bytes);
         let signer = Signer::new(&secret, nonce, KeyType::Schnorr, KeyType::Schnorr);
-        Ok(WitnessSet::sign(message, &[signer]))
+        Ok(WitnessSet::sign(message, zone, &[signer]))
     }
 }
 
@@ -278,7 +297,13 @@ impl MessageSigner for WalletModuleSigner {
         self.account_id
     }
 
-    fn witness(&self, message: &Message) -> Result<WitnessSet, MessageSignerError> {
+    /// Sends the message only: the wallet signs in its own zone, and `zone`
+    /// is the caller's to check the entry against.
+    fn witness(
+        &self,
+        message: &Message,
+        _zone: &[u8; 32],
+    ) -> Result<WitnessSet, MessageSignerError> {
         sole_signer_nonce(message, self.account_id)?;
         let message_bytes = message.to_bytes();
         if message_bytes.len() > MAX_MESSAGE_BYTES {
@@ -303,7 +328,8 @@ impl MessageSigner for WalletModuleSigner {
 }
 
 /// Whether `witness` is exactly one entry that authenticates `account` as the
-/// only signer of `message`, as the sequencer will check it.
+/// only signer of `message` in `zone`, as a sequencer of that zone will check
+/// it.
 ///
 /// At nonce 0 the entry carries the account's initial key, which must give
 /// `account`; `stored_key`, when given, must be that key. At a later nonce
@@ -317,6 +343,7 @@ impl MessageSigner for WalletModuleSigner {
 pub fn witness_binds(
     witness: &WitnessSet,
     message: &Message,
+    zone: &[u8; 32],
     account: AccountId,
     stored_key: Option<SigningKeyState>,
 ) -> bool {
@@ -326,7 +353,7 @@ pub fn witness_binds(
     let [entry] = witness.entries() else {
         return false;
     };
-    let signed = message.message_with_keys(&[entry.next]);
+    let signed = message.message_with_keys(zone, &[entry.next]);
     if nonce == Nonce(0) {
         return current_key(None, account, &entry.auth_data).is_ok_and(|(initial, rest)| {
             stored_key.is_none_or(|stored| stored == initial)
@@ -344,6 +371,8 @@ mod tests {
     use lee::{Actor, Authority, signature::key_state};
 
     use super::*;
+
+    const ZONE: [u8; 32] = [0x5A; 32];
 
     fn secret(tag: u8) -> PublicAccountSecret {
         PublicAccountSecret::new([tag; 32])
@@ -372,7 +401,7 @@ mod tests {
     /// by signing with `secret`, or with `answer` verbatim.
     fn serve(
         socket: &Path,
-        secret: Option<PublicAccountSecret>,
+        secret: Option<(PublicAccountSecret, [u8; 32])>,
         answer: Option<&'static str>,
     ) -> thread::JoinHandle<String> {
         let listener = UnixListener::bind(socket).expect("bind");
@@ -386,10 +415,11 @@ mod tests {
                     let bytes =
                         hex::decode(request["message"].as_str().expect("message")).expect("hex");
                     let message: Message = borsh::from_slice(&bytes).expect("message decodes");
-                    let secret = secret.expect("secret");
+                    // The wallet signs in its own zone.
+                    let (secret, zone) = secret.expect("secret");
                     let (_, nonce) = message.nonces.iter().next().expect("one signer");
                     let signer = Signer::new(&secret, *nonce, KeyType::Schnorr, KeyType::Schnorr);
-                    let digest = message.message_with_keys(&[signer.next()]);
+                    let digest = message.message_with_keys(&zone, &[signer.next()]);
                     serde_json::json!({
                         "auth_data": hex::encode(signer.auth_data(&digest)),
                         "next": signer.next().to_string(),
@@ -425,8 +455,14 @@ mod tests {
         let account = signer.account_id();
         for nonce in [0, 1, 7] {
             let message = message(account, nonce);
-            let witness = signer.witness(&message).expect("witness");
-            assert!(witness_binds(&witness, &message, account, stored(5, nonce)));
+            let witness = signer.witness(&message, &ZONE).expect("witness");
+            assert!(witness_binds(
+                &witness,
+                &message,
+                &ZONE,
+                account,
+                stored(5, nonce)
+            ));
             assert_eq!(
                 witness.entries()[0].next,
                 key_state(&secret(5), KeyType::Schnorr, Nonce(nonce + 1))
@@ -435,6 +471,7 @@ mod tests {
             assert!(!witness_binds(
                 &witness,
                 &self::message(account, nonce + 1),
+                &ZONE,
                 account,
                 stored(5, nonce + 1)
             ));
@@ -446,15 +483,33 @@ mod tests {
         let signer = key_file_signer(5);
         let account = signer.account_id();
         let message = message(account, 3);
-        let witness = signer.witness(&message).expect("witness");
-        assert!(witness_binds(&witness, &message, account, stored(5, 3)));
+        let witness = signer.witness(&message, &ZONE).expect("witness");
+        assert!(witness_binds(
+            &witness,
+            &message,
+            &ZONE,
+            account,
+            stored(5, 3)
+        ));
         // Without the account's on-chain key nothing binds, however valid
         // the signature is under the key the entry reveals.
-        assert!(!witness_binds(&witness, &message, account, None));
+        assert!(!witness_binds(&witness, &message, &ZONE, account, None));
         // A correctly signed entry is refused under another stored key: the
         // key of another nonce, and the key of another account.
-        assert!(!witness_binds(&witness, &message, account, stored(5, 2)));
-        assert!(!witness_binds(&witness, &message, account, stored(6, 3)));
+        assert!(!witness_binds(
+            &witness,
+            &message,
+            &ZONE,
+            account,
+            stored(5, 2)
+        ));
+        assert!(!witness_binds(
+            &witness,
+            &message,
+            &ZONE,
+            account,
+            stored(6, 3)
+        ));
     }
 
     #[test]
@@ -462,15 +517,22 @@ mod tests {
         let signer = key_file_signer(5);
         let account = signer.account_id();
         let message = message(account, 0);
-        let witness = signer.witness(&message).expect("witness");
-        assert!(witness_binds(&witness, &message, account, None));
+        let witness = signer.witness(&message, &ZONE).expect("witness");
+        assert!(witness_binds(&witness, &message, &ZONE, account, None));
         assert!(witness_binds(
             &witness,
             &message,
+            &ZONE,
             account,
             Some(key_state(&secret(5), KeyType::Schnorr, Nonce(0)))
         ));
-        assert!(!witness_binds(&witness, &message, account, stored(5, 1)));
+        assert!(!witness_binds(
+            &witness,
+            &message,
+            &ZONE,
+            account,
+            stored(5, 1)
+        ));
     }
 
     #[test]
@@ -478,13 +540,13 @@ mod tests {
         let signer = key_file_signer(5);
         let other = public_account_id(&secret(6));
         assert_eq!(
-            signer.witness(&message(other, 0)).unwrap_err(),
+            signer.witness(&message(other, 0), &ZONE).unwrap_err(),
             MessageSignerError::NotSoleSigner
         );
         let mut two = message(signer.account_id(), 0);
         two.nonces.insert(other, Nonce(0));
         assert_eq!(
-            signer.witness(&two).unwrap_err(),
+            signer.witness(&two, &ZONE).unwrap_err(),
             MessageSignerError::NotSoleSigner
         );
     }
@@ -495,11 +557,17 @@ mod tests {
         for nonce in [0, 3] {
             let socket = directory.path().join(format!("signer-{nonce}.sock"));
             let account = public_account_id(&secret(9));
-            let server = serve(&socket, Some(secret(9)), None);
+            let server = serve(&socket, Some((secret(9), ZONE)), None);
             let signer = WalletModuleSigner::new(&socket, account).expect("signer");
             let message = message(account, nonce);
-            let witness = signer.witness(&message).expect("witness");
-            assert!(witness_binds(&witness, &message, account, stored(9, nonce)));
+            let witness = signer.witness(&message, &ZONE).expect("witness");
+            assert!(witness_binds(
+                &witness,
+                &message,
+                &ZONE,
+                account,
+                stored(9, nonce)
+            ));
             assert_eq!(
                 witness.entries()[0].next,
                 key_state(&secret(9), KeyType::Schnorr, Nonce(nonce + 1))
@@ -526,18 +594,69 @@ mod tests {
         let expected = public_account_id(&secret(9));
         for nonce in [0, 2] {
             let socket = directory.path().join(format!("signer-{nonce}.sock"));
-            let server = serve(&socket, Some(secret(4)), None);
+            let server = serve(&socket, Some((secret(4), ZONE)), None);
             let signer = WalletModuleSigner::new(&socket, expected).expect("signer");
             let message = message(expected, nonce);
-            let witness = signer.witness(&message).expect("witness");
+            let witness = signer.witness(&message, &ZONE).expect("witness");
             server.join().expect("server");
             assert!(!witness_binds(
                 &witness,
                 &message,
+                &ZONE,
                 expected,
                 stored(9, nonce)
             ));
         }
+    }
+
+    #[test]
+    fn a_wallet_signing_in_another_zone_gives_no_binding_witness() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let account = public_account_id(&secret(9));
+        for nonce in [0, 2] {
+            let socket = directory.path().join(format!("other-zone-{nonce}.sock"));
+            let server = serve(&socket, Some((secret(9), [0x5B; 32])), None);
+            let signer = WalletModuleSigner::new(&socket, account).expect("signer");
+            let message = message(account, nonce);
+            let witness = signer.witness(&message, &ZONE).expect("witness");
+            server.join().expect("server");
+            assert!(!witness_binds(
+                &witness,
+                &message,
+                &ZONE,
+                account,
+                stored(9, nonce)
+            ));
+            assert!(witness_binds(
+                &witness,
+                &message,
+                &[0x5B; 32],
+                account,
+                stored(9, nonce)
+            ));
+        }
+    }
+
+    #[test]
+    fn the_key_file_signer_signs_in_the_zone_it_is_given() {
+        let signer = key_file_signer(5);
+        let account = signer.account_id();
+        let message = message(account, 1);
+        let witness = signer.witness(&message, &ZONE).expect("witness");
+        assert!(witness_binds(
+            &witness,
+            &message,
+            &ZONE,
+            account,
+            stored(5, 1)
+        ));
+        assert!(!witness_binds(
+            &witness,
+            &message,
+            &[0x5B; 32],
+            account,
+            stored(5, 1)
+        ));
     }
 
     #[test]
@@ -564,7 +683,10 @@ mod tests {
             let socket = directory.path().join(name);
             let server = serve(&socket, None, Some(answer));
             let signer = WalletModuleSigner::new(&socket, account).expect("signer");
-            assert_eq!(signer.witness(&message(account, 0)).unwrap_err(), expected);
+            assert_eq!(
+                signer.witness(&message(account, 0), &ZONE).unwrap_err(),
+                expected
+            );
             server.join().expect("server");
         }
     }

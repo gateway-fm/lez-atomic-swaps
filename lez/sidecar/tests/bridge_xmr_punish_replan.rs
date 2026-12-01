@@ -253,7 +253,7 @@ fn terms(depositor: AccountId, claimant: AccountId) -> XmrNativeEscrowTermsV3 {
 }
 
 fn nonce_of(prepared: &PreparedTransaction, signer: AccountId) -> u128 {
-    let transaction = decode_prepared_for_signer(prepared, signer).expect("signer transaction");
+    let transaction = decode_prepared_for_signer(prepared, signer, &support::zone()).expect("signer transaction");
     let [nonce] = transaction.message().nonces.as_slice() else {
         panic!("one signer nonce");
     };
@@ -404,11 +404,11 @@ async fn a_punishment_whose_nonce_was_taken_is_replanned_at_the_live_nonce() {
     assert_eq!(nonce_of(&replanned, signer), FIRST_NONCE + 1);
     assert_ne!(replanned.transaction_id, original.transaction_id);
     assert_eq!(
-        decode_prepared_for_signer(&original, signer)
+        decode_prepared_for_signer(&original, signer, &support::zone())
             .expect("original")
             .message()
             .instruction_data,
-        decode_prepared_for_signer(&replanned, signer)
+        decode_prepared_for_signer(&replanned, signer, &support::zone())
             .expect("re-planned")
             .message()
             .instruction_data,

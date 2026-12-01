@@ -1,8 +1,8 @@
-//! The sidecar's own client of the LEZ v0.4.0 sequencer JSON-RPC.
+//! The sidecar's own client of the LEZ v0.4.1 sequencer JSON-RPC.
 //!
 //! LEZ's `sequencer_service_rpc` and `common` crates pull the whole Bedrock
 //! and libp2p graph, so the sidecar speaks the few methods it uses directly.
-//! Every shape here is copied from the v0.4.0 tag:
+//! Every shape here is copied from the v0.4.1 tag:
 //!
 //! - `lez/sequencer/service/rpc/src/lib.rs` for the method names and
 //!   parameters (positional),
@@ -16,7 +16,7 @@
 //!   bedrock_status }`, mirrored here field for field because `common` is
 //!   not a dependency,
 //! - `lez/sequencer/service/protocol/src/lib.rs` for [`FeeStateQuote`],
-//!   [`SequencerStatus`] and the hex channel id,
+//!   [`SequencerStatus`], the hex channel id and the hex zone id,
 //! - `lee_core::account` for `Account`, `Actor` and the base58 `AccountId`
 //!   (an actor state is a JSON array of bytes on the sequencer).
 
@@ -34,14 +34,14 @@ use lee::{Account, AccountId, Actor, PrivacyPreservingTransaction, PublicTransac
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// Error code of a transaction turned away because the mempool is full
-/// (`MEMPOOL_IS_FULL_ERROR_CODE` in the v0.4.0 RPC crate).
+/// (`MEMPOOL_IS_FULL_ERROR_CODE` in the v0.4.1 RPC crate).
 pub const MEMPOOL_IS_FULL_ERROR_CODE: i32 = -31_900;
 /// Error code the sequencer replies with while it is still bootstrapping
 /// (`SEQUENCER_IS_NOT_ONLINE_ERROR_CODE`).
 pub const SEQUENCER_IS_NOT_ONLINE_ERROR_CODE: i32 = -31_902;
 
 /// JSON-RPC `InvalidParams`: the code of every refusal of a transaction
-/// itself (`ErrorCode::InvalidParams` in the v0.4.0 RPC server).
+/// itself (`ErrorCode::InvalidParams` in the v0.4.1 RPC server).
 pub const INVALID_PARAMS_ERROR_CODE: i32 = -32_602;
 
 /// A transaction as the sequencer's RPC carries it.
@@ -321,7 +321,7 @@ impl SequencerError {
     /// Classifies this error as the answer to a `sendTransaction`.
     ///
     /// The codes are the ones `lez/sequencer/actors/rpc_server` of the
-    /// v0.4.0 tag replies with: `InvalidParams` (`-32602`) for every refusal
+    /// v0.4.1 tag replies with: `InvalidParams` (`-32602`) for every refusal
     /// of the transaction itself, [`MEMPOOL_IS_FULL_ERROR_CODE`] and
     /// [`SEQUENCER_IS_NOT_ONLINE_ERROR_CODE`] for a sequencer that takes
     /// nothing now, `InternalError` (`-32603`) for failures after which
@@ -407,6 +407,10 @@ pub trait SequencerApi: Send + Sync + fmt::Debug {
     /// `getChannelId`: the 32 bytes of the Bedrock channel.
     async fn channel_id(&self) -> Result<[u8; 32], SequencerError>;
 
+    /// `getZoneId`: the zone of the head state, which every signature is
+    /// bound to ([`crate::transactions::genesis_zone`]).
+    async fn zone_id(&self) -> Result<[u8; 32], SequencerError>;
+
     /// `checkHealth`.
     async fn check_health(&self) -> Result<(), SequencerError>;
 
@@ -471,6 +475,13 @@ impl HttpSequencer {
 
 #[derive(Deserialize)]
 struct ChannelIdWire(String);
+
+fn decode_hex32(text: &str) -> Result<[u8; 32], SequencerError> {
+    let mut bytes = [0_u8; 32];
+    hex::decode_to_slice(text, &mut bytes)
+        .map_err(|error| SequencerError::Malformed(error.to_string()))?;
+    Ok(bytes)
+}
 
 #[async_trait]
 impl SequencerApi for HttpSequencer {
@@ -554,10 +565,12 @@ impl SequencerApi for HttpSequencer {
 
     async fn channel_id(&self) -> Result<[u8; 32], SequencerError> {
         let ChannelIdWire(text) = self.client.request("getChannelId", rpc_params![]).await?;
-        let mut bytes = [0_u8; 32];
-        hex::decode_to_slice(text, &mut bytes)
-            .map_err(|error| SequencerError::Malformed(error.to_string()))?;
-        Ok(bytes)
+        decode_hex32(&text)
+    }
+
+    async fn zone_id(&self) -> Result<[u8; 32], SequencerError> {
+        let ChannelIdWire(text) = self.client.request("getZoneId", rpc_params![]).await?;
+        decode_hex32(&text)
     }
 
     async fn check_health(&self) -> Result<(), SequencerError> {
@@ -574,7 +587,7 @@ impl SequencerApi for HttpSequencer {
 
 /// What the chain says about a submitted transaction.
 ///
-/// LEZ v0.4.0 includes a transaction whose action fails: it is charged its
+/// LEZ v0.4.1 includes a transaction whose action fails: it is charged its
 /// whole gas limit and its signers' nonces advance. "Not found" therefore no
 /// longer follows from "did not take effect", and a found transaction did not
 /// necessarily take effect.

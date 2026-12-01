@@ -29,6 +29,7 @@ const TAKER: u8 = 12;
 
 fn input(nonces: M4StageAFinalizedNonces) -> M4StageAFutureMessageInput {
     M4StageAFutureMessageInput::new(
+        support::zone(),
         PROGRAM,
         XMR_SWAP,
         account_of(MAKER),
@@ -55,6 +56,7 @@ fn domain(text: &[u8]) -> [u8; 32] {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn exact_future_messages_bind_signers_planned_nonces_and_committed_values() {
     let (maker, taker) = (account_of(MAKER), account_of(TAKER));
     let (claim_key, refund_key) = (aggregate_key(13).0, aggregate_key(14).0);
@@ -142,23 +144,38 @@ fn exact_future_messages_bind_signers_planned_nonces_and_committed_values() {
     );
     assert_eq!(plan.punish_message(), &address.punish_xmr(maker, 5));
 
-    // Known answers, from the domains of LEZ v0.4.0 and from lee itself.
+    // Known answers, from the domains of LEZ v0.4.1 and from lee itself.
     let prefix = domain(b"/LEE/v0.3/Message/Public/");
-    let keyed_prefix = domain(b"/LEE/v0.3/KeyedMessage/Public/");
+    let keyed_prefix = domain(b"/LEE/v0.4/KeyedMessage/Public/");
+    let zone = support::zone();
     let key_domain = b"/LEE/v0.3/KeyCommitment/Schnorr/";
     for (message, key, committed) in [
         (plan.claim_message(), claim_key, plan.claim_hash()),
         (plan.refund_message(), refund_key, plan.refund_hash()),
     ] {
-        // SHA256(KEYED_PREFIX || SHA256(PREFIX || bytes) || 0x00 || SHA256(KEY_DOMAIN || x_only)).
-        let plain = sha256(&[&prefix, &message.to_bytes()]);
-        let expected = sha256(&[&keyed_prefix, &plain, &[0], &sha256(&[key_domain, &key])]);
+        // SHA256(KEYED_PREFIX || zone || SHA256(PREFIX || bytes) || 0x00 ||
+        // SHA256(KEY_DOMAIN || x_only)).
+        let plain_hash = sha256(&[&prefix, &message.to_bytes()]);
+        let expected = sha256(&[
+            &keyed_prefix,
+            &zone,
+            &plain_hash,
+            &[0],
+            &sha256(&[key_domain, &key]),
+        ]);
         assert_eq!(committed, expected);
         // lee computes the same value for the key the account rotates to.
         assert_eq!(
             committed,
-            message.message_with_keys(&[witnessed_key_state(&key)])
+            message.message_with_keys(&zone, &[witnessed_key_state(&key)])
         );
+        // So does the XMR swap SDK, from the bytes and the zone of the
+        // agreement's channel id and genesis block hash.
+        assert_eq!(
+            committed,
+            lez_xmr_swap_sdk::lez_aggregate_signed_digest(&message.to_bytes(), &zone, &key)
+        );
+        assert_eq!(zone, lez_xmr_swap_sdk::lez_genesis_zone(&[2; 32], &[3; 32]));
     }
     // The punishment commits the plain hash of its planned bytes.
     assert_eq!(
@@ -229,7 +246,9 @@ async fn tag15_prepare_and_complete_accept_the_planned_claim_value_and_message()
         .complete_native_xmr_claim_v3(&completion)
         .await
         .unwrap();
-    let transaction = decode_prepared_for_signer(&completed.claim, plan.claim_authority()).unwrap();
+    let transaction =
+        decode_prepared_for_signer(&completed.claim, plan.claim_authority(), &support::zone())
+            .unwrap();
     assert_eq!(transaction.message(), plan.claim_message());
     planner
         .validate_owned_submission(&completed.claim)
@@ -289,7 +308,14 @@ fn aliases_invalid_keys_spent_aggregates_and_taker_predecessor_overflow_fail_clo
     let (claim_key, refund_key) = (aggregate_key(13).0, aggregate_key(14).0);
     let build = |program, swap, maker, taker, claim, refund| {
         plan_m4_stage_a_future_messages(M4StageAFutureMessageInput::new(
-            program, swap, maker, taker, claim, refund, nonces,
+            support::zone(),
+            program,
+            swap,
+            maker,
+            taker,
+            claim,
+            refund,
+            nonces,
         ))
         .unwrap_err()
     };
@@ -315,6 +341,14 @@ fn aliases_invalid_keys_spent_aggregates_and_taker_predecessor_overflow_fail_clo
     ] {
         assert_eq!(error, M4StageAFutureMessagePlanError::InvalidIdentity);
     }
+    // No zone: the committed values would bind to no chain.
+    assert_eq!(
+        plan_m4_stage_a_future_messages(M4StageAFutureMessageInput::new(
+            [0; 32], PROGRAM, XMR_SWAP, maker, taker, claim_key, refund_key, nonces,
+        ))
+        .unwrap_err(),
+        M4StageAFutureMessagePlanError::InvalidIdentity
+    );
     for spent in [
         M4StageAFinalizedNonces::new(1, 1, 1, 0),
         M4StageAFinalizedNonces::new(1, 1, 0, 1),

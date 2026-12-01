@@ -225,7 +225,7 @@ fn submit_request(signer: AccountId, prepared: &PreparedTransaction) -> SubmitTr
 }
 
 fn nonce_of(prepared: &PreparedTransaction, signer: AccountId) -> u128 {
-    let transaction = decode_prepared_for_signer(prepared, signer).expect("signer transaction");
+    let transaction = decode_prepared_for_signer(prepared, signer, &support::zone()).expect("signer transaction");
     let [nonce] = transaction.message().nonces.as_slice() else {
         panic!("one signer nonce");
     };
@@ -425,9 +425,9 @@ async fn a_taken_claim_nonce_is_superseded_replanned_and_survives_a_restart() {
     assert_eq!(replanned.replan_index, 1);
     assert_eq!(nonce_of(&replanned.claim, signer), FIRST_NONCE + 1);
     assert_ne!(replanned.claim.transaction_id, original.transaction_id);
-    let original_message = decode_prepared_for_signer(&original, signer).expect("original");
+    let original_message = decode_prepared_for_signer(&original, signer, &support::zone()).expect("original");
     let replanned_message =
-        decode_prepared_for_signer(&replanned.claim, signer).expect("re-planned");
+        decode_prepared_for_signer(&replanned.claim, signer, &support::zone()).expect("re-planned");
     assert_eq!(
         original_message.message().instruction_data,
         replanned_message.message().instruction_data,

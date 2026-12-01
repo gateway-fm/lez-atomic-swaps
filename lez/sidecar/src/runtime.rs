@@ -1,5 +1,5 @@
 //! The runtime boundary: the one descriptor a sidecar serves, and the facts
-//! it reads from the LEZ v0.4.0 sequencer through
+//! it reads from the LEZ v0.4.1 sequencer through
 //! [`crate::sequencer_client::SequencerApi`].
 //!
 //! # What is read, and from where
@@ -37,7 +37,7 @@ use crate::{
         HttpSequencer, LeeTransaction, SendFailure, SequencerApi, SequencerBlock, SequencerError,
         TransactionHash, TransactionInclusion,
     },
-    transactions::EscrowAddress,
+    transactions::{EscrowAddress, genesis_zone},
 };
 
 const MAX_EXACT_TRANSACTION_BYTES: usize = 2_000_000;
@@ -52,14 +52,73 @@ const SAME_TIP_SAMPLE_ATTEMPTS: u32 = 5;
 /// Pause before a fresh same-tip sample.
 const SAME_TIP_SAMPLE_PAUSE: Duration = Duration::from_millis(25);
 const OFFICIAL_PUBLIC_NODE_ENDPOINT: &str = "https://testnet.lez.logos.co/";
-/// The first block of a LEZ v0.4.0 chain (`lee::GENESIS_BLOCK_ID`).
+/// The first block of a LEZ v0.4.1 chain (`lee::GENESIS_BLOCK_ID`).
 const GENESIS_BLOCK_ID: u64 = lee::GENESIS_BLOCK_ID;
 
-/// Fail-closed errors at the LEZ v0.4.0 runtime boundary.
+/// The escrow deployment manifest this tree builds and pins
+/// (`lez/escrow/methods/guest/deployment-manifest.toml`).
+const ESCROW_DEPLOYMENT_MANIFEST: &str =
+    include_str!("../../escrow/methods/guest/deployment-manifest.toml");
+
+/// The image id of the escrow program every counterparty requires under the
+/// escrow program's account: the `image_id` of the deployment manifest, the
+/// 32 bytes of its eight little-endian words in hex.
+pub const PINNED_ESCROW_IMAGE_ID: ProgramId = manifest_image_id(ESCROW_DEPLOYMENT_MANIFEST);
+
+/// Reads `image_id = "<64 hex>"` from the manifest at compile time; a
+/// manifest without one fails the build.
+const fn manifest_image_id(manifest: &str) -> ProgramId {
+    const KEY: &[u8] = b"\nimage_id = \"";
+    const fn nibble(byte: u8) -> u32 {
+        match byte {
+            b'0'..=b'9' => (byte - b'0') as u32,
+            b'a'..=b'f' => (byte - b'a' + 10) as u32,
+            _ => panic!("the manifest's image_id is not lowercase hex"),
+        }
+    }
+    let bytes = manifest.as_bytes();
+    let mut start = 0;
+    'search: while start + KEY.len() + 65 <= bytes.len() {
+        let mut index = 0;
+        while index < KEY.len() {
+            if bytes[start + index] != KEY[index] {
+                start += 1;
+                continue 'search;
+            }
+            index += 1;
+        }
+        let hex = start + KEY.len();
+        assert!(
+            bytes[hex + 64] == b'"',
+            "the manifest's image_id is not 32 bytes"
+        );
+        let mut words = [0_u32; 8];
+        let mut byte = 0;
+        while byte < 32 {
+            let value = nibble(bytes[hex + 2 * byte]) << 4 | nibble(bytes[hex + 2 * byte + 1]);
+            words[byte / 4] |= value << (8 * (byte % 4));
+            byte += 1;
+        }
+        return words;
+    }
+    panic!("the deployment manifest has no image_id")
+}
+
+/// The zone a runtime descriptor names: the zone of its channel and genesis
+/// block ([`genesis_zone`]).
+#[must_use]
+pub fn descriptor_zone(descriptor: &RuntimeDescriptor) -> [u8; 32] {
+    genesis_zone(
+        descriptor.channel_id.as_bytes(),
+        descriptor.genesis_block_hash.as_bytes(),
+    )
+}
+
+/// Fail-closed errors at the LEZ v0.4.1 runtime boundary.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum RuntimeBoundaryError {
-    /// The configured graph is not the LEZ v0.4.0 graph.
-    #[error("runtime compatibility is not LEE v0.4.0")]
+    /// The configured graph is not the LEZ v0.4.1 graph.
+    #[error("runtime compatibility is not LEE v0.4.1")]
     WrongCompatibility,
     /// The configured descriptor and isolated process roles differ.
     #[error("runtime role does not match the isolated sidecar role")]
@@ -74,16 +133,21 @@ pub enum RuntimeBoundaryError {
     #[error("node endpoint does not match the selected route profile")]
     InvalidNodeEndpoint,
     /// A sequencer call produced no usable answer.
-    #[error("the LEZ v0.4.0 sequencer is unavailable")]
+    #[error("the LEZ v0.4.1 sequencer is unavailable")]
     NodeUnavailable,
     /// The sequencer returned a different configured channel.
     #[error("the sequencer's channel does not match the runtime descriptor")]
     WrongChannel,
+    /// The sequencer's zone (`getZoneId`) is not the zone of the runtime
+    /// descriptor's channel and genesis block: what this sidecar signs would
+    /// not verify there.
+    #[error("the sequencer's zone does not match the runtime descriptor")]
+    WrongZone,
     /// The sequencer changed height while a snapshot was read.
     #[error("the account snapshot was not from one sequencer tip")]
     InconsistentSnapshot,
     /// Exact bytes were not one canonical, well-formed LEE public transaction.
-    #[error("bytes are not a canonical well-formed LEE v0.4.0 public transaction")]
+    #[error("bytes are not a canonical well-formed LEE v0.4.1 public transaction")]
     InvalidOfficialTransaction,
     /// The sequencer returned a transaction identity other than the canonical prepared ID.
     #[error("the sequencer returned a non-canonical transaction identity")]
@@ -123,19 +187,29 @@ impl From<SequencerError> for RuntimeBoundaryError {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RuntimeHealth {
     channel_id: [u8; 32],
+    zone_id: [u8; 32],
 }
 
 impl RuntimeHealth {
-    /// Creates a health result from the sequencer's channel id bytes.
+    /// Creates a health result from the sequencer's channel id and zone id.
     #[must_use]
-    pub const fn new(channel_id: [u8; 32]) -> Self {
-        Self { channel_id }
+    pub const fn new(channel_id: [u8; 32], zone_id: [u8; 32]) -> Self {
+        Self {
+            channel_id,
+            zone_id,
+        }
     }
 
     /// Returns the channel identity observed with the health check.
     #[must_use]
     pub const fn channel_id(&self) -> &[u8; 32] {
         &self.channel_id
+    }
+
+    /// Returns the zone the sequencer binds signatures to.
+    #[must_use]
+    pub const fn zone_id(&self) -> &[u8; 32] {
+        &self.zone_id
     }
 }
 
@@ -170,7 +244,7 @@ impl fmt::Debug for RuntimeBoundary {
 }
 
 impl RuntimeBoundary {
-    /// Binds a complete v0.4.0 descriptor to one LEE account and role.
+    /// Binds a complete v0.4.1 descriptor to one LEE account and role.
     ///
     /// # Errors
     ///
@@ -181,7 +255,7 @@ impl RuntimeBoundary {
         signer_account_id: AccountId,
         health_probe: Arc<dyn HealthProbe>,
     ) -> Result<Self, RuntimeBoundaryError> {
-        if descriptor.compatibility != RuntimeCompatibility::LeeV0_4_0 {
+        if descriptor.compatibility != RuntimeCompatibility::LeeV0_4_1 {
             return Err(RuntimeBoundaryError::WrongCompatibility);
         }
         if descriptor.sidecar_role != role {
@@ -215,21 +289,33 @@ impl RuntimeBoundary {
         &self.descriptor
     }
 
-    /// Proves sequencer health and exact channel identity.
+    /// The zone every signature of this runtime is bound to: the zone of the
+    /// descriptor's channel and genesis block.
+    #[must_use]
+    pub fn zone(&self) -> [u8; 32] {
+        descriptor_zone(&self.descriptor)
+    }
+
+    /// Proves sequencer health, exact channel identity and the zone the
+    /// sequencer verifies signatures in.
     ///
     /// # Errors
     ///
-    /// Returns an error rather than treating an unavailable or different channel as healthy.
+    /// Returns an error rather than treating an unavailable or different
+    /// channel or zone as healthy.
     pub async fn verify_health(&self) -> Result<RuntimeHealth, RuntimeBoundaryError> {
         let health = self.health_probe.check_health().await?;
         if health.channel_id != *self.descriptor.channel_id.as_bytes() {
             return Err(RuntimeBoundaryError::WrongChannel);
         }
+        if health.zone_id != self.zone() {
+            return Err(RuntimeBoundaryError::WrongZone);
+        }
         Ok(health)
     }
 }
 
-/// The sidecar's view of one LEZ v0.4.0 sequencer: a thin layer over
+/// The sidecar's view of one LEZ v0.4.1 sequencer: a thin layer over
 /// [`SequencerApi`] that turns its answers into the facts the bridge uses.
 #[derive(Clone)]
 pub struct OfficialNodeRpc {
@@ -498,10 +584,17 @@ impl OfficialNodeRpc {
         &self.sequencer
     }
 
+    /// The live channel id and genesis block hash, after checking that the
+    /// sequencer's zone is the zone of the two: a sequencer that verifies
+    /// signatures in another zone is refused before anything is planned.
     async fn channel_and_genesis(&self) -> Result<([u8; 32], [u8; 32]), RuntimeBoundaryError> {
         self.sequencer.check_health().await?;
         let channel_id = self.sequencer.channel_id().await?;
         let genesis = self.block_at(GENESIS_BLOCK_ID).await?;
+        let zone_id = self.sequencer.zone_id().await?;
+        if zone_id != genesis_zone(&channel_id, &genesis.header.hash) {
+            return Err(RuntimeBoundaryError::WrongZone);
+        }
         Ok((channel_id, genesis.header.hash))
     }
 
@@ -703,7 +796,7 @@ impl OfficialNodeRpc {
     /// Checks that the program deployed at `program` is the pinned escrow
     /// and can never be replaced.
     ///
-    /// A program's identity on LEZ v0.4.0 is its account id, not its code:
+    /// A program's identity on LEZ v0.4.1 is its account id, not its code:
     /// the header on that account names the code (`image_id`) and may be
     /// updated unless it is immutable. A counterparty therefore trusts an
     /// escrow only under a program account whose header carries the pinned
@@ -729,6 +822,21 @@ impl OfficialNodeRpc {
             return Err(RuntimeBoundaryError::EscrowProgramMutable);
         }
         Ok(())
+    }
+
+    /// [`Self::verify_escrow_program`] against [`PINNED_ESCROW_IMAGE_ID`]:
+    /// the check every counterparty makes of an escrow program account
+    /// before it trusts an escrow under it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::verify_escrow_program`].
+    pub async fn verify_pinned_escrow_program(
+        &self,
+        program: AccountId,
+    ) -> Result<(), RuntimeBoundaryError> {
+        self.verify_escrow_program(program, PINNED_ESCROW_IMAGE_ID)
+            .await
     }
 
     /// Submits one exact, signed, canonical prepared public transaction.
@@ -860,7 +968,10 @@ where
 impl HealthProbe for OfficialNodeRpc {
     async fn check_health(&self) -> Result<RuntimeHealth, RuntimeBoundaryError> {
         self.sequencer.check_health().await?;
-        Ok(RuntimeHealth::new(self.sequencer.channel_id().await?))
+        Ok(RuntimeHealth::new(
+            self.sequencer.channel_id().await?,
+            self.sequencer.zone_id().await?,
+        ))
     }
 }
 
@@ -932,7 +1043,7 @@ fn decode_prepared(
     Ok((transaction, TransactionHash(hash)))
 }
 
-/// Decodes exact bytes as one LEZ v0.4.0 public transaction: the borsh of
+/// Decodes exact bytes as one LEZ v0.4.1 public transaction: the borsh of
 /// `lee::PublicTransaction`, whose SHA-256 is the transaction's hash.
 ///
 /// The bytes must round-trip canonically and pass the engine's stateless
@@ -1108,6 +1219,14 @@ mod tests {
 
         async fn channel_id(&self) -> Result<[u8; 32], SequencerError> {
             Ok([2; 32])
+        }
+
+        async fn zone_id(&self) -> Result<[u8; 32], SequencerError> {
+            let genesis = self
+                .block(super::GENESIS_BLOCK_ID)
+                .await?
+                .expect("a genesis block");
+            Ok(super::genesis_zone(&[2; 32], &genesis.header.hash))
         }
 
         async fn check_health(&self) -> Result<(), SequencerError> {

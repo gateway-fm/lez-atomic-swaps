@@ -1,4 +1,4 @@
-//! The LEZ v0.4.0 sidecar: transaction builders, signer, sequencer client,
+//! The LEZ v0.4.1 sidecar: transaction builders, signer, sequencer client,
 //! planner and runtime boundary of one swap role.
 
 #![forbid(unsafe_code)]
@@ -34,7 +34,7 @@ mod test_hooks;
 pub mod transactions;
 mod xmr_stage_a_future_messages;
 
-// STAGE-2 (observers): the finalized observers are not ported to LEZ v0.4.0
+// STAGE-2 (observers): the finalized observers are not ported to LEZ v0.4.1
 // yet. Re-enable exactly these lines once they are:
 //
 // mod finalized_asset_observation;
@@ -50,7 +50,7 @@ mod xmr_stage_a_future_messages;
 // pub use finalized_refund_observation::FinalizedWitnessedRefundObserver;
 
 // STAGE-3 (bridge runtime, server, m4): the bridge runtime, the bridge
-// server and the M4 composers are not ported to LEZ v0.4.0 yet. Re-enable
+// server and the M4 composers are not ported to LEZ v0.4.1 yet. Re-enable
 // exactly these lines once they are, and remove the four
 // `#[allow(dead_code, reason = "STAGE-3: ...")]` attributes above:
 //
@@ -94,8 +94,9 @@ pub use native_prepare::{
     decode_prepared_for_signer, prepared_from_transaction, replan_allowed,
 };
 pub use runtime::{
-    HealthProbe, OfficialNativeEscrowFacts, OfficialNodeRpc, RuntimeBoundary, RuntimeBoundaryError,
-    RuntimeHealth, decode_official_public_transaction, validate_loopback_http_endpoint,
+    HealthProbe, OfficialNativeEscrowFacts, OfficialNodeRpc, PINNED_ESCROW_IMAGE_ID,
+    RuntimeBoundary, RuntimeBoundaryError, RuntimeHealth, decode_official_public_transaction,
+    descriptor_zone, validate_loopback_http_endpoint,
 };
 pub use server::{
     DescribeServerCapability, DescribeServerCapabilityError, DescribeServerConfig,
