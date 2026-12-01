@@ -1,20 +1,20 @@
 [workspace]
 
 [package]
-name = "lez-v0-2-xmr-release-service"
+name = "lez-xmr-release-service"
 version = "0.0.0"
 edition = "2024"
 publish = false
 license = "MIT OR Apache-2.0"
-rust-version = "1.96"
+rust-version = "1.98"
 
 [dependencies]
 anyhow = "=1.0.103"
 async-trait = "=0.1.89"
 clap = { version = "=4.6.1", features = ["derive"] }
 hex = "=0.4.3"
-indexer_service_protocol = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.2.0", default-features = false }
-indexer_service_rpc = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.2.0", default-features = false, features = ["client"] }
+indexer_service_protocol = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1", default-features = false }
+indexer_service_rpc = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1", default-features = false, features = ["client"] }
 jsonrpsee = { version = "=0.26.0", features = ["http-client"] }
 lez-bridge-adapter = { version = "=0.1.0", path = "../../crates/lez-bridge-adapter" }
 lez-bridge-client = { version = "=0.1.0", path = "../../crates/lez-bridge-client" }

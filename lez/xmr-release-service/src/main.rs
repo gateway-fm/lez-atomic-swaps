@@ -8,7 +8,7 @@ use std::{
 
 use anyhow::{Context as _, Result, ensure};
 use clap::Parser;
-use lez_v0_2_xmr_release_service::{
+use lez_xmr_release_service::{
     XmrReleaseServicePaths, XmrReleaseServiceReport, read_xmr_release_service_config,
     run_xmr_release_service_once, run_xmr_release_service_once_from_sealed_descriptors,
 };

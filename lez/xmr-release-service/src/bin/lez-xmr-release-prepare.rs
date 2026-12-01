@@ -8,7 +8,7 @@ use std::{
 };
 
 use clap::Parser;
-use lez_v0_2_xmr_release_service::{
+use lez_xmr_release_service::{
     XmrReleasePreparationPaths, prepare_xmr_release_service, read_xmr_release_preparation_config,
     read_xmr_release_service_config,
 };

@@ -53,7 +53,8 @@ const INDEXER_REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_INDEXER_REQUEST_BYTES: u32 = 2_800_000;
 const MAX_INDEXER_RESPONSE_BYTES: u32 = 8 * 1024 * 1024;
 const OFFICIAL_PUBLIC_INDEXER_ENDPOINT: &str = "https://testnet.lez.logos.co/";
-const PINNED_V0_2_GENESIS_BLOCK_ID: u64 = 1;
+/// `lee_core::GENESIS_BLOCK_ID` of LEZ v0.4.1: the genesis block is block 1.
+const GENESIS_BLOCK_ID: u64 = 1;
 const MAX_SEALED_SECRET_BYTES: u64 = 256;
 
 /// Sealed descriptor containing the typed release invocation.
@@ -375,12 +376,10 @@ impl OfficialFinalizedClock {
             .await
             .map_err(|_| FinalizedLezClockError::Unavailable)?
             .ok_or(FinalizedLezClockError::Unavailable)?;
-        if finalized_before < PINNED_V0_2_GENESIS_BLOCK_ID {
+        if finalized_before < GENESIS_BLOCK_ID {
             return Err(FinalizedLezClockError::Unavailable);
         }
-        let genesis_before = self
-            .read_finalized_block(PINNED_V0_2_GENESIS_BLOCK_ID)
-            .await?;
+        let genesis_before = self.read_finalized_block(GENESIS_BLOCK_ID).await?;
         if genesis_before.header.hash.0 != *expected_genesis_hash.as_bytes() {
             return Err(FinalizedLezClockError::Unavailable);
         }
@@ -388,9 +387,7 @@ impl OfficialFinalizedClock {
         if tip_before.header.hash.0 == [0; 32] || tip_before.header.timestamp == 0 {
             return Err(FinalizedLezClockError::Unavailable);
         }
-        let genesis_after = self
-            .read_finalized_block(PINNED_V0_2_GENESIS_BLOCK_ID)
-            .await?;
+        let genesis_after = self.read_finalized_block(GENESIS_BLOCK_ID).await?;
         let tip_after = self.read_finalized_block(finalized_before).await?;
         if genesis_after != genesis_before || tip_after != tip_before {
             return Err(FinalizedLezClockError::Unavailable);

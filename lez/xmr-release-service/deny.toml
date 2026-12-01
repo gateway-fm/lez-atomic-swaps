@@ -1,6 +1,6 @@
 [graph]
 # The release service runs on Linux only (it needs Linux file-safety
-# semantics), as the root workspace and the v0.2 sidecar graphs are audited.
+# semantics), as the root workspace and the sidecar graphs are audited.
 # This excludes target-only dependencies no Linux build compiles, such as the
 # Apple and Android certificate verifier roots.
 targets = ["x86_64-unknown-linux-gnu"]
@@ -10,7 +10,7 @@ all-features = true
 unmaintained = "workspace"
 yanked = "deny"
 ignore = [
-    { id = "RUSTSEC-2026-0620", reason = "Scalar multiplication on the AVX-512 backend can return wrong Edwards or Ristretto results. monero 0.22.0, which the release service uses through lez-xmr-swap-sdk uses for Monero keys and addresses, forces curve25519-dalek 4.1.3 (every monero release requires ^4); curve25519-dalek 4.1.3 is the last 4.x release and the fix is 5.1.0, so no lockfile-only update exists. In 4.0.0 to 4.1.3 the affected AVX-512 backend is compiled only by a nightly rustc (the crate's build script gates it on cfg(nightly)); this graph builds only with the stable 1.96.0 pinned in rust-toolchain.toml, CI and the builder image, so that backend is absent and the serial or AVX2 backend runs. Re-audit before any toolchain change and remove when monero moves to curve25519-dalek 5.1." },
+    { id = "RUSTSEC-2026-0620", reason = "Scalar multiplication on the AVX-512 backend can return wrong Edwards or Ristretto results. monero 0.22.0, which the release service uses through lez-xmr-swap-sdk uses for Monero keys and addresses, forces curve25519-dalek 4.1.3 (every monero release requires ^4); curve25519-dalek 4.1.3 is the last 4.x release and the fix is 5.1.0, so no lockfile-only update exists. In 4.0.0 to 4.1.3 the affected AVX-512 backend is compiled only by a nightly rustc (the crate's build script gates it on cfg(nightly)); this graph builds only with the stable Rust pinned in lez/xmr-release-service/rust-toolchain.toml, so that backend is absent and the serial or AVX2 backend runs. Re-audit before any toolchain change and remove when monero moves to curve25519-dalek 5.1." },
 ]
 
 [licenses]
@@ -79,8 +79,8 @@ wildcards = "deny"
 unknown-git = "deny"
 unknown-registry = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
-# Exact official LEZ v0.2 RPC types used by the separately locked M4 release
-# worker. The package pins tag v0.2.0 and keeps the larger wallet/program graph
+# Exact official LEZ v0.4.1 RPC types used by the separately locked M4 release
+# worker. The package pins tag v0.4.1 and keeps the larger wallet/program graph
 # out of the worker so this exception cannot silently select another source.
 allow-git = [
     "https://github.com/logos-blockchain/logos-execution-zone.git",
