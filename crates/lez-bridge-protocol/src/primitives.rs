@@ -100,6 +100,10 @@ pub enum ProtocolValueError {
     /// Decoded instruction, metadata, or custody facts disagreed with exact asset terms.
     #[error("witnessed asset facts mismatch: {0}")]
     WitnessedAssetFactsMismatch(&'static str),
+    /// Facts presented as found named a transaction whose receipt reports
+    /// failure. Such a transaction is reported as reverted, never as found.
+    #[error("a transaction whose receipt reports failure cannot be presented as found")]
+    FoundTransactionReverted,
     /// A discovery window was empty, oversized, or overflowed its height range.
     #[error("discovery window must cover 1..={MAX_DISCOVERY_BLOCKS} non-overflowing blocks")]
     InvalidDiscoveryWindow,

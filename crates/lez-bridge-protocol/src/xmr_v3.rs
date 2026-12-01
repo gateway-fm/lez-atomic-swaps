@@ -9,10 +9,11 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::{
-    AccountIds, AggregateBip340Signature, ChainClock, DiscoveryWindow, ESCROW_STATE_VERSION,
-    FinalizedBlockIdentity, Hex32, MessageContext, NativeAmount, NativeCustodyFacts,
-    ObservedTransactionFacts, Participant, PreparedTransaction, PreparedWitnessedClaim,
-    ProtocolValueError, RuntimeDescriptor, SubmissionOutcome, TransactionId,
+    AccountIds, AggregateBip340Signature, ChainClock, ChainPosition, DiscoveryWindow,
+    ESCROW_STATE_VERSION, FinalizedBlockIdentity, Hex32, MessageContext, NativeAmount,
+    NativeCustodyFacts, ObservedTransactionFacts, Participant, PreparedTransaction,
+    PreparedWitnessedClaim, ProtocolValueError, RuntimeDescriptor, SubmissionOutcome,
+    TransactionId,
 };
 
 /// Exact public-account facts bracketing one harmless local-profile clock driver.
@@ -1065,7 +1066,8 @@ pub struct SubmitNativeXmrClaimAuthorizationV3Result {
     pub terms: XmrNativeEscrowTermsV3,
     /// Exact canonical transaction ID derived from the submitted bytes.
     pub authorization_transaction_id: TransactionId,
-    /// Whether the exact bytes were accepted or already canonical.
+    /// Whether the exact bytes were accepted, already known, superseded, or
+    /// included and reverted (terminal for those bytes).
     pub outcome: SubmissionOutcome,
 }
 
@@ -1299,6 +1301,7 @@ impl XmrNativeEscrowMetadataFactsV3 {
 #[must_use]
 pub struct FinalizedNativeXmrEffectFactsV3 {
     /// Canonical exact transaction, signer order, and chain position.
+    #[serde(deserialize_with = "crate::messages::succeeded_transaction")]
     pub transaction: ObservedTransactionFacts,
     /// Exact decoded instruction and account order.
     pub instruction: XmrNativeInstructionFactsV3,
@@ -1374,7 +1377,8 @@ pub enum FinalizedNativeXmrUnavailableReasonV3 {
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 #[must_use]
 pub enum FinalizedNativeXmrScanOutcomeV3 {
-    /// One exact validated effect was found.
+    /// One exact validated effect was found, with a receipt that reports
+    /// success.
     Found {
         /// Stable finalized clock covering the complete scan.
         finalized_clock: ChainClock,
@@ -1401,6 +1405,23 @@ pub enum FinalizedNativeXmrScanOutcomeV3 {
     Unavailable {
         /// Typed reason affirmative classification was impossible.
         reason: FinalizedNativeXmrUnavailableReasonV3,
+    },
+    /// The transaction is included in the stable finalized window and its
+    /// action reverted: its receipt reports failure. Terminal for those
+    /// bytes: they are never sent again and this never becomes `Found`. A
+    /// reverted claim or refund consumed the aggregate account's only nonce,
+    /// so that presigned path is gone and the swap falls back to its
+    /// timelock path; a role-signed effect may be planned again at the live
+    /// nonce while the step is still allowed.
+    Reverted {
+        /// Stable finalized clock covering the complete scan.
+        finalized_clock: ChainClock,
+        /// Exact bounded range completely scanned.
+        scanned_window: DiscoveryWindow,
+        /// Identity of the reverted transaction.
+        transaction_id: TransactionId,
+        /// Block and index at which it is included, inside `scanned_window`.
+        position: ChainPosition,
     },
 }
 
@@ -1437,6 +1458,22 @@ impl FinalizedNativeXmrScanOutcomeV3 {
     /// Records that complete stable coverage was unavailable.
     pub const fn unavailable(reason: FinalizedNativeXmrUnavailableReasonV3) -> Self {
         Self::Unavailable { reason }
+    }
+
+    /// Records a transaction that is included in the scanned window and
+    /// reverted: terminal for its bytes.
+    pub const fn reverted(
+        finalized_clock: ChainClock,
+        scanned_window: DiscoveryWindow,
+        transaction_id: TransactionId,
+        position: ChainPosition,
+    ) -> Self {
+        Self::Reverted {
+            finalized_clock,
+            scanned_window,
+            transaction_id,
+            position,
+        }
     }
 }
 
@@ -1577,7 +1614,9 @@ impl ClassifyFinalizedNativeXmrEffectV3Result {
     /// # Errors
     ///
     /// Rejects found evidence that contradicts the target, exact guest fields,
-    /// signer/account order, containing block, metadata state, or custody.
+    /// signer/account order, containing block, metadata state, or custody, or
+    /// whose receipt reports failure; and a reverted outcome outside the
+    /// scanned window or with an identity other than the exact target's.
     pub fn new(
         context: MessageContext,
         terms: XmrNativeEscrowTermsV3,
@@ -1609,6 +1648,20 @@ impl ClassifyFinalizedNativeXmrEffectV3Result {
         } = &outcome
         {
             validate_scan_coverage(*finalized_clock, *scanned_window)?;
+        } else if let FinalizedNativeXmrScanOutcomeV3::Reverted {
+            finalized_clock,
+            scanned_window,
+            transaction_id,
+            position,
+        } = &outcome
+        {
+            validate_reverted_placement(
+                &target,
+                *transaction_id,
+                *position,
+                *finalized_clock,
+                *scanned_window,
+            )?;
         }
         Ok(Self {
             context,
@@ -1637,6 +1690,32 @@ impl<'de> Deserialize<'de> for ClassifyFinalizedNativeXmrEffectV3Result {
     }
 }
 
+fn validate_reverted_placement(
+    target: &FinalizedNativeXmrTransactionTargetV3,
+    transaction_id: TransactionId,
+    position: ChainPosition,
+    finalized_clock: ChainClock,
+    scanned_window: DiscoveryWindow,
+) -> Result<(), ProtocolValueError> {
+    validate_scan_coverage(finalized_clock, scanned_window)?;
+    let end_height =
+        scanned_window.start_height() + u64::from(scanned_window.max_blocks().saturating_sub(1));
+    ensure_fact(
+        (scanned_window.start_height()..=end_height).contains(&position.height),
+        "reverted transaction scan window",
+    )?;
+    if let FinalizedNativeXmrTransactionTargetV3::Exact {
+        transaction: expected,
+    } = target
+    {
+        ensure_fact(
+            transaction_id == expected.transaction_id,
+            "reverted transaction id",
+        )?;
+    }
+    Ok(())
+}
+
 fn validate_finalized_placement(
     target: &FinalizedNativeXmrTransactionTargetV3,
     finalized_clock: ChainClock,
@@ -1646,6 +1725,7 @@ fn validate_finalized_placement(
     validate_scan_coverage(finalized_clock, scanned_window)?;
     let end_height =
         scanned_window.start_height() + u64::from(scanned_window.max_blocks().saturating_sub(1));
+    facts.transaction.ensure_succeeded()?;
     ensure_fact(facts.transaction.is_public, "public transaction")?;
     ensure_fact(
         (scanned_window.start_height()..=end_height).contains(&facts.transaction.position.height),

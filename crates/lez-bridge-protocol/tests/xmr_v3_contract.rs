@@ -690,6 +690,10 @@ fn xmr_v3_messages_reject_unknown_fields_and_wrong_agreement_hashes() {
     );
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "one table holds the exact facts of all six effects"
+)]
 fn effect_fixture(
     effect: XmrNativeEffectV3,
 ) -> (
@@ -765,6 +769,7 @@ fn effect_fixture(
         prepared.exact_bytes.clone(),
         ChainPosition::new(h(70), 100, 2),
         AccountIds::new(vec![signer]).expect("signers"),
+        true,
         true,
     );
     let instruction = XmrNativeInstructionFactsV3::new(
@@ -1075,5 +1080,148 @@ fn finalized_xmr_facts_reject_wrong_account_order_and_exact_bytes() {
             FinalizedNativeXmrScanOutcomeV3::found(clock, window, facts),
         ),
         Err(ProtocolValueError::XmrFactsMismatch("exact transaction id"))
+    );
+}
+
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "each effect is held to the same reverted and failed-receipt rules"
+)]
+fn finalized_xmr_effects_report_reverted_and_refuse_failed_found_facts() {
+    let clock = ChainClock::new(h(71), 110, 30_000);
+    let window = DiscoveryWindow::new(90, 21).expect("window");
+    let position = ChainPosition::new(h(70), 100, 2);
+
+    for effect in [
+        XmrNativeEffectV3::Initialize,
+        XmrNativeEffectV3::Fund,
+        XmrNativeEffectV3::AuthorizeClaim,
+        XmrNativeEffectV3::Claim,
+        XmrNativeEffectV3::Refund,
+        XmrNativeEffectV3::Punish,
+    ] {
+        let (target, facts) = effect_fixture(effect);
+        let transaction_id = facts.transaction.transaction_id;
+        let reverted = ClassifyFinalizedNativeXmrEffectV3Result::new(
+            context(),
+            terms(),
+            effect,
+            target.clone(),
+            FinalizedNativeXmrScanOutcomeV3::reverted(clock, window, transaction_id, position),
+        )
+        .expect("reverted outcome");
+        roundtrip(&reverted);
+        assert_eq!(
+            serde_json::to_value(&reverted).expect("serialize")["outcome"],
+            json!({
+                "status": "reverted",
+                "finalized_clock": serde_json::to_value(clock).expect("clock"),
+                "scanned_window": serde_json::to_value(window).expect("window"),
+                "transaction_id": serde_json::to_value(transaction_id).expect("id"),
+                "position": {
+                    "block_hash": "46".repeat(32),
+                    "height": 100,
+                    "transaction_index": 2,
+                },
+            })
+        );
+
+        // The reverted transaction is the exact target, inside the window.
+        assert_eq!(
+            ClassifyFinalizedNativeXmrEffectV3Result::new(
+                context(),
+                terms(),
+                effect,
+                target.clone(),
+                FinalizedNativeXmrScanOutcomeV3::reverted(
+                    clock,
+                    window,
+                    TransactionId::from_bytes([0xee; 32]),
+                    position,
+                ),
+            ),
+            Err(ProtocolValueError::XmrFactsMismatch(
+                "reverted transaction id"
+            ))
+        );
+        assert_eq!(
+            ClassifyFinalizedNativeXmrEffectV3Result::new(
+                context(),
+                terms(),
+                effect,
+                target.clone(),
+                FinalizedNativeXmrScanOutcomeV3::reverted(
+                    clock,
+                    window,
+                    transaction_id,
+                    ChainPosition::new(h(70), 111, 0),
+                ),
+            ),
+            Err(ProtocolValueError::XmrFactsMismatch(
+                "reverted transaction scan window"
+            ))
+        );
+
+        // The same transaction with a failed receipt is never found.
+        let mut failed = facts.clone();
+        failed.transaction.succeeded = false;
+        assert_eq!(
+            ClassifyFinalizedNativeXmrEffectV3Result::new(
+                context(),
+                terms(),
+                effect,
+                target.clone(),
+                FinalizedNativeXmrScanOutcomeV3::found(clock, window, failed),
+            ),
+            Err(ProtocolValueError::FoundTransactionReverted)
+        );
+        let found = ClassifyFinalizedNativeXmrEffectV3Result::new(
+            context(),
+            terms(),
+            effect,
+            target,
+            FinalizedNativeXmrScanOutcomeV3::found(clock, window, facts),
+        )
+        .expect("found outcome");
+        let mut failed = serde_json::to_value(&found).expect("serialize");
+        failed["outcome"]["facts"]["transaction"]["succeeded"] = json!(false);
+        assert!(
+            serde_json::from_value::<ClassifyFinalizedNativeXmrEffectV3Result>(failed).is_err()
+        );
+        let mut mixed = serde_json::to_value(&reverted).expect("serialize");
+        mixed["outcome"]["facts"] = Value::Null;
+        assert!(serde_json::from_value::<ClassifyFinalizedNativeXmrEffectV3Result>(mixed).is_err());
+    }
+
+    // A discovered reverted transaction needs coverage of the window too.
+    assert_eq!(
+        ClassifyFinalizedNativeXmrEffectV3Result::new(
+            context(),
+            terms(),
+            XmrNativeEffectV3::Claim,
+            FinalizedNativeXmrTransactionTargetV3::DiscoverByTerms {},
+            FinalizedNativeXmrScanOutcomeV3::reverted(
+                ChainClock::new(h(71), 109, 30_000),
+                window,
+                TransactionId::from_bytes([0xee; 32]),
+                position,
+            ),
+        ),
+        Err(ProtocolValueError::XmrFactsMismatch(
+            "finalized window coverage"
+        ))
+    );
+
+    let authorization = SubmitNativeXmrClaimAuthorizationV3Result::new(
+        context(),
+        terms(),
+        TransactionId::from_bytes([57; 32]),
+        SubmissionOutcome::Reverted { block_id: 100 },
+    );
+    roundtrip(&authorization);
+    assert_eq!(
+        serde_json::to_value(&authorization).expect("serialize")["outcome"],
+        json!({"reverted": {"block_id": 100}})
     );
 }

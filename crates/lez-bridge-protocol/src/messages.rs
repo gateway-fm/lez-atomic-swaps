@@ -680,6 +680,14 @@ pub struct ObservedTransactionFacts {
     pub signer_account_ids: AccountIds,
     /// Whether the decoded transaction is a public transaction.
     pub is_public: bool,
+    /// What the transaction's receipt reports: `true` when its action was
+    /// applied, `false` when the transaction is included and reverted (the
+    /// fee is charged and the nonce consumed, nothing else changed).
+    ///
+    /// Every `Found` or `PresentExact` result of this protocol requires
+    /// `true`, and decoding refuses found facts that carry `false`: a
+    /// reverted transaction is reported through the `Reverted` variants.
+    pub succeeded: bool,
 }
 
 impl ObservedTransactionFacts {
@@ -690,6 +698,7 @@ impl ObservedTransactionFacts {
         position: ChainPosition,
         signer_account_ids: AccountIds,
         is_public: bool,
+        succeeded: bool,
     ) -> Self {
         Self {
             transaction_id,
@@ -697,6 +706,65 @@ impl ObservedTransactionFacts {
             position,
             signer_account_ids,
             is_public,
+            succeeded,
+        }
+    }
+
+    /// Checks that these facts may back a `Found` result.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ProtocolValueError::FoundTransactionReverted`] when the
+    /// receipt reports failure.
+    pub const fn ensure_succeeded(&self) -> Result<(), ProtocolValueError> {
+        if self.succeeded {
+            Ok(())
+        } else {
+            Err(ProtocolValueError::FoundTransactionReverted)
+        }
+    }
+}
+
+/// Decodes the transaction of found facts, refusing one whose receipt
+/// reports failure.
+pub(crate) fn succeeded_transaction<'de, D>(
+    deserializer: D,
+) -> Result<ObservedTransactionFacts, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let transaction = ObservedTransactionFacts::deserialize(deserializer)?;
+    transaction
+        .ensure_succeeded()
+        .map_err(serde::de::Error::custom)?;
+    Ok(transaction)
+}
+
+/// Identity and placement of one transaction that is included and reverted.
+///
+/// Its receipt reports failure: the action was not applied, the fee was
+/// charged and the signer nonce was consumed. The result is terminal for
+/// those bytes. They are never sent again and never become `Found`. A
+/// role-signed step may be planned again at the live nonce, as new bytes,
+/// while the protocol step is still allowed; an aggregate-signed transaction
+/// cannot (its only nonce, 0, is consumed) and the swap falls back to its
+/// timelock path.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+#[must_use]
+pub struct RevertedTransactionFacts {
+    /// Transaction identity: SHA-256 of its exact bytes.
+    pub transaction_id: TransactionId,
+    /// Block and index at which the transaction is included.
+    pub position: ChainPosition,
+}
+
+impl RevertedTransactionFacts {
+    /// Creates the facts of one included, reverted transaction.
+    pub const fn new(transaction_id: TransactionId, position: ChainPosition) -> Self {
+        Self {
+            transaction_id,
+            position,
         }
     }
 }
@@ -988,6 +1056,7 @@ impl NativeCustodyFacts {
 #[must_use]
 pub struct InitializationFoundFacts {
     /// Primitive transaction and placement facts.
+    #[serde(deserialize_with = "succeeded_transaction")]
     pub transaction: ObservedTransactionFacts,
     /// Primitive official-decoder initialization fields.
     pub instruction: NativeInitializeInstructionFacts,
@@ -1019,14 +1088,25 @@ pub enum InitializationObservation {
     Absent,
     /// Upstream cannot distinguish pending from absent, including an exact-ID canonical miss.
     UnknownOrPending,
-    /// The sidecar found and decoded one initialization transaction.
+    /// The sidecar found and decoded one initialization transaction whose
+    /// receipt reports success.
     Found(Box<InitializationFoundFacts>),
+    /// The transaction is included and its action reverted: its receipt
+    /// reports failure. Terminal for those bytes: they are never sent again
+    /// and this never becomes `Found`; the signer nonce they consumed is gone.
+    Reverted(RevertedTransactionFacts),
 }
 
 impl InitializationObservation {
     /// Wraps complete found initialization facts without inflating absent results.
     pub fn found(facts: InitializationFoundFacts) -> Self {
         Self::Found(Box::new(facts))
+    }
+
+    /// Reports the transaction as included and reverted: terminal for its
+    /// bytes, never resent, never `Found`.
+    pub const fn reverted(transaction_id: TransactionId, position: ChainPosition) -> Self {
+        Self::Reverted(RevertedTransactionFacts::new(transaction_id, position))
     }
 }
 
@@ -1068,11 +1148,25 @@ struct FoundObservationWire<T> {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum RevertedStatus {
+    Reverted,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RevertedObservationWire {
+    status: RevertedStatus,
+    facts: RevertedTransactionFacts,
+}
+
+#[derive(Deserialize)]
 #[serde(untagged)]
 enum InitializationObservationWire {
     Absent(AbsentObservationWire),
     UnknownOrPending(UnknownOrPendingObservationWire),
     Found(Box<FoundObservationWire<InitializationFoundFacts>>),
+    Reverted(RevertedObservationWire),
 }
 
 impl<'de> Deserialize<'de> for InitializationObservation {
@@ -1093,6 +1187,10 @@ impl<'de> Deserialize<'de> for InitializationObservation {
                 let FoundStatus::Found = wire.status;
                 Ok(Self::found(wire.facts))
             }
+            InitializationObservationWire::Reverted(wire) => {
+                let RevertedStatus::Reverted = wire.status;
+                Ok(Self::Reverted(wire.facts))
+            }
         }
     }
 }
@@ -1103,6 +1201,7 @@ impl<'de> Deserialize<'de> for InitializationObservation {
 #[must_use]
 pub struct FundingFoundFacts {
     /// Primitive transaction and placement facts.
+    #[serde(deserialize_with = "succeeded_transaction")]
     pub transaction: ObservedTransactionFacts,
     /// Primitive official-decoder funding fields.
     pub instruction: NativeFundInstructionFacts,
@@ -1138,14 +1237,25 @@ pub enum FundingObservation {
     Absent,
     /// Upstream cannot distinguish pending from absent, including an exact-ID canonical miss.
     UnknownOrPending,
-    /// The sidecar found and decoded one funding transaction.
+    /// The sidecar found and decoded one funding transaction whose receipt
+    /// reports success.
     Found(Box<FundingFoundFacts>),
+    /// The transaction is included and its action reverted: its receipt
+    /// reports failure. Terminal for those bytes: they are never sent again
+    /// and this never becomes `Found`; the signer nonce they consumed is gone.
+    Reverted(RevertedTransactionFacts),
 }
 
 impl FundingObservation {
     /// Wraps complete found funding facts without inflating absent results.
     pub fn found(facts: FundingFoundFacts) -> Self {
         Self::Found(Box::new(facts))
+    }
+
+    /// Reports the transaction as included and reverted: terminal for its
+    /// bytes, never resent, never `Found`.
+    pub const fn reverted(transaction_id: TransactionId, position: ChainPosition) -> Self {
+        Self::Reverted(RevertedTransactionFacts::new(transaction_id, position))
     }
 }
 
@@ -1155,6 +1265,7 @@ enum FundingObservationWire {
     Absent(AbsentObservationWire),
     UnknownOrPending(UnknownOrPendingObservationWire),
     Found(Box<FoundObservationWire<FundingFoundFacts>>),
+    Reverted(RevertedObservationWire),
 }
 
 impl<'de> Deserialize<'de> for FundingObservation {
@@ -1175,6 +1286,10 @@ impl<'de> Deserialize<'de> for FundingObservation {
                 let FoundStatus::Found = wire.status;
                 Ok(Self::found(wire.facts))
             }
+            FundingObservationWire::Reverted(wire) => {
+                let RevertedStatus::Reverted = wire.status;
+                Ok(Self::Reverted(wire.facts))
+            }
         }
     }
 }
@@ -1185,6 +1300,7 @@ impl<'de> Deserialize<'de> for FundingObservation {
 #[must_use]
 pub struct WitnessedInitializationFoundFacts {
     /// Primitive transaction and placement facts.
+    #[serde(deserialize_with = "succeeded_transaction")]
     pub transaction: ObservedTransactionFacts,
     /// Primitive official-decoder witnessed initialization fields.
     pub instruction: WitnessedNativeInitializeInstructionFacts,
@@ -1216,14 +1332,25 @@ pub enum WitnessedInitializationObservation {
     Absent,
     /// Upstream cannot distinguish pending from absent, including an exact-ID canonical miss.
     UnknownOrPending,
-    /// The sidecar found and decoded one aggregate-witness initialization.
+    /// The sidecar found and decoded one aggregate-witness initialization
+    /// whose receipt reports success.
     Found(Box<WitnessedInitializationFoundFacts>),
+    /// The transaction is included and its action reverted: its receipt
+    /// reports failure. Terminal for those bytes: they are never sent again
+    /// and this never becomes `Found`; the signer nonce they consumed is gone.
+    Reverted(RevertedTransactionFacts),
 }
 
 impl WitnessedInitializationObservation {
     /// Wraps complete found facts without inflating absent results.
     pub fn found(facts: WitnessedInitializationFoundFacts) -> Self {
         Self::Found(Box::new(facts))
+    }
+
+    /// Reports the transaction as included and reverted: terminal for its
+    /// bytes, never resent, never `Found`.
+    pub const fn reverted(transaction_id: TransactionId, position: ChainPosition) -> Self {
+        Self::Reverted(RevertedTransactionFacts::new(transaction_id, position))
     }
 }
 
@@ -1233,6 +1360,7 @@ enum WitnessedInitializationObservationWire {
     Absent(AbsentObservationWire),
     UnknownOrPending(UnknownOrPendingObservationWire),
     Found(Box<FoundObservationWire<WitnessedInitializationFoundFacts>>),
+    Reverted(RevertedObservationWire),
 }
 
 impl<'de> Deserialize<'de> for WitnessedInitializationObservation {
@@ -1253,6 +1381,10 @@ impl<'de> Deserialize<'de> for WitnessedInitializationObservation {
                 let FoundStatus::Found = wire.status;
                 Ok(Self::found(wire.facts))
             }
+            WitnessedInitializationObservationWire::Reverted(wire) => {
+                let RevertedStatus::Reverted = wire.status;
+                Ok(Self::Reverted(wire.facts))
+            }
         }
     }
 }
@@ -1263,6 +1395,7 @@ impl<'de> Deserialize<'de> for WitnessedInitializationObservation {
 #[must_use]
 pub struct WitnessedFundingFoundFacts {
     /// Primitive transaction and placement facts.
+    #[serde(deserialize_with = "succeeded_transaction")]
     pub transaction: ObservedTransactionFacts,
     /// Primitive official-decoder funding fields.
     pub instruction: NativeFundInstructionFacts,
@@ -1298,14 +1431,25 @@ pub enum WitnessedFundingObservation {
     Absent,
     /// Upstream cannot distinguish pending from absent, including an exact-ID canonical miss.
     UnknownOrPending,
-    /// The sidecar found and decoded one funding transaction.
+    /// The sidecar found and decoded one funding transaction whose receipt
+    /// reports success.
     Found(Box<WitnessedFundingFoundFacts>),
+    /// The transaction is included and its action reverted: its receipt
+    /// reports failure. Terminal for those bytes: they are never sent again
+    /// and this never becomes `Found`; the signer nonce they consumed is gone.
+    Reverted(RevertedTransactionFacts),
 }
 
 impl WitnessedFundingObservation {
     /// Wraps complete found facts without inflating absent results.
     pub fn found(facts: WitnessedFundingFoundFacts) -> Self {
         Self::Found(Box::new(facts))
+    }
+
+    /// Reports the transaction as included and reverted: terminal for its
+    /// bytes, never resent, never `Found`.
+    pub const fn reverted(transaction_id: TransactionId, position: ChainPosition) -> Self {
+        Self::Reverted(RevertedTransactionFacts::new(transaction_id, position))
     }
 }
 
@@ -1315,6 +1459,7 @@ enum WitnessedFundingObservationWire {
     Absent(AbsentObservationWire),
     UnknownOrPending(UnknownOrPendingObservationWire),
     Found(Box<FoundObservationWire<WitnessedFundingFoundFacts>>),
+    Reverted(RevertedObservationWire),
 }
 
 impl<'de> Deserialize<'de> for WitnessedFundingObservation {
@@ -1334,6 +1479,10 @@ impl<'de> Deserialize<'de> for WitnessedFundingObservation {
             WitnessedFundingObservationWire::Found(wire) => {
                 let FoundStatus::Found = wire.status;
                 Ok(Self::found(wire.facts))
+            }
+            WitnessedFundingObservationWire::Reverted(wire) => {
+                let RevertedStatus::Reverted = wire.status;
+                Ok(Self::Reverted(wire.facts))
             }
         }
     }
@@ -1891,6 +2040,7 @@ impl NativeRefundInstructionFacts {
 #[must_use]
 pub struct NativeRefundFoundFacts {
     /// Primitive transaction and placement facts.
+    #[serde(deserialize_with = "succeeded_transaction")]
     pub transaction: ObservedTransactionFacts,
     /// Primitive decoded refund instruction fields.
     pub instruction: NativeRefundInstructionFacts,
@@ -1920,14 +2070,25 @@ pub enum NativeRefundObservation {
     Absent,
     /// Upstream cannot distinguish pending from absent for the declared lookup.
     UnknownOrPending,
-    /// The sidecar found and decoded one native refund transaction.
+    /// The sidecar found and decoded one native refund transaction whose
+    /// receipt reports success.
     Found(Box<NativeRefundFoundFacts>),
+    /// The transaction is included and its action reverted: its receipt
+    /// reports failure. Terminal for those bytes: they are never sent again
+    /// and this never becomes `Found`; the signer nonce they consumed is gone.
+    Reverted(RevertedTransactionFacts),
 }
 
 impl NativeRefundObservation {
     /// Wraps complete found refund facts without inflating absent results.
     pub fn found(facts: NativeRefundFoundFacts) -> Self {
         Self::Found(Box::new(facts))
+    }
+
+    /// Reports the transaction as included and reverted: terminal for its
+    /// bytes, never resent, never `Found`.
+    pub const fn reverted(transaction_id: TransactionId, position: ChainPosition) -> Self {
+        Self::Reverted(RevertedTransactionFacts::new(transaction_id, position))
     }
 }
 
@@ -1950,6 +2111,7 @@ enum NativeRefundObservationWire {
     Absent(AbsentObservationWire),
     UnknownOrPending(UnknownOrPendingObservationWire),
     Found(Box<FoundObservationWire<NativeRefundFoundFacts>>),
+    Reverted(RevertedObservationWire),
 }
 
 impl<'de> Deserialize<'de> for NativeRefundObservation {
@@ -1973,6 +2135,10 @@ impl<'de> Deserialize<'de> for NativeRefundObservation {
             NativeRefundObservationWire::Found(wire) => {
                 let FoundStatus::Found = wire.status;
                 Ok(Self::found(wire.facts))
+            }
+            NativeRefundObservationWire::Reverted(wire) => {
+                let RevertedStatus::Reverted = wire.status;
+                Ok(Self::Reverted(wire.facts))
             }
         }
     }
@@ -2264,6 +2430,7 @@ impl ClassifyFinalizedWitnessedInitializationRequest {
 #[must_use]
 pub struct FinalizedWitnessedInitializationFacts {
     /// Canonical exact transaction bytes, signer, and finalized position.
+    #[serde(deserialize_with = "succeeded_transaction")]
     pub transaction: ObservedTransactionFacts,
     /// Exact decoded witnessed initialization instruction and ordered accounts.
     pub instruction: WitnessedNativeInitializeInstructionFacts,
@@ -2294,12 +2461,13 @@ impl FinalizedWitnessedInitializationFacts {
     }
 }
 
-/// Safe three-way classification for one exact witnessed initialization.
+/// Safe classification for one exact witnessed initialization.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 #[must_use]
 pub enum FinalizedWitnessedInitializationScanOutcome {
-    /// Exact bytes and decoded facts occur once in stable finalized ancestry.
+    /// Exact bytes and decoded facts occur once in stable finalized ancestry,
+    /// with a receipt that reports success.
     Found {
         /// Complete exact finalized initialization facts.
         initialization: Box<FinalizedWitnessedInitializationFacts>,
@@ -2309,6 +2477,16 @@ pub enum FinalizedWitnessedInitializationScanOutcome {
     /// Available finalized ancestry could not prove exact presence or full-window absence.
     /// This includes a current pending/unknown result and an incomplete authorized window.
     Uncertain {},
+    /// The exact transaction is included in the stable finalized window and
+    /// its action reverted: its receipt reports failure. Terminal for those
+    /// bytes: they are never sent again and this never becomes `Found`; the
+    /// signer nonce they consumed is gone.
+    Reverted {
+        /// Identity of the reverted transaction.
+        transaction_id: TransactionId,
+        /// Block and index at which it is included.
+        position: ChainPosition,
+    },
 }
 
 /// Exact three-way result for one stable finalized initialization scan.
@@ -2369,6 +2547,26 @@ impl ClassifyFinalizedWitnessedInitializationResult {
             finalized_clock,
             scanned_window,
             outcome: FinalizedWitnessedInitializationScanOutcome::Uncertain {},
+        }
+    }
+
+    /// Reports the exact transaction as included in the scanned window and
+    /// reverted: terminal for its bytes.
+    pub const fn reverted(
+        context: MessageContext,
+        finalized_clock: ChainClock,
+        scanned_window: DiscoveryWindow,
+        transaction_id: TransactionId,
+        position: ChainPosition,
+    ) -> Self {
+        Self {
+            context,
+            finalized_clock,
+            scanned_window,
+            outcome: FinalizedWitnessedInitializationScanOutcome::Reverted {
+                transaction_id,
+                position,
+            },
         }
     }
 }
@@ -2487,6 +2685,7 @@ impl ObserveFinalizedWitnessedFundingRequest {
 #[must_use]
 pub struct FinalizedWitnessedFundingFacts {
     /// Canonical transaction bytes, hash, depositor signer, and block position.
+    #[serde(deserialize_with = "succeeded_transaction")]
     pub transaction: ObservedTransactionFacts,
     /// Exact decoded `FundNative` program, accounts, and swap identifier.
     pub instruction: NativeFundInstructionFacts,
@@ -2555,7 +2754,8 @@ impl ObserveFinalizedWitnessedFundingResult {
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 #[must_use]
 pub enum FinalizedWitnessedFundingScanOutcome {
-    /// The canonical finalized scan contained one exact validated funding effect.
+    /// The canonical finalized scan contained one exact validated funding
+    /// effect, with a receipt that reports success.
     Found {
         /// Complete exact finalized funding facts.
         funding: Box<FinalizedWitnessedFundingFacts>,
@@ -2564,6 +2764,16 @@ pub enum FinalizedWitnessedFundingScanOutcome {
     Absent {},
     /// The available stable finalized prefix contained no exact funding effect.
     Uncertain {},
+    /// The exact transaction is included in the stable finalized window and
+    /// its action reverted: its receipt reports failure. Terminal for those
+    /// bytes: they are never sent again and this never becomes `Found`; the
+    /// signer nonce they consumed is gone.
+    Reverted {
+        /// Identity of the reverted transaction.
+        transaction_id: TransactionId,
+        /// Block and index at which it is included.
+        position: ChainPosition,
+    },
 }
 
 /// Result of the additive v1 witnessed-funding classifier.
@@ -2624,6 +2834,26 @@ impl ClassifyFinalizedWitnessedFundingResult {
             finalized_clock,
             scanned_window,
             outcome: FinalizedWitnessedFundingScanOutcome::Uncertain {},
+        }
+    }
+
+    /// Reports the exact transaction as included in the scanned window and
+    /// reverted: terminal for its bytes.
+    pub const fn reverted(
+        context: MessageContext,
+        finalized_clock: ChainClock,
+        scanned_window: DiscoveryWindow,
+        transaction_id: TransactionId,
+        position: ChainPosition,
+    ) -> Self {
+        Self {
+            context,
+            finalized_clock,
+            scanned_window,
+            outcome: FinalizedWitnessedFundingScanOutcome::Reverted {
+                transaction_id,
+                position,
+            },
         }
     }
 }
@@ -2813,6 +3043,7 @@ impl FinalizedBlockIdentity {
 #[must_use]
 pub struct FinalizedWitnessedClaimFacts {
     /// Canonical transaction bytes, hash, signer identity, and block position.
+    #[serde(deserialize_with = "succeeded_transaction")]
     pub transaction: ObservedTransactionFacts,
     /// Exact decoded claim message, instruction, destination, and authority facts.
     pub instruction: WitnessedClaimInstructionFacts,
@@ -2885,7 +3116,8 @@ impl ObserveFinalizedWitnessedClaimResult {
 #[serde(tag = "status", rename_all = "snake_case")]
 #[must_use]
 pub enum FinalizedWitnessedClaimScanOutcome {
-    /// The canonical finalized scan contained the one exact validated claim.
+    /// The canonical finalized scan contained the one exact validated claim,
+    /// with a receipt that reports success.
     PresentExact {
         /// Complete exact finalized claim facts.
         claim: Box<FinalizedWitnessedClaimFacts>,
@@ -2894,6 +3126,17 @@ pub enum FinalizedWitnessedClaimScanOutcome {
     NotFound,
     /// The available stable finalized prefix contained no exact claim.
     Uncertain {},
+    /// The exact claim transaction is included in the stable finalized window
+    /// and its action reverted: its receipt reports failure. Terminal: the
+    /// aggregate account's only nonce is consumed, so the claim can never be
+    /// sent again and never becomes `PresentExact`; the swap falls back to
+    /// its timelock path.
+    Reverted {
+        /// Identity of the reverted claim transaction.
+        transaction_id: TransactionId,
+        /// Block and index at which it is included.
+        position: ChainPosition,
+    },
 }
 
 #[derive(Deserialize)]
@@ -2934,11 +3177,20 @@ struct UncertainWitnessedClaimScanOutcomeWire {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RevertedWitnessedClaimScanOutcomeWire {
+    status: RevertedStatus,
+    transaction_id: TransactionId,
+    position: ChainPosition,
+}
+
+#[derive(Deserialize)]
 #[serde(untagged)]
 enum FinalizedWitnessedClaimScanOutcomeWire {
     PresentExact(PresentExactWitnessedClaimScanOutcomeWire),
     NotFound(NotFoundWitnessedClaimScanOutcomeWire),
     Uncertain(UncertainWitnessedClaimScanOutcomeWire),
+    Reverted(RevertedWitnessedClaimScanOutcomeWire),
 }
 
 impl<'de> Deserialize<'de> for FinalizedWitnessedClaimScanOutcome {
@@ -2958,6 +3210,13 @@ impl<'de> Deserialize<'de> for FinalizedWitnessedClaimScanOutcome {
             FinalizedWitnessedClaimScanOutcomeWire::Uncertain(wire) => {
                 let UncertainStatus::Uncertain = wire.status;
                 Ok(Self::Uncertain {})
+            }
+            FinalizedWitnessedClaimScanOutcomeWire::Reverted(wire) => {
+                let RevertedStatus::Reverted = wire.status;
+                Ok(Self::Reverted {
+                    transaction_id: wire.transaction_id,
+                    position: wire.position,
+                })
             }
         }
     }
@@ -3025,6 +3284,26 @@ impl ClassifyFinalizedWitnessedClaimResult {
             finalized_tip,
             scanned_window,
             outcome: FinalizedWitnessedClaimScanOutcome::Uncertain {},
+        }
+    }
+
+    /// Reports the exact claim as included in the scanned window and
+    /// reverted: terminal, the presigned claim path is gone.
+    pub const fn reverted(
+        context: MessageContext,
+        finalized_tip: ChainTip,
+        scanned_window: DiscoveryWindow,
+        transaction_id: TransactionId,
+        position: ChainPosition,
+    ) -> Self {
+        Self {
+            context,
+            finalized_tip,
+            scanned_window,
+            outcome: FinalizedWitnessedClaimScanOutcome::Reverted {
+                transaction_id,
+                position,
+            },
         }
     }
 }
@@ -3153,6 +3432,7 @@ impl NativeClaimInstructionFacts {
 #[must_use]
 pub struct RevealingClaimFoundFacts {
     /// Primitive transaction and placement facts.
+    #[serde(deserialize_with = "succeeded_transaction")]
     pub transaction: ObservedTransactionFacts,
     /// Primitive decoded claim instruction fields.
     pub instruction: NativeClaimInstructionFacts,
@@ -3188,14 +3468,25 @@ pub enum RevealingClaimObservation {
     Absent,
     /// Upstream cannot distinguish pending from absent, including an exact-ID canonical miss.
     UnknownOrPending,
-    /// The sidecar found and decoded one revealing claim transaction.
+    /// The sidecar found and decoded one revealing claim transaction whose
+    /// receipt reports success.
     Found(Box<RevealingClaimFoundFacts>),
+    /// The transaction is included and its action reverted: its receipt
+    /// reports failure. Terminal for those bytes: they are never sent again
+    /// and this never becomes `Found`; the signer nonce they consumed is gone.
+    Reverted(RevertedTransactionFacts),
 }
 
 impl RevealingClaimObservation {
     /// Wraps complete found claim facts without inflating absent results.
     pub fn found(facts: RevealingClaimFoundFacts) -> Self {
         Self::Found(Box::new(facts))
+    }
+
+    /// Reports the transaction as included and reverted: terminal for its
+    /// bytes, never resent, never `Found`.
+    pub const fn reverted(transaction_id: TransactionId, position: ChainPosition) -> Self {
+        Self::Reverted(RevertedTransactionFacts::new(transaction_id, position))
     }
 }
 
@@ -3205,6 +3496,7 @@ enum RevealingClaimObservationWire {
     Absent(AbsentObservationWire),
     UnknownOrPending(UnknownOrPendingObservationWire),
     Found(Box<FoundObservationWire<RevealingClaimFoundFacts>>),
+    Reverted(RevertedObservationWire),
 }
 
 impl<'de> Deserialize<'de> for RevealingClaimObservation {
@@ -3224,6 +3516,10 @@ impl<'de> Deserialize<'de> for RevealingClaimObservation {
             RevealingClaimObservationWire::Found(wire) => {
                 let FoundStatus::Found = wire.status;
                 Ok(Self::found(wire.facts))
+            }
+            RevealingClaimObservationWire::Reverted(wire) => {
+                let RevertedStatus::Reverted = wire.status;
+                Ok(Self::Reverted(wire.facts))
             }
         }
     }
@@ -3289,29 +3585,43 @@ impl SubmitTransactionRequest {
     }
 }
 
-/// Primitive successful submission outcomes.
+/// Primitive outcomes of one byte-exact submission request.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 #[must_use]
 pub enum SubmissionOutcome {
     /// The node accepted the exact transaction.
     Accepted,
-    /// The node already knew the exact transaction ID.
+    /// The node already knew the exact transaction ID, and it is not an
+    /// included, reverted transaction.
     AlreadyKnown,
-    /// Nothing was submitted: the exact bytes carry a signer nonce the account
-    /// has already passed (another transaction of the same signer took it
-    /// first, as concurrent swaps do) and the transaction is not included. The
-    /// plan is remade at the live nonce through
-    /// [`SupersedeNativeEscrowPrepareRequest`]; the bytes are never rebroadcast.
+    /// Nothing was submitted: the exact transaction is not included (the
+    /// node does not know its id) and its bytes carry a signer nonce the
+    /// account has already passed, so another transaction of the same signer
+    /// took it first, as concurrent swaps do. An advanced nonce alone does
+    /// not prove this: the exact transaction is looked up by id first, and
+    /// an included one is `AlreadyKnown` or `Reverted`. The plan is remade
+    /// at the live nonce through [`SupersedeNativeEscrowPrepareRequest`]; the
+    /// bytes are never rebroadcast.
     Superseded {
         /// Signer nonce decoded from the exact bytes.
         planned_nonce: u128,
         /// Signer nonce the account reports now.
         live_nonce: u128,
     },
+    /// The exact transaction is included and its action reverted: its receipt
+    /// reports failure, the fee is charged and the signer nonce is consumed.
+    /// Terminal for those bytes: they are never resubmitted. A role-signed
+    /// step may be planned again at the live nonce while the protocol step
+    /// is still allowed; an aggregate-signed transaction cannot, and the swap
+    /// falls back to its timelock path.
+    Reverted {
+        /// Numeric id of the block that includes the reverted transaction.
+        block_id: u64,
+    },
 }
 
-/// Successful byte-exact submission result.
+/// Byte-exact submission result.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 #[must_use]
@@ -3325,7 +3635,7 @@ pub struct SubmitTransactionResult {
 }
 
 impl SubmitTransactionResult {
-    /// Creates a successful submission result.
+    /// Creates a submission result.
     pub const fn new(
         context: MessageContext,
         transaction_id: TransactionId,
@@ -3523,6 +3833,7 @@ pub struct WitnessedAssetObservedPrepareEffectV2 {
     /// Expected semantic position in the plan.
     pub step: WitnessedAssetPrepareStepV2,
     /// Canonical transaction bytes, ID, signers, and chain position.
+    #[serde(deserialize_with = "succeeded_transaction")]
     pub transaction: ObservedTransactionFacts,
     /// Escrow program account id the message is sent to.
     pub program_id: Hex32,
@@ -3664,6 +3975,9 @@ impl ObserveWitnessedAssetEscrowV2Result {
             Some(asset_amount(&terms)),
         )?;
         validate_observed_prepare_effects(&terms, &effects, &metadata)?;
+        for effect in &effects {
+            effect.transaction.ensure_succeeded()?;
+        }
         Ok(Self {
             context,
             terms,
@@ -3930,6 +4244,7 @@ impl WitnessedAssetClaimInstructionFactsV2 {
 #[must_use]
 pub struct FinalizedWitnessedAssetClaimFactsV2 {
     /// Canonical transaction bytes, hash, signer identity, and block position.
+    #[serde(deserialize_with = "succeeded_transaction")]
     pub transaction: ObservedTransactionFacts,
     /// Exact decoded program, account order, swap, and claim transcript.
     pub instruction: WitnessedAssetClaimInstructionFactsV2,
@@ -3999,6 +4314,7 @@ impl ObserveFinalizedWitnessedAssetClaimV2Result {
             Some(NativeAmount::new(0)),
         )?;
         validate_claim_facts(&terms, &claim.instruction, &claim.metadata)?;
+        claim.transaction.ensure_succeeded()?;
         Ok(Self {
             context,
             terms,
@@ -4147,6 +4463,7 @@ impl WitnessedAssetRefundInstructionFactsV2 {
 #[must_use]
 pub struct WitnessedAssetRefundFoundFactsV2 {
     /// Canonical transaction bytes, ID, signers, and chain position.
+    #[serde(deserialize_with = "succeeded_transaction")]
     pub transaction: ObservedTransactionFacts,
     /// Exact decoded refund program, account order, and swap identity.
     pub instruction: WitnessedAssetRefundInstructionFactsV2,
@@ -4176,14 +4493,25 @@ pub enum WitnessedAssetRefundObservationV2 {
     Absent,
     /// Upstream cannot distinguish pending from absent for the lookup.
     UnknownOrPending,
-    /// The sidecar found and decoded one refund transaction.
+    /// The sidecar found and decoded one refund transaction whose receipt
+    /// reports success.
     Found(Box<WitnessedAssetRefundFoundFactsV2>),
+    /// The transaction is included and its action reverted: its receipt
+    /// reports failure. Terminal for those bytes: they are never sent again
+    /// and this never becomes `Found`; the signer nonce they consumed is gone.
+    Reverted(RevertedTransactionFacts),
 }
 
 impl WitnessedAssetRefundObservationV2 {
     /// Wraps complete found facts without inflating absent results.
     pub fn found(facts: WitnessedAssetRefundFoundFactsV2) -> Self {
         Self::Found(Box::new(facts))
+    }
+
+    /// Reports the transaction as included and reverted: terminal for its
+    /// bytes, never resent, never `Found`.
+    pub const fn reverted(transaction_id: TransactionId, position: ChainPosition) -> Self {
+        Self::Reverted(RevertedTransactionFacts::new(transaction_id, position))
     }
 }
 
@@ -4194,6 +4522,7 @@ enum WitnessedAssetRefundObservationV2Wire {
     Absent(AbsentObservationWire),
     UnknownOrPending(UnknownOrPendingObservationWire),
     Found(Box<FoundObservationWire<WitnessedAssetRefundFoundFactsV2>>),
+    Reverted(RevertedObservationWire),
 }
 
 impl<'de> Deserialize<'de> for WitnessedAssetRefundObservationV2 {
@@ -4217,6 +4546,10 @@ impl<'de> Deserialize<'de> for WitnessedAssetRefundObservationV2 {
             WitnessedAssetRefundObservationV2Wire::Found(wire) => {
                 let FoundStatus::Found = wire.status;
                 Ok(Self::found(wire.facts))
+            }
+            WitnessedAssetRefundObservationV2Wire::Reverted(wire) => {
+                let RevertedStatus::Reverted = wire.status;
+                Ok(Self::Reverted(wire.facts))
             }
         }
     }
@@ -4269,6 +4602,7 @@ impl ObserveWitnessedAssetRefundV2Result {
         )?;
         if let WitnessedAssetRefundObservationV2::Found(facts) = &refund {
             validate_refund_facts(&terms, &facts.instruction, &metadata)?;
+            facts.transaction.ensure_succeeded()?;
         }
         Ok(Self {
             context,
@@ -4544,7 +4878,8 @@ pub enum FinalizedWitnessedAssetUnavailableReasonV2 {
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 #[must_use]
 pub enum FinalizedWitnessedAssetScanOutcomeV2<T> {
-    /// One exact, validated effect was found in the stable finalized window.
+    /// One exact, validated effect was found in the stable finalized window,
+    /// with a receipt that reports success.
     Found {
         /// Stable finalized clock completely covering `scanned_window`.
         finalized_clock: ChainClock,
@@ -4572,6 +4907,20 @@ pub enum FinalizedWitnessedAssetScanOutcomeV2<T> {
     Unavailable {
         /// Typed reason no stable affirmative classification exists.
         reason: FinalizedWitnessedAssetUnavailableReasonV2,
+    },
+    /// The transaction is included in the stable finalized window and its
+    /// action reverted: its receipt reports failure. Terminal for those
+    /// bytes: they are never sent again and this never becomes `Found`; the
+    /// signer nonce they consumed is gone.
+    Reverted {
+        /// Stable finalized clock completely covering `scanned_window`.
+        finalized_clock: ChainClock,
+        /// Exact inclusive bounded range completely scanned.
+        scanned_window: DiscoveryWindow,
+        /// Identity of the reverted transaction.
+        transaction_id: TransactionId,
+        /// Block and index at which it is included, inside `scanned_window`.
+        position: ChainPosition,
     },
 }
 
@@ -4637,6 +4986,7 @@ impl WitnessedAssetInitializationCustodyFactsV2 {
 #[must_use]
 pub struct FinalizedWitnessedAssetInitializationFactsV2 {
     /// Canonical transaction bytes, identity, signers, and position.
+    #[serde(deserialize_with = "succeeded_transaction")]
     pub transaction: ObservedTransactionFacts,
     /// Exact decoded initialization program, accounts, and swap identity.
     pub instruction: WitnessedAssetEffectInstructionFactsV2,
@@ -4673,6 +5023,7 @@ impl FinalizedWitnessedAssetInitializationFactsV2 {
 #[must_use]
 pub struct FinalizedWitnessedAssetFundingFactsV2 {
     /// Canonical transaction bytes, identity, signers, and position.
+    #[serde(deserialize_with = "succeeded_transaction")]
     pub transaction: ObservedTransactionFacts,
     /// Exact decoded funding program, accounts, and swap identity.
     pub instruction: WitnessedAssetEffectInstructionFactsV2,
@@ -4860,6 +5211,43 @@ impl ClassifyFinalizedWitnessedAssetInitializationV2Result {
             outcome: FinalizedWitnessedAssetScanOutcomeV2::Unavailable { reason },
         }
     }
+
+    /// Reports the transaction as included in the scanned window and
+    /// reverted: terminal for its bytes.
+    ///
+    /// # Errors
+    ///
+    /// Rejects incomplete coverage, a position outside the scanned window,
+    /// or an identity other than the exact target's.
+    #[allow(clippy::too_many_arguments)]
+    pub fn reverted(
+        context: MessageContext,
+        terms: WitnessedLezAssetTermsV2,
+        target: FinalizedWitnessedAssetTransactionTargetV2,
+        finalized_clock: ChainClock,
+        scanned_window: DiscoveryWindow,
+        transaction_id: TransactionId,
+        position: ChainPosition,
+    ) -> Result<Self, ProtocolValueError> {
+        validate_reverted_placement(
+            &target,
+            transaction_id,
+            position,
+            finalized_clock,
+            scanned_window,
+        )?;
+        Ok(Self {
+            context,
+            terms,
+            target,
+            outcome: FinalizedWitnessedAssetScanOutcomeV2::Reverted {
+                finalized_clock,
+                scanned_window,
+                transaction_id,
+                position,
+            },
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -5045,6 +5433,43 @@ impl ClassifyFinalizedWitnessedAssetFundingV2Result {
             target,
             outcome: FinalizedWitnessedAssetScanOutcomeV2::Unavailable { reason },
         }
+    }
+
+    /// Reports the transaction as included in the scanned window and
+    /// reverted: terminal for its bytes.
+    ///
+    /// # Errors
+    ///
+    /// Rejects incomplete coverage, a position outside the scanned window,
+    /// or an identity other than the exact target's.
+    #[allow(clippy::too_many_arguments)]
+    pub fn reverted(
+        context: MessageContext,
+        terms: WitnessedLezAssetTermsV2,
+        target: FinalizedWitnessedAssetTransactionTargetV2,
+        finalized_clock: ChainClock,
+        scanned_window: DiscoveryWindow,
+        transaction_id: TransactionId,
+        position: ChainPosition,
+    ) -> Result<Self, ProtocolValueError> {
+        validate_reverted_placement(
+            &target,
+            transaction_id,
+            position,
+            finalized_clock,
+            scanned_window,
+        )?;
+        Ok(Self {
+            context,
+            terms,
+            target,
+            outcome: FinalizedWitnessedAssetScanOutcomeV2::Reverted {
+                finalized_clock,
+                scanned_window,
+                transaction_id,
+                position,
+            },
+        })
     }
 }
 
@@ -5250,6 +5675,45 @@ impl ClassifyFinalizedWitnessedAssetClaimV2Result {
             outcome: FinalizedWitnessedAssetScanOutcomeV2::Unavailable { reason },
         }
     }
+
+    /// Reports the transaction as included in the scanned window and
+    /// reverted: terminal for its bytes.
+    ///
+    /// # Errors
+    ///
+    /// Rejects incomplete coverage, a position outside the scanned window,
+    /// or an identity other than the exact target's.
+    #[allow(clippy::too_many_arguments)]
+    pub fn reverted(
+        context: MessageContext,
+        terms: WitnessedLezAssetTermsV2,
+        claim: PreparedWitnessedClaim,
+        target: FinalizedWitnessedAssetTransactionTargetV2,
+        finalized_clock: ChainClock,
+        scanned_window: DiscoveryWindow,
+        transaction_id: TransactionId,
+        position: ChainPosition,
+    ) -> Result<Self, ProtocolValueError> {
+        validate_reverted_placement(
+            &target,
+            transaction_id,
+            position,
+            finalized_clock,
+            scanned_window,
+        )?;
+        Ok(Self {
+            context,
+            terms,
+            claim,
+            target,
+            outcome: FinalizedWitnessedAssetScanOutcomeV2::Reverted {
+                finalized_clock,
+                scanned_window,
+                transaction_id,
+                position,
+            },
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -5315,6 +5779,18 @@ fn validate_initialization_result(
             scanned_window,
         } => validate_scan_coverage(*finalized_clock, *scanned_window),
         FinalizedWitnessedAssetScanOutcomeV2::Unavailable { .. } => Ok(()),
+        FinalizedWitnessedAssetScanOutcomeV2::Reverted {
+            finalized_clock,
+            scanned_window,
+            transaction_id,
+            position,
+        } => validate_reverted_placement(
+            &result.target,
+            *transaction_id,
+            *position,
+            *finalized_clock,
+            *scanned_window,
+        ),
     }
 }
 
@@ -5359,6 +5835,18 @@ fn validate_funding_result(
             scanned_window,
         } => validate_scan_coverage(*finalized_clock, *scanned_window),
         FinalizedWitnessedAssetScanOutcomeV2::Unavailable { .. } => Ok(()),
+        FinalizedWitnessedAssetScanOutcomeV2::Reverted {
+            finalized_clock,
+            scanned_window,
+            transaction_id,
+            position,
+        } => validate_reverted_placement(
+            &result.target,
+            *transaction_id,
+            *position,
+            *finalized_clock,
+            *scanned_window,
+        ),
     }
 }
 
@@ -5399,6 +5887,18 @@ fn validate_claim_classification_result(
             scanned_window,
         } => validate_scan_coverage(*finalized_clock, *scanned_window),
         FinalizedWitnessedAssetScanOutcomeV2::Unavailable { .. } => Ok(()),
+        FinalizedWitnessedAssetScanOutcomeV2::Reverted {
+            finalized_clock,
+            scanned_window,
+            transaction_id,
+            position,
+        } => validate_reverted_placement(
+            &result.target,
+            *transaction_id,
+            *position,
+            *finalized_clock,
+            *scanned_window,
+        ),
     }
 }
 
@@ -5414,6 +5914,32 @@ fn validate_scan_coverage(
     )
 }
 
+fn validate_reverted_placement(
+    target: &FinalizedWitnessedAssetTransactionTargetV2,
+    transaction_id: TransactionId,
+    position: ChainPosition,
+    finalized_clock: ChainClock,
+    scanned_window: DiscoveryWindow,
+) -> Result<(), ProtocolValueError> {
+    validate_scan_coverage(finalized_clock, scanned_window)?;
+    let end_height =
+        scanned_window.start_height() + u64::from(scanned_window.max_blocks().saturating_sub(1));
+    ensure(
+        position.height >= scanned_window.start_height() && position.height <= end_height,
+        "reverted transaction scan window",
+    )?;
+    if let FinalizedWitnessedAssetTransactionTargetV2::Exact {
+        transaction: expected,
+    } = target
+    {
+        ensure(
+            transaction_id == expected.transaction_id,
+            "reverted transaction id",
+        )?;
+    }
+    Ok(())
+}
+
 fn validate_finalized_placement(
     transaction: &ObservedTransactionFacts,
     containing_block: FinalizedBlockIdentity,
@@ -5422,6 +5948,7 @@ fn validate_finalized_placement(
 ) -> Result<(), ProtocolValueError> {
     let end_height =
         scanned_window.start_height() + u64::from(scanned_window.max_blocks().saturating_sub(1));
+    transaction.ensure_succeeded()?;
     ensure(transaction.is_public, "public transaction")?;
     ensure(
         transaction.position.height >= scanned_window.start_height()

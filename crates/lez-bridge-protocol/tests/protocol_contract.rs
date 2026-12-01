@@ -164,6 +164,7 @@ fn finalized_witnessed_initialization_classifier_is_exact_strict_and_three_way()
             ChainPosition::new(h(90), 89, 2),
             AccountIds::new(vec![h(82)]).unwrap(),
             true,
+            true,
         ),
         WitnessedNativeInitializeInstructionFacts::new(
             h(4),
@@ -412,6 +413,7 @@ fn finalized_witnessed_funding_facts(
             ChainPosition::new(h(70), 69, 2),
             AccountIds::new(vec![h(62)]).unwrap(),
             true,
+            true,
         ),
         NativeFundInstructionFacts::new(
             h(4),
@@ -464,6 +466,7 @@ fn finalized_witnessed_claim_wire_binds_exact_transcript_witness_and_block() {
         ExactTransactionBytes::new(vec![51; 128]).unwrap(),
         ChainPosition::new(h(52), 51, 2),
         AccountIds::new(vec![h(44)]).unwrap(),
+        true,
         true,
     );
     let result = ObserveFinalizedWitnessedClaimResult::new(
@@ -697,12 +700,14 @@ fn witnessed_observation_binds_authority_transactions_accounts_effects_and_tip()
         ChainPosition::new(h(49), 51, 0),
         AccountIds::new(vec![h(42)]).unwrap(),
         true,
+        true,
     );
     let funding_transaction = ObservedTransactionFacts::new(
         TransactionId::from_bytes([48; 32]),
         ExactTransactionBytes::new(vec![48; 128]).unwrap(),
         ChainPosition::new(h(49), 51, 1),
         AccountIds::new(vec![h(42)]).unwrap(),
+        true,
         true,
     );
     let metadata = WitnessedEscrowMetadataFacts::from_witnessed_native_terms(
@@ -938,6 +943,7 @@ fn native_refund_state_exact_and_discovery_are_typed_and_timestamped() {
                 ExactTransactionBytes::new(vec![40; 128]).unwrap(),
                 ChainPosition::new(h(41), 42, 3),
                 AccountIds::new(Vec::new()).unwrap(),
+                true,
                 true,
             ),
             NativeRefundInstructionFacts::new(
@@ -1275,12 +1281,14 @@ fn native_happy_path_messages_roundtrip_without_untyped_json() {
         ChainPosition::new(h(11), 41, 0),
         AccountIds::new(vec![h(5)]).unwrap(),
         true,
+        true,
     );
     let funding = ObservedTransactionFacts::new(
         TransactionId::from_bytes([9; 32]),
         ExactTransactionBytes::new(vec![9; 128]).unwrap(),
         ChainPosition::new(h(11), 41, 1),
         AccountIds::new(vec![h(5)]).unwrap(),
+        true,
         true,
     );
     let observation = ObserveEscrowResult::new(
@@ -1739,6 +1747,7 @@ fn revealing_claim_secret_is_redacted_but_roundtrips() {
                 ExactTransactionBytes::new(vec![13; 128]).unwrap(),
                 ChainPosition::new(h(16), 42, 0),
                 AccountIds::new(vec![h(5)]).unwrap(),
+                true,
                 true,
             ),
             NativeClaimInstructionFacts::new(
@@ -3028,6 +3037,7 @@ fn finalized_observed_tx(
         ChainPosition::new(block_hash, height, 0),
         AccountIds::new(vec![signer]).unwrap(),
         true,
+        true,
     )
 }
 
@@ -3219,6 +3229,7 @@ fn observed_tx(byte: u8) -> ObservedTransactionFacts {
         ChainPosition::new(h(byte.wrapping_add(1)), u64::from(byte), 0),
         AccountIds::new(vec![h(73)]).unwrap(),
         true,
+        true,
     )
 }
 
@@ -3391,5 +3402,635 @@ fn witnessed_asset_v2_facts_require_one_escrow_account() {
     );
     assert!(
         serde_json::from_value::<ClassifyFinalizedWitnessedAssetFundingV2Result>(encoded).is_err()
+    );
+}
+
+fn reverted_position() -> ChainPosition {
+    ChainPosition::new(h(148), 91, 4)
+}
+
+fn reverted_facts_json() -> serde_json::Value {
+    serde_json::json!({
+        "transaction_id": "85".repeat(32),
+        "position": {
+            "block_hash": "94".repeat(32),
+            "height": 91,
+            "transaction_index": 4,
+        },
+    })
+}
+
+/// One observation enum: the reverted wire shape, its strictness, and that
+/// found facts with a failed receipt do not decode.
+fn assert_observation_receipt_rules<T>(found: &T, reverted: &T)
+where
+    T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
+{
+    let reverted_json = serde_json::to_value(reverted).unwrap();
+    assert_eq!(
+        reverted_json,
+        serde_json::json!({"status": "reverted", "facts": reverted_facts_json()})
+    );
+    assert_eq!(
+        &serde_json::from_value::<T>(reverted_json.clone()).unwrap(),
+        reverted
+    );
+    let mut unknown = reverted_json.clone();
+    unknown["facts"]["unexpected"] = serde_json::json!(true);
+    assert!(serde_json::from_value::<T>(unknown).is_err());
+    let mut without_facts = reverted_json.clone();
+    without_facts.as_object_mut().unwrap().remove("facts");
+    assert!(serde_json::from_value::<T>(without_facts).is_err());
+
+    let found_json = serde_json::to_value(found).unwrap();
+    assert_eq!(found_json["status"], serde_json::json!("found"));
+    assert_eq!(
+        found_json["facts"]["transaction"]["succeeded"],
+        serde_json::json!(true)
+    );
+    assert_eq!(
+        &serde_json::from_value::<T>(found_json.clone()).unwrap(),
+        found
+    );
+    let mut failed = found_json.clone();
+    failed["facts"]["transaction"]["succeeded"] = serde_json::json!(false);
+    assert!(
+        serde_json::from_value::<T>(failed).is_err(),
+        "a reverted transaction was presented as found"
+    );
+    let mut unstated = found_json.clone();
+    unstated["facts"]["transaction"]
+        .as_object_mut()
+        .unwrap()
+        .remove("succeeded");
+    assert!(serde_json::from_value::<T>(unstated).is_err());
+    // Neither shape passes under the other's status.
+    let mut reverted_as_found = reverted_json;
+    reverted_as_found["status"] = serde_json::json!("found");
+    assert!(serde_json::from_value::<T>(reverted_as_found).is_err());
+    let mut found_as_reverted = found_json;
+    found_as_reverted["status"] = serde_json::json!("reverted");
+    assert!(serde_json::from_value::<T>(found_as_reverted).is_err());
+}
+
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "all seven observation enums are held to the same receipt rules"
+)]
+fn every_observation_reports_a_reverted_transaction_and_never_as_found() {
+    let id = TransactionId::from_bytes([133; 32]);
+    let position = reverted_position();
+    let witnessed = witnessed_native_terms();
+    let metadata = || {
+        EscrowMetadataFacts::from_native_terms(h(10), h(4), h(10), &terms(), EscrowState::Funded)
+    };
+    let witnessed_metadata = || {
+        WitnessedEscrowMetadataFacts::from_witnessed_native_terms(
+            h(10),
+            h(4),
+            h(10),
+            &witnessed,
+            EscrowState::Funded,
+        )
+    };
+    let custody = || NativeCustodyFacts::new(h(10), h(0), 50);
+    let fund = || {
+        NativeFundInstructionFacts::new(
+            h(4),
+            AccountIds::new(vec![h(10), h(10), h(20)]).unwrap(),
+            terms().swap_id(),
+        )
+    };
+
+    assert_observation_receipt_rules(
+        &InitializationObservation::found(InitializationFoundFacts::new(
+            observed_tx(40),
+            NativeInitializeInstructionFacts::new(
+                h(4),
+                AccountIds::new(vec![h(10), h(10), h(20), h(21)]).unwrap(),
+                terms(),
+            ),
+            metadata(),
+        )),
+        &InitializationObservation::reverted(id, position),
+    );
+    assert_observation_receipt_rules(
+        &FundingObservation::found(FundingFoundFacts::new(
+            observed_tx(41),
+            fund(),
+            metadata(),
+            custody(),
+        )),
+        &FundingObservation::reverted(id, position),
+    );
+    assert_observation_receipt_rules(
+        &WitnessedInitializationObservation::found(WitnessedInitializationFoundFacts::new(
+            observed_tx(42),
+            WitnessedNativeInitializeInstructionFacts::new(
+                h(4),
+                AccountIds::new(vec![h(10), h(10), h(42), h(43), h(44)]).unwrap(),
+                witnessed.clone(),
+            ),
+            witnessed_metadata(),
+        )),
+        &WitnessedInitializationObservation::reverted(id, position),
+    );
+    assert_observation_receipt_rules(
+        &WitnessedFundingObservation::found(WitnessedFundingFoundFacts::new(
+            observed_tx(43),
+            fund(),
+            witnessed_metadata(),
+            custody(),
+        )),
+        &WitnessedFundingObservation::reverted(id, position),
+    );
+    assert_observation_receipt_rules(
+        &RevealingClaimObservation::found(RevealingClaimFoundFacts::new(
+            observed_tx(44),
+            NativeClaimInstructionFacts::new(
+                h(4),
+                AccountIds::new(vec![h(10), h(10), h(21)]).unwrap(),
+                terms().swap_id(),
+                RevealingPreimage::new([0x5a; 32]),
+            ),
+            metadata(),
+            custody(),
+        )),
+        &RevealingClaimObservation::reverted(id, position),
+    );
+    assert_observation_receipt_rules(
+        &NativeRefundObservation::found(NativeRefundFoundFacts::new(
+            observed_tx(45),
+            NativeRefundInstructionFacts::new(
+                h(4),
+                AccountIds::new(vec![h(10), h(10), h(20)]).unwrap(),
+                terms().swap_id(),
+            ),
+        )),
+        &NativeRefundObservation::reverted(id, position),
+    );
+    assert_observation_receipt_rules(
+        &WitnessedAssetRefundObservationV2::found(WitnessedAssetRefundFoundFactsV2::new(
+            observed_tx(46),
+            WitnessedAssetRefundInstructionFactsV2::new(
+                h(4),
+                AccountIds::new(vec![h(10), h(10), h(42)]).unwrap(),
+                witnessed.swap_id(),
+            ),
+        )),
+        &WitnessedAssetRefundObservationV2::reverted(id, position),
+    );
+
+    // Reverted is a state of its own beside absent and unknown.
+    let escrow = ObserveEscrowResult::new(
+        context(),
+        ChainTip::new(h(11), 92),
+        InitializationObservation::reverted(id, position),
+        FundingObservation::Absent,
+        ChainTip::new(h(11), 92),
+    );
+    let decoded: ObserveEscrowResult =
+        serde_json::from_value(serde_json::to_value(&escrow).unwrap()).unwrap();
+    assert_eq!(decoded, escrow);
+    assert_ne!(
+        InitializationObservation::reverted(id, position),
+        InitializationObservation::Absent
+    );
+    assert_ne!(
+        InitializationObservation::reverted(id, position),
+        InitializationObservation::UnknownOrPending
+    );
+}
+
+#[test]
+fn submission_outcome_reports_an_included_reverted_transaction() {
+    use lez_bridge_protocol::ProtocolValueError;
+
+    let reverted = SubmissionOutcome::Reverted { block_id: 91 };
+    assert_eq!(
+        serde_json::to_string(&reverted).unwrap(),
+        r#"{"reverted":{"block_id":91}}"#
+    );
+    assert_eq!(
+        serde_json::from_str::<SubmissionOutcome>(r#"{"reverted":{"block_id":91}}"#).unwrap(),
+        reverted
+    );
+    for malformed in [
+        r#""reverted""#,
+        r#"{"reverted":{}}"#,
+        r#"{"reverted":{"block_id":"91"}}"#,
+        r#"{"reverted":{"block_id":-1}}"#,
+    ] {
+        assert!(serde_json::from_str::<SubmissionOutcome>(malformed).is_err());
+    }
+    for outcome in [
+        SubmissionOutcome::Accepted,
+        SubmissionOutcome::AlreadyKnown,
+        SubmissionOutcome::Superseded {
+            planned_nonce: 4,
+            live_nonce: 5,
+        },
+    ] {
+        assert_ne!(outcome, reverted);
+    }
+    let result =
+        SubmitTransactionResult::new(context(), TransactionId::from_bytes([133; 32]), reverted);
+    assert_eq!(
+        serde_json::from_value::<SubmitTransactionResult>(serde_json::to_value(&result).unwrap())
+            .unwrap(),
+        result
+    );
+
+    // The receipt is a stated fact of every observed transaction.
+    let transaction = observed_tx(40);
+    assert!(transaction.succeeded);
+    assert_eq!(transaction.ensure_succeeded(), Ok(()));
+    let encoded = serde_json::to_value(&transaction).unwrap();
+    assert_eq!(encoded["succeeded"], serde_json::json!(true));
+    let mut failed = encoded.clone();
+    failed["succeeded"] = serde_json::json!(false);
+    let failed: ObservedTransactionFacts = serde_json::from_value(failed).unwrap();
+    assert_eq!(
+        failed.ensure_succeeded(),
+        Err(ProtocolValueError::FoundTransactionReverted)
+    );
+    let mut unstated = encoded;
+    unstated.as_object_mut().unwrap().remove("succeeded");
+    assert!(serde_json::from_value::<ObservedTransactionFacts>(unstated).is_err());
+}
+
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "the three v1 finalized classifiers share one fixture"
+)]
+fn finalized_witnessed_scans_report_reverted_and_refuse_failed_found_facts() {
+    let terms = WitnessedNativeEscrowTerms::new(WitnessedNativeEscrowTermsInput {
+        swap_id: h(60),
+        terms_hash: h(61),
+        depositor: Participant::Maker,
+        depositor_account_id: h(62),
+        claimant: Participant::Taker,
+        claimant_account_id: h(63),
+        aggregate_authority_account_id: h(64),
+        aggregate_x_only_public_key: h(65),
+        amount: 125,
+        refund_at_ms: 1_850_000_001_123,
+        authenticated_transfer_program_id: h(0),
+    })
+    .unwrap();
+    let id = TransactionId::from_bytes([133; 32]);
+    let position = reverted_position();
+    let window = finalized_asset_window();
+    let clock = finalized_asset_clock();
+    let mut reverted_outcome = reverted_facts_json();
+    reverted_outcome["status"] = serde_json::json!("reverted");
+
+    // Initialization.
+    let reverted = ClassifyFinalizedWitnessedInitializationResult::reverted(
+        context(),
+        clock,
+        window,
+        id,
+        position,
+    );
+    assert_eq!(
+        reverted.outcome,
+        FinalizedWitnessedInitializationScanOutcome::Reverted {
+            transaction_id: id,
+            position,
+        }
+    );
+    let encoded = serde_json::to_value(&reverted).unwrap();
+    assert_eq!(encoded["outcome"], reverted_outcome);
+    assert_wire_roundtrip(&reverted);
+    let mut unknown = encoded;
+    unknown["outcome"]["initialization"] = serde_json::json!(null);
+    assert!(
+        serde_json::from_value::<ClassifyFinalizedWitnessedInitializationResult>(unknown).is_err()
+    );
+    let funding_facts = finalized_witnessed_funding_facts(&terms);
+    let found_initialization = ClassifyFinalizedWitnessedInitializationResult::found(
+        context(),
+        clock,
+        window,
+        FinalizedWitnessedInitializationFacts::new(
+            funding_facts.transaction.clone(),
+            WitnessedNativeInitializeInstructionFacts::new(
+                h(4),
+                AccountIds::new(vec![h(71), h(71), h(62), h(63), h(64)]).unwrap(),
+                terms.clone(),
+            ),
+            funding_facts.containing_block,
+            WitnessedEscrowMetadataFacts::from_witnessed_native_terms(
+                h(71),
+                h(4),
+                h(71),
+                &terms,
+                EscrowState::Empty,
+            ),
+            NativeCustodyFacts::new(h(71), h(0), 0),
+        ),
+    );
+    assert_wire_roundtrip(&found_initialization);
+    let mut failed = serde_json::to_value(&found_initialization).unwrap();
+    failed["outcome"]["initialization"]["transaction"]["succeeded"] = serde_json::json!(false);
+    assert!(
+        serde_json::from_value::<ClassifyFinalizedWitnessedInitializationResult>(failed).is_err()
+    );
+
+    // Funding, through the classifier and through the found-only observer.
+    let reverted =
+        ClassifyFinalizedWitnessedFundingResult::reverted(context(), clock, window, id, position);
+    assert_eq!(
+        serde_json::to_value(&reverted).unwrap()["outcome"],
+        reverted_outcome
+    );
+    assert_wire_roundtrip(&reverted);
+    assert!(matches!(
+        reverted.outcome,
+        FinalizedWitnessedFundingScanOutcome::Reverted { .. }
+    ));
+    let found_funding = ClassifyFinalizedWitnessedFundingResult::found(
+        context(),
+        ChainClock::new(h(73), 70, 1_850_000_001_470),
+        DiscoveryWindow::new(68, 3).unwrap(),
+        funding_facts.clone(),
+    );
+    let mut failed = serde_json::to_value(&found_funding).unwrap();
+    failed["outcome"]["funding"]["transaction"]["succeeded"] = serde_json::json!(false);
+    assert!(serde_json::from_value::<ClassifyFinalizedWitnessedFundingResult>(failed).is_err());
+    let observed = ObserveFinalizedWitnessedFundingResult::new(
+        context(),
+        ChainTip::new(h(73), 70),
+        funding_facts,
+    );
+    let mut failed = serde_json::to_value(&observed).unwrap();
+    failed["funding"]["transaction"]["succeeded"] = serde_json::json!(false);
+    assert!(serde_json::from_value::<ObserveFinalizedWitnessedFundingResult>(failed).is_err());
+
+    // Claim: PresentExact is the found state of this classifier.
+    let reverted = ClassifyFinalizedWitnessedClaimResult::reverted(
+        context(),
+        ChainTip::new(h(150), 92),
+        window,
+        id,
+        position,
+    );
+    assert_eq!(
+        reverted.outcome,
+        FinalizedWitnessedClaimScanOutcome::Reverted {
+            transaction_id: id,
+            position,
+        }
+    );
+    let encoded = serde_json::to_value(&reverted).unwrap();
+    assert_eq!(encoded["outcome"], reverted_outcome);
+    assert_wire_roundtrip(&reverted);
+    let mut unknown = encoded;
+    unknown["outcome"]["claim"] = serde_json::json!(null);
+    assert!(serde_json::from_value::<ClassifyFinalizedWitnessedClaimResult>(unknown).is_err());
+    let claim = asset_claim_transcript();
+    let present = ClassifyFinalizedWitnessedClaimResult::present_exact(
+        context(),
+        ChainTip::new(h(150), 92),
+        window,
+        FinalizedWitnessedClaimFacts::new(
+            finalized_observed_tx(134, h(149), 92, h(64)),
+            WitnessedClaimInstructionFacts::new(
+                h(4),
+                AccountIds::new(vec![h(71), h(71), h(63), h(64)]).unwrap(),
+                h(60),
+                h(63),
+                h(64),
+                claim,
+            ),
+            AggregateBip340Signature::from_bytes([55; 64]),
+            FinalizedBlockIdentity::new(92, h(149), 1_850_000_001_800),
+            WitnessedEscrowMetadataFacts::from_witnessed_native_terms(
+                h(71),
+                h(4),
+                h(71),
+                &terms,
+                EscrowState::Claimed,
+            ),
+            NativeCustodyFacts::new(h(71), h(0), 0),
+        ),
+    );
+    assert_wire_roundtrip(&present);
+    let mut failed = serde_json::to_value(&present).unwrap();
+    failed["outcome"]["claim"]["transaction"]["succeeded"] = serde_json::json!(false);
+    assert!(serde_json::from_value::<ClassifyFinalizedWitnessedClaimResult>(failed).is_err());
+}
+
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "the three v2 finalized classifiers share one fixture"
+)]
+fn finalized_asset_classifiers_report_reverted_and_refuse_failed_found_facts() {
+    use lez_bridge_protocol::ProtocolValueError;
+
+    let terms = native_asset();
+    let window = finalized_asset_window();
+    let clock = finalized_asset_clock();
+    let position = reverted_position();
+    let exact = |byte| FinalizedWitnessedAssetTransactionTargetV2::exact(tx(byte));
+    let id = |byte| TransactionId::from_bytes([byte; 32]);
+    let reverted_outcome = |byte: u8| {
+        serde_json::json!({
+            "status": "reverted",
+            "finalized_clock": serde_json::to_value(clock).unwrap(),
+            "scanned_window": serde_json::to_value(window).unwrap(),
+            "transaction_id": serde_json::to_value(id(byte)).unwrap(),
+            "position": reverted_facts_json()["position"],
+        })
+    };
+
+    let initialization = ClassifyFinalizedWitnessedAssetInitializationV2Result::reverted(
+        context(),
+        terms.clone(),
+        exact(132),
+        clock,
+        window,
+        id(132),
+        position,
+    )
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(&initialization).unwrap()["outcome"],
+        reverted_outcome(132)
+    );
+    assert_wire_roundtrip(&initialization);
+    let funding = ClassifyFinalizedWitnessedAssetFundingV2Result::reverted(
+        context(),
+        terms.clone(),
+        exact(133),
+        clock,
+        window,
+        id(133),
+        position,
+    )
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(&funding).unwrap()["outcome"],
+        reverted_outcome(133)
+    );
+    assert_wire_roundtrip(&funding);
+    let claim = asset_claim_transcript();
+    let claimed = ClassifyFinalizedWitnessedAssetClaimV2Result::reverted(
+        context(),
+        terms.clone(),
+        claim.clone(),
+        exact(134),
+        clock,
+        window,
+        id(134),
+        position,
+    )
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(&claimed).unwrap()["outcome"],
+        reverted_outcome(134)
+    );
+    assert_wire_roundtrip(&claimed);
+    // A discovered (not exact) reverted transaction is reported as well.
+    assert!(
+        ClassifyFinalizedWitnessedAssetFundingV2Result::reverted(
+            context(),
+            terms.clone(),
+            FinalizedWitnessedAssetTransactionTargetV2::DiscoverByTerms {},
+            clock,
+            window,
+            id(200),
+            position,
+        )
+        .is_ok()
+    );
+
+    // The reverted transaction is the exact target, inside the covered window.
+    assert_eq!(
+        ClassifyFinalizedWitnessedAssetFundingV2Result::reverted(
+            context(),
+            terms.clone(),
+            exact(133),
+            clock,
+            window,
+            id(200),
+            position,
+        ),
+        Err(ProtocolValueError::WitnessedAssetFactsMismatch(
+            "reverted transaction id"
+        ))
+    );
+    assert_eq!(
+        ClassifyFinalizedWitnessedAssetFundingV2Result::reverted(
+            context(),
+            terms.clone(),
+            exact(133),
+            clock,
+            window,
+            id(133),
+            ChainPosition::new(h(148), 93, 0),
+        ),
+        Err(ProtocolValueError::WitnessedAssetFactsMismatch(
+            "reverted transaction scan window"
+        ))
+    );
+    assert_eq!(
+        ClassifyFinalizedWitnessedAssetFundingV2Result::reverted(
+            context(),
+            terms.clone(),
+            exact(133),
+            ChainClock::new(h(150), 91, 1_850_000_001_900),
+            window,
+            id(133),
+            position,
+        ),
+        Err(ProtocolValueError::WitnessedAssetFactsMismatch(
+            "finalized window coverage"
+        ))
+    );
+    let mut other_id = serde_json::to_value(&funding).unwrap();
+    other_id["outcome"]["transaction_id"] = serde_json::to_value(id(200)).unwrap();
+    assert!(
+        serde_json::from_value::<ClassifyFinalizedWitnessedAssetFundingV2Result>(other_id).is_err()
+    );
+    let mut with_facts = serde_json::to_value(&funding).unwrap();
+    with_facts["outcome"]["facts"] = serde_json::json!(null);
+    assert!(
+        serde_json::from_value::<ClassifyFinalizedWitnessedAssetFundingV2Result>(with_facts)
+            .is_err()
+    );
+
+    // Found facts with a failed receipt are refused by the constructor and
+    // at decode.
+    let mut failed_facts = finalized_native_funding_facts();
+    failed_facts.transaction.succeeded = false;
+    assert_eq!(
+        ClassifyFinalizedWitnessedAssetFundingV2Result::found(
+            context(),
+            terms.clone(),
+            exact(133),
+            clock,
+            window,
+            failed_facts,
+        ),
+        Err(ProtocolValueError::FoundTransactionReverted)
+    );
+    let found = ClassifyFinalizedWitnessedAssetFundingV2Result::found(
+        context(),
+        terms.clone(),
+        exact(133),
+        clock,
+        window,
+        finalized_native_funding_facts(),
+    )
+    .unwrap();
+    let mut failed = serde_json::to_value(&found).unwrap();
+    json_set(
+        &mut failed,
+        &["outcome", "facts", "transaction", "succeeded"],
+        serde_json::json!(false),
+    );
+    assert!(
+        serde_json::from_value::<ClassifyFinalizedWitnessedAssetFundingV2Result>(failed).is_err()
+    );
+    let mut failed_claim = finalized_native_claim_facts(claim.clone());
+    failed_claim.transaction.succeeded = false;
+    assert_eq!(
+        ClassifyFinalizedWitnessedAssetClaimV2Result::found(
+            context(),
+            terms.clone(),
+            claim.clone(),
+            exact(134),
+            clock,
+            window,
+            failed_claim.clone(),
+        ),
+        Err(ProtocolValueError::FoundTransactionReverted)
+    );
+    assert_eq!(
+        ObserveFinalizedWitnessedAssetClaimV2Result::new(
+            context(),
+            terms.clone(),
+            ChainTip::new(h(150), 92),
+            failed_claim,
+        ),
+        Err(ProtocolValueError::FoundTransactionReverted)
+    );
+    let mut failed_initialization = finalized_native_initialization_facts();
+    failed_initialization.transaction.succeeded = false;
+    assert_eq!(
+        ClassifyFinalizedWitnessedAssetInitializationV2Result::found(
+            context(),
+            terms,
+            exact(132),
+            clock,
+            window,
+            failed_initialization,
+        ),
+        Err(ProtocolValueError::FoundTransactionReverted)
     );
 }
