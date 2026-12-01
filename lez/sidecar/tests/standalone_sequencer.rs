@@ -132,6 +132,9 @@ async fn start_sequencer(binary: &Path, funded: &[[u8; 32]]) -> Sequencer {
                 "max_block_size": 1_048_576,
                 "finality_depth": 35,
             },
+            // The genesis salt makes the genesis block hash, and with it the
+            // zone, this chain's own.
+            "salt": "11".repeat(32),
             "actions": actions,
         },
     });
