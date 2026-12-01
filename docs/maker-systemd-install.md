@@ -24,9 +24,9 @@ lez-maker-node/pair-zec,lez-taker-node/pair-zec --bins`, `-p btc-reference-actor
 `-p zec-reference-actor --bin lez-zec-maker-actor --bin lez-zec-taker-actor`,
 `-p lez-logos-price-c-api --bins`,
 `-p lez-runtime-healthcheck`) and the LEZ sidecar of the same tree, built in the builder image
-(`deploy/scripts/from-scratch.sh --only build` → `provision/data/sidecar/lez-v02-bridge-poc`).
+(`lez-bridge-sidecar` of `lez/sidecar`, by `deploy/scripts/from-scratch.sh --only build`).
 For the Maker's optional Monero role (below), also `lez-maker-node/pair-xmr` and
-`-p xmr-reference-actor --bins`, and the Stage-A planner `lez-v02-xmr-stage-a-plan` from the same
+`-p xmr-reference-actor --bins`, and the Stage-A planner `lez-xmr-stage-a-plan` from the same
 builder directory as the sidecar.
 
 ## Install

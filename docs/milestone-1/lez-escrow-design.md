@@ -1,7 +1,12 @@
 # LEZ escrow and SPEL IDL design
 
 Status: review candidate; implementation and measured compute units are Milestone
-2–4 gates — 2026-07-11
+2–4 gates — 2026-07-11. The M1 design below (a metadata account beside a
+vault or token custody account, a SPEL IDL) was built on LEZ v0.2 and is
+superseded on LEZ v0.4.1 by one escrow account per swap holding the state
+and the native custody, with hand-written messages
+([ADR 0221](../architecture/0221-one-escrow-actor-per-swap-with-its-custody.md),
+[ADR 0222](../architecture/0222-hand-written-escrow-messages-and-encoders.md)).
 
 ```mermaid
 flowchart TB

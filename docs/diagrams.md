@@ -48,7 +48,7 @@ flowchart LR
     TAKER --> TAKER_ACTOR["lez-btc-taker-actor (in-process)\n+ per-swap LEZ sidecar"]
 
     MAKER_ACTOR --> BTC["Bitcoin Core 31.1 regtest\nP2TR / MuSig2 adaptor path"]
-    MAKER_ACTOR --> LEZ["LEZ v0.2 devnet\nnetwork Basecamp + sequencer\nRisc0 escrow program"]
+    MAKER_ACTOR --> LEZ["LEZ v0.4.1 devnet\nBedrock node, sequencer, indexer\nRisc0 escrow program"]
     TAKER_ACTOR --> BTC
     TAKER_ACTOR --> LEZ
 
