@@ -277,10 +277,10 @@ services:
     logging: *default-logging
 
   # ─── LEZ v0.4.1 devnet ──────────────────────────────────────────────────
-  # - network: the LEZ network's Bedrock node in one Basecamp
-  #   (images/lez-network-module): its LEZ Network desk starts the Logos
-  #   module a Basecamp user installs, blockchain_module 0.4.0 (node
-  #   logos-blockchain 0.4.0), the devnet's only block producer, with the node
+  # - network: the LEZ network's Bedrock node as the Logos module a Basecamp
+  #   user installs, blockchain_module 0.4.0 (node logos-blockchain 0.4.0), in
+  #   a headless logoscore (images/lez-network-module), the devnet's only
+  #   block producer, with the node
   #   settings and the chain's deployment settings gen-config.sh renders: its
   #   HTTP API on :18080 (alias bedrock, the sequencer's and the indexer's
   #   node), its chain under runtime/bedrock;
@@ -296,10 +296,7 @@ services:
   # host user's (no init container chowns it). scripts/repair-indexer.sh
   # rebuilds the indexer's store from the node while the chain keeps running.
   network:
-    build:
-      context: ./images/lez-network-module
-      additional_contexts:
-        basecamp: service:basecamp-ui
+    build: ./images/lez-network-module
     image: ${LEZ_IMAGE_PREFIX:-lez}-network-module:${LEZ_IMAGE_TAG:-local}
     container_name: ${LEZ_STACK_PREFIX:-lez}-network
     environment:
@@ -328,11 +325,9 @@ services:
       - ./runtime/bedrock:/work/state
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=256m,mode=1777
-      # The working directory, but for the chain under ./state: Basecamp's
-      # user directory (/work/basecamp: the LEZ Network desk is copied into it
-      # at every start and loaded from it, so it is not noexec) and the log
-      # file blockchain_module writes into its working directory.
-      - /work:rw,nosuid,size=512m,mode=1777
+      # the working directory, but for the chain under ./state: the log file
+      # blockchain_module writes into its working directory
+      - /work:rw,noexec,nosuid,size=512m,mode=1777
     networks:
       chains:
         aliases: [bedrock]

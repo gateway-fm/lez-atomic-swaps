@@ -33,7 +33,6 @@ __pycache__/
 /deploy/images/lez-services/sequencer_service
 /deploy/images/lez-services/indexer_service
 /deploy/images/lez-services/r0vm
-/deploy/images/lez-network-module/logos-blockchain-node
 /deploy/images/lez-network-module/logos-blockchain-tools-genesis
 /deploy/images/lez-wallet-module/*.lgx
 /deploy/images/*-node/lez_*_node.lgx
@@ -46,3 +45,4 @@ __pycache__/
 /deploy/images/*/sidecar-source.txt
 /deploy/images/*/sidecar-tree.txt
 /deploy/images/*/sidecar-expected.txt
+/deploy/images/lez-network-module/blockchain_module.lgx

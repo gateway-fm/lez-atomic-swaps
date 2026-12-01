@@ -79,7 +79,9 @@ class Pins(unittest.TestCase):
         self.assertIn('== "$BLOCKCHAIN_MODULE_SHA256" ]] || fail', fetch)
         node = (DEPLOY / 'images/lez-network-module/Dockerfile').read_text()
         self.assertIn('blockchain_module-v0.4.0', node)
-        self.assertIn('\nFROM basecamp\n', node)
+        # the image checks the staged package against the same pin
+        self.assertIn(f'ARG BLOCKCHAIN_MODULE_SHA256={pin("BLOCKCHAIN_MODULE_SHA256")}', node)
+        self.assertIn('echo "$BLOCKCHAIN_MODULE_SHA256  module.lgx" | sha256sum -c -', node)
         lidl = (DEPLOY.parent / 'apps/basecamp/common/deps/blockchain_module.lidl').read_text()
         self.assertIn('version "0.4.0"', lidl)
         self.assertIn('method start(config_path: tstr, deployment: tstr) -> result', lidl)
@@ -114,7 +116,8 @@ class Pins(unittest.TestCase):
     def test_the_stage_puts_every_service_binary_into_its_image_context(self):
         stage = FROM_SCRATCH[FROM_SCRATCH.index('phase_stage() {'):FROM_SCRATCH.index('# ---- stack ---')]
         for staged in ('lez-services/sequencer_service', 'lez-services/indexer_service',
-                       'bedrock-tools/logos-blockchain-tools-genesis'):
+                       'bedrock-tools/logos-blockchain-tools-genesis',
+                       'blockchain_module/blockchain_module-$BLOCKCHAIN_MODULE_VERSION.lgx'):
             self.assertIn(f'"$PROVISION/{staged}"', stage)
         # the network desk and the released module join the Basecamp release set
         self.assertIn('for name in maker taker network zcash chat_module delivery_module; do', stage)
@@ -387,20 +390,24 @@ class BedrockGenesis(Workspace):
 
 
 class ComposeServices(unittest.TestCase):
-    def test_the_bedrock_node_is_hosted_by_the_network_basecamp_under_the_alias_bedrock(self):
+    def test_the_bedrock_node_is_the_logos_module_in_logoscore_under_the_alias_bedrock(self):
         network = service(COMPOSE, 'network')
-        self.assertIn('basecamp: service:basecamp-ui', network)
+        self.assertIn('build: ./images/lez-network-module', network)
+        self.assertNotIn('basecamp', network)
         self.assertNotIn('entrypoint:', network)
+        run = (DEPLOY / 'images/lez-network-module/run.sh').read_text()
+        self.assertIn('"$L" call blockchain_module start "str:$config" "str:$deployment"', run)
+        self.assertIn('"$L" call blockchain_module stop', run)
         self.assertIn('LEZ_NETWORK_NODE_CONFIG: /run-config/node-config.yaml', network)
         self.assertIn('LEZ_NETWORK_NODE_DEPLOYMENT: /run-config/deployment-settings.yaml', network)
         self.assertIn('aliases: [bedrock]', network)
         self.assertIn('- ./runtime/bedrock:/work/state', network)
-        # the desk is loaded from the working directory: it must not be noexec
-        self.assertIn('- /work:rw,nosuid,size=512m,mode=1777', network)
+        self.assertIn('- /work:rw,noexec,nosuid,size=512m,mode=1777', network)
         self.assertIn('test: ["CMD", "/usr/local/bin/lez-network-health", "18080"]', network)
         self.assertNotIn('LEZ_INDEXER', network)
         health = (DEPLOY / 'images/lez-network-module/health.sh').read_text()
         self.assertIn('GET /cryptarchia/info HTTP/1.1\\r\\nHost: bedrock\\r\\n', health)
+        # the desk calls the same start() where a Basecamp speaks the module's protocol
         host = (DEPLOY.parent / 'apps/basecamp/common/lez_network_host.h').read_text()
         self.assertIn('chain.start(config, qEnvironmentVariable("LEZ_NETWORK_NODE_DEPLOYMENT"))', host)
 

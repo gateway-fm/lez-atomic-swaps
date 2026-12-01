@@ -902,9 +902,12 @@ phase_stage() {
   # the sequencer and the indexer, with the r0vm LEZ's own images carry
   install -m 0755 "$PROVISION/lez-services/sequencer_service" "$PROVISION/lez-services/indexer_service" \
     "$PROVISION/tools-arm/bin/r0vm" "$DEPLOY_ROOT/images/lez-services/"
-  # upstream's genesis ceremony, which gen-config.sh runs for each new chain
-  # (staged here, it serves before the LEZ network image is built); the node
-  # itself is the blockchain_module of the release set below
+  # the Bedrock node, the released blockchain_module (checked against its pin),
+  # and upstream's genesis ceremony, which gen-config.sh runs for each new
+  # chain (staged here, it serves before the LEZ network image is built)
+  fetch_blockchain_module
+  install -m 0644 "$PROVISION/blockchain_module/blockchain_module-$BLOCKCHAIN_MODULE_VERSION.lgx" \
+    "$DEPLOY_ROOT/images/lez-network-module/blockchain_module.lgx"
   install -m 0755 "$PROVISION/bedrock-tools/logos-blockchain-tools-genesis" "$DEPLOY_ROOT/images/lez-network-module/"
   # (payloads of the image this context built before LEZ v0.4.1)
   rm -f "$DEPLOY_ROOT/images/lez-network-module/"{r0vm,regenesis,logos-blockchain-node}
@@ -951,7 +954,6 @@ phase_stage() {
   # image context. Skipped where the bundle is staged elsewhere, and in the
   # API-only evidence mode, which builds no Nix packages.
   if [[ "${LEZ_STAGE_SKIP_BASECAMP_UI:-0}" != 1 && "${LEZ_API_ONLY:-0}" != 1 ]]; then
-    fetch_blockchain_module
     local release="$ASSETS/packages" pkgs=() lgx name
     for name in maker taker network zcash chat_module delivery_module; do
       lgx="$(ls "$ASSETS/.nix-out/$name-lgx-portable"/*.lgx 2>/dev/null | head -1)"
