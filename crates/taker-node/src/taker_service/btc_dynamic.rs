@@ -856,10 +856,11 @@ pub(super) async fn execute(
             ensure!(
                 prepared.context.run_id == *swap_sidecar.run_id()
                     && prepared.context.request_id == prepared.claim.preparation_request_id
-                    && lez_bridge_client::validate_prepared_witnessed_claim(&prepared.claim)
-                        .is_ok()
-                    && prepared.claim.message_hash.as_bytes()
-                        == agreement.lez_terms().claim_message_hash(),
+                    && sidecar.runtime().zone() == agreement.lez_terms().zone()
+                    && lez_btc_role_lifecycle::lez::prepared_claim_binds_agreement(
+                        &prepared.claim,
+                        &agreement,
+                    ),
                 "the Maker's prepared claim does not match the agreement"
             );
             write_private_exact(&layout.prepared_claim_file(), &bytes)?;

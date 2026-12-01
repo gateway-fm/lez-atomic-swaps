@@ -988,6 +988,11 @@ impl LiveMaker {
                 FinalizedNativeXmrScanOutcomeV3::Unavailable { reason } => {
                     Err(anyhow!("finalized LEZ history unavailable: {reason:?}"))
                 }
+                // A reverted transaction is no effect: the scan goes on from
+                // the block after it, so a later success in the window counts.
+                FinalizedNativeXmrScanOutcomeV3::Reverted { position, .. } => {
+                    Ok(Page::Next(position.height.saturating_add(1)))
+                }
             }
         })?;
         if found.is_none() {

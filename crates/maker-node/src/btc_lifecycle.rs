@@ -12,7 +12,6 @@ use anyhow::{Context as _, ensure};
 use btc_role_preflight::{
     RoleBootstrapInput, bootstrap_role_in_process, persist_and_bind_countersigned_agreement,
 };
-use lez_bridge_client::validate_prepared_witnessed_claim;
 use lez_bridge_protocol::PrepareWitnessedClaimResult;
 use lez_btc_role_lifecycle::{
     BitcoinWallet, BtcRoleRuntime, FundingPlan, LegSessions, LezFinalityWatch, LezSidecar,
@@ -997,9 +996,10 @@ pub(super) async fn ceremony_reserve(
                 || prepared.context.sidecar_role
                     != lez_btc_role_lifecycle::config::bridge_participant(Participant::Taker)
                 || prepared.context.request_id != prepared.claim.preparation_request_id
-                || validate_prepared_witnessed_claim(&prepared.claim).is_err()
-                || prepared.claim.message_hash.as_bytes()
-                    != agreement.lez_terms().claim_message_hash()
+                || !lez_btc_role_lifecycle::lez::prepared_claim_binds_agreement(
+                    &prepared.claim,
+                    &agreement,
+                )
             {
                 return Err(invalid_request(
                     "prepared claim does not match the agreement",

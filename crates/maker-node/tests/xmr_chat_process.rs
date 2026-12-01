@@ -1609,11 +1609,11 @@ fn taker_effect_authority(
     let lez = agreement.body().lez();
     let runtime = RuntimeDescriptor::new(
         BridgeParticipant::Taker,
-        RuntimeCompatibility::LeeV0_2_0,
+        RuntimeCompatibility::LeeV0_4_1,
         Hex32::from_bytes([0x77; 32]),
         Hex32::from_bytes(lez.channel_id()),
         Hex32::from_bytes(lez.genesis_hash()),
-        Hex32::from_bytes(effect_program_id_bytes(lez.escrow_program_id())),
+        Hex32::from_bytes(lez.escrow_program_id()),
         Hex32::from_bytes(
             agreement
                 .body()
@@ -1774,14 +1774,6 @@ fn taker_effect_authority(
         },
         tag14_release,
     }
-}
-
-fn effect_program_id_bytes(words: [u32; 8]) -> [u8; 32] {
-    let mut bytes = [0_u8; 32];
-    for (index, word) in words.into_iter().enumerate() {
-        bytes[index * 4..index * 4 + 4].copy_from_slice(&word.to_le_bytes());
-    }
-    bytes
 }
 
 #[derive(Serialize)]
