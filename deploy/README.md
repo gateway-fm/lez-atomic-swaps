@@ -556,7 +556,7 @@ Bitcoin and LEZ networks — chain lifecycle is not the swap's job:
   `LEZ_HEARTBEAT_ALLOCATION` and `LEZ_DEPLOYER_ALLOCATION` in
   `runtime/runtime.env`), and `funder-01` with ten allocations. There is no
   vault and no claim. `LEZ_BOOTSTRAP_DEFER_FUNDING=<wallet>` on
-  `up.sh --fresh-lez` leaves that wallet out of the genesis, which is how the
+  `up.sh --fresh-lez` gives that wallet nothing in the genesis, which is how the
   depositor-balance refusal is shown; `scripts/bootstrap-market.sh` run again
   without it named has `funder-01` pay every wallet that holds nothing its
   allocation with a native transfer through the tools image's `lez_core`

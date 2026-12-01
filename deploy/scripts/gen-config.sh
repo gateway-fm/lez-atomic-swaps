@@ -47,14 +47,17 @@ wallet_initial_key() { # wallet_initial_key <wallet>: prints the key, or nothing
 readonly genesis_allocation=1000000000000
 genesis_actions="[]"
 # LEZ_BOOTSTRAP_DEFER_FUNDING names wallets (separated by spaces) the genesis
-# leaves out: their accounts hold nothing on the new chain, which is how the
+# funds with nothing: their accounts hold nothing on the new chain, which is how the
 # LEZ depositor's balance refusal is shown on a devnet, until the market
 # bootstrap runs again without them named and funder-01 pays each its
-# allocation (market-bootstrap.sh). It is recorded in runtime.env with the
-# chain and dropped with it.
+# allocation (market-bootstrap.sh). What the chain's genesis deferred is
+# recorded in runtime.env as LEZ_GENESIS_DEFERRED_FUNDING (another name: the
+# harness exports runtime.env, and the bootstrap must not read the record as
+# an instruction to keep deferring) and dropped with the chain.
 defer_funding="${LEZ_BOOTSTRAP_DEFER_FUNDING-}"
-if [[ -z "${LEZ_BOOTSTRAP_DEFER_FUNDING+set}" && -s "$RUNTIME/runtime.env" ]] && grep -q '^LEZ_GENESIS_TIME=' "$RUNTIME/runtime.env"; then
-  defer_funding="$(sed -n 's/^LEZ_BOOTSTRAP_DEFER_FUNDING=//p' "$RUNTIME/runtime.env" | head -1)"
+# (a standing chain keeps what its genesis deferred, whatever this run is given)
+if [[ -s "$RUNTIME/runtime.env" ]] && grep -q '^LEZ_GENESIS_TIME=' "$RUNTIME/runtime.env"; then
+  defer_funding="$(sed -n 's/^LEZ_GENESIS_DEFERRED_FUNDING=//p' "$RUNTIME/runtime.env" | head -1)"
 fi
 defer_pattern='^[a-z0-9 -]*$'
 [[ "$defer_funding" =~ $defer_pattern ]] || { echo "LEZ_BOOTSTRAP_DEFER_FUNDING must name wallets separated by spaces" >&2; exit 1; }
@@ -64,7 +67,15 @@ fund_wallets() { # fund_wallets <wallet>...: a supply_account for each that has 
   for wallet in "$@"; do
     key="$(wallet_initial_key "$wallet")" || exit 1
     [[ -n "$key" ]] || continue
-    [[ " $defer_funding " != *" $wallet "* ]] || { echo "$wallet: left out of the genesis (LEZ_BOOTSTRAP_DEFER_FUNDING)"; continue; }
+    if [[ " $defer_funding " == *" $wallet "* ]]; then
+      # The account is created all the same, with nothing: a LEZ v0.4.1 public
+      # account comes into being with its initial key (supply_account names
+      # it), and a native transfer to an account that does not exist reverts
+      # ("wallet FFI error 26", WouldRevert), so funder-01 could not pay it.
+      echo "$wallet: funded with nothing at genesis (LEZ_BOOTSTRAP_DEFER_FUNDING)"
+      genesis_actions="$(jq -c --arg key "$key" '. + [{"supply_account": {"recipient": {"identified": {"key": $key}}, "balance": 0}}]' <<<"$genesis_actions")"
+      continue
+    fi
     genesis_actions="$(jq -c --arg key "$key" --argjson balance "$genesis_allocation" \
       '. + [{"supply_account": {"recipient": {"identified": {"key": $key}}, "balance": $balance}}]' <<<"$genesis_actions")"
     funded_count=$(( funded_count + 1 ))
@@ -850,7 +861,7 @@ printf '%s\n' \
   "LEZ_NODE_FINALITY_STALL_SECONDS=$node_finality_stall" \
   "LEZ_GENESIS_TIME=$genesis_time" \
   "LEZ_GENESIS_SALT=$genesis_salt" \
-  "LEZ_BOOTSTRAP_DEFER_FUNDING=$defer_funding" \
+  "LEZ_GENESIS_DEFERRED_FUNDING=$defer_funding" \
   "LEZ_CHANNEL_ID=$channel_id" \
   "LEZ_SEQUENCER_FUNDING_PUBLIC_KEY=$sequencer_note_owner" \
   "BTC_RPC_USER=lezrpc" \

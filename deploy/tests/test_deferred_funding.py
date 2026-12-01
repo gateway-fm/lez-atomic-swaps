@@ -122,13 +122,15 @@ class GenesisLeavesTheDeferredWalletOut(Workspace):
     def test_the_deferred_wallet_is_not_in_the_genesis_and_funder_01_holds_ten_allocations(self):
         run = self.gen_config(LEZ_BOOTSTRAP_DEFER_FUNDING='taker-zurich-01 maker-basel-02')
         keys = self.funded_keys()
-        self.assertNotIn(self.key('taker-zurich-01'), keys)
-        self.assertNotIn(self.key('maker-basel-02'), keys)
+        # created with nothing: a transfer to an account that does not exist reverts
+        self.assertEqual(keys[self.key('taker-zurich-01')], 0)
+        self.assertEqual(keys[self.key('maker-basel-02')], 0)
         self.assertEqual(keys[self.key('maker-munich-01')], 10 ** 12)
         self.assertEqual(keys[self.key('funder-01')], 10 ** 13)
-        self.assertIn('taker-zurich-01: left out of the genesis', run.stdout)
+        self.assertIn('taker-zurich-01: funded with nothing at genesis', run.stdout)
         env = (self.runtime / 'runtime.env').read_text()
-        self.assertIn('LEZ_BOOTSTRAP_DEFER_FUNDING=taker-zurich-01 maker-basel-02\n', env)
+        self.assertIn('LEZ_GENESIS_DEFERRED_FUNDING=taker-zurich-01 maker-basel-02\n', env)
+        self.assertNotIn('LEZ_BOOTSTRAP_DEFER_FUNDING=', env)
 
     def test_a_standing_chain_keeps_what_its_genesis_deferred(self):
         self.gen_config(LEZ_BOOTSTRAP_DEFER_FUNDING='taker-zurich-01')

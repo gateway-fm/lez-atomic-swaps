@@ -5170,8 +5170,8 @@ def lez_deferred_funding(wallet: str) -> dict:
 def scenario_zec_balance_refusal_foreign(stamp: str) -> dict:
     """TakerSellsForeign: the Maker is the LEZ depositor and cannot fund the
     lot. The Maker Node's signer is the market wallet maker-munich-01; a chain
-    created with LEZ_BOOTSTRAP_DEFER_FUNDING=maker-munich-01 leaves its account
-    out of the genesis. The Taker funds the Zcash HTLC as usual; the
+    created with LEZ_BOOTSTRAP_DEFER_FUNDING=maker-munich-01 gives its account
+    nothing in the genesis. The Taker funds the Zcash HTLC as usual; the
     Maker's LEZ lock is refused by name (the supervisor names
     lez_depositor_balance_insufficient on the Maker's row and backs off,
     nothing locked); after the account is funded (bootstrap-market.sh has
@@ -5183,7 +5183,7 @@ def scenario_zec_balance_refusal_foreign(stamp: str) -> dict:
     if before >= ZEC_LEZ_UNITS:
         raise Failure(f"the Maker's LEZ account holds {before}, not less than the {ZEC_LEZ_UNITS} lot: recreate the "
                       "chain with LEZ_BOOTSTRAP_DEFER_FUNDING=maker-munich-01 (up.sh --fresh-lez) so the genesis "
-                      "leaves its account out")
+                      "gives its account nothing")
     log(f"  Maker LEZ account holds {before}, below the {ZEC_LEZ_UNITS} lot")
     corridor = zec_provision()
     swap_id = zec_take_or_resume(corridor["offer_id"], stamp)
@@ -5233,8 +5233,8 @@ def scenario_zec_balance_refusal_foreign(stamp: str) -> dict:
 def scenario_zec_balance_refusal(stamp: str) -> dict:
     """The LEZ depositor cannot fund the lot. The Taker Node's signer is the
     market wallet taker-zurich-01; a chain created with
-    LEZ_BOOTSTRAP_DEFER_FUNDING=taker-zurich-01 leaves its account out of the
-    genesis, so the account holds nothing. The first drive is refused by name
+    LEZ_BOOTSTRAP_DEFER_FUNDING=taker-zurich-01 gives its account nothing in
+    the genesis, so the account holds nothing. The first drive is refused by name
     (actor exit 3), the Node lists the swap as attention_required with
     lez_depositor_balance_insufficient and offers no action, the Node's own
     re-driver leaves it so, and after the account is funded (bootstrap-market.sh
@@ -5250,7 +5250,7 @@ def scenario_zec_balance_refusal(stamp: str) -> dict:
     if before >= ZEC_LEZ_UNITS:
         raise Failure(f"the Taker's LEZ account holds {before}, not less than the {ZEC_LEZ_UNITS} lot: recreate the "
                       "chain with LEZ_BOOTSTRAP_DEFER_FUNDING=taker-zurich-01 (up.sh --fresh-lez) so the genesis "
-                      "leaves its account out")
+                      "gives its account nothing")
     log(f"  Taker LEZ account holds {before}, below the {ZEC_LEZ_UNITS} lot")
     corridor = zec_provision()
     swap_id = zec_take_or_resume(corridor["offer_id"], stamp)

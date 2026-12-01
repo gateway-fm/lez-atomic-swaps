@@ -366,7 +366,7 @@ run_test() { # run_test <kind:pair:scenario:direction>
   for (( try = 1; try <= (tries > race_tries ? tries : race_tries); try++ )); do
     fresh=0; prepared="$(date +%s)"
     if [[ "$scenario" == zec-balance-refusal ]]; then
-      # needs a chain whose genesis left one wallet out (its funding deferred): the wallet that would pay LEZ
+      # needs a chain whose genesis gave one wallet nothing (its funding deferred): the wallet that would pay LEZ
       if [[ "$direction" == TakerSellsLez ]]; then fresh_chain LEZ_BOOTSTRAP_DEFER_FUNDING=taker-zurich-01 || return 2
       else fresh_chain LEZ_BOOTSTRAP_DEFER_FUNDING=maker-munich-01 || return 2; fi
       deferred_chain=1

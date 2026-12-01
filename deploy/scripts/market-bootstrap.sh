@@ -39,8 +39,8 @@ readonly DEPLOYER="${DEPLOYER:-/usr/local/bin/lez-escrow-deployer}"
 readonly DEPLOYER_WALLET=escrow-deployer-01
 readonly FUNDER_WALLET=funder-01
 readonly TRANSFER="${TRANSFER:-/usr/local/bin/lez-wallet-transfer}"
-# Wallets the genesis left out on purpose (LEZ_BOOTSTRAP_DEFER_FUNDING, as
-# gen-config.sh recorded it for this chain) and that this run leaves unfunded;
+# Wallets the genesis left out on purpose that this run leaves unfunded
+# (LEZ_BOOTSTRAP_DEFER_FUNDING, given to this run);
 # every other wallet holding nothing is paid its allocation by funder-01.
 readonly DEFER_FUNDING="${LEZ_BOOTSTRAP_DEFER_FUNDING:-}"
 readonly WALLET_ALLOCATION="${LEZ_WALLET_ALLOCATION:-1000000000000}"
@@ -102,15 +102,17 @@ for wallet in maker-munich-01 maker-basel-02 taker-zurich-01 taker-limmat-02 hea
     continue
   fi
   if [[ "$held" == 0 ]]; then
-    # left out of the genesis (deferred on an earlier run, or minted after the
-    # chain was made): funder-01 pays it its allocation, the transfer's receipt
-    # must report success and the indexer must serve it (final)
+    # given nothing by the genesis (its funding deferred on an earlier run):
+    # funder-01 pays it its allocation, the transfer's receipt must report
+    # success and the indexer must serve it (final). An identity minted after
+    # the chain was made has no account on it, and a transfer to it reverts.
     funder_key="$MARKET_ROOT/identities/$FUNDER_WALLET/lez-signer.key"
     [[ -f "$funder_key" && -x "$TRANSFER" ]] ||
       fail "$wallet ($account) holds nothing on this chain and there is no $FUNDER_WALLET to fund it: mint the identities before the chain (from-scratch.sh --only build:identities, start.sh or lanes.sh mint) and recreate the LEZ chain (up.sh --fresh-lez)"
     "$TRANSFER" --sequencer-url "$SEQUENCER_URL" --indexer-url "$INDEXER_URL" --private-key-file "$funder_key" \
       --recipient-account-id "$(jq -er '.account_id_hex' "$identity")" --amount "$WALLET_ALLOCATION" --zone-id "$zone_id" \
-      >"$MARKET_ROOT/bootstrap/$wallet-funding.json.partial" || fail "$FUNDER_WALLET could not fund $wallet"
+      >"$MARKET_ROOT/bootstrap/$wallet-funding.json.partial" ||
+      fail "$FUNDER_WALLET could not fund $wallet ($account): a wallet minted after the chain was made has no account on it; recreate the LEZ chain (up.sh --fresh-lez)"
     jq -e --argjson amount "$WALLET_ALLOCATION" '.amount == $amount and .receipt.success == true and .finalized == true' \
       "$MARKET_ROOT/bootstrap/$wallet-funding.json.partial" >/dev/null || fail "$wallet funding record invalid"
     mv "$MARKET_ROOT/bootstrap/$wallet-funding.json.partial" "$MARKET_ROOT/bootstrap/$wallet-funding.json"
