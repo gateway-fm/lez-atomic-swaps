@@ -1,14 +1,14 @@
 # LEZ compute units: initialise, fund, claim and refund (RFP Performance 01)
 
-Measured against **LEZ v0.4.0** (`logos-blockchain/logos-execution-zone`, tag
-`v0.4.0`, commit `a255b42c`) on the escrow guest that
+Measured against **LEZ v0.4.1** (`logos-blockchain/logos-execution-zone`, tag
+`v0.4.1`, commit `34782113`) on the escrow guest that
 `lez/escrow/methods/guest/deployment-manifest.toml` pins (image id
-`b33f9d46…c2d4`), on 2026-12-01, x86_64 Linux.
+`c9f70441…a27d`), on 2026-12-01, x86_64 Linux.
 
 ## The unit
 
 LEZ executes a program in a RISC Zero zkVM and meters it in **executor
-cycles**. On v0.4.0 that count is also what a transaction pays for: the
+cycles**. On v0.4.1 that count is also what a transaction pays for: the
 execution fee is `min(cycles, gas_limit) × base_fee_exec`, and the storage fee
 is the transaction's borsh size in bytes × `base_fee_stor`. Both base fees
 start at 8 units and move with block fullness. The native token and the
@@ -49,11 +49,11 @@ largest measured cost and not at the 10,000,000 a block allows.
 
 The same operations on LEZ v0.2.4 cost 316,000 to 442,000 cycles. The v0.2
 program decoded and re-encoded every account it was handed and went through
-the SPEL framework; the v0.4.0 handler decodes one state.
+the SPEL framework; the v0.4.1 handler decodes one state.
 
 ## Deployment
 
-Measured on a v0.4.0 sequencer run locally with mocked Bedrock
+Measured on a v0.4.1 sequencer run locally with mocked Bedrock
 (`sequencer_service` built with the `standalone` feature), base fees at their
 minimum of 8, by `lez-escrow-deployer deploy`:
 
@@ -83,7 +83,7 @@ image id. The deployment figures come from the deployer's own report; see
 
 ## What was not measured
 
-No public LEZ network runs v0.4.0 with this program deployed, and none was
+No public LEZ network runs v0.4.1 with this program deployed, and none was
 used: the cycle counts are from LEZ's state machine at the tag, and the fees
 from a local sequencer at the minimum base fee. On a network whose blocks are
 full the base fees are higher; the cycle and byte counts are the same.

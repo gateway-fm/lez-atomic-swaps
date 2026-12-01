@@ -4,7 +4,7 @@ Status: Accepted, 2026-12-01. Changes how the witnessed claim of the BTC pair
 ([ADR 0030](0030-finalized-lez-funding-before-claim.md)) and the claim and
 refund of the XMR pair
 ([ADR 0217](0217-xmr-taker-sells-lez-deviates-from-the-common-flow.md)) are
-built on LEZ v0.4.0. The swap flows do not change.
+built on LEZ v0.4.1. The swap flows do not change.
 
 ```mermaid
 sequenceDiagram
@@ -28,7 +28,7 @@ transaction message before either chain locks, and completing the signature
 later reveals the secret that settles the other chain.
 
 On LEZ v0.2 that message had one signer, the aggregate account, and cost
-nothing. LEZ v0.4.0 changes three things:
+nothing. LEZ v0.4.1 changes three things:
 
 - Every transaction declares a fee, and the payer must be one of its signers.
 - The value a signer signs covers every signer's nonce and the key each
@@ -49,7 +49,9 @@ its nonce at claim time is not known then.
    `max_fee = WITNESSED_FEE_BUDGET`), the escrow account's and the aggregate
    account's admission evidence, and the aggregate key as the key the account
    rotates to. Its bytes, and so the value both parties sign, are fixed by
-   the agreement.
+   the agreement: the value is the message's hash keyed with the chain's zone
+   (the hash of its channel id and genesis block hash, both in the agreement)
+   and the aggregate key's commitment.
 2. **Funding pays the budget.** `FundNative` moves, with the escrowed amount
    and from the depositor, `WITNESSED_FEE_BUDGET` to each aggregate account
    of the escrow: one for a witnessed escrow, two (claim and refund) for an

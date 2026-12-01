@@ -7,7 +7,7 @@ Status: Accepted, 2026-12-01. Issue #107, question 3.
 On LEZ v0.2 the escrow was a SPEL program: `#[lez_program]` generated the
 entry point, the instruction encoding and an IDL, and the sidecar generated
 its transaction builders from that IDL at build time (`spel-client-gen`).
-SPEL has no release for the actor model of LEZ v0.4.0. A program on v0.4.0 is
+SPEL has no release for the actor model of LEZ v0.4.1. A program on v0.4.1 is
 one handler over a borsh message (`lee_core::actor_entrypoint!`), and a
 transaction is one root call that names its actors itself.
 

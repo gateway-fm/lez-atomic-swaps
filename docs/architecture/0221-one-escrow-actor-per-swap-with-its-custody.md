@@ -2,7 +2,7 @@
 
 Status: Accepted, 2026-12-01. Replaces
 [ADR 0012](0012-lez-escrow-custody.md) (escrow metadata split from asset
-custody) for LEZ v0.4.0. Issue #107, question 2.
+custody) for LEZ v0.4.1. Issue #107, question 2.
 
 ```mermaid
 flowchart LR
@@ -18,7 +18,7 @@ flowchart LR
 
 ## Context
 
-LEZ v0.4.0 replaces the account-rewriting model of v0.2 with actors. An
+LEZ v0.4.1 replaces the account-rewriting model of v0.2 with actors. An
 account holds one state per program (`actor_states`), a handler receives one
 message and sees only its own state on one account, and anything else is
 asked of the program that owns it by message. The native balance is the
@@ -29,7 +29,7 @@ id, and there is no account "claiming" and no `program_owner`.
 The v0.2 escrow kept metadata on one program-derived account and the funds on
 a second, initialised through the authenticated-transfer program, read both
 balances directly, and moved funds by handing account values to chained
-calls. None of that exists on v0.4.0. The tag has no token, associated-token
+calls. None of that exists on v0.4.1. The tag has no token, associated-token
 or authenticated-transfer program.
 
 ## Decision
@@ -98,7 +98,7 @@ or authenticated-transfer program.
   address and the swap id; the custody account is the escrow account.
 - A swap's escrow under one deployment is not its escrow under another: the
   program address is part of every agreement.
-- A reverted transaction is included and charged on v0.4.0 (v0.2 never
+- A reverted transaction is included and charged on v0.4.1 (v0.2 never
   included one). The program's refusals are therefore visible on chain as
   failed receipts; clients check state before they send.
 
