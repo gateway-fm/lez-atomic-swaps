@@ -11,14 +11,37 @@ Pins (`deploy/scripts/from-scratch.sh`): logos-execution-zone v0.4.1 at
 `347821138182`, logos-execution-zone-module `0fd841766ad6` (lez_core 0.8.0).
 blockchain_module 0.4.0 is the released lgx, unpatched, pinned by its sha256.
 
-The LEZ v0.4.1 sequencer and indexer (`build:lez-services`) are built from the
-tag unpatched. The v0.2.4 devnet carried three storage patches there: a 256 MiB
-bound on the write-ahead logs of the sequencer's and the indexer's stores, and
-a state breakpoint every 10 blocks instead of 100 in the indexer's. They are
-not carried for v0.4.1; the measurements on a v0.4.1 devnet that decided it
-are in `deploy/README.md` ("Store growth and historical reads"). The indexer
-runs as upstream's `indexer_service`, not as a Logos module: no
-lez-indexer-module release targets LEZ v0.4.x, so its patches are gone too.
+## lez-v0.4.1 (the sequencer and the indexer, github.com/logos-blockchain/logos-execution-zone)
+
+`from-scratch.sh` applies these to its own LEZ checkout (`lez-source`, at
+`347821138182`) before `build:lez-services` builds `sequencer_service` and
+`indexer_service`; the build reruns when the set changes
+(`source-patches.stamp`). The indexer runs as upstream's `indexer_service`,
+not as a Logos module: no lez-indexer-module release targets LEZ v0.4.x, so the
+v0.2.4 indexer module's patches are gone.
+
+- `0001-lez-v0.4.1-sequencer-bound-wal.patch` —
+  `lez/sequencer/actors/storage`, the sequencer's store:
+  `max_total_wal_size` = 256 MiB. Measured unpatched on a fresh devnet chain
+  (1 s blocks, no swaps): the store's write-ahead log grew ~170 MB a minute
+  and reached 4.3 GB after 21 minutes before RocksDB's own bound flushed it
+  (back to 0.3 GB), a 4.3 GB sawtooth for a store whose tables hold a few
+  megabytes. The v0.2.4 sequencer had the same cause (one family takes the
+  whole state every block, the small families keep every log alive) with a
+  higher bound (13 GB). Nothing else changes.
+- `0002-lez-v0.4.1-indexer-breakpoint-interval.patch` — `lez/storage`: a
+  state snapshot every 10 blocks instead of every 100 (`BREAKPOINT_INTERVAL`,
+  used only by the indexer's store). Measured unpatched on the same idle
+  chain: `getAccountAtBlock` replays every block since the last snapshot at
+  ~0.1 s a block, 10.5 s for a block 99 past one and 0.13 s for one right
+  after it; the swap actors make these reads within ~30 s attempts, and every
+  transaction in the window adds to the replay. Snapshot ids are block /
+  interval, so an index written with the other interval must be rebuilt (a
+  fresh chain, or `scripts/repair-indexer.sh`). Upstream: make it
+  configurable. Their `indexer_core` and storage tests are written for 100.
+
+Not carried: the v0.2.4 indexer's 256 MiB write-ahead-log bound. The v0.4.1
+indexer's store grew ~0.9 MB a minute (28 MB in 25 minutes) on the same chain.
 
 ## logos-execution-zone-module (github.com/logos-blockchain/logos-execution-zone-module)
 
@@ -75,6 +98,8 @@ inside Basecamp and serves that role's signer socket) is not an upstream patch.
 
 | patch | lines | applies to | upstream state |
 |---|---|---|---|
+| lez-v0.4.1/0001 sequencer-bound-wal | 29 | logos-execution-zone `347821138182` (v0.4.1) | not yet offered |
+| lez-v0.4.1/0002 indexer-breakpoint-interval | 13 | logos-execution-zone `347821138182` (v0.4.1) | not offered (upstream: make the interval configurable) |
 | logos-execution-zone-module/0001 wallet-ffi-sign-public-transaction-message | 428 | logos-execution-zone `347821138182` (v0.4.1) | not yet offered (#197; related: logos-execution-zone-module#73, message signing) |
 | logos-execution-zone-module/0002 | 246 | logos-execution-zone-module `0fd841766ad6` (lez_core 0.8.0) | not yet offered (#197) |
 | logos-chat-module/0001 delivery-config | 66 | logos-chat-module `dfe8ccf3eff3` | not yet offered (upstream: the host owns Delivery's lifecycle); draft issue with the `logos.test` measurements: [logos-chat-delivery-report.md](../../../docs/upstream/logos-chat-delivery-report.md) |
