@@ -1,38 +1,43 @@
+//! Finalized observation of a native (hashlock or witnessed) escrow's refund
+//! through the LEZ v0.4.1 indexer.
+//!
+//! On LEZ v0.4.1 a refund is a role-signed transaction: anyone may send
+//! `RefundNative` from the refund time and pay its fee, and it pays the
+//! depositor. The observer reports the escrow account's finalized state and,
+//! when asked, the refund: found (included, receipt success, escrow left
+//! Refunded), reverted (included, receipt failure: terminal for its bytes),
+//! absent, or unknown while the window is not finalized.
+
 use std::{fmt, sync::Arc};
 
-use borsh::BorshDeserialize as _;
-use common::transaction::LeeTransaction;
-use indexer_service_protocol::{
-    BedrockStatus, Block, BlockHeader, PublicTransaction as IndexedPublicTransaction,
-    Transaction as IndexedTransaction,
-};
+use indexer_service_protocol::{Block, Transaction as IndexedTransaction};
+use lee::AccountId;
 use lez_bridge_protocol::{
-    AccountIds, ChainClock, ChainPosition, EscrowMetadataFacts, EscrowState, Hex32,
+    AccountIds, DiscoveryWindow, EscrowMetadataFacts, EscrowState as StateFacts,
     MAX_DISCOVERY_BLOCKS, NativeCustodyFacts, NativeEscrowAccountFacts,
     NativeEscrowAccountObservation, NativeRefundFoundFacts, NativeRefundInstructionFacts,
     NativeRefundObservation, NativeRefundObservationTarget, NativeRefundTerms,
-    ObserveNativeRefundRequest, ObserveNativeRefundResult, ObservedTransactionFacts,
-    PreparedTransaction, WitnessedEscrowMetadataFacts,
+    ObserveNativeRefundRequest, ObserveNativeRefundResult, PreparedTransaction,
+    RuntimeCompatibility, RuntimeDescriptor, WitnessedEscrowMetadataFacts,
 };
-use lez_zec_escrow_v02::{ClaimAuthority, EscrowMetadata, EscrowStatus};
-use nssa::{AccountId, PublicKey, public_transaction::Message};
+use lez_escrow::{
+    ClaimAuthority, ESCROW_STATE_VERSION, EscrowState, EscrowStatus, Message as EscrowMessage,
+};
 
-use crate::finalized_claim_observation::{decode_indexed_public, read_finalized_run};
 use crate::{
-    BridgeRuntimeError, FinalizedIndexerApi, NativeEscrowPlanner, ZecEscrowInstruction,
-    compute_custody_pda, compute_metadata_pda, prepared_from_transaction, program_id_from_hex,
-    program_id_to_hex,
+    NativeEscrowPlanner, decode_prepared_for_signer, descriptor_zone,
+    finalized_claim_observation::{
+        FinalizedEscrow, FinalizedIndexerApi, IncludedTransaction, Matches, NATIVE_PROGRAM,
+        ObservationError, Scan, account, block_clock, escrow_message_to, exact_public, hex,
+        read_escrow_at_block, read_finalized_block, read_finalized_run, require_genesis,
+        sole_nonce, witnessed_state,
+    },
+    transactions::EscrowAddress,
 };
 
-struct FoundRefund {
-    header: BlockHeader,
-    transaction_index: usize,
-    public: IndexedPublicTransaction,
-}
-
-/// Fail-closed observer for native refunds in one stable finalized window.
+/// Fail-closed observer of native refunds in one stable finalized window.
 pub struct FinalizedWitnessedRefundObserver {
-    runtime: lez_bridge_protocol::RuntimeDescriptor,
+    runtime: RuntimeDescriptor,
     planner: Arc<NativeEscrowPlanner>,
     indexer: Arc<dyn FinalizedIndexerApi>,
 }
@@ -46,11 +51,31 @@ impl fmt::Debug for FinalizedWitnessedRefundObserver {
     }
 }
 
+/// The escrow state hashlock or witnessed refund terms leave in `status`.
+fn refund_terms_state(terms: &NativeRefundTerms, status: EscrowStatus) -> EscrowState {
+    match terms {
+        NativeRefundTerms::Witnessed(terms) => witnessed_state(terms, status),
+        NativeRefundTerms::Hashlock(terms) => EscrowState {
+            version: ESCROW_STATE_VERSION,
+            swap_id: *terms.swap_id().as_bytes(),
+            terms_hash: *terms.terms_hash().as_bytes(),
+            claim_authority: ClaimAuthority::Sha256Preimage {
+                secret_digest: *terms.secret_digest().as_bytes(),
+            },
+            depositor: account(terms.depositor_account_id()),
+            claimant: account(terms.claimant_account_id()),
+            amount: terms.amount().as_u128(),
+            refund_at: terms.refund_at_ms(),
+            status,
+        },
+    }
+}
+
 impl FinalizedWitnessedRefundObserver {
     /// Binds one immutable actor/runtime and planner identity to a finalized indexer.
     #[must_use]
     pub fn new(
-        runtime: lez_bridge_protocol::RuntimeDescriptor,
+        runtime: RuntimeDescriptor,
         planner: Arc<NativeEscrowPlanner>,
         indexer: Arc<dyn FinalizedIndexerApi>,
     ) -> Self {
@@ -61,17 +86,27 @@ impl FinalizedWitnessedRefundObserver {
         }
     }
 
-    /// Observes state, an exact owned refund, or a terms-discovered counterparty refund.
+    fn address(&self, terms: &NativeRefundTerms) -> EscrowAddress {
+        EscrowAddress::new(
+            account(self.runtime.escrow_program_id),
+            *terms.swap_id().as_bytes(),
+        )
+    }
+
+    /// Observes the escrow's state, an exact owned refund, or a
+    /// terms-discovered counterparty refund.
     ///
     /// # Errors
     ///
-    /// Fails closed on actor/runtime/authority drift, incomplete finality, contradictory
-    /// block lookups, broken finalized ancestry, noncanonical refund bytes,
-    /// early inclusion, ambiguous discovery, or invalid historical terminal state.
+    /// Fails closed on actor/runtime/authority drift, an indexer of another
+    /// genesis, incomplete finality, contradictory block lookups, broken
+    /// finalized ancestry, refund bytes other than the owned ones, early
+    /// inclusion, ambiguous or conflicting discovery, or an invalid
+    /// finalized escrow state.
     pub async fn observe(
         &self,
         request: &ObserveNativeRefundRequest,
-    ) -> Result<ObserveNativeRefundResult, BridgeRuntimeError> {
+    ) -> Result<ObserveNativeRefundResult, ObservationError> {
         let terms = self.validate_request(request)?;
         let expected = match request.target {
             NativeRefundObservationTarget::Exact {
@@ -80,30 +115,27 @@ impl FinalizedWitnessedRefundObserver {
             } => Some(
                 self.planner
                     .owned_native_refund(request, refund_transaction_id)
-                    .await?,
+                    .await
+                    .map_err(|_| ObservationError::Planner)?,
             ),
             NativeRefundObservationTarget::StateOnly
             | NativeRefundObservationTarget::DiscoverByTerms { .. } => None,
         };
+        require_genesis(self.indexer.as_ref(), self.runtime.genesis_block_hash).await?;
         let finalized_before = self
             .indexer
             .last_finalized_block_id()
             .await?
-            .ok_or(BridgeRuntimeError::Unavailable)?;
-        let tip_before = self.read_finalized_block(finalized_before).await?;
-        let clock = ChainClock::new(
-            Hex32::from_bytes(tip_before.header.hash.0),
-            tip_before.header.block_id,
-            tip_before.header.timestamp,
-        );
+            .ok_or(ObservationError::Unavailable)?;
+        let tip_before = read_finalized_block(self.indexer.as_ref(), finalized_before).await?;
+        let clock = block_clock(&tip_before.header);
         let funded_exact_accounts =
             if matches!(request.target, NativeRefundObservationTarget::Exact { .. }) {
                 let accounts = self.read_accounts(terms, finalized_before, None).await?;
-                (accounts.metadata.status() == EscrowState::Funded).then_some(accounts)
+                (accounts.metadata.status() == StateFacts::Funded).then_some(accounts)
             } else {
                 None
             };
-
         let (refund, expected_terminal) = self
             .observe_refund(
                 request,
@@ -113,17 +145,16 @@ impl FinalizedWitnessedRefundObserver {
                 &tip_before,
             )
             .await?;
-
         let accounts = if let Some(accounts) = funded_exact_accounts {
             accounts
         } else {
             self.read_accounts(terms, finalized_before, expected_terminal)
                 .await?
         };
-        if accounts.metadata.status() == EscrowState::Refunded
+        if accounts.metadata.status() == StateFacts::Refunded
             && clock.timestamp_ms < terms.refund_at_ms()
         {
-            return Err(BridgeRuntimeError::InvalidObservation);
+            return Err(ObservationError::InvalidObservation);
         }
         self.ensure_snapshot(finalized_before, &tip_before).await?;
         Ok(ObserveNativeRefundResult::new(
@@ -142,82 +173,66 @@ impl FinalizedWitnessedRefundObserver {
         expected: Option<&PreparedTransaction>,
         funded_exact: bool,
         tip_before: &Block,
-    ) -> Result<(NativeRefundObservation, Option<EscrowState>), BridgeRuntimeError> {
-        match request.target {
+    ) -> Result<(NativeRefundObservation, Option<StateFacts>), ObservationError> {
+        let window = match request.target {
             NativeRefundObservationTarget::StateOnly => {
-                Ok((NativeRefundObservation::NotRequested, None))
+                return Ok((NativeRefundObservation::NotRequested, None));
             }
-            NativeRefundObservationTarget::Exact { window, .. } => {
-                if funded_exact {
-                    return Ok((NativeRefundObservation::UnknownOrPending, None));
-                }
-                let expected = expected.ok_or(BridgeRuntimeError::InvalidObservation)?;
-                let found = self
-                    .scan_refund(request, window, Some(expected), tip_before)
-                    .await?;
-                if let Some(found) = found {
-                    self.validate_refunded_state(terms, found.header.block_id)
-                        .await?;
-                    let facts = self.validate_refund(request, &found, Some(expected))?;
-                    Ok((
-                        NativeRefundObservation::found(facts),
-                        Some(EscrowState::Refunded),
-                    ))
-                } else {
-                    let window_end = window
-                        .start_height()
-                        .checked_add(u64::from(window.max_blocks() - 1))
-                        .ok_or(BridgeRuntimeError::InvalidObservation)?;
-                    let observation = if tip_before.header.block_id >= window_end {
-                        NativeRefundObservation::Absent
-                    } else {
-                        NativeRefundObservation::UnknownOrPending
-                    };
-                    Ok((observation, None))
-                }
+            NativeRefundObservationTarget::Exact { window, .. }
+            | NativeRefundObservationTarget::DiscoverByTerms { window } => window,
+        };
+        // While the escrow is still funded an owned refund is not applied.
+        // The finalized part of its window is read all the same: an
+        // included, reverted refund leaves the escrow funded and is terminal.
+        if funded_exact && tip_before.header.block_id < window.start_height() {
+            return Ok((NativeRefundObservation::UnknownOrPending, None));
+        }
+        let scan = self
+            .scan_refund(request, window, expected, tip_before)
+            .await?;
+        let window_end = window
+            .start_height()
+            .checked_add(u64::from(window.max_blocks() - 1))
+            .ok_or(ObservationError::InvalidObservation)?;
+        match scan {
+            Scan::Found(_) if funded_exact => Err(ObservationError::InvalidObservation),
+            Scan::Found(included) => {
+                let facts = self.validate_refund(terms, &included)?;
+                self.read_accounts(terms, included.header.block_id, Some(StateFacts::Refunded))
+                    .await
+                    .map(drop)?;
+                Ok((
+                    NativeRefundObservation::found(facts),
+                    Some(StateFacts::Refunded),
+                ))
             }
-            NativeRefundObservationTarget::DiscoverByTerms { window } => {
-                let found = self.scan_refund(request, window, None, tip_before).await?;
-                if let Some(found) = found {
-                    self.validate_refunded_state(terms, found.header.block_id)
-                        .await?;
-                    let facts = self.validate_refund(request, &found, None)?;
-                    Ok((
-                        NativeRefundObservation::found(facts),
-                        Some(EscrowState::Refunded),
-                    ))
-                } else {
-                    let window_end = window
-                        .start_height()
-                        .checked_add(u64::from(window.max_blocks() - 1))
-                        .ok_or(BridgeRuntimeError::InvalidObservation)?;
-                    let observation = if tip_before.header.block_id >= window_end {
-                        NativeRefundObservation::Absent
-                    } else {
-                        NativeRefundObservation::UnknownOrPending
-                    };
-                    Ok((observation, None))
-                }
+            Scan::Reverted(included) => Ok((
+                NativeRefundObservation::reverted(included.transaction_id(), included.position()),
+                None,
+            )),
+            Scan::None if !funded_exact && tip_before.header.block_id >= window_end => {
+                Ok((NativeRefundObservation::Absent, None))
             }
+            Scan::None => Ok((NativeRefundObservation::UnknownOrPending, None)),
         }
     }
 
     fn validate_request<'a>(
         &self,
         request: &'a ObserveNativeRefundRequest,
-    ) -> Result<&'a NativeRefundTerms, BridgeRuntimeError> {
+    ) -> Result<&'a NativeRefundTerms, ObservationError> {
         if request.runtime != self.runtime
             || request.context.sidecar_role != self.runtime.sidecar_role
-            || request.runtime.compatibility != lez_bridge_protocol::RuntimeCompatibility::LeeV0_2_0
+            || request.runtime.compatibility != RuntimeCompatibility::LeeV0_4_1
         {
-            return Err(BridgeRuntimeError::Planner);
+            return Err(ObservationError::Planner);
         }
         let terms = &request.terms;
         let expected_signer = match request.target {
             NativeRefundObservationTarget::StateOnly
             | NativeRefundObservationTarget::Exact { .. } => {
                 if terms.depositor() != self.runtime.sidecar_role {
-                    return Err(BridgeRuntimeError::Planner);
+                    return Err(ObservationError::Planner);
                 }
                 terms.depositor_account_id()
             }
@@ -225,334 +240,180 @@ impl FinalizedWitnessedRefundObserver {
                 if terms.claimant() != self.runtime.sidecar_role
                     || terms.depositor() == self.runtime.sidecar_role
                 {
-                    return Err(BridgeRuntimeError::Planner);
+                    return Err(ObservationError::Planner);
                 }
                 terms.claimant_account_id()
             }
         };
-        if self.runtime.signer_account_id != expected_signer
-            || self.runtime.escrow_program_id != request.runtime.escrow_program_id
-        {
-            return Err(BridgeRuntimeError::Planner);
+        if self.runtime.signer_account_id != expected_signer {
+            return Err(ObservationError::Planner);
         }
         if let Some(witnessed) = terms.witnessed() {
-            let authority_key =
-                PublicKey::try_new(*witnessed.aggregate_x_only_public_key().as_bytes())
-                    .map_err(|_| BridgeRuntimeError::InvalidObservation)?;
-            if AccountId::from(&authority_key).into_value()
-                != *witnessed.aggregate_authority_account_id().as_bytes()
+            let x_only = *witnessed.aggregate_x_only_public_key().as_bytes();
+            lee::PublicKey::try_new(x_only).map_err(|_| ObservationError::InvalidObservation)?;
+            if hex(lez_escrow::witnessed_account_id(&x_only))
+                != witnessed.aggregate_authority_account_id()
             {
-                return Err(BridgeRuntimeError::InvalidObservation);
+                return Err(ObservationError::InvalidObservation);
             }
         }
         Ok(terms)
     }
 
+    /// The signer of an included refund of this escrow, when it is a
+    /// well-formed `RefundNative` paying the depositor, signed by its one
+    /// signer in the descriptor's zone.
+    fn refund_signer(
+        &self,
+        terms: &NativeRefundTerms,
+        included: &IncludedTransaction,
+    ) -> Option<AccountId> {
+        let message = included.transaction.message();
+        let nonce = sole_nonce(message)?;
+        let signer = *message.nonces.keys().next()?;
+        let expected =
+            self.address(terms)
+                .refund(signer, account(terms.depositor_account_id()), nonce);
+        (message == &expected
+            && decode_prepared_for_signer(
+                &included.prepared,
+                signer,
+                &descriptor_zone(&self.runtime),
+            )
+            .is_ok())
+        .then_some(signer)
+    }
+
     async fn scan_refund(
         &self,
         request: &ObserveNativeRefundRequest,
-        window: lez_bridge_protocol::DiscoveryWindow,
+        window: DiscoveryWindow,
         expected: Option<&PreparedTransaction>,
         finalized_tip: &Block,
-    ) -> Result<Option<FoundRefund>, BridgeRuntimeError> {
+    ) -> Result<Scan, ObservationError> {
+        let terms = &request.terms;
         let finalized_height = finalized_tip.header.block_id;
         let window_end = window
             .start_height()
             .checked_add(u64::from(window.max_blocks() - 1))
-            .ok_or(BridgeRuntimeError::InvalidObservation)?;
+            .ok_or(ObservationError::InvalidObservation)?;
         if finalized_height < window.start_height() {
-            return Err(BridgeRuntimeError::Unavailable);
+            return Err(ObservationError::Unavailable);
         }
         let scan_end = finalized_height.min(window_end);
-
-        let mut found = None;
+        let address = self.address(terms);
+        let depositor = account(terms.depositor_account_id());
+        let mut matches = Matches::default();
         let blocks =
             read_finalized_run(self.indexer.as_ref(), window.start_height(), scan_end, None)
                 .await?;
-        for block in blocks {
-            if block.header.block_id == finalized_height && block != *finalized_tip {
-                return Err(BridgeRuntimeError::MovingTip);
+        for block in &blocks {
+            if block.header.block_id == finalized_height && block != finalized_tip {
+                return Err(ObservationError::MovingTip);
             }
-            for (transaction_index, transaction) in block.body.transactions.iter().enumerate() {
-                let public = match request.target {
-                    NativeRefundObservationTarget::Exact {
-                        refund_transaction_id,
-                        ..
-                    } => {
-                        if transaction.hash().0 != *refund_transaction_id.as_bytes() {
-                            continue;
-                        }
-                        let IndexedTransaction::Public(public) = transaction else {
-                            return Err(BridgeRuntimeError::InvalidObservation);
-                        };
-                        public
+            for (index, transaction) in block.body.transactions.iter().enumerate() {
+                if let Some(expected) = expected {
+                    let Some(public) = exact_public(transaction, expected.transaction_id)? else {
+                        continue;
+                    };
+                    let included = IncludedTransaction::read(block, index, public)?;
+                    if &included.prepared != expected
+                        || self.refund_signer(terms, &included).is_none()
+                    {
+                        return Err(ObservationError::InvalidObservation);
                     }
-                    NativeRefundObservationTarget::DiscoverByTerms { .. } => {
-                        let IndexedTransaction::Public(public) = transaction else {
-                            continue;
-                        };
-                        if !self.matches_discovery_terms(request, public)? {
-                            continue;
-                        }
-                        public
-                    }
-                    NativeRefundObservationTarget::StateOnly => unreachable!("state does not scan"),
+                    matches
+                        .add(included)
+                        .map_err(|_| ObservationError::InvalidObservation)?;
+                    continue;
+                }
+                let IndexedTransaction::Public(public) = transaction else {
+                    continue;
                 };
-                if found
-                    .replace(FoundRefund {
-                        header: block.header.clone(),
-                        transaction_index,
-                        public: public.clone(),
-                    })
-                    .is_some()
-                {
-                    return Err(if expected.is_some() {
-                        BridgeRuntimeError::InvalidObservation
-                    } else {
-                        BridgeRuntimeError::AmbiguousDiscovery
-                    });
+                let included = IncludedTransaction::read(block, index, public)?;
+                if !matches!(
+                    escrow_message_to(&included.transaction, address),
+                    Some(EscrowMessage::RefundNative { .. })
+                ) {
+                    continue;
+                }
+                match self.refund_signer(terms, &included) {
+                    // Anyone may send the refund; a reverted one counts only
+                    // when the depositor sent it (it may plan it again).
+                    Some(signer) if included.succeeded || signer == depositor => {
+                        matches.add(included)?;
+                    }
+                    None if included.succeeded => {
+                        return Err(ObservationError::ConflictingDiscovery);
+                    }
+                    Some(_) | None => {}
                 }
             }
         }
-        Ok(found)
-    }
-
-    fn matches_discovery_terms(
-        &self,
-        request: &ObserveNativeRefundRequest,
-        indexed: &IndexedPublicTransaction,
-    ) -> Result<bool, BridgeRuntimeError> {
-        let terms = &request.terms;
-        let escrow_program = program_id_from_hex(self.runtime.escrow_program_id);
-        if indexed.message.program_id.0 != escrow_program {
-            return Ok(false);
-        }
-        let Ok(instruction) = risc0_zkvm::serde::from_slice::<ZecEscrowInstruction, u32>(
-            &indexed.message.instruction_data,
-        ) else {
-            return Ok(false);
-        };
-        let ZecEscrowInstruction::RefundNative { swap_id } = instruction else {
-            return Ok(false);
-        };
-        if swap_id != *terms.swap_id().as_bytes() {
-            return Ok(false);
-        }
-        let expected_accounts = self.expected_accounts(terms);
-        if indexed.message.account_ids.len() != expected_accounts.len()
-            || !indexed
-                .message
-                .account_ids
-                .iter()
-                .zip(expected_accounts)
-                .all(|(observed, expected)| observed.value == expected.into_value())
-        {
-            return Err(BridgeRuntimeError::ConflictingDiscovery);
-        }
-        Ok(true)
+        Ok(matches.resolve())
     }
 
     fn validate_refund(
         &self,
-        request: &ObserveNativeRefundRequest,
-        found: &FoundRefund,
-        expected: Option<&PreparedTransaction>,
-    ) -> Result<NativeRefundFoundFacts, BridgeRuntimeError> {
-        let terms = &request.terms;
-        let expected_id = expected.map(|prepared| prepared.transaction_id);
-        let transcript_error = if expected.is_some() {
-            BridgeRuntimeError::InvalidObservation
-        } else {
-            BridgeRuntimeError::ConflictingDiscovery
-        };
-        if expected_id.is_some_and(|id| found.public.hash.0 != *id.as_bytes())
-            || found.public.witness_set.proof.is_some()
-            || !found
-                .public
-                .witness_set
-                .signatures_and_public_keys
-                .is_empty()
-            || found.header.timestamp < terms.refund_at_ms()
-        {
-            return Err(BridgeRuntimeError::InvalidObservation);
+        terms: &NativeRefundTerms,
+        included: &IncludedTransaction,
+    ) -> Result<NativeRefundFoundFacts, ObservationError> {
+        let signer = self
+            .refund_signer(terms, included)
+            .ok_or(ObservationError::InvalidObservation)?;
+        if included.header.timestamp < terms.refund_at_ms() {
+            return Err(ObservationError::InvalidObservation);
         }
-        let public = decode_indexed_public(&found.public)?;
-        if public.hash() != found.public.hash.0 {
-            return Err(BridgeRuntimeError::InvalidObservation);
-        }
-        LeeTransaction::Public(public.clone())
-            .transaction_stateless_check()
-            .map_err(|_| BridgeRuntimeError::InvalidObservation)?;
-        self.validate_message(terms, public.message())
-            .map_err(|_| transcript_error)?;
-        let prepared = prepared_from_transaction(&public)?;
-        if expected.is_some_and(|persisted| persisted != &prepared) {
-            return Err(BridgeRuntimeError::InvalidObservation);
-        }
-        let ordered_account_ids = AccountIds::new(
-            public
-                .message()
-                .account_ids
-                .iter()
-                .map(|account| Hex32::from_bytes(account.into_value()))
-                .collect(),
-        )
-        .map_err(|_| BridgeRuntimeError::InvalidObservation)?;
+        let escrow = hex(self.address(terms).account());
         Ok(NativeRefundFoundFacts::new(
-            ObservedTransactionFacts::new(
-                prepared.transaction_id,
-                prepared.exact_bytes,
-                ChainPosition::new(
-                    Hex32::from_bytes(found.header.hash.0),
-                    found.header.block_id,
-                    u32::try_from(found.transaction_index)
-                        .map_err(|_| BridgeRuntimeError::InvalidObservation)?,
-                ),
-                AccountIds::new(Vec::new()).map_err(|_| BridgeRuntimeError::InvalidObservation)?,
-                true,
-            ),
+            included.facts(vec![hex(signer)])?,
             NativeRefundInstructionFacts::new(
                 self.runtime.escrow_program_id,
-                ordered_account_ids,
+                AccountIds::new(vec![escrow, escrow, terms.depositor_account_id()])
+                    .map_err(|_| ObservationError::InvalidObservation)?,
                 terms.swap_id(),
             ),
         ))
-    }
-
-    fn validate_message(
-        &self,
-        terms: &NativeRefundTerms,
-        message: &Message,
-    ) -> Result<(), BridgeRuntimeError> {
-        let expected_instruction = risc0_zkvm::serde::to_vec(&ZecEscrowInstruction::RefundNative {
-            swap_id: *terms.swap_id().as_bytes(),
-        })
-        .map_err(|_| BridgeRuntimeError::InvalidObservation)?;
-        let instruction =
-            risc0_zkvm::serde::from_slice::<ZecEscrowInstruction, u32>(&message.instruction_data)
-                .map_err(|_| BridgeRuntimeError::InvalidObservation)?;
-        if message.program_id != program_id_from_hex(self.runtime.escrow_program_id)
-            || message.account_ids != self.expected_accounts(terms)
-            || !message.nonces.is_empty()
-            || message.instruction_data != expected_instruction
-            || !matches!(
-                instruction,
-                ZecEscrowInstruction::RefundNative { swap_id }
-                    if swap_id == *terms.swap_id().as_bytes()
-            )
-        {
-            return Err(BridgeRuntimeError::InvalidObservation);
-        }
-        Ok(())
-    }
-
-    fn expected_accounts(&self, terms: &NativeRefundTerms) -> [AccountId; 3] {
-        let escrow_program = program_id_from_hex(self.runtime.escrow_program_id);
-        [
-            compute_metadata_pda(&escrow_program, terms.swap_id().as_bytes()),
-            compute_custody_pda(&escrow_program, terms.swap_id().as_bytes()),
-            AccountId::new(*terms.depositor_account_id().as_bytes()),
-        ]
-    }
-
-    async fn validate_refunded_state(
-        &self,
-        terms: &NativeRefundTerms,
-        block_id: u64,
-    ) -> Result<(), BridgeRuntimeError> {
-        self.read_accounts(terms, block_id, Some(EscrowState::Refunded))
-            .await
-            .map(|_| ())
     }
 
     async fn read_accounts(
         &self,
         terms: &NativeRefundTerms,
         block_id: u64,
-        expected_status: Option<EscrowState>,
-    ) -> Result<NativeEscrowAccountFacts, BridgeRuntimeError> {
-        let escrow_program = program_id_from_hex(self.runtime.escrow_program_id);
-        let transfer_program = program_id_from_hex(terms.authenticated_transfer_program_id());
-        let metadata_id = compute_metadata_pda(&escrow_program, terms.swap_id().as_bytes());
-        let custody_id = compute_custody_pda(&escrow_program, terms.swap_id().as_bytes());
-        let metadata_read = async {
-            self.indexer
-                .account_at_block(metadata_id.into_value(), block_id)
-                .await?
-                .require_present()
-        };
-        let custody_read = async {
-            self.indexer
-                .account_at_block(custody_id.into_value(), block_id)
-                .await?
-                .require_present()
-        };
-        let (metadata_account, custody_account) = tokio::try_join!(metadata_read, custody_read)?;
-        let metadata = EscrowMetadata::try_from_slice(metadata_account.data.0.as_ref())
-            .map_err(|_| BridgeRuntimeError::InvalidObservation)?;
-        let authority_valid = match (terms, &metadata.claim_authority) {
-            (
-                NativeRefundTerms::Hashlock(terms),
-                ClaimAuthority::Sha256Preimage { secret_digest },
-            ) => secret_digest == terms.secret_digest().as_bytes(),
-            (
-                NativeRefundTerms::Witnessed(terms),
-                ClaimAuthority::AggregateWitness {
-                    x_only_public_key,
-                    account_id,
-                },
-            ) => {
-                x_only_public_key == terms.aggregate_x_only_public_key().as_bytes()
-                    && account_id.into_value() == *terms.aggregate_authority_account_id().as_bytes()
-            }
-            _ => false,
-        };
-        let (status, minimum_balance) = match metadata.status {
-            EscrowStatus::Funded => (EscrowState::Funded, terms.amount().as_u128()),
+        expected_status: Option<StateFacts>,
+    ) -> Result<NativeEscrowAccountFacts, ObservationError> {
+        let address = self.address(terms);
+        let FinalizedEscrow { state, balance } =
+            read_escrow_at_block(self.indexer.as_ref(), address, block_id).await?;
+        let state = state.ok_or(ObservationError::InvalidObservation)?;
+        let (status, minimum_balance) = match state.status {
+            EscrowStatus::Funded => (StateFacts::Funded, terms.amount().as_u128()),
             // A claimed escrow is a valid current state of a funded escrow: the
             // depositor's lock landed and the claimant took it. It is reported
             // as such rather than refused, so a depositor that observes its own
             // lock late still sees a completed funding.
-            EscrowStatus::Claimed => (EscrowState::Claimed, 0),
-            EscrowStatus::Refunded => (EscrowState::Refunded, 0),
-            _ => return Err(BridgeRuntimeError::InvalidObservation),
+            EscrowStatus::Claimed => (StateFacts::Claimed, 0),
+            EscrowStatus::Refunded => (StateFacts::Refunded, 0),
+            EscrowStatus::Empty | EscrowStatus::XmrClaimAuthorized => {
+                return Err(ObservationError::InvalidObservation);
+            }
         };
         if expected_status.is_some_and(|expected| expected != status)
-            || !authority_valid
-            || metadata_account.program_owner.0 != escrow_program
-            || metadata.version != 2
-            || metadata.swap_id != *terms.swap_id().as_bytes()
-            || metadata.terms_hash != *terms.terms_hash().as_bytes()
-            || metadata.depositor.into_value() != *terms.depositor_account_id().as_bytes()
-            || metadata.depositor_asset != metadata.depositor
-            || metadata.claimant.into_value() != *terms.claimant_account_id().as_bytes()
-            || metadata.claimant_asset != metadata.claimant
-            || metadata.custody != custody_id
-            || metadata.asset_program != transfer_program
-            || metadata.custody_program != transfer_program
-            || metadata.asset_definition != [0; 32]
-            || metadata.amount != terms.amount().as_u128()
-            || metadata.refund_at != terms.refund_at_ms()
-            || custody_account.program_owner.0 != transfer_program
-            // At least: anyone can credit the custody (TM-0032), before an
-            // ending as after it.
-            || custody_account.balance < minimum_balance
+            || state != refund_terms_state(terms, state.status)
+            // At least: anyone can credit the escrow account (TM-0032),
+            // before an ending as after it.
+            || balance < minimum_balance
         {
-            return Err(BridgeRuntimeError::InvalidObservation);
+            return Err(ObservationError::InvalidObservation);
         }
-        let metadata_id = Hex32::from_bytes(metadata_id.into_value());
-        let custody_id = Hex32::from_bytes(custody_id.into_value());
-        let custody = NativeCustodyFacts::new(
-            custody_id,
-            program_id_to_hex(custody_account.program_owner.0),
-            custody_account.balance,
-        );
+        let escrow = hex(address.account());
+        let custody = NativeCustodyFacts::new(escrow, NATIVE_PROGRAM, balance);
         Ok(match terms {
             NativeRefundTerms::Hashlock(terms) => NativeEscrowAccountFacts::new(
-                EscrowMetadataFacts::from_lee_v0_2_native_terms(
-                    metadata_id,
+                EscrowMetadataFacts::from_native_terms(
+                    escrow,
                     self.runtime.escrow_program_id,
-                    custody_id,
+                    escrow,
                     terms,
                     status,
                 ),
@@ -560,9 +421,9 @@ impl FinalizedWitnessedRefundObserver {
             ),
             NativeRefundTerms::Witnessed(terms) => NativeEscrowAccountFacts::new_witnessed(
                 WitnessedEscrowMetadataFacts::from_witnessed_native_terms(
-                    metadata_id,
+                    escrow,
                     self.runtime.escrow_program_id,
-                    custody_id,
+                    escrow,
                     terms,
                     status,
                 ),
@@ -571,75 +432,53 @@ impl FinalizedWitnessedRefundObserver {
         })
     }
 
-    async fn read_finalized_block(&self, block_id: u64) -> Result<Block, BridgeRuntimeError> {
-        let by_id = self
-            .indexer
-            .block_by_id(block_id)
-            .await?
-            .ok_or(BridgeRuntimeError::Unavailable)?;
-        if by_id.header.block_id != block_id || by_id.bedrock_status != BedrockStatus::Finalized {
-            return Err(BridgeRuntimeError::InvalidObservation);
-        }
-        let by_hash = self
-            .indexer
-            .block_by_hash(by_id.header.hash.0)
-            .await?
-            .ok_or(BridgeRuntimeError::Unavailable)?;
-        if by_hash != by_id {
-            return Err(BridgeRuntimeError::InvalidObservation);
-        }
-        Ok(by_id)
-    }
-
     async fn ensure_snapshot(
         &self,
         finalized_before: u64,
         tip_before: &Block,
-    ) -> Result<(), BridgeRuntimeError> {
-        let finalized_after = self
-            .indexer
+    ) -> Result<(), ObservationError> {
+        let indexer = self.indexer.as_ref();
+        let finalized_after = indexer
             .last_finalized_block_id()
             .await?
-            .ok_or(BridgeRuntimeError::Unavailable)?;
+            .ok_or(ObservationError::Unavailable)?;
         if finalized_after < finalized_before {
-            return Err(BridgeRuntimeError::MovingTip);
+            return Err(ObservationError::MovingTip);
         }
         if finalized_after == finalized_before {
-            let tip_after = self.read_finalized_block(finalized_after).await?;
+            let tip_after = read_finalized_block(indexer, finalized_after).await?;
             return if &tip_after == tip_before {
                 Ok(())
             } else {
-                Err(BridgeRuntimeError::MovingTip)
+                Err(ObservationError::MovingTip)
             };
         }
         let descendant_count = finalized_after
             .checked_sub(finalized_before)
-            .ok_or(BridgeRuntimeError::MovingTip)?;
+            .ok_or(ObservationError::MovingTip)?;
         if descendant_count > u64::from(MAX_DISCOVERY_BLOCKS) {
-            return Err(BridgeRuntimeError::Unavailable);
+            return Err(ObservationError::Unavailable);
         }
-
-        let pinned_again = self.read_finalized_block(finalized_before).await?;
+        let pinned_again = read_finalized_block(indexer, finalized_before).await?;
         if &pinned_again != tip_before {
-            return Err(BridgeRuntimeError::MovingTip);
+            return Err(ObservationError::MovingTip);
         }
         let previous = read_finalized_run(
-            self.indexer.as_ref(),
+            indexer,
             finalized_before + 1,
             finalized_after,
             Some(pinned_again.header.hash),
         )
         .await?
         .pop()
-        .ok_or(BridgeRuntimeError::Unavailable)?;
-
-        let tip_again = self.read_finalized_block(finalized_after).await?;
+        .ok_or(ObservationError::Unavailable)?;
+        let tip_again = read_finalized_block(indexer, finalized_after).await?;
         if tip_again != previous {
-            return Err(BridgeRuntimeError::MovingTip);
+            return Err(ObservationError::MovingTip);
         }
-        let pinned_last = self.read_finalized_block(finalized_before).await?;
+        let pinned_last = read_finalized_block(indexer, finalized_before).await?;
         if &pinned_last != tip_before {
-            return Err(BridgeRuntimeError::MovingTip);
+            return Err(ObservationError::MovingTip);
         }
         Ok(())
     }

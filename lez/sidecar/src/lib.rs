@@ -39,12 +39,14 @@ mod xmr_stage_a_future_messages;
     reason = "STAGE-3: the bridge runtime that reads the finalized windows' ends is not re-enabled yet"
 )]
 mod finalized_claim_observation;
+mod finalized_refund_observation;
 
 pub use finalized_claim_observation::{
     FinalizedIndexerApi, FinalizedWitnessedClaimObserver, FinalizedWitnessedFundingObserver,
     FinalizedWitnessedInitializationObserver, HistoricalAccount, ObservationError,
     OfficialIndexerRpc, decode_indexed_public, indexed_actor, read_genesis_bound_finalized_clock,
 };
+pub use finalized_refund_observation::FinalizedWitnessedRefundObserver;
 
 // STAGE-3 (bridge runtime, server, m4): the bridge runtime, the bridge
 // server and the M4 composers are not ported to LEZ v0.4.1 yet. Re-enable
@@ -53,7 +55,6 @@ pub use finalized_claim_observation::{
 //
 // mod bridge_runtime;
 // mod bridge_server;
-// mod m4_finalized_facts;
 // #[cfg(any(target_os = "linux", target_os = "macos"))]
 // mod m4_stage_a_composer;
 // #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -63,11 +64,6 @@ pub use finalized_claim_observation::{
 // pub use bridge_server::{
 //     BridgeServerCapability, BridgeServerCapabilityError, BridgeServerConfig, BridgeServerError,
 //     BridgeServerHandle, start_bridge_server,
-// };
-// pub use m4_finalized_facts::{
-//     CHECKED_M4_ESCROW_PROGRAM_ID, CHECKED_M4_ESCROW_PROGRAM_ID_HEX, M4FinalizedAccountIds,
-//     M4FinalizedAccountNonce, M4FinalizedAccountPresence, StableM4FinalizedNonceSnapshot,
-//     read_stable_m4_finalized_nonce_snapshot, validate_checked_m4_escrow_program_id,
 // };
 // #[cfg(any(target_os = "linux", target_os = "macos"))]
 // pub use m4_stage_a_composer::{

@@ -128,6 +128,10 @@ name = "finalized_clock_observation"
 path = "tests/finalized_clock_observation.rs"
 
 [[test]]
+name = "finalized_native_refund_observation"
+path = "tests/finalized_native_refund_observation.rs"
+
+[[test]]
 name = "finalized_witnessed_claim_observation"
 path = "tests/finalized_witnessed_claim_observation.rs"
 

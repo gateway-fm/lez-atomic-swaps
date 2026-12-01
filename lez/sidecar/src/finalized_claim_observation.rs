@@ -910,10 +910,13 @@ pub(crate) async fn read_escrow_at_block(
     address: EscrowAddress,
     block_id: u64,
 ) -> Result<FinalizedEscrow, ObservationError> {
-    let state = match indexer
-        .account_view_at_block(address.actor(), block_id)
-        .await?
-    {
+    // The two views are independent reads at one block: they are made
+    // together, since one historical read can take seconds.
+    let (view, balance) = tokio::try_join!(
+        indexer.account_view_at_block(address.actor(), block_id),
+        native_balance_at_block(indexer, address.account(), block_id),
+    )?;
+    let state = match view {
         HistoricalAccount::Absent => None,
         HistoricalAccount::Present(account) => {
             let bytes = account.data.actor_state(address.program);
@@ -927,7 +930,6 @@ pub(crate) async fn read_escrow_at_block(
             }
         }
     };
-    let balance = native_balance_at_block(indexer, address.account(), block_id).await?;
     Ok(FinalizedEscrow { state, balance })
 }
 

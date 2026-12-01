@@ -704,9 +704,9 @@ async fn malformed_transaction_signature_or_account_order_fails_closed() {
     let fixture = fixture();
     // Other bytes under the funding's identity.
     let mutated = Arc::new(FakeIndexer::new(FINALIZED_TIP));
-    let mut indexed = indexed_public(&fixture.funding);
-    indexed.message.nonces[0].1 += 1;
-    mutated.include_indexed(FUNDING_BLOCK, indexed, true);
+    let mut listing = indexed_public(&fixture.funding);
+    listing.message.nonces[0].1 += 1;
+    mutated.include_indexed(FUNDING_BLOCK, listing, true);
     assert_eq!(
         fixture.refused(mutated).await,
         ObservationError::InvalidObservation

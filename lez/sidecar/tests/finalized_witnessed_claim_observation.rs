@@ -547,9 +547,9 @@ async fn multiple_occurrences_or_mutated_noncanonical_transaction_fails_closed()
 
     // The indexer lists the claim's hash over other bytes.
     let mutated = Arc::new(FakeIndexer::new(11));
-    let mut indexed = indexed_public(&fixture.claim);
-    indexed.message.root.message.push(99);
-    mutated.include_indexed(10, indexed, true);
+    let mut listing = indexed_public(&fixture.claim);
+    listing.message.root.message.push(99);
+    mutated.include_indexed(10, listing, true);
     assert_eq!(
         fixture.refused(mutated).await,
         ObservationError::InvalidObservation
