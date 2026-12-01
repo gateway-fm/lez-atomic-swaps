@@ -53,11 +53,12 @@ pub const CLAIM_DEADLINE_S: u64 = REFUND_S - (REFUND_S - FUNDING_CUTOFF_S) / 2;
 /// monerod: the agreement commits them, nothing checks them against a chain.
 const LEZ_CHANNEL_ID: [u8; 32] = [0x1c; 32];
 const LEZ_GENESIS: [u8; 32] = [0x1e; 32];
-const ESCROW_PROGRAM_ID: [u32; 8] = [0xe5c0; 8];
-const TRANSFER_PROGRAM_ID: [u32; 8] = [0x7a5f; 8];
+const ESCROW_PROGRAM_ID: [u8; 32] = [0xe5; 32];
+/// The native token program: the only asset program.
+const TRANSFER_PROGRAM_ID: [u8; 32] = [0; 32];
 const MONERO_GENESIS: [u8; 32] = [0x4d; 32];
 /// The escrow guest's tag-14 commitment domain
-/// (`compat/lez-v0.2-provisional/escrow/src/lib.rs`).
+/// (`lez/escrow/program/src/lib.rs`).
 const CLAIM_PARTIAL_DOMAIN: &[u8] = b"logos.gateway.lez-xmr.claim-partial-commitment.v1\0";
 
 /// Every key of a run derives from this seed unless the caller names another.
@@ -356,8 +357,9 @@ fn compose_stage_a(
             ESCROW_PROGRAM_ID,
             TRANSFER_PROGRAM_ID,
             profile.required_lez_finality_units(),
-            derived(b"metadata-account"),
-            derived(b"custody-account"),
+            // One escrow account carries the state and the custody.
+            derived(b"escrow-account"),
+            derived(b"escrow-account"),
             taker.identity.lez_owner_account(),
             maker.identity.lez_owner_account(),
             claim_key,

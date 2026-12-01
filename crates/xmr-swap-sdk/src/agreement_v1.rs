@@ -70,7 +70,11 @@ const REGTEST_MINIMUM_REFUND_TO_PUNISH_MS: u64 = 10_000;
 // longer wait for the punishment costs the Maker only time.
 const STAGENET_MINIMUM_FUNDING_TO_REFUND_MS: u64 = 2 * (45 + 5) * 60 * 1_000;
 const STAGENET_MINIMUM_REFUND_TO_PUNISH_MS: u64 = 2 * 60 * 60 * 1_000;
-const XMR_METADATA_VERSION_V3: u8 = 3;
+/// Version byte of the escrow state the LEZ v0.4.0 escrow program writes for
+/// every claim authority (`lez_escrow::ESCROW_STATE_VERSION`).
+const XMR_ESCROW_STATE_VERSION: u8 = 4;
+/// The native token program's account id: the owner of every native balance.
+const NATIVE_TOKEN_PROGRAM_ID: [u8; 32] = [0; 32];
 
 /// Immutable network and safety policy selected before negotiation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -372,8 +376,8 @@ impl XmrMoneroTermsV1 {
 pub struct XmrLezTermsV1 {
     channel_id: [u8; 32],
     genesis_hash: [u8; 32],
-    escrow_program_id: [u32; 8],
-    authenticated_transfer_program_id: [u32; 8],
+    escrow_program_id: [u8; 32],
+    authenticated_transfer_program_id: [u8; 32],
     required_finality_units: u32,
     metadata_account: [u8; 32],
     custody_account: [u8; 32],
@@ -390,13 +394,19 @@ pub struct XmrLezTermsV1 {
 
 impl XmrLezTermsV1 {
     /// Creates untrusted exact LEZ terms.
+    ///
+    /// `escrow_program_id` is the escrow program's account id.
+    /// `authenticated_transfer_program_id` is the asset program's account id
+    /// and must be the native token program, 32 zero bytes. `metadata_account`
+    /// and `custody_account` must both be the swap's one escrow account,
+    /// which carries the escrow state and the native balance.
     #[allow(clippy::too_many_arguments)]
     #[must_use]
     pub const fn new(
         channel_id: [u8; 32],
         genesis_hash: [u8; 32],
-        escrow_program_id: [u32; 8],
-        authenticated_transfer_program_id: [u32; 8],
+        escrow_program_id: [u8; 32],
+        authenticated_transfer_program_id: [u8; 32],
         required_finality_units: u32,
         metadata_account: [u8; 32],
         custody_account: [u8; 32],
@@ -440,14 +450,15 @@ impl XmrLezTermsV1 {
     pub const fn genesis_hash(&self) -> [u8; 32] {
         self.genesis_hash
     }
-    /// Exact LEZ escrow program ID.
+    /// The escrow program's account id.
     #[must_use]
-    pub const fn escrow_program_id(&self) -> [u32; 8] {
+    pub const fn escrow_program_id(&self) -> [u8; 32] {
         self.escrow_program_id
     }
-    /// Exact authenticated-transfer program used by native custody.
+    /// The asset program's account id: the native token program, 32 zero
+    /// bytes.
     #[must_use]
-    pub const fn authenticated_transfer_program_id(&self) -> [u32; 8] {
+    pub const fn authenticated_transfer_program_id(&self) -> [u8; 32] {
         self.authenticated_transfer_program_id
     }
     /// Exact finalized LEZ observation depth.
@@ -455,12 +466,13 @@ impl XmrLezTermsV1 {
     pub const fn required_finality_units(&self) -> u32 {
         self.required_finality_units
     }
-    /// Exact metadata account.
+    /// The swap's escrow account, as the holder of the escrow state.
     #[must_use]
     pub const fn metadata_account(&self) -> [u8; 32] {
         self.metadata_account
     }
-    /// Exact custody account.
+    /// The swap's escrow account, as the holder of the escrowed native
+    /// balance: the same account as [`Self::metadata_account`].
     #[must_use]
     pub const fn custody_account(&self) -> [u8; 32] {
         self.custody_account
@@ -701,12 +713,8 @@ impl XmrAgreementBodyV1 {
         encode_vec(&mut bytes, self.monero.address.as_bytes());
         bytes.extend_from_slice(&self.lez.channel_id);
         bytes.extend_from_slice(&self.lez.genesis_hash);
-        for word in self.lez.escrow_program_id {
-            bytes.extend_from_slice(&word.to_le_bytes());
-        }
-        for word in self.lez.authenticated_transfer_program_id {
-            bytes.extend_from_slice(&word.to_le_bytes());
-        }
+        bytes.extend_from_slice(&self.lez.escrow_program_id);
+        bytes.extend_from_slice(&self.lez.authenticated_transfer_program_id);
         bytes.extend_from_slice(&self.lez.required_finality_units.to_le_bytes());
         bytes.extend_from_slice(&self.lez.metadata_account);
         bytes.extend_from_slice(&self.lez.custody_account);
@@ -1954,7 +1962,7 @@ impl XmrActivatedAgreementV1 {
         )?)
     }
 
-    /// Exact version-3 native-XMR guest initialization derived only from Stage B.
+    /// Exact native-XMR escrow initialization derived only from Stage B.
     ///
     /// # Errors
     ///
@@ -1967,7 +1975,7 @@ impl XmrActivatedAgreementV1 {
         Ok(XmrLezInitializePlanV1::derive(agreement, self))
     }
 
-    /// Structurally validates a caller-supplied version-3 LEZ lock candidate.
+    /// Structurally validates a caller-supplied LEZ lock candidate.
     ///
     /// This checkpoint proves only that the supplied fields agree with Stage B,
     /// satisfy the named finality depth, and remain at or before the exact Maker
@@ -1988,7 +1996,7 @@ impl XmrActivatedAgreementV1 {
     ) -> Result<XmrValidatedLezLockCandidateV1, XmrAgreementV1Error> {
         let expected = self.lez_initialize_plan(agreement)?;
         if !candidate.matches_plan(&expected)
-            || candidate.metadata_version != XMR_METADATA_VERSION_V3
+            || candidate.metadata_version != XMR_ESCROW_STATE_VERSION
             || candidate.status != XmrLezLockStatusV1::Funded
             || candidate.finalized_consensus_timestamp_ms == 0
             || candidate.funding_transaction_id == [0; 32]
@@ -2027,7 +2035,7 @@ impl XmrActivatedAgreementV1 {
     }
 }
 
-/// Exact native-LEZ v3 initialization parameters derived from Stage B.
+/// Exact native-LEZ initialization parameters derived from Stage B.
 ///
 /// This type deliberately has no public constructor. Callers cannot create an
 /// executable initialization plan from the Stage-A agreement alone.
@@ -2035,8 +2043,8 @@ impl XmrActivatedAgreementV1 {
 pub struct XmrLezInitializePlanV1 {
     channel_id: [u8; 32],
     genesis_hash: [u8; 32],
-    escrow_program_id: [u32; 8],
-    authenticated_transfer_program_id: [u32; 8],
+    escrow_program_id: [u8; 32],
+    authenticated_transfer_program_id: [u8; 32],
     metadata_version: u8,
     metadata_account: [u8; 32],
     custody_account: [u8; 32],
@@ -2071,7 +2079,7 @@ impl XmrLezInitializePlanV1 {
             genesis_hash: lez.genesis_hash,
             escrow_program_id: lez.escrow_program_id,
             authenticated_transfer_program_id: lez.authenticated_transfer_program_id,
-            metadata_version: XMR_METADATA_VERSION_V3,
+            metadata_version: XMR_ESCROW_STATE_VERSION,
             metadata_account: lez.metadata_account,
             custody_account: lez.custody_account,
             depositor_account: lez.depositor_account,
@@ -2108,31 +2116,33 @@ impl XmrLezInitializePlanV1 {
         self.genesis_hash
     }
 
-    /// Exact native-XMR escrow program ID.
+    /// The escrow program's account id.
     #[must_use]
-    pub const fn escrow_program_id(&self) -> [u32; 8] {
+    pub const fn escrow_program_id(&self) -> [u8; 32] {
         self.escrow_program_id
     }
 
-    /// Exact authenticated-transfer program ID used for native custody.
+    /// The asset program's account id: the native token program, 32 zero
+    /// bytes.
     #[must_use]
-    pub const fn authenticated_transfer_program_id(&self) -> [u32; 8] {
+    pub const fn authenticated_transfer_program_id(&self) -> [u8; 32] {
         self.authenticated_transfer_program_id
     }
 
-    /// Exact native-XMR guest metadata schema.
+    /// Version byte the escrow state on chain must carry.
     #[must_use]
     pub const fn metadata_version(&self) -> u8 {
         self.metadata_version
     }
 
-    /// Exact metadata account.
+    /// The swap's escrow account, as the holder of the escrow state.
     #[must_use]
     pub const fn metadata_account(&self) -> [u8; 32] {
         self.metadata_account
     }
 
-    /// Exact native custody account.
+    /// The swap's escrow account, as the holder of the escrowed native
+    /// balance: the same account as [`Self::metadata_account`].
     #[must_use]
     pub const fn custody_account(&self) -> [u8; 32] {
         self.custody_account
@@ -2253,7 +2263,7 @@ impl XmrLezInitializePlanV1 {
     }
 }
 
-/// Exact lifecycle state returned by the LEZ v3 metadata adapter.
+/// Exact lifecycle state returned by the LEZ escrow-state adapter.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum XmrLezLockStatusV1 {
     /// Metadata exists but native custody has not been funded.
@@ -2264,7 +2274,7 @@ pub enum XmrLezLockStatusV1 {
     Closed,
 }
 
-/// Caller-supplied structural candidate for an exact finalized LEZ v3 lock.
+/// Caller-supplied structural candidate for an exact finalized LEZ lock.
 ///
 /// This value is not authenticated chain evidence and is not lifecycle
 /// authority. Its public constructor exists for adapter parsing and tests; a
@@ -2525,9 +2535,8 @@ fn validate_cheap_body_invariants(body: &XmrAgreementBodyV1) -> Result<(), XmrAg
     }
     if body.lez.channel_id == [0; 32]
         || body.lez.genesis_hash == [0; 32]
-        || body.lez.escrow_program_id == [0; 8]
-        || body.lez.authenticated_transfer_program_id == [0; 8]
-        || body.lez.escrow_program_id == body.lez.authenticated_transfer_program_id
+        || body.lez.escrow_program_id == [0; 32]
+        || body.lez.authenticated_transfer_program_id != NATIVE_TOKEN_PROGRAM_ID
         || body.lez.required_finality_units != body.profile.required_lez_finality_units()
         || body.lez.maker_dleq_transcript_commitment == [0; 32]
         || body.lez.taker_dleq_transcript_commitment == [0; 32]
@@ -2536,15 +2545,18 @@ fn validate_cheap_body_invariants(body: &XmrAgreementBodyV1) -> Result<(), XmrAg
     {
         return Err(XmrAgreementV1Error::InvalidLezTerms);
     }
+    // One account per swap carries the escrow state and the custody.
     let accounts = [
         body.lez.metadata_account,
-        body.lez.custody_account,
         body.lez.depositor_account,
         body.lez.claimant_account,
         body.lez.claim_authority_account,
         body.lez.refund_authority_account,
     ];
-    if accounts.contains(&[0; 32]) || !all_distinct(&accounts) {
+    if body.lez.custody_account != body.lez.metadata_account
+        || accounts.contains(&[0; 32])
+        || !all_distinct(&accounts)
+    {
         return Err(XmrAgreementV1Error::InvalidLezTerms);
     }
     if body.lez.depositor_account != taker_owner || body.lez.claimant_account != maker_owner {
@@ -2897,14 +2909,8 @@ fn decode_agreement_prefix(
     let address = reader.bounded_string(MAX_MONERO_ADDRESS_BYTES)?;
     let channel_id = reader.fixed()?;
     let lez_genesis_hash = reader.fixed()?;
-    let mut program = [0_u32; 8];
-    for word in &mut program {
-        *word = reader.u32()?;
-    }
-    let mut authenticated_transfer_program = [0_u32; 8];
-    for word in &mut authenticated_transfer_program {
-        *word = reader.u32()?;
-    }
+    let program = reader.fixed()?;
+    let authenticated_transfer_program = reader.fixed()?;
     let required_finality_units = reader.u32()?;
     let lez = XmrLezTermsV1::new(
         channel_id,
@@ -3232,11 +3238,11 @@ mod tests {
             XmrLezTermsV1::new(
                 [40; 32],
                 [41; 32],
-                [42; 8],
-                [43; 8],
+                [42; 32],
+                NATIVE_TOKEN_PROGRAM_ID,
                 LEZ_FINALITY_UNITS,
                 [44; 32],
-                [45; 32],
+                [44; 32],
                 [22; 32],
                 [21; 32],
                 claim_key,
@@ -3355,6 +3361,43 @@ mod tests {
     /// key from Stage A, Stage B, its own retained share and what LEZ
     /// publishes: tag 14's partial and tag 15's signature for the Taker after
     /// the claim, tag 16's signature for the Maker after the refund.
+    #[test]
+    fn program_ids_are_32_account_id_bytes_where_the_eight_words_were() {
+        let body = body();
+        let encoded = body.encode_body();
+        // channel, genesis, escrow program, asset program, finality units,
+        // then the escrow account twice: as state holder and as custody.
+        let mut lez = Vec::new();
+        lez.extend_from_slice(&[40; 32]);
+        lez.extend_from_slice(&[41; 32]);
+        lez.extend_from_slice(&[42; 32]);
+        lez.extend_from_slice(&[0; 32]);
+        lez.extend_from_slice(&LEZ_FINALITY_UNITS.to_le_bytes());
+        lez.extend_from_slice(&[44; 32]);
+        lez.extend_from_slice(&[44; 32]);
+        assert_eq!(
+            encoded
+                .windows(lez.len())
+                .filter(|window| *window == lez)
+                .count(),
+            1
+        );
+
+        let agreement = XmrAgreementV1::validate(signed_record(body)).expect("agreement");
+        let wire = agreement.encode_wire().expect("wire");
+        assert_eq!(wire[..2], XMR_AGREEMENT_SCHEMA_V1.to_le_bytes());
+        let decoded = XmrAgreementV1::from_wire(&wire).expect("round trip");
+        assert_eq!(decoded.body().lez().escrow_program_id(), [42; 32]);
+        assert_eq!(
+            decoded.body().lez().authenticated_transfer_program_id(),
+            NATIVE_TOKEN_PROGRAM_ID
+        );
+        assert_eq!(
+            decoded.body().lez().custody_account(),
+            decoded.body().lez().metadata_account()
+        );
+    }
+
     #[test]
     fn an_aggregate_key_gives_the_account_lez_v0_4_0_derives() {
         // LEZ v0.4.0's own vector for the nonce-0 key of the account secret
@@ -3480,7 +3523,7 @@ mod tests {
             activation
                 .lez_initialize_plan(agreement)
                 .expect("init plan"),
-            XMR_METADATA_VERSION_V3,
+            XMR_ESCROW_STATE_VERSION,
             XmrLezLockStatusV1::Funded,
             LEZ_FINALITY_UNITS,
             agreement.body().windows().maker_xmr_funding_cutoff_ms(),
@@ -4186,6 +4229,29 @@ mod tests {
         changed.lez.required_finality_units -= 1;
         assert_eq!(
             XmrAgreementV1::validate(signed_record(changed)).expect_err("named finality"),
+            XmrAgreementV1Error::InvalidLezTerms
+        );
+
+        // The only asset program is the native token program, 32 zero bytes.
+        let mut changed = body();
+        changed.lez.authenticated_transfer_program_id = [43; 32];
+        assert_eq!(
+            XmrAgreementV1::validate(signed_record(changed)).expect_err("asset program"),
+            XmrAgreementV1Error::InvalidLezTerms
+        );
+
+        let mut changed = body();
+        changed.lez.escrow_program_id = [0; 32];
+        assert_eq!(
+            XmrAgreementV1::validate(signed_record(changed)).expect_err("escrow program"),
+            XmrAgreementV1Error::InvalidLezTerms
+        );
+
+        // The custody is the escrow account itself, not a second account.
+        let mut changed = body();
+        changed.lez.custody_account = [45; 32];
+        assert_eq!(
+            XmrAgreementV1::validate(signed_record(changed)).expect_err("separate custody"),
             XmrAgreementV1Error::InvalidLezTerms
         );
 
