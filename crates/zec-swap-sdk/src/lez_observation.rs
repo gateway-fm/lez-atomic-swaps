@@ -567,8 +567,7 @@ pub(crate) fn expected_escrow_metadata(
 
 const fn expected_metadata_version(environment: LezEnvironmentV1) -> u8 {
     match environment {
-        LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility => 1,
-        LezEnvironmentV1::DeterministicLocalV0_2 | LezEnvironmentV1::PublicTestnetV0_2 => 2,
+        LezEnvironmentV1::DeterministicLocalV0_4 | LezEnvironmentV1::PublicTestnetV0_4 => 2,
     }
 }
 
@@ -940,13 +939,9 @@ mod metadata_version_tests {
 
     #[test]
     fn signed_environment_selects_exact_metadata_generation() {
-        assert_eq!(
-            expected_metadata_version(LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility),
-            1
-        );
         for environment in [
-            LezEnvironmentV1::DeterministicLocalV0_2,
-            LezEnvironmentV1::PublicTestnetV0_2,
+            LezEnvironmentV1::DeterministicLocalV0_4,
+            LezEnvironmentV1::PublicTestnetV0_4,
         ] {
             assert_eq!(expected_metadata_version(environment), 2);
         }

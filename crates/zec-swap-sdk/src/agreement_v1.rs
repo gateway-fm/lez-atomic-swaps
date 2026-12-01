@@ -19,8 +19,6 @@ use crate::{
     TransparentUtxo, ZcashNetworkRecordV1, ZecBindingRecordError, ZecProfileId, ZecProfileRecordV1,
     ZecRefundProfile, ZecSwapBinding, ZecSwapBindingRecordV1, derive_lez_metadata_account_v1,
     derive_lez_native_custody_account_v1, derive_lez_swap_id_v1, derive_lez_token_account_v1,
-    derive_nssa_v0_1_2_metadata_account_v1, derive_nssa_v0_1_2_native_custody_account_v1,
-    derive_nssa_v0_1_2_token_account_v1,
 };
 
 /// Domain separating version-1 agreement commitments from every other signature protocol.
@@ -77,12 +75,10 @@ impl From<SwapDirectionRecordV1> for SwapDirection {
     BorshDeserialize, BorshSerialize, Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize,
 )]
 pub enum LezEnvironmentV1 {
-    /// An isolated deterministic LEZ v0.2 chain.
-    DeterministicLocalV0_2,
-    /// The public LEZ testnet v0.2 chain.
-    PublicTestnetV0_2,
-    /// The pinned LEZ v0.1.2 NSSA runtime used only for deterministic compatibility evidence.
-    DeterministicLocalV0_1_2Compatibility,
+    /// An isolated deterministic LEZ v0.4 chain.
+    DeterministicLocalV0_4,
+    /// The public LEZ testnet v0.4 chain.
+    PublicTestnetV0_4,
 }
 
 /// Exact LEZ chain identity used by both independent actors.
@@ -1851,9 +1847,8 @@ fn decode_lez_terms(
     schema_version: u16,
 ) -> Result<ZecLezTermsV1, ZecAgreementV1Error> {
     let environment = match reader.u8()? {
-        0 => LezEnvironmentV1::DeterministicLocalV0_2,
-        1 => LezEnvironmentV1::PublicTestnetV0_2,
-        2 => LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility,
+        0 => LezEnvironmentV1::DeterministicLocalV0_4,
+        1 => LezEnvironmentV1::PublicTestnetV0_4,
         _ => return Err(ZecAgreementV1Error::MalformedWireRecord),
     };
     let channel_id = if schema_version == ZEC_CONCRETE_AGREEMENT_SCHEMA_V1 {
@@ -2411,11 +2406,8 @@ fn validate_lez_terms(body: &ZecAgreementBodyV1) -> Result<(), ZecAgreementV1Err
         return Err(ZecAgreementV1Error::EmptyLezIdentity);
     }
     let onchain_swap_id = derive_lez_swap_id_v1(body.application_swap_id.as_bytes());
-    let expected_metadata = derive_runtime_metadata_account(
-        terms.chain.environment,
-        &terms.escrow_program_id,
-        &onchain_swap_id,
-    );
+    let expected_metadata =
+        derive_lez_metadata_account_v1(&terms.escrow_program_id, &onchain_swap_id);
     if terms.metadata_account != expected_metadata {
         return Err(ZecAgreementV1Error::LezDerivationMismatch);
     }
@@ -2458,15 +2450,13 @@ fn validate_lez_chain_profile(
         | ZecProfileRecordV1::DeterministicLocalDevnetV6
         | ZecProfileRecordV1::DeterministicLocalV3
         | ZecProfileRecordV1::DeterministicLocalDevnetV7
-        | ZecProfileRecordV1::DeterministicLocalDevnetV8 => matches!(
-            terms.chain.environment,
-            LezEnvironmentV1::DeterministicLocalV0_2
-                | LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility
-        ),
+        | ZecProfileRecordV1::DeterministicLocalDevnetV8 => {
+            terms.chain.environment == LezEnvironmentV1::DeterministicLocalV0_4
+        }
         ZecProfileRecordV1::PublicTestnetV1
         | ZecProfileRecordV1::PublicTestnetV2
         | ZecProfileRecordV1::PublicTestnetV3 => {
-            terms.chain.environment == LezEnvironmentV1::PublicTestnetV0_2
+            terms.chain.environment == LezEnvironmentV1::PublicTestnetV0_4
         }
     };
     if !environment_matches_profile {
@@ -2492,11 +2482,8 @@ fn validate_lez_asset(
             if *authenticated_transfer_program_id == terms.escrow_program_id {
                 return Err(ZecAgreementV1Error::ConflictingLezPrograms);
             }
-            let expected_custody = derive_runtime_native_custody_account(
-                terms.chain.environment,
-                &terms.escrow_program_id,
-                onchain_swap_id,
-            );
+            let expected_custody =
+                derive_lez_native_custody_account_v1(&terms.escrow_program_id, onchain_swap_id);
             if terms.custody_account != expected_custody {
                 return Err(ZecAgreementV1Error::LezDerivationMismatch);
             }
@@ -2520,14 +2507,8 @@ fn validate_lez_asset(
             {
                 return Err(ZecAgreementV1Error::ConflictingLezPrograms);
             }
-            let derive_token = |owner| {
-                derive_runtime_token_account(
-                    terms.chain.environment,
-                    ata_program_id,
-                    owner,
-                    definition_account,
-                )
-            };
+            let derive_token =
+                |owner| derive_lez_token_account_v1(ata_program_id, owner, definition_account);
             let expected_custody = derive_token(&expected_metadata);
             let expected_depositor = derive_token(&depositor_owner);
             let expected_claimant = derive_token(&claimant_owner);
@@ -2540,43 +2521,6 @@ fn validate_lez_asset(
         }
     }
     Ok(())
-}
-
-fn derive_runtime_metadata_account(
-    environment: LezEnvironmentV1,
-    escrow_program_id: &[u32; 8],
-    onchain_swap_id: &[u8; 32],
-) -> [u8; 32] {
-    if environment == LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility {
-        derive_nssa_v0_1_2_metadata_account_v1(escrow_program_id, onchain_swap_id)
-    } else {
-        derive_lez_metadata_account_v1(escrow_program_id, onchain_swap_id)
-    }
-}
-
-fn derive_runtime_native_custody_account(
-    environment: LezEnvironmentV1,
-    escrow_program_id: &[u32; 8],
-    onchain_swap_id: &[u8; 32],
-) -> [u8; 32] {
-    if environment == LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility {
-        derive_nssa_v0_1_2_native_custody_account_v1(escrow_program_id, onchain_swap_id)
-    } else {
-        derive_lez_native_custody_account_v1(escrow_program_id, onchain_swap_id)
-    }
-}
-
-fn derive_runtime_token_account(
-    environment: LezEnvironmentV1,
-    ata_program_id: &[u32; 8],
-    owner: &[u8; 32],
-    definition: &[u8; 32],
-) -> [u8; 32] {
-    if environment == LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility {
-        derive_nssa_v0_1_2_token_account_v1(ata_program_id, owner, definition)
-    } else {
-        derive_lez_token_account_v1(ata_program_id, owner, definition)
-    }
 }
 
 fn parse_role_key(

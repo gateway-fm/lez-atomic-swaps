@@ -374,7 +374,7 @@ fn claim_snapshot(agreement: &ZecAgreementV1, mutation: Mutation) -> LezClaimNod
         canonical_block_hash,
         if matches!(mutation, Mutation::Pending) {
             LezInclusionStatusV1::Pending
-        } else if terms.chain().environment() == LezEnvironmentV1::PublicTestnetV0_2 {
+        } else if terms.chain().environment() == LezEnvironmentV1::PublicTestnetV0_4 {
             // The public profile accepts only Bedrock-finalized inclusion.
             LezInclusionStatusV1::Finalized
         } else {
@@ -431,7 +431,7 @@ fn claim_snapshot(agreement: &ZecAgreementV1, mutation: Mutation) -> LezClaimNod
     };
     LezClaimNodeSnapshotV1::new(
         if matches!(mutation, Mutation::Environment) {
-            LezEnvironmentV1::PublicTestnetV0_2
+            LezEnvironmentV1::PublicTestnetV0_4
         } else {
             terms.chain().environment()
         },
@@ -499,7 +499,7 @@ fn agreement_under(profile: ZecProfileId) -> ZecAgreementV1 {
     let (network, environment, refund_lock, refund_plan, expiry) = if public {
         (
             NetworkType::Test,
-            LezEnvironmentV1::PublicTestnetV0_2,
+            LezEnvironmentV1::PublicTestnetV0_4,
             195,
             ZecRefundPlanV1::new(100, 100, 7_300_000, 14_500),
             120,
@@ -507,7 +507,7 @@ fn agreement_under(profile: ZecProfileId) -> ZecAgreementV1 {
     } else {
         (
             NetworkType::Regtest,
-            LezEnvironmentV1::DeterministicLocalV0_2,
+            LezEnvironmentV1::DeterministicLocalV0_4,
             124,
             ZecRefundPlanV1::new(100, 116, 190_000, 220),
             40,

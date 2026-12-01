@@ -171,7 +171,7 @@ fn create_agreement(arguments: &Arguments, basis_time: u64, keys: &FixtureKeys) 
         ),
         secret_digest,
         ZecLezTermsV1::new(
-            LezChainIdentityV1::new(LezEnvironmentV1::DeterministicLocalV0_2, [8; 32], [7; 32]),
+            LezChainIdentityV1::new(LezEnvironmentV1::DeterministicLocalV0_4, [8; 32], [7; 32]),
             escrow_program,
             LezAssetV1::Native {
                 authenticated_transfer_program_id: [2u32; 8],

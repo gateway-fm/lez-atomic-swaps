@@ -10,7 +10,6 @@ use lez_zec_swap_sdk::{
     ZecProfileId, ZecProfileRecordV1, ZecRefundPlanV1, ZecRefundProfile, ZecRolePayoutV1,
     ZecSwapBinding, ZecSwapBindingRecordV1, ZecTransactionPolicyV1, derive_lez_metadata_account_v1,
     derive_lez_native_custody_account_v1, derive_lez_swap_id_v1, derive_lez_token_account_v1,
-    derive_nssa_v0_1_2_metadata_account_v1, derive_nssa_v0_1_2_native_custody_account_v1,
 };
 use secp256k1::{Message, PublicKey, Secp256k1, SecretKey};
 use zcash_protocol::{
@@ -93,7 +92,7 @@ impl Fixture {
             direction,
             body_profile: ZecProfileId::DeterministicLocalV1,
             binding_profile: ZecProfileId::DeterministicLocalV1,
-            environment: LezEnvironmentV1::DeterministicLocalV0_2,
+            environment: LezEnvironmentV1::DeterministicLocalV0_4,
             channel_id: [8; 32],
             genesis: [7; 32],
             escrow_program,
@@ -155,7 +154,7 @@ impl Fixture {
 
     fn public(direction: SwapDirection) -> Self {
         let mut fixture = Self::new(direction);
-        fixture.environment = LezEnvironmentV1::PublicTestnetV0_2;
+        fixture.environment = LezEnvironmentV1::PublicTestnetV0_4;
         fixture.zcash_anchor = 100;
         match direction {
             SwapDirection::TakerSellsForeign => {
@@ -178,15 +177,6 @@ impl Fixture {
             }
         }
         fixture
-    }
-
-    fn use_nssa_v0_1_2_compatibility(&mut self) {
-        let onchain_swap_id = derive_lez_swap_id_v1(self.application_swap_id.as_bytes());
-        self.environment = LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility;
-        self.metadata_account =
-            derive_nssa_v0_1_2_metadata_account_v1(&self.escrow_program, &onchain_swap_id);
-        self.custody_account =
-            derive_nssa_v0_1_2_native_custody_account_v1(&self.escrow_program, &onchain_swap_id);
     }
 
     fn use_token_asset(
@@ -523,7 +513,7 @@ fn public_testnet_v2_is_wire_tag_six_on_nu7_with_its_own_window() {
     local_lez.binding_profile = ZecProfileId::PublicTestnetV2;
     local_lez.zcash_refund_lock = 3_800;
     local_lez.expiry_delta = 120;
-    local_lez.environment = LezEnvironmentV1::DeterministicLocalV0_2;
+    local_lez.environment = LezEnvironmentV1::DeterministicLocalV0_4;
     assert!(local_lez.validate().is_err());
 }
 
@@ -722,7 +712,7 @@ fn public_profile_accepts_exact_signed_deployment_identity_in_both_directions() 
         );
         assert_eq!(
             agreement.lez_terms().chain().environment(),
-            LezEnvironmentV1::PublicTestnetV0_2
+            LezEnvironmentV1::PublicTestnetV0_4
         );
         assert_eq!(
             agreement.lez_terms().chain().channel_id(),
@@ -1086,33 +1076,6 @@ fn pinned_lez_v02_derivation_has_stable_golden_vectors() {
 }
 
 #[test]
-fn deterministic_profile_accepts_explicit_nssa_v0_1_2_compatibility_identity() {
-    let mut fixture = Fixture::new(SwapDirection::TakerSellsForeign);
-    fixture.use_nssa_v0_1_2_compatibility();
-
-    let agreement = fixture
-        .validate()
-        .expect("the explicitly named pinned runtime compatibility identity is accepted");
-    assert_eq!(
-        agreement.lez_terms().chain().environment(),
-        LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility
-    );
-    assert_eq!(
-        agreement.lez_terms().metadata_account(),
-        &fixture.metadata_account
-    );
-    assert_eq!(
-        agreement.lez_terms().custody_account(),
-        &fixture.custody_account
-    );
-
-    let wire = agreement.encode_wire().expect("bounded compatibility wire");
-    let decoded =
-        ZecAgreementV1::from_wire_at(&wire, UnixSeconds::new(NOW)).expect("wire round trip");
-    assert_eq!(decoded.record(), agreement.record());
-}
-
-#[test]
 fn canonical_body_commitment_binds_representative_executable_fields() {
     let baseline = Fixture::new(SwapDirection::TakerSellsForeign);
     assert_eq!(baseline.body().commitment(), baseline.body().commitment());
@@ -1257,7 +1220,7 @@ fn rejects_identity_profile_amount_and_transcript_failures() {
     );
 
     fixture = Fixture::new(SwapDirection::TakerSellsForeign);
-    fixture.environment = LezEnvironmentV1::PublicTestnetV0_2;
+    fixture.environment = LezEnvironmentV1::PublicTestnetV0_4;
     assert_eq!(
         fixture.validate(),
         Err(ZecAgreementV1Error::LezEnvironmentMismatch)

@@ -437,13 +437,9 @@ fn validate_claim_inclusion_policy(
     status: LezInclusionStatusV1,
 ) -> Result<(), LezClaimObservationError> {
     match (environment, status) {
-        (
-            LezEnvironmentV1::DeterministicLocalV0_2
-            | LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility,
-            _,
-        )
-        | (LezEnvironmentV1::PublicTestnetV0_2, LezInclusionStatusV1::Finalized) => Ok(()),
-        (LezEnvironmentV1::PublicTestnetV0_2, _) => {
+        (LezEnvironmentV1::DeterministicLocalV0_4, _)
+        | (LezEnvironmentV1::PublicTestnetV0_4, LezInclusionStatusV1::Finalized) => Ok(()),
+        (LezEnvironmentV1::PublicTestnetV0_4, _) => {
             Err(LezClaimObservationError::UnstableInclusionStatus)
         }
     }
@@ -568,10 +564,7 @@ mod tests {
 
     #[test]
     fn claim_finality_policy_separates_deterministic_standalone_from_public_bedrock() {
-        for environment in [
-            LezEnvironmentV1::DeterministicLocalV0_2,
-            LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility,
-        ] {
+        for environment in [LezEnvironmentV1::DeterministicLocalV0_4] {
             for status in [
                 LezInclusionStatusV1::Pending,
                 LezInclusionStatusV1::Safe,
@@ -586,14 +579,14 @@ mod tests {
         }
         for status in [LezInclusionStatusV1::Pending, LezInclusionStatusV1::Safe] {
             assert_eq!(
-                validate_claim_inclusion_policy(LezEnvironmentV1::PublicTestnetV0_2, status),
+                validate_claim_inclusion_policy(LezEnvironmentV1::PublicTestnetV0_4, status),
                 Err(LezClaimObservationError::UnstableInclusionStatus),
                 "public status {status:?}",
             );
         }
         assert_eq!(
             validate_claim_inclusion_policy(
-                LezEnvironmentV1::PublicTestnetV0_2,
+                LezEnvironmentV1::PublicTestnetV0_4,
                 LezInclusionStatusV1::Finalized,
             ),
             Ok(()),

@@ -2634,7 +2634,7 @@ async fn untrusted_negotiation_wire_is_bounded_and_accepts_signed_public_deploym
     );
     assert_eq!(
         accepted.agreement().lez_terms().chain().environment(),
-        LezEnvironmentV1::PublicTestnetV0_2
+        LezEnvironmentV1::PublicTestnetV0_4
     );
 }
 

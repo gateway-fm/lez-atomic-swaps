@@ -2999,7 +2999,7 @@ pub(crate) fn canonical_lez_snapshot(
     let depositor = *agreement.lez_account(agreement.lez_depositor());
     let claimant = *agreement.lez_account(agreement.lez_claimant());
     let environment = if matches!(mutation, LezSnapshotMutation::Environment) {
-        LezEnvironmentV1::PublicTestnetV0_2
+        LezEnvironmentV1::PublicTestnetV0_4
     } else {
         terms.chain().environment()
     };
@@ -3812,7 +3812,7 @@ pub(crate) fn fixture_deployment(is_public: bool, direction: SwapDirection) -> F
         // before the LEZ deadline.
         (true, SwapDirection::TakerSellsLez) => FixtureDeployment {
             profile: ZecProfileId::PublicTestnetV3,
-            environment: LezEnvironmentV1::PublicTestnetV0_2,
+            environment: LezEnvironmentV1::PublicTestnetV0_4,
             network: NetworkType::Test,
             zcash_anchor: 100,
             zcash_refund_lock: 195,
@@ -3824,7 +3824,7 @@ pub(crate) fn fixture_deployment(is_public: bool, direction: SwapDirection) -> F
         // refund's latest time as the LEZ deadline minus the 30 s margin.
         (false, SwapDirection::TakerSellsLez) => FixtureDeployment {
             profile: ZecProfileId::DeterministicLocalV3,
-            environment: LezEnvironmentV1::DeterministicLocalV0_2,
+            environment: LezEnvironmentV1::DeterministicLocalV0_4,
             network: NetworkType::Regtest,
             zcash_anchor: 116,
             zcash_refund_lock: 124,
@@ -3833,7 +3833,7 @@ pub(crate) fn fixture_deployment(is_public: bool, direction: SwapDirection) -> F
         },
         (true, SwapDirection::TakerSellsForeign) => FixtureDeployment {
             profile: ZecProfileId::PublicTestnetV1,
-            environment: LezEnvironmentV1::PublicTestnetV0_2,
+            environment: LezEnvironmentV1::PublicTestnetV0_4,
             network: NetworkType::Test,
             zcash_anchor: 100,
             zcash_refund_lock: 292,
@@ -3842,7 +3842,7 @@ pub(crate) fn fixture_deployment(is_public: bool, direction: SwapDirection) -> F
         },
         (false, SwapDirection::TakerSellsForeign) => FixtureDeployment {
             profile: ZecProfileId::DeterministicLocalV1,
-            environment: LezEnvironmentV1::DeterministicLocalV0_2,
+            environment: LezEnvironmentV1::DeterministicLocalV0_4,
             network: NetworkType::Regtest,
             zcash_anchor: 116,
             zcash_refund_lock: 120,
