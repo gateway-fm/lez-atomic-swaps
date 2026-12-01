@@ -1,11 +1,18 @@
+//! The Taker's M4 Tag-13 path on LEZ v0.4.1: Initialize and Fund of one
+//! native-XMR escrow from a validated Stage-A agreement and Stage-B
+//! activation, each sent once and awaited to finalized classification, and
+//! the owner-only evidence `lez-xmr-tag13-export` hands over.
+
 #![forbid(unsafe_code)]
+
+#[cfg(not(target_os = "linux"))]
+compile_error!("the M4 Tag-13 Taker requires Linux file-safety semantics");
 
 use std::{
     fs::{self, File, OpenOptions},
     io::{Read as _, Write as _},
     os::unix::fs::{MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _},
     path::{Path, PathBuf},
-    str::FromStr as _,
     sync::Arc,
     time::Duration,
 };
@@ -13,6 +20,11 @@ use std::{
 use anyhow::{Context as _, Result, bail, ensure};
 use async_trait::async_trait;
 use clap::Parser;
+use lee::{
+    AccountId,
+    signature::{PublicAccountSecret, public_account_id},
+};
+use lee_core::signing_key::SigningKeyState;
 use lez_bridge_protocol::{
     ChainClock, ClassifyFinalizedNativeXmrEffectV3Request, DiscoveryWindow,
     FinalizedNativeXmrScanOutcomeV3, FinalizedNativeXmrTransactionTargetV3,
@@ -21,24 +33,29 @@ use lez_bridge_protocol::{
     RuntimeDescriptor, SubmissionOutcome, SubmitTransactionRequest, TransactionId,
     XmrNativeEffectV3, XmrNativeEscrowTermsV3, XmrNativeEscrowTermsV3Input,
 };
-use lez_v0_2_sidecar::{
-    BridgeRuntime, CHECKED_M4_ESCROW_PROGRAM_ID_HEX, M4FinalizedAccountIds,
-    M4StageAFutureMessageInput, M4StageAFutureMessagePlan, NativeEscrowPlanner, NativePrepareError,
-    NonceSource, OfficialIndexerRpc, OfficialNodeRpc, StableM4FinalizedNonceSnapshot,
-    compute_custody_pda, compute_metadata_pda, plan_m4_stage_a_future_messages, program_id_to_hex,
-    read_stable_m4_finalized_nonce_snapshot, validate_checked_m4_escrow_program_id,
+use lez_sidecar::{
+    BridgeRuntime, M4FinalizedAccountIds, M4StageAFutureMessageInput, M4StageAFutureMessagePlan,
+    NativeEscrowPlanner, NativePrepareError, NonceSource, OfficialIndexerRpc, OfficialNodeRpc,
+    StableM4FinalizedNonceSnapshot, plan_m4_stage_a_future_messages,
+    read_stable_m4_finalized_nonce_snapshot,
+    transactions::{EscrowAddress, depositor_funding_requirement, genesis_zone},
     validate_loopback_http_endpoint,
 };
 use lez_xmr_swap_sdk::{
     MAX_XMR_ACTIVATION_WIRE_BYTES, MAX_XMR_AGREEMENT_WIRE_BYTES, MoneroPrivateViewKey,
     XmrActivatedAgreementV1, XmrAgreementV1, XmrLezInitializePlanV1,
 };
-use nssa::{AccountId, PrivateKey, PublicKey};
 use serde::Serialize;
 use sha2::{Digest as _, Sha256};
 use zeroize::Zeroizing;
 
-const EVIDENCE_SCHEMA: &str = "lez_v02_m4_xmr_stage_a_tag13_poc_v2";
+/// Version 3: the LEZ v0.4.1 runtime, the escrow program account the
+/// finalized snapshot checked, zone-bound claim and refund values.
+const EVIDENCE_SCHEMA: &str = "lez_v02_m4_xmr_stage_a_tag13_poc_v3";
+/// The XMR escrow state version of LEZ v0.4.1 (`lez_escrow`'s).
+const XMR_ESCROW_STATE_VERSION: u8 = 4;
+/// The aggregate accounts an XMR escrow's funding pays a fee budget to.
+const XMR_AGGREGATE_ACCOUNTS: u8 = 2;
 const EVIDENCE_FILENAME: &str = "m4-xmr-stage-a-tag13-evidence.v2.json";
 const DEFAULT_MAX_FINALITY_SCANS: u32 = 512;
 const DEFAULT_FINALITY_SCAN_INTERVAL_MS: u64 = 250;
@@ -55,15 +72,16 @@ struct Arguments {
     #[arg(long)]
     state_directory: PathBuf,
 
-    /// Owner-only regular file containing one lowercase-hex 32-byte Taker key.
+    /// Owner-only regular file containing the Taker's 32-byte LEZ account
+    /// secret as 64 lowercase hex characters.
     #[arg(long)]
     private_key_file: PathBuf,
 
-    /// Literal-loopback official v0.2 sequencer root URL.
+    /// Literal-loopback official LEZ v0.4.1 sequencer root URL.
     #[arg(long)]
     sequencer_url: String,
 
-    /// Literal-loopback official v0.2 finalized-indexer root URL.
+    /// Literal-loopback official LEZ v0.4.1 finalized-indexer root URL.
     #[arg(long)]
     indexer_url: String,
 
@@ -97,10 +115,14 @@ struct Arguments {
     finality_scan_interval_ms: u64,
 }
 
+/// The Taker's nonce fixed at its finalized snapshot. The signing key it
+/// holds at that nonce is read from the sequencer, which must still report
+/// exactly that nonce: the planner signs nothing at another one.
 #[derive(Debug)]
 struct ExactTakerFinalizedNonce {
     taker: AccountId,
     nonce: u128,
+    live: Option<Arc<OfficialNodeRpc>>,
 }
 
 #[async_trait]
@@ -110,6 +132,23 @@ impl NonceSource for ExactTakerFinalizedNonce {
             return Err(NativePrepareError::NonceUnavailable);
         }
         Ok(self.nonce)
+    }
+
+    async fn account_signing_state(
+        &self,
+        account_id: AccountId,
+    ) -> Result<(u128, Option<SigningKeyState>), NativePrepareError> {
+        if account_id != self.taker {
+            return Err(NativePrepareError::NonceUnavailable);
+        }
+        let Some(live) = self.live.as_ref() else {
+            return Ok((self.nonce, None));
+        };
+        let (nonce, key) = live.account_signing_state(account_id).await?;
+        if nonce != self.nonce {
+            return Err(NativePrepareError::NonceUnavailable);
+        }
+        Ok((nonce, key))
     }
 }
 
@@ -200,8 +239,8 @@ async fn execute(arguments: Arguments) -> Result<(StageAEvidence, PathBuf)> {
         "finality scan interval must be nonzero"
     );
 
-    let signer_key = read_private_key(&arguments.private_key_file)?;
-    let signer_account_id = AccountId::from(&PublicKey::new_from_private_key(&signer_key));
+    let signer_secret = read_private_key(&arguments.private_key_file)?;
+    let signer_account_id = public_account_id(&PublicAccountSecret::new(*signer_secret));
     let run_id = RunId::new(arguments.run_id.clone()).context("invalid run ID")?;
     let prepare_request_id = RequestId::new(arguments.prepare_request_id.clone())
         .context("invalid prepare request ID")?;
@@ -231,23 +270,19 @@ async fn execute(arguments: Arguments) -> Result<(StageAEvidence, PathBuf)> {
         .context("Stage-B activation does not bind the Stage-A agreement")?;
 
     ensure!(
-        activated_plan.metadata_version() == 3,
-        "Stage-B plan is not native-XMR metadata v3"
+        activated_plan.metadata_version() == XMR_ESCROW_STATE_VERSION,
+        "Stage-B plan is not the LEZ v0.4.1 native-XMR escrow state"
     );
-    let escrow_program_id = activated_plan.escrow_program_id();
-    validate_checked_m4_escrow_program_id(escrow_program_id).with_context(|| {
-        format!(
-            "Stage-B escrow program does not match checked M4 image {CHECKED_M4_ESCROW_PROGRAM_ID_HEX}"
-        )
-    })?;
-    let transfer_program_id = activated_plan.authenticated_transfer_program_id();
+    // The escrow program is the deployment's account; its finalized header
+    // is checked against the pinned immutable escrow below.
+    let escrow_program_id = AccountId::new(activated_plan.escrow_program_id());
     ensure!(
-        transfer_program_id == programs::authenticated_transfer().id(),
-        "Stage-B authenticated-transfer program differs from this checked build"
+        escrow_program_id != AccountId::new([0; 32]),
+        "Stage-B escrow program account is zero"
     );
     ensure!(
-        transfer_program_id != escrow_program_id,
-        "escrow and authenticated-transfer programs must be distinct"
+        activated_plan.authenticated_transfer_program_id() == [0; 32],
+        "Stage-B asset program is not the native token program"
     );
 
     let taker_account_id = AccountId::new(activated_plan.depositor_account());
@@ -262,16 +297,17 @@ async fn execute(arguments: Arguments) -> Result<(StageAEvidence, PathBuf)> {
         maker_account_id != taker_account_id,
         "Maker and Taker accounts must be distinct"
     );
-    let metadata_account_id = compute_metadata_pda(&escrow_program_id, &activated_plan.swap_id());
-    let custody_account_id = compute_custody_pda(&escrow_program_id, &activated_plan.swap_id());
+    // One account per swap carries the escrow state and the custody.
+    let escrow = EscrowAddress::new(escrow_program_id, activated_plan.swap_id());
     ensure!(
-        metadata_account_id.into_value() == activated_plan.metadata_account()
-            && custody_account_id.into_value() == activated_plan.custody_account(),
+        escrow.account().into_value() == activated_plan.metadata_account()
+            && escrow.account().into_value() == activated_plan.custody_account(),
         "Stage-B plan contains noncanonical native-XMR escrow accounts"
     );
     let chain_id = Hex32::from_bytes(activated_plan.channel_id());
     let expected_genesis = Hex32::from_bytes(activated_plan.genesis_hash());
-    let escrow_program_hex = program_id_to_hex(escrow_program_id);
+    let zone = genesis_zone(&activated_plan.channel_id(), &activated_plan.genesis_hash());
+    let escrow_program_hex = Hex32::from_bytes(escrow_program_id.into_value());
 
     validate_loopback_http_endpoint(&arguments.sequencer_url)
         .context("sequencer endpoint is not a literal-loopback HTTP root")?;
@@ -289,12 +325,7 @@ async fn execute(arguments: Arguments) -> Result<(StageAEvidence, PathBuf)> {
             .context("invalid local finalized-indexer endpoint")?,
     );
     let live = node
-        .native_escrow_facts(
-            metadata_account_id,
-            custody_account_id,
-            taker_account_id,
-            maker_account_id,
-        )
+        .native_escrow_facts(escrow, taker_account_id, maker_account_id)
         .await
         .context("stable official sequencer preflight failed")?;
     ensure!(
@@ -306,16 +337,22 @@ async fn execute(arguments: Arguments) -> Result<(StageAEvidence, PathBuf)> {
         "Stage-B genesis differs from the official local chain"
     );
     ensure!(
-        live.metadata_account().data.is_empty()
-            && live.metadata_account().balance == 0
-            && live.custody_account().data.is_empty()
-            && live.custody_account().balance == 0,
-        "swap ID is already initialized or custody is nonempty"
+        live.escrow_state()
+            .context("the escrow account's state does not decode")?
+            .is_none(),
+        "swap ID is already initialized"
     );
+    let required = depositor_funding_requirement(activated_plan.amount(), XMR_AGGREGATE_ACCOUNTS)
+        .context("the Taker's funding requirement overflows")?;
     ensure!(
-        live.depositor_account().balance >= activated_plan.amount(),
-        "Taker balance is below the exact tag-13 amount"
+        live.depositor_balance()
+            .context("the Taker's balance does not decode")?
+            >= required,
+        "Taker balance is below the tag-13 amount, both aggregate fee budgets and the fees of Initialize and Fund"
     );
+    node.verify_pinned_escrow_program(escrow_program_id)
+        .await
+        .context("the Stage-B escrow program account is not the pinned immutable escrow")?;
     ensure!(
         activated_plan.refund_at_ms() > live.tip_timestamp_ms(),
         "refund boundary is not later than the current consensus clock"
@@ -324,6 +361,7 @@ async fn execute(arguments: Arguments) -> Result<(StageAEvidence, PathBuf)> {
     let finalized_nonces = read_stable_m4_finalized_nonce_snapshot(
         indexer.as_ref(),
         expected_genesis,
+        escrow_program_id,
         M4FinalizedAccountIds::new(
             maker_account_id,
             taker_account_id,
@@ -375,6 +413,7 @@ async fn execute(arguments: Arguments) -> Result<(StageAEvidence, PathBuf)> {
     .context("refund-authority live nonce moved ahead of the finalized Stage-A snapshot")?;
 
     let future_plan = plan_m4_stage_a_future_messages(M4StageAFutureMessageInput::new(
+        zone,
         escrow_program_id,
         activated_plan.swap_id(),
         maker_account_id,
@@ -389,7 +428,7 @@ async fn execute(arguments: Arguments) -> Result<(StageAEvidence, PathBuf)> {
 
     let runtime_descriptor = RuntimeDescriptor::new(
         Participant::Taker,
-        RuntimeCompatibility::LeeV0_2_0,
+        RuntimeCompatibility::LeeV0_4_1,
         chain_id,
         Hex32::from_bytes(live.channel_id()),
         expected_genesis,
@@ -399,13 +438,13 @@ async fn execute(arguments: Arguments) -> Result<(StageAEvidence, PathBuf)> {
     let nonce_source = Arc::new(ExactTakerFinalizedNonce {
         taker: taker_account_id,
         nonce: finalized_nonces.taker_owner().nonce(),
+        live: Some(Arc::clone(&node)),
     });
     let planner = Arc::new(
         NativeEscrowPlanner::new_durable(
             Participant::Taker,
-            signer_key,
+            signer_secret,
             escrow_program_id,
-            transfer_program_id,
             runtime_descriptor.clone(),
             nonce_source,
             &arguments.state_directory,
@@ -439,6 +478,10 @@ async fn execute(arguments: Arguments) -> Result<(StageAEvidence, PathBuf)> {
         ))
         .await
         .context("single Initialize submission attempt failed or became ambiguous")?;
+    ensure_sent(
+        XmrNativeEffectV3::Initialize,
+        initialization_submission.outcome,
+    )?;
     let interval = Duration::from_millis(arguments.finality_scan_interval_ms);
     let initialization = await_finalized_effect(
         &runtime,
@@ -476,6 +519,7 @@ async fn execute(arguments: Arguments) -> Result<(StageAEvidence, PathBuf)> {
         ))
         .await
         .context("single Fund submission attempt failed or became ambiguous")?;
+    ensure_sent(XmrNativeEffectV3::Fund, funding_submission.outcome)?;
     let funding = await_finalized_effect(
         &runtime,
         &run_id,
@@ -538,6 +582,22 @@ async fn execute(arguments: Arguments) -> Result<(StageAEvidence, PathBuf)> {
     Ok((evidence, evidence_path))
 }
 
+/// Only an accepted or already-known exact transaction is awaited. A
+/// reverted one is included with its action not applied: terminal for its
+/// bytes, which are never sent again. A superseded one never reaches the
+/// chain; Tag 13 does not plan it again.
+fn ensure_sent(effect: XmrNativeEffectV3, outcome: SubmissionOutcome) -> Result<()> {
+    match outcome {
+        SubmissionOutcome::Accepted | SubmissionOutcome::AlreadyKnown => Ok(()),
+        SubmissionOutcome::Reverted { block_id } => bail!(
+            "the exact {effect:?} transaction is included and reverted in block {block_id}; no further transaction is submitted"
+        ),
+        SubmissionOutcome::Superseded { .. } => bail!(
+            "another transaction of the Taker took the {effect:?} nonce; no further transaction is submitted"
+        ),
+    }
+}
+
 fn ensure_maker_funding_cutoff_open(
     finalized_consensus_timestamp_ms: u64,
     maker_xmr_funding_cutoff_ms: u64,
@@ -597,8 +657,8 @@ fn build_terms_from_activated(
     XmrNativeEscrowTermsV3::new(XmrNativeEscrowTermsV3Input {
         swap_id: Hex32::from_bytes(activated.swap_id()),
         activation_commitment: Hex32::from_bytes(activated.activation_commitment()),
-        escrow_program_id: program_id_to_hex(activated.escrow_program_id()),
-        authenticated_transfer_program_id: program_id_to_hex(
+        escrow_program_id: Hex32::from_bytes(activated.escrow_program_id()),
+        authenticated_transfer_program_id: Hex32::from_bytes(
             activated.authenticated_transfer_program_id(),
         ),
         metadata_account_id: Hex32::from_bytes(activated.metadata_account()),
@@ -716,6 +776,16 @@ async fn await_finalized_effect(
             } => {}
             FinalizedNativeXmrScanOutcomeV3::Unavailable { reason } => {
                 bail!("finalized classification cannot safely continue: {reason:?}");
+            }
+            // Terminal for these bytes: never sent again, never Found.
+            FinalizedNativeXmrScanOutcomeV3::Reverted {
+                transaction_id,
+                position,
+                ..
+            } => {
+                bail!(
+                    "the exact {effect:?} transaction {transaction_id:?} is included and reverted at {position:?}; no further transaction is submitted"
+                );
             }
         }
         tokio::time::sleep(interval).await;
@@ -838,7 +908,7 @@ fn validate_state_directory(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn read_private_key(path: &Path) -> Result<PrivateKey> {
+fn read_private_key(path: &Path) -> Result<Zeroizing<[u8; 32]>> {
     let encoded = Zeroizing::new(read_bounded_wire_file(path, "private key file", 128, true)?);
     let encoded = std::str::from_utf8(encoded.as_slice())
         .context("private key file must be UTF-8")?
@@ -850,7 +920,10 @@ fn read_private_key(path: &Path) -> Result<PrivateKey> {
                 .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)),
         "private key file must contain exactly 64 lowercase hex characters"
     );
-    PrivateKey::from_str(encoded).context("private key file contains an invalid key")
+    let mut secret = Zeroizing::new([0_u8; 32]);
+    hex::decode_to_slice(encoded, secret.as_mut())
+        .context("private key file contains invalid hex")?;
+    Ok(secret)
 }
 
 #[derive(Debug)]
@@ -896,20 +969,15 @@ fn validate_evidence_file(file: &File) -> Result<()> {
     );
     Ok(())
 }
+
 #[cfg(test)]
 mod tests {
-    use std::{fs, os::unix::fs::PermissionsExt as _};
-
-    use lez_v0_2_sidecar::CHECKED_M4_ESCROW_PROGRAM_ID;
-    use nssa::PrivateKey;
     use tempfile::TempDir;
 
     use super::*;
 
-    fn identity(byte: u8) -> (AccountId, PrivateKey, PublicKey) {
-        let private = PrivateKey::try_new([byte; 32]).expect("valid fixture scalar");
-        let public = PublicKey::new_from_private_key(&private);
-        (AccountId::from(&public), private, public)
+    fn identity(byte: u8) -> AccountId {
+        public_account_id(&PublicAccountSecret::new([byte; 32]))
     }
 
     fn private_directory() -> TempDir {
@@ -919,33 +987,15 @@ mod tests {
         directory
     }
 
-    #[test]
-    fn checked_m4_program_id_matches_source_manifest() {
-        let manifest = include_str!(
-            "../../../lez-v0.2-provisional/escrow/methods/guest/m4-deployment-manifest.toml"
-        );
-        let expected_line = format!("image_id = \"{CHECKED_M4_ESCROW_PROGRAM_ID_HEX}\"");
-        assert!(manifest.lines().any(|line| line == expected_line));
-        assert_eq!(
-            hex::encode(program_id_to_hex(CHECKED_M4_ESCROW_PROGRAM_ID).as_bytes()),
-            CHECKED_M4_ESCROW_PROGRAM_ID_HEX
-        );
-    }
-
-    #[test]
-    fn mutated_m4_program_id_is_rejected() {
-        validate_checked_m4_escrow_program_id(CHECKED_M4_ESCROW_PROGRAM_ID)
-            .expect("exact checked M4 program");
-        let mut mutated = CHECKED_M4_ESCROW_PROGRAM_ID;
-        mutated[0] ^= 1;
-        assert!(validate_checked_m4_escrow_program_id(mutated).is_err());
-    }
-
     #[tokio::test]
     async fn fixed_finalized_nonce_rejects_every_non_taker_account() {
-        let (taker, _, _) = identity(21);
-        let (maker, _, _) = identity(22);
-        let source = ExactTakerFinalizedNonce { taker, nonce: 19 };
+        let taker = identity(21);
+        let maker = identity(22);
+        let source = ExactTakerFinalizedNonce {
+            taker,
+            nonce: 19,
+            live: None,
+        };
         assert_eq!(source.account_nonce(taker).await.expect("Taker nonce"), 19);
         assert_eq!(
             source
@@ -954,6 +1004,24 @@ mod tests {
                 .expect_err("wrong account"),
             NativePrepareError::NonceUnavailable
         );
+        assert_eq!(
+            source
+                .account_signing_state(maker)
+                .await
+                .expect_err("wrong account"),
+            NativePrepareError::NonceUnavailable
+        );
+    }
+
+    #[test]
+    fn only_an_accepted_or_known_transaction_is_awaited() {
+        for effect in [XmrNativeEffectV3::Initialize, XmrNativeEffectV3::Fund] {
+            ensure_sent(effect, SubmissionOutcome::Accepted).expect("accepted");
+            ensure_sent(effect, SubmissionOutcome::AlreadyKnown).expect("already known");
+            let reverted = ensure_sent(effect, SubmissionOutcome::Reverted { block_id: 7 })
+                .expect_err("a reverted transaction is terminal");
+            assert!(reverted.to_string().contains("reverted in block 7"));
+        }
     }
 
     #[test]
@@ -1008,7 +1076,7 @@ mod tests {
         for path in [&valid, &bad] {
             fs::set_permissions(path, fs::Permissions::from_mode(0o600)).expect("owner-only key");
         }
-        assert!(read_private_key(&valid).is_ok());
+        assert_eq!(*read_private_key(&valid).expect("account secret"), [21; 32]);
         assert!(read_private_key(&bad).is_err());
     }
 
@@ -1040,7 +1108,7 @@ mod tests {
     #[test]
     fn loose_protocol_fields_are_not_cli_arguments() {
         let error = Arguments::try_parse_from([
-            "lez-v02-xmr-stage-a-poc",
+            "lez-xmr-stage-a-poc",
             "--swap-id",
             "0000000000000000000000000000000000000000000000000000000000000001",
         ])

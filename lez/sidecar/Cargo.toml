@@ -104,6 +104,10 @@ name = "lez-xmr-stage-a-compose"
 path = "src/bin/lez-xmr-stage-a-compose.rs"
 
 [[bin]]
+name = "lez-xmr-stage-a-poc"
+path = "src/bin/lez-xmr-stage-a-poc.rs"
+
+[[bin]]
 name = "lez-xmr-stage-a-plan"
 path = "src/bin/lez-xmr-stage-a-plan.rs"
 
