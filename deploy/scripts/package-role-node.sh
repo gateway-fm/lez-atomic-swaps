@@ -60,8 +60,14 @@ jq -n --arg role "$role" --arg source "$(cat "$context/build-source.txt" 2>/dev/
 cat >"$work/pack.sh" <<'PACK'
 set -euo pipefail
 apt-get -qq update >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends binutils jq >/dev/null
-lgx="$(find /nix/store -maxdepth 3 -path '/nix/store/*-lgx-[0-9]*/bin/lgx' 2>/dev/null | head -1)"
-[[ -n "$lgx" ]] || { echo "no lgx in the Nix store: build a module first (from-scratch.sh --only build:role-node-modules)" >&2; exit 66; }
+# The store holds the lgx tool of every builder it has built with, all called
+# 0.1.0; an older one refuses the packages the current builder writes
+# ("Forbidden root entry: assets"). Use one that accepts the plugin's package.
+lgx=""
+for candidate in $(find /nix/store -maxdepth 3 -path '/nix/store/*-lgx-[0-9]*/bin/lgx' 2>/dev/null); do
+  if "$candidate" verify /w/plugin.lgx >/dev/null 2>&1; then lgx="$candidate"; break; fi
+done
+[[ -n "$lgx" ]] || { echo "no lgx in the Nix store accepts the plugin package: build a module first (from-scratch.sh --only build:role-node-modules)" >&2; exit 66; }
 variant="$(tar -xzOf /w/plugin.lgx manifest.json | jq -r '.main | keys[0]')"
 main="$(tar -xzOf /w/plugin.lgx manifest.json | jq -r --arg v "$variant" '.main[$v]')"
 "$lgx" extract /w/plugin.lgx -v "$variant" -o /w/x >/dev/null

@@ -166,6 +166,18 @@ class PackagesWorkflow(unittest.TestCase):
         for binary in sidecar:
             self.assertIn(f'"$p/sidecar/{binary}"', install)
 
+    def test_the_role_packager_uses_an_lgx_that_accepts_the_plugin(self):
+        """The Nix store holds several lgx tools, all called 0.1.0; the first
+        one found refused the plugin package builder c1572d8f writes
+        ("Forbidden root entry: assets"). The packager tries each and uses the
+        first that verifies the plugin package."""
+        pack = (ROOT / 'deploy/scripts/package-role-node.sh').read_text()
+        self.assertNotIn("bin/lgx' 2>/dev/null | head -1)", pack)
+        loop = pack[pack.index('for candidate in $(find /nix/store'):]
+        loop = loop[:loop.index('done')]
+        self.assertIn('"$candidate" verify /w/plugin.lgx', loop)
+        self.assertIn('lgx="$candidate"; break', loop)
+
     def test_actions_are_pinned_by_commit(self):
         for ref in re.findall(r'uses: (\S+)', self.PACKAGES):
             self.assertRegex(ref, r'@[0-9a-f]{40}$', ref)
