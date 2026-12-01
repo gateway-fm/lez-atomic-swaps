@@ -166,16 +166,16 @@ def main() -> int:
                       "certified-evidence proof (pre-settlement-chain run)")
 
     print("\nLEZ explorer — wallet accounts")
-    wallets = {
-        "Munich Vault 01": "BD6TpNTSLjeonDFmA3PXg6YtDy7xXt2LTm46266NpwJY",
-        "Basel Vault 02": "A81AE1KTGdZ5GCDfy4XdUe9XvgNmkFzfgZcRkkQXm8vm",
-        "Zurich Wallet 01": "4vDRakzuvKqJFJZ6k4ig3ybzds6fTLv1xDpwU283SwBM",
-        "Limmat Wallet 02": "5A8bRmav5wjYQex6z7SpuuNNyhesqHwweAqjc3eWfchH",
-    }
-    for name, account in wallets.items():
-        status, body = get(f"{args.lez}/api/account/{account}")
+    # the four settlement wallets, as the market root's identities name them
+    runtime_env = pathlib.Path(args.evidence_dir).resolve().parent / "runtime.env"
+    market = next((line.split("=", 1)[1] for line in runtime_env.read_text().splitlines()
+                   if line.startswith("LEZ_MARKET_ROOT=")), "") if runtime_env.is_file() else ""
+    for wallet in ("maker-munich-01", "maker-basel-02", "taker-zurich-01", "taker-limmat-02"):
+        identity = pathlib.Path(market) / "identities" / wallet / "identity.json"
+        account = json.loads(identity.read_text())["account_id"] if market and identity.is_file() else ""
+        status, body = get(f"{args.lez}/api/account/{account}") if account else (0, "")
         data = json.loads(body) if status == 200 else {}
-        check(f"{name} account resolves", isinstance(data.get("balance"), int),
+        check(f"{wallet} account resolves", isinstance(data.get("balance"), int) and data["balance"] > 0,
               f"{data.get('balance')} LEZ, nonce {data.get('nonce')}")
 
     print(f"\n{CHECKS - len(FAILURES)}/{CHECKS} checks passed")

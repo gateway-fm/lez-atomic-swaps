@@ -161,7 +161,8 @@ async function api(req, res, url) {
     const t = route.match(/^tx\/(.+)$/);
     if (t) { send(res, 200, JSON.stringify(await indexerCall("getTransaction", [t[1]])), "application/json"); return; }
     const a = route.match(/^account\/([1-9A-HJ-NP-Za-km-z]{20,64})$/);
-    if (a) { send(res, 200, JSON.stringify(await indexerCall("getAccount", [a[1]])), "application/json"); return; }
+    // LEZ v0.4.1: the account summary (nonce, native balance, actor states by size)
+    if (a) { send(res, 200, JSON.stringify(await indexerCall("getAccountSummary", [a[1]])), "application/json"); return; }
     send(res, 404, '{"error":"unknown api route"}', "application/json");
   } catch (e) {
     send(res, 502, JSON.stringify({ error: String(e.message || e) }), "application/json");
