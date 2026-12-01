@@ -788,3 +788,9 @@ fn the_guest_handler_panics_on_a_refusal() {
     };
     let _ = handle_message(&input, message);
 }
+
+#[test]
+fn the_witnessed_fee_budget_is_the_declared_max_fee() {
+    assert_eq!(max_fee_for(ESCROW_GAS_LIMIT), 6_531_072);
+    assert_eq!(WITNESSED_FEE_BUDGET, max_fee_for(ESCROW_GAS_LIMIT));
+}

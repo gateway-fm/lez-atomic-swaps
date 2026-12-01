@@ -234,6 +234,11 @@ impl World {
             CYCLE_BUDGET,
         )?;
         self.cycles.push(charge.cycles);
+        let bytes = borsh::to_vec(&tx).unwrap().len() as u64;
+        assert!(
+            bytes <= lez_escrow::ESCROW_TRANSACTION_BYTES_BOUND,
+            "a {bytes}-byte transaction exceeds the bound the declared max_fee covers"
+        );
         self.state
             .transition_from_public_transaction(&tx, 1, timestamp)
             .map(|_events| ())

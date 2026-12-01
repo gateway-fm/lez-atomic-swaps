@@ -43,6 +43,25 @@ pub const ESCROW_STATE_VERSION: u8 = 4;
 /// measured cost: `methods/tests` holds every message under it.
 pub const ESCROW_GAS_LIMIT: u64 = 100_000;
 
+/// The highest base fee, per unit of gas and per transaction byte, at which a
+/// client's declared `max_fee` still covers the reserve: eight times the
+/// minimum base fee of LEZ v0.4.0.
+pub const FEE_PRICE_CEILING: u128 = 64;
+
+/// Upper bound on the borsh size of any escrow transaction, in bytes.
+/// `methods/tests` holds every transaction under it.
+pub const ESCROW_TRANSACTION_BYTES_BOUND: u64 = 2_048;
+
+/// The `max_fee` a client declares for a transaction with `gas_limit`.
+#[must_use]
+pub const fn max_fee_for(gas_limit: u64) -> u128 {
+    (gas_limit as u128 + ESCROW_TRANSACTION_BYTES_BOUND as u128) * FEE_PRICE_CEILING
+}
+
+/// What funding pays each aggregate account: the `max_fee` of the one
+/// transaction that account signs.
+pub const WITNESSED_FEE_BUDGET: u128 = max_fee_for(ESCROW_GAS_LIMIT);
+
 const XMR_CLAIM_PARTIAL_DOMAIN: &[u8] = b"logos.gateway.lez-xmr.claim-partial-commitment.v1\0";
 
 /// `lee::signature::Schnorr`'s key-commitment domain at LEZ v0.4.0
