@@ -1,6 +1,6 @@
-//! Dependency-light LEZ v0.4.0 account derivations.
+//! Dependency-light LEZ v0.4.1 account derivations.
 //!
-//! Every function here restates a derivation of LEZ v0.4.0 without depending
+//! Every function here restates a derivation of LEZ v0.4.1 without depending
 //! on it, and is pinned by known answers taken from that release:
 //!
 //! - `lee_core::account::AccountId::for_initial_key` and
@@ -138,7 +138,7 @@ mod tests {
 
     use super::*;
 
-    /// LEZ v0.4.0 `signing_keys.rs::signing_key_known_answers`: the nonce-0
+    /// LEZ v0.4.1 `signing_keys.rs::signing_key_known_answers`: the nonce-0
     /// key of the account secret `[7; 32]`.
     const SECRET_SEVEN_INITIAL_KEY: &str =
         "c633dbb2522dd340094b469d8a4b2acb067731140e2e4880978269116aa05d8c";
@@ -187,7 +187,7 @@ mod tests {
     }
 
     #[test]
-    fn account_ids_match_lee_v0_4_0() {
+    fn account_ids_match_lee_v0_4_1() {
         for (secret, account) in SECRET_ACCOUNTS {
             assert_eq!(
                 hex::encode(derive_lez_public_account_from_secret(&[secret; 32])),

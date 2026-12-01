@@ -27,7 +27,7 @@ impl LezInclusionStatusV1 {
     }
 }
 
-/// Version byte of the escrow state the LEZ v0.4.0 escrow program writes
+/// Version byte of the escrow state the LEZ v0.4.1 escrow program writes
 /// (`lez_escrow::ESCROW_STATE_VERSION`).
 pub const LEZ_ESCROW_STATE_VERSION: u8 = 4;
 
