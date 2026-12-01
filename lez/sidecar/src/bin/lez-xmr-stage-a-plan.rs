@@ -12,7 +12,7 @@ compile_error!("the M4 Stage-A planner requires Linux or macOS file-safety seman
 use std::io::{Read as _, Write as _};
 
 use anyhow::{Context as _, Result, ensure};
-use lez_v0_2_sidecar::plan_m4_stage_a_unsigned_wire;
+use lez_sidecar::plan_m4_stage_a_unsigned_wire;
 
 /// Two hex-encoded role packets of at most 270 KiB each, plus the scalars.
 const MAX_INPUT_BYTES: u64 = 2 * 1024 * 1024;

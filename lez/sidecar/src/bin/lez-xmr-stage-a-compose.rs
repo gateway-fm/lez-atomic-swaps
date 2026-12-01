@@ -9,18 +9,17 @@ use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, ensure};
 use clap::Parser;
-use lez_v0_2_sidecar::{
-    ActualLocalM4StageAConfig, M4StageAParameters, compose_m4_stage_a_actual_local,
-};
+use lee::AccountId;
+use lez_sidecar::{ActualLocalM4StageAConfig, M4StageAParameters, compose_m4_stage_a_actual_local};
 
 /// Compose one canonical unsigned M4 Stage A without submitting to either chain.
 #[derive(Clone, Debug, Parser)]
 #[command(version, about)]
 struct Arguments {
-    /// Literal-loopback official LEZ v0.2 sequencer root URL.
+    /// Literal-loopback official LEZ v0.4.1 sequencer root URL.
     #[arg(long)]
     sequencer_url: String,
-    /// Literal-loopback official LEZ v0.2 finalized-indexer root URL.
+    /// Literal-loopback official LEZ v0.4.1 finalized-indexer root URL.
     #[arg(long)]
     indexer_url: String,
     /// Literal-loopback Digest-authenticated official monerod root URL.
@@ -44,6 +43,11 @@ struct Arguments {
     /// Exact lowercase-hex 32-byte swap identity.
     #[arg(long)]
     swap_id: String,
+    /// Exact lowercase-hex account id of the escrow program's deployment;
+    /// its finalized header must carry the pinned escrow image and be
+    /// immutable.
+    #[arg(long)]
+    escrow_program_id: String,
     /// Exact nonzero Monero principal in piconero.
     #[arg(long)]
     monero_amount_piconero: u64,
@@ -72,6 +76,12 @@ async fn main() {
 async fn execute(arguments: Arguments) -> Result<()> {
     let swap_id = decode_hex32(&arguments.swap_id).context("swap ID is invalid")?;
     ensure!(swap_id != [0; 32], "swap ID must not be zero");
+    let escrow_program_id =
+        decode_hex32(&arguments.escrow_program_id).context("escrow program ID is invalid")?;
+    ensure!(
+        escrow_program_id != [0; 32],
+        "escrow program ID must not be zero"
+    );
     let config = ActualLocalM4StageAConfig {
         sequencer_url: arguments.sequencer_url,
         indexer_url: arguments.indexer_url,
@@ -83,6 +93,7 @@ async fn execute(arguments: Arguments) -> Result<()> {
         output_unsigned_stage_a: arguments.output_unsigned_stage_a,
         parameters: M4StageAParameters::new(
             swap_id,
+            AccountId::new(escrow_program_id),
             arguments.monero_amount_piconero,
             arguments.lez_amount,
             arguments.maker_xmr_funding_cutoff_ms,
@@ -93,11 +104,13 @@ async fn execute(arguments: Arguments) -> Result<()> {
     let output = config.output_unsigned_stage_a.clone();
     let receipt = compose_m4_stage_a_actual_local(&config).await?;
     println!(
-        "{{\"agreement_commitment\":\"{}\",\"monero_genesis_hash\":\"{}\",\"lez_genesis_hash\":\"{}\",\"lez_channel_id\":\"{}\",\"lez_finalized_block_hash\":\"{}\",\"lez_finalized_height\":{},\"wire_bytes\":{}}}",
+        "{{\"agreement_commitment\":\"{}\",\"monero_genesis_hash\":\"{}\",\"lez_genesis_hash\":\"{}\",\"lez_channel_id\":\"{}\",\"lez_zone\":\"{}\",\"lez_escrow_program_id\":\"{}\",\"lez_finalized_block_hash\":\"{}\",\"lez_finalized_height\":{},\"wire_bytes\":{}}}",
         hex::encode(receipt.agreement_commitment()),
         hex::encode(receipt.monero_genesis_hash()),
         hex::encode(receipt.lez_genesis_hash()),
         hex::encode(receipt.lez_channel_id()),
+        hex::encode(receipt.lez_zone()),
+        hex::encode(receipt.lez_escrow_program_id()),
         hex::encode(receipt.lez_finalized_block_hash()),
         receipt.lez_finalized_height(),
         receipt.wire_bytes(),

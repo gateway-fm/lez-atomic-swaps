@@ -32,6 +32,14 @@ allow = [
     "Zlib",
 ]
 confidence-threshold = 0.93
+exceptions = [
+    # rust-bitcoin's hex literal macro: bitcoin 0.32.101 under lez-btc-swap-sdk,
+    # which xmr-reference-actor's session graph (a dev-dependency: the Stage-A
+    # planner process test) brings in. MIT with a no-false-attribution
+    # clause, accepted by the root workspace too; version-scoped so graph
+    # drift cannot broaden the policy.
+    { crate = "hex_lit@0.1.1", allow = ["MITNFA"] },
+]
 
 [bans]
 multiple-versions = "warn"

@@ -8,7 +8,9 @@ use std::{
 };
 
 use anyhow::{Context as _, Result, ensure};
+use lee::{Account, AccountId};
 use lez_bridge_protocol::Hex32;
+use lez_escrow::witnessed_account_id;
 use lez_xmr_monero_adapter::{
     LoopbackRpcEndpoint, MoneroChainIdentity, MoneroChainIdentityAttestor, MoneroNetwork,
 };
@@ -17,34 +19,41 @@ use lez_xmr_swap_sdk::{
     XmrAgreementBodyV1, XmrLezTermsV1, XmrMessagesV1, XmrMoneroTermsV1, XmrNamedProfileV1,
     XmrParticipantsV1, XmrSwapDirectionV1, XmrWindowsV1,
 };
-use nssa::{Account, AccountId};
 use rustix::fs::{Mode, OFlags, open};
 use serde::Deserialize;
 use tempfile::NamedTempFile;
 use xmr_reference_actor::{ActorRole, ValidatedRolePacket};
 
 use crate::{
-    CHECKED_M4_ESCROW_PROGRAM_ID, M4FinalizedAccountIds, M4StageAFinalizedNonces,
-    M4StageAFutureMessageInput, NonceSource, OfficialIndexerRpc, OfficialNativeEscrowFacts,
-    OfficialNodeRpc, compute_custody_pda, compute_metadata_pda, plan_m4_stage_a_future_messages,
-    read_stable_m4_finalized_nonce_snapshot, validate_checked_m4_escrow_program_id,
+    M4FinalizedAccountIds, M4StageAFinalizedNonces, M4StageAFutureMessageInput, NonceSource,
+    OfficialIndexerRpc, OfficialNativeEscrowFacts, OfficialNodeRpc,
+    plan_m4_stage_a_future_messages, read_stable_m4_finalized_nonce_snapshot,
+    transactions::{EscrowAddress, depositor_funding_requirement, genesis_zone},
     validate_loopback_http_endpoint,
 };
 
 const MAX_CREDENTIAL_FILE_BYTES: u64 = 129;
 
-/// Production residual deliberately retained by the unsigned composer.
+/// The aggregate accounts an XMR escrow's funding pays a fee budget to: the
+/// claim and the refund authority.
+const XMR_AGGREGATE_ACCOUNTS: u8 = 2;
+
+/// Production residual deliberately retained by the chain-free planner.
 ///
-/// The composer binds the source-controlled checked program identity into the
-/// agreement and observes chain/account facts, but a read-only prestate cannot
-/// prove that exact image is deployed. The tag-13 deployment/effect boundary
-/// must prove the checked program before any chain mutation.
-pub const M4_STAGE_A_DEPLOYMENT_RESIDUAL: &str = "unsigned Stage-A composition does not prove the checked M4 ProgramID is deployed; the tag-13 deployment/effect gate must prove that image before submission";
+/// On LEZ v0.4.1 a program's identity is its account id, and only the
+/// program header on that account says which code runs there. The
+/// actual-local composer checks that header at its finalized anchor (the
+/// pinned escrow image, immutable), but the chain-free planner reads no
+/// chain: it binds the escrow program account its caller names. The tag-13
+/// deployment/effect boundary must prove that header before any chain
+/// mutation.
+pub const M4_STAGE_A_DEPLOYMENT_RESIDUAL: &str = "chain-free Stage-A planning does not prove the named escrow program account carries the pinned immutable escrow header; the tag-13 deployment/effect gate must prove that header before submission";
 
 /// Bounded public values committed by a new local M4 Stage-A agreement.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct M4StageAParameters {
     swap_id: [u8; 32],
+    escrow_program_id: AccountId,
     monero_amount_piconero: u64,
     lez_amount: u128,
     maker_xmr_funding_cutoff_ms: u64,
@@ -53,12 +62,15 @@ pub struct M4StageAParameters {
 }
 
 impl M4StageAParameters {
-    /// Creates the exact public agreement inputs. Full semantic validation is
-    /// performed by the canonical SDK before any output is published.
+    /// Creates the exact public agreement inputs. `escrow_program_id` is the
+    /// account id of the escrow program's deployment on the LEZ chain. Full
+    /// semantic validation is performed by the canonical SDK before any
+    /// output is published.
     #[allow(clippy::too_many_arguments)]
     #[must_use]
     pub const fn new(
         swap_id: [u8; 32],
+        escrow_program_id: AccountId,
         monero_amount_piconero: u64,
         lez_amount: u128,
         maker_xmr_funding_cutoff_ms: u64,
@@ -67,6 +79,7 @@ impl M4StageAParameters {
     ) -> Self {
         Self {
             swap_id,
+            escrow_program_id,
             monero_amount_piconero,
             lez_amount,
             maker_xmr_funding_cutoff_ms,
@@ -79,9 +92,9 @@ impl M4StageAParameters {
 /// Exact files and literal-loopback routes for one actual-local composition.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ActualLocalM4StageAConfig {
-    /// Official LEZ v0.2 sequencer root.
+    /// Official LEZ v0.4.1 sequencer root.
     pub sequencer_url: String,
-    /// Official LEZ v0.2 finalized-indexer root.
+    /// Official LEZ v0.4.1 finalized-indexer root.
     pub indexer_url: String,
     /// Digest-authenticated official `monerod` root.
     pub monero_daemon_url: String,
@@ -106,6 +119,8 @@ pub struct M4StageAComposeReceipt {
     monero_genesis_hash: [u8; 32],
     lez_genesis_hash: [u8; 32],
     lez_channel_id: [u8; 32],
+    lez_zone: [u8; 32],
+    lez_escrow_program_id: [u8; 32],
     lez_finalized_block_hash: [u8; 32],
     lez_finalized_height: u64,
     wire_bytes: usize,
@@ -136,6 +151,19 @@ impl M4StageAComposeReceipt {
         self.lez_channel_id
     }
 
+    /// The zone of that channel and genesis, which the sequencer serves and
+    /// the committed claim and refund values are bound to.
+    #[must_use]
+    pub const fn lez_zone(self) -> [u8; 32] {
+        self.lez_zone
+    }
+
+    /// The escrow program account whose finalized header was checked.
+    #[must_use]
+    pub const fn lez_escrow_program_id(self) -> [u8; 32] {
+        self.lez_escrow_program_id
+    }
+
     /// Finalized block hash cross-checked between indexer and sequencer.
     #[must_use]
     pub const fn lez_finalized_block_hash(self) -> [u8; 32] {
@@ -159,13 +187,14 @@ impl M4StageAComposeReceipt {
 struct LiveSnapshot {
     channel_id: [u8; 32],
     genesis_hash: [u8; 32],
+    /// The zone the sequencer verifies signatures in (`getZoneId`).
+    zone_id: [u8; 32],
     tip_hash: [u8; 32],
     tip_timestamp_ms: u64,
     tip_height: u64,
-    metadata: Account,
-    custody: Account,
-    taker: Account,
-    maker: Account,
+    escrow: Option<Account>,
+    taker: Option<Account>,
+    maker: Option<Account>,
     reobserved_prior_tip: Option<TipSnapshot>,
 }
 
@@ -176,18 +205,18 @@ struct TipSnapshot {
     height: u64,
 }
 
-impl From<&OfficialNativeEscrowFacts> for LiveSnapshot {
-    fn from(facts: &OfficialNativeEscrowFacts) -> Self {
+impl LiveSnapshot {
+    fn new(facts: &OfficialNativeEscrowFacts, zone_id: [u8; 32]) -> Self {
         Self {
             channel_id: facts.channel_id(),
             genesis_hash: facts.genesis_block_hash(),
+            zone_id,
             tip_hash: facts.tip_block_hash(),
             tip_timestamp_ms: facts.tip_timestamp_ms(),
             tip_height: facts.sequencer_tip(),
-            metadata: facts.metadata_account().clone(),
-            custody: facts.custody_account().clone(),
-            taker: facts.depositor_account().clone(),
-            maker: facts.claimant_account().clone(),
+            escrow: facts.escrow_account().cloned(),
+            taker: facts.depositor_account().cloned(),
+            maker: facts.claimant_account().cloned(),
             reobserved_prior_tip: None,
         }
     }
@@ -196,6 +225,9 @@ impl From<&OfficialNativeEscrowFacts> for LiveSnapshot {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct FinalizedSnapshot {
     genesis_hash: [u8; 32],
+    /// The escrow program account whose header the snapshot found pinned
+    /// and immutable at its anchor.
+    escrow_program_id: [u8; 32],
     block_hash: [u8; 32],
     sequencer_block_hash: [u8; 32],
     height: u64,
@@ -218,14 +250,18 @@ struct LiveNonces {
 ///
 /// This function has only read clients. It cannot submit to either chain. It
 /// discovers Monero height zero through the reviewed typed Digest-authenticated
-/// adapter, brackets the official LEZ state around the finalized/indexed view,
-/// plans exact future NSSA messages, validates the complete SDK body, and then
-/// publishes one create-new canonical wire.
+/// adapter, brackets the official LEZ state around the finalized/indexed view
+/// (whose anchor must carry the pinned immutable escrow header on the
+/// configured escrow program account), plans exact future LEZ v0.4.1
+/// messages in the zone the sequencer serves, validates the complete SDK
+/// body, and then publishes one create-new canonical wire.
 ///
 /// # Errors
 ///
 /// Fails closed on unsafe files/routes, wrong actor roles or public view key,
-/// stale/moving chain facts, pre-existing escrow state, insufficient balance,
+/// stale/moving chain facts, a sequencer whose zone is not the zone of its
+/// channel and genesis, an escrow program account that is not the pinned
+/// immutable escrow, pre-existing escrow state, insufficient balance,
 /// invalid policy/body/wire, or an existing output path.
 #[allow(
     clippy::too_many_lines,
@@ -239,8 +275,11 @@ pub async fn compose_m4_stage_a_actual_local(
     validate_loopback_http_endpoint(&config.indexer_url)
         .context("indexer endpoint is not a literal-loopback HTTP root")?;
     ensure_output_absent(&config.output_unsigned_stage_a)?;
-    validate_checked_m4_escrow_program_id(CHECKED_M4_ESCROW_PROGRAM_ID)
-        .context("checked M4 escrow program ID is invalid")?;
+    let program = config.parameters.escrow_program_id;
+    ensure!(
+        program != AccountId::new([0; 32]),
+        "escrow program account must not be zero"
+    );
 
     let maker = ValidatedRolePacket::read(&config.maker_public_packet)
         .context("Maker public role packet is invalid")?;
@@ -255,16 +294,11 @@ pub async fn compose_m4_stage_a_actual_local(
     let refund_key = participants
         .refund_aggregate_x_only_key()
         .context("refund aggregate key is invalid")?;
-    let preliminary = plan_m4_stage_a_future_messages(M4StageAFutureMessageInput::new(
-        CHECKED_M4_ESCROW_PROGRAM_ID,
-        config.parameters.swap_id,
-        AccountId::new(maker.identity().lez_owner_account()),
-        AccountId::new(taker.identity().lez_owner_account()),
-        claim_key,
-        refund_key,
-        M4StageAFinalizedNonces::new(0, 0, 0, 0),
-    ))
-    .context("M4 authority derivation failed")?;
+    let maker_id = AccountId::new(maker.identity().lez_owner_account());
+    let taker_id = AccountId::new(taker.identity().lez_owner_account());
+    // The aggregate accounts derive from the aggregate keys alone.
+    let claim_authority = witnessed_account_id(&claim_key);
+    let refund_authority = witnessed_account_id(&refund_key);
 
     let username = read_secret_credential(&config.monero_rpc_username_file, "username")?;
     let password = read_secret_credential(&config.monero_rpc_password_file, "password")?;
@@ -281,29 +315,17 @@ pub async fn compose_m4_stage_a_actual_local(
         .context("official local sequencer connection failed")?;
     let indexer = OfficialIndexerRpc::connect_local(&config.indexer_url)
         .context("official local finalized-indexer connection failed")?;
-    let maker_id = AccountId::new(maker.identity().lez_owner_account());
-    let taker_id = AccountId::new(taker.identity().lez_owner_account());
-    let metadata_id =
-        compute_metadata_pda(&CHECKED_M4_ESCROW_PROGRAM_ID, &config.parameters.swap_id);
-    let custody_id = compute_custody_pda(&CHECKED_M4_ESCROW_PROGRAM_ID, &config.parameters.swap_id);
+    let escrow = EscrowAddress::new(program, config.parameters.swap_id);
 
-    let first_facts = node
-        .native_escrow_facts(metadata_id, custody_id, taker_id, maker_id)
-        .await
-        .context("first stable official LEZ snapshot failed")?;
-    let first = LiveSnapshot::from(&first_facts);
+    let first = read_live_snapshot(&node, escrow, taker_id, maker_id, "first").await?;
     let finalized = read_stable_m4_finalized_nonce_snapshot(
         &indexer,
         Hex32::from_bytes(first.genesis_hash),
-        M4FinalizedAccountIds::new(
-            maker_id,
-            taker_id,
-            preliminary.claim_authority(),
-            preliminary.refund_authority(),
-        ),
+        program,
+        M4FinalizedAccountIds::new(maker_id, taker_id, claim_authority, refund_authority),
     )
     .await
-    .context("stable finalized four-account snapshot failed")?;
+    .context("stable finalized four-account snapshot under the pinned escrow program failed")?;
     let finalized_clock = finalized.finalized_clock();
     let sequencer_anchor = node
         .block_range(finalized_clock.height, finalized_clock.height)
@@ -314,11 +336,11 @@ pub async fn compose_m4_stage_a_actual_local(
             && sequencer_anchor[0].header.block_id == finalized_clock.height,
         "official sequencer did not return exactly the finalized anchor"
     );
-    let sequencer_block_hash = sequencer_anchor[0].header.hash.0;
     let finalized = FinalizedSnapshot {
         genesis_hash: *finalized.genesis_block_hash().as_bytes(),
+        escrow_program_id: *finalized.escrow_program_id().as_bytes(),
         block_hash: *finalized_clock.block_hash.as_bytes(),
-        sequencer_block_hash,
+        sequencer_block_hash: sequencer_anchor[0].header.hash,
         height: finalized_clock.height,
         timestamp_ms: finalized_clock.timestamp_ms,
         maker_nonce: finalized.maker_owner().nonce(),
@@ -327,19 +349,9 @@ pub async fn compose_m4_stage_a_actual_local(
         refund_nonce: finalized.refund_authority().nonce(),
     };
 
-    let live_before = read_live_nonces(
-        &node,
-        maker_id,
-        taker_id,
-        preliminary.claim_authority(),
-        preliminary.refund_authority(),
-    )
-    .await?;
-    let second_facts = node
-        .native_escrow_facts(metadata_id, custody_id, taker_id, maker_id)
-        .await
-        .context("second stable official LEZ snapshot failed")?;
-    let mut second = LiveSnapshot::from(&second_facts);
+    let live_before =
+        read_live_nonces(&node, maker_id, taker_id, claim_authority, refund_authority).await?;
+    let mut second = read_live_snapshot(&node, escrow, taker_id, maker_id, "second").await?;
     if second.tip_height > first.tip_height {
         let reobserved = node
             .block_range(first.tip_height, first.tip_height)
@@ -350,19 +362,13 @@ pub async fn compose_m4_stage_a_actual_local(
             "official sequencer did not return exactly the prior live tip"
         );
         second.reobserved_prior_tip = Some(TipSnapshot {
-            hash: reobserved[0].header.hash.0,
+            hash: reobserved[0].header.hash,
             timestamp_ms: reobserved[0].header.timestamp,
             height: reobserved[0].header.block_id,
         });
     }
-    let live_after = read_live_nonces(
-        &node,
-        maker_id,
-        taker_id,
-        preliminary.claim_authority(),
-        preliminary.refund_authority(),
-    )
-    .await?;
+    let live_after =
+        read_live_nonces(&node, maker_id, taker_id, claim_authority, refund_authority).await?;
 
     let validated = build_unsigned_stage_a(
         config.parameters,
@@ -383,21 +389,45 @@ pub async fn compose_m4_stage_a_actual_local(
         monero_genesis_hash: monero_identity.genesis_hash(),
         lez_genesis_hash: first.genesis_hash,
         lez_channel_id: first.channel_id,
+        lez_zone: first.zone_id,
+        lez_escrow_program_id: program.into_value(),
         lez_finalized_block_hash: finalized.block_hash,
         lez_finalized_height: finalized.height,
         wire_bytes: wire.len(),
     })
 }
 
-/// Chain-free Stage-A planning request: the stdin of `lez-v02-xmr-stage-a-plan`.
+/// One same-tip escrow snapshot and the zone the sequencer serves.
+async fn read_live_snapshot(
+    node: &OfficialNodeRpc,
+    escrow: EscrowAddress,
+    taker: AccountId,
+    maker: AccountId,
+    label: &str,
+) -> Result<LiveSnapshot> {
+    let facts = node
+        .native_escrow_facts(escrow, taker, maker)
+        .await
+        .with_context(|| format!("{label} stable official LEZ snapshot failed"))?;
+    let zone_id = node
+        .sequencer()
+        .zone_id()
+        .await
+        .with_context(|| format!("{label} official LEZ zone read failed"))?;
+    Ok(LiveSnapshot::new(&facts, zone_id))
+}
+
+/// Chain-free Stage-A planning request: the stdin of `lez-xmr-stage-a-plan`.
 ///
 /// Byte fields are exact lowercase hex. The role packets are their canonical
 /// public JSON bytes. The claim- and refund-authority accounts derive from the
 /// per-swap aggregate keys, so their finalized nonce is 0; the Taker owner
-/// nonce reaches no committed hash.
+/// nonce reaches no committed hash. Schema 2 names the escrow program's
+/// account id, which on LEZ v0.4.1 is the deployment's identity and differs
+/// per chain; schema 1 relied on a compiled-in program id and is refused.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct XmrStageAPlanInputV1 {
+struct XmrStageAPlanInputV2 {
     schema_version: u16,
     maker_packet: String,
     taker_packet: String,
@@ -407,6 +437,7 @@ struct XmrStageAPlanInputV1 {
     monero_genesis_hash: Hex32,
     lez_channel_id: Hex32,
     lez_genesis_hash: Hex32,
+    lez_escrow_program_id: Hex32,
     maker_xmr_funding_cutoff_ms: u64,
     refund_at_ms: u64,
     punish_at_ms: u64,
@@ -417,7 +448,7 @@ struct XmrStageAPlanInputV1 {
     monero_profile: Option<String>,
 }
 
-const XMR_STAGE_A_PLAN_INPUT_SCHEMA_V1: u16 = 1;
+const XMR_STAGE_A_PLAN_INPUT_SCHEMA_V2: u16 = 2;
 
 /// The Monero network a plan input names: Regtest when it names no
 /// profile, Stagenet for `public-stagenet`. Mainnet and testnet have no
@@ -433,23 +464,23 @@ fn plan_input_network(profile: Option<&str>) -> Result<MoneroNetwork> {
 }
 
 /// Plans one canonical unsigned Stage-A wire from a JSON
-/// `XmrStageAPlanInputV1`, without any chain read.
+/// `XmrStageAPlanInputV2`, without any chain read.
 ///
-/// Both Nodes run it on identical facts and so obtain identical bytes.
+/// Both Nodes run it on identical facts and so obtain identical bytes. The
+/// committed claim and refund values are bound to the zone of the input's
+/// LEZ channel and genesis hash.
 ///
 /// # Errors
 ///
-/// Fails closed on malformed or unknown input fields, invalid packets or
-/// roles, or an invalid body/wire.
+/// Fails closed on malformed or unknown input fields, another schema,
+/// invalid packets or roles, or an invalid body/wire.
 pub fn plan_m4_stage_a_unsigned_wire(input: &[u8]) -> Result<Vec<u8>> {
-    let input: XmrStageAPlanInputV1 =
+    let input: XmrStageAPlanInputV2 =
         serde_json::from_slice(input).context("Stage-A plan input is malformed")?;
     ensure!(
-        input.schema_version == XMR_STAGE_A_PLAN_INPUT_SCHEMA_V1,
+        input.schema_version == XMR_STAGE_A_PLAN_INPUT_SCHEMA_V2,
         "Stage-A plan input schema is unsupported"
     );
-    validate_checked_m4_escrow_program_id(CHECKED_M4_ESCROW_PROGRAM_ID)
-        .context("checked M4 escrow program ID is invalid")?;
     let maker =
         packet_from_hex(&input.maker_packet).context("Maker public role packet is invalid")?;
     let taker =
@@ -461,9 +492,12 @@ pub fn plan_m4_stage_a_unsigned_wire(input: &[u8]) -> Result<Vec<u8>> {
         *input.monero_genesis_hash.as_bytes(),
     )
     .context("Monero genesis identity is invalid")?;
+    let channel_id = *input.lez_channel_id.as_bytes();
+    let genesis_hash = *input.lez_genesis_hash.as_bytes();
     let validated = compose_m4_stage_a_from_facts(
         M4StageAParameters::new(
             swap_id,
+            AccountId::new(*input.lez_escrow_program_id.as_bytes()),
             input.monero_amount_piconero,
             input.lez_amount,
             input.maker_xmr_funding_cutoff_ms,
@@ -473,8 +507,9 @@ pub fn plan_m4_stage_a_unsigned_wire(input: &[u8]) -> Result<Vec<u8>> {
         &maker,
         &taker,
         monero_identity,
-        *input.lez_channel_id.as_bytes(),
-        *input.lez_genesis_hash.as_bytes(),
+        channel_id,
+        genesis_hash,
+        genesis_zone(&channel_id, &genesis_hash),
         M4StageAFinalizedNonces::new(input.maker_owner_nonce, 0, 0, 0),
     )?;
     encode_checked_unsigned_wire(&validated)
@@ -507,6 +542,15 @@ fn encode_checked_unsigned_wire(validated: &ValidatedXmrAgreementBodyV1) -> Resu
     Ok(wire)
 }
 
+fn native_balance(account: Option<&Account>) -> Result<u128> {
+    account.map_or(Ok(0), |account| {
+        account
+            .data
+            .native_balance()
+            .map_err(|_| anyhow::anyhow!("an official LEZ native balance does not decode"))
+    })
+}
+
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn build_unsigned_stage_a(
     parameters: M4StageAParameters,
@@ -523,6 +567,10 @@ fn build_unsigned_stage_a(
     ensure!(
         first.genesis_hash == finalized.genesis_hash,
         "finalized indexer genesis differs from the actual sequencer"
+    );
+    ensure!(
+        finalized.escrow_program_id == parameters.escrow_program_id.into_value(),
+        "finalized escrow program check names another program account"
     );
     ensure!(
         finalized.block_hash != [0; 32] && finalized.block_hash == finalized.sequencer_block_hash,
@@ -542,14 +590,20 @@ fn build_unsigned_stage_a(
         live_before == expected_nonces && live_after == expected_nonces,
         "live LEZ nonce moved ahead of the stable finalized Stage-A snapshot"
     );
+    // Initialization requires an empty escrow state; native credits a third
+    // party sent to the escrow account before it do not prevent it.
     ensure!(
-        same_account(&first.metadata, &Account::default())
-            && same_account(&first.custody, &Account::default()),
-        "metadata or custody is not the exact absent/default account state required by initialization"
+        first.escrow.as_ref().is_none_or(|account| account
+            .data
+            .actor_state(parameters.escrow_program_id)
+            .is_empty()),
+        "the escrow account already carries escrow state"
     );
+    let required = depositor_funding_requirement(parameters.lez_amount, XMR_AGGREGATE_ACCOUNTS)
+        .context("the Taker's funding requirement overflows")?;
     ensure!(
-        first.taker.balance >= parameters.lez_amount,
-        "Taker balance is below the exact LEZ principal"
+        native_balance(first.taker.as_ref())? >= required,
+        "Taker balance is below the LEZ principal, both aggregate fee budgets and the fees of initialization and funding"
     );
     ensure!(
         parameters.maker_xmr_funding_cutoff_ms > first.tip_timestamp_ms
@@ -564,6 +618,7 @@ fn build_unsigned_stage_a(
         monero_identity,
         first.channel_id,
         first.genesis_hash,
+        first.zone_id,
         M4StageAFinalizedNonces::new(
             finalized.maker_nonce,
             finalized.taker_nonce,
@@ -579,12 +634,18 @@ fn build_unsigned_stage_a(
 /// its chain reads, so a party that holds the same facts recomputes the same
 /// body. The nonces are the finalized owner and authority nonces that the
 /// actual-local composer reads; only the Maker owner, claim-authority and
-/// refund-authority nonces reach the committed message hashes.
+/// refund-authority nonces reach the committed message values.
+///
+/// The committed claim and refund values are signed in the zone of the
+/// agreement's LEZ channel and genesis hash; `runtime_zone` is the zone the
+/// LEZ runtime verifies signatures in, and the two must be equal, or the
+/// presigned claim and refund could never be included.
 ///
 /// # Errors
 ///
-/// Fails closed on wrong actor roles or public view key, invalid keys, or an
-/// invalid policy/body.
+/// Fails closed on wrong actor roles or public view key, invalid keys, a
+/// zone mismatch, or an invalid policy/body.
+#[allow(clippy::too_many_arguments)]
 fn compose_m4_stage_a_from_facts(
     parameters: M4StageAParameters,
     maker: &ValidatedRolePacket,
@@ -592,16 +653,24 @@ fn compose_m4_stage_a_from_facts(
     monero_identity: MoneroChainIdentity,
     lez_channel_id: [u8; 32],
     lez_genesis_hash: [u8; 32],
+    runtime_zone: [u8; 32],
     nonces: M4StageAFinalizedNonces,
 ) -> Result<ValidatedXmrAgreementBodyV1> {
     validate_packet_roles(maker, taker)?;
+    let zone = genesis_zone(&lez_channel_id, &lez_genesis_hash);
+    ensure!(
+        zone == runtime_zone,
+        "the LEZ runtime's zone is not the zone of the agreement's channel and genesis"
+    );
     let participants = XmrParticipantsV1::new(maker.identity().clone(), taker.identity().clone());
     let claim_key = participants.claim_aggregate_x_only_key()?;
     let refund_key = participants.refund_aggregate_x_only_key()?;
     let maker_id = AccountId::new(maker.identity().lez_owner_account());
     let taker_id = AccountId::new(taker.identity().lez_owner_account());
+    let program = parameters.escrow_program_id;
     let future = plan_m4_stage_a_future_messages(M4StageAFutureMessageInput::new(
-        CHECKED_M4_ESCROW_PROGRAM_ID,
+        zone,
+        program,
         parameters.swap_id,
         maker_id,
         taker_id,
@@ -626,9 +695,10 @@ fn compose_m4_stage_a_from_facts(
         taker.proof(),
         public_view_key,
     )?;
-    let metadata = compute_metadata_pda(&CHECKED_M4_ESCROW_PROGRAM_ID, &parameters.swap_id);
-    let custody = compute_custody_pda(&CHECKED_M4_ESCROW_PROGRAM_ID, &parameters.swap_id);
-    let transfer_program = programs::authenticated_transfer().id();
+    // One account per swap carries the escrow state and the custody.
+    let escrow_account = EscrowAddress::new(program, parameters.swap_id)
+        .account()
+        .into_value();
     let monero = XmrMoneroTermsV1::new(
         profile.network(),
         monero_identity.genesis_hash(),
@@ -643,11 +713,12 @@ fn compose_m4_stage_a_from_facts(
     let lez = XmrLezTermsV1::new(
         lez_channel_id,
         lez_genesis_hash,
-        CHECKED_M4_ESCROW_PROGRAM_ID,
-        transfer_program,
+        program.into_value(),
+        // The asset program is the native token program.
+        [0; 32],
         profile.required_lez_finality_units(),
-        metadata.into_value(),
-        custody.into_value(),
+        escrow_account,
+        escrow_account,
         taker.identity().lez_owner_account(),
         maker.identity().lez_owner_account(),
         claim_key,
@@ -657,6 +728,10 @@ fn compose_m4_stage_a_from_facts(
         maker.proof().transcript_commitment(),
         taker.proof().transcript_commitment(),
         parameters.lez_amount,
+    );
+    ensure!(
+        lez.zone() == zone,
+        "the swap SDK derives another zone for the agreement's LEZ chain"
     );
     let body = XmrAgreementBodyV1::new(
         XmrSwapDirectionV1::TakerSellsLez,
@@ -697,14 +772,13 @@ fn validate_packet_roles(maker: &ValidatedRolePacket, taker: &ValidatedRolePacke
 
 fn validate_live_progression(first: &LiveSnapshot, second: &LiveSnapshot) -> Result<()> {
     ensure!(
-        first.channel_id == second.channel_id && first.genesis_hash == second.genesis_hash,
+        first.channel_id == second.channel_id
+            && first.genesis_hash == second.genesis_hash
+            && first.zone_id == second.zone_id,
         "official LEZ chain identity changed while composing Stage A"
     );
     ensure!(
-        same_account(&first.metadata, &second.metadata)
-            && same_account(&first.custody, &second.custody)
-            && same_account(&first.taker, &second.taker)
-            && same_account(&first.maker, &second.maker),
+        first.escrow == second.escrow && first.taker == second.taker && first.maker == second.maker,
         "relevant official LEZ account state changed while composing Stage A"
     );
     ensure!(
@@ -737,13 +811,6 @@ fn validate_live_progression(first: &LiveSnapshot, second: &LiveSnapshot) -> Res
         "historical official LEZ prior-tip re-read differs from the first bracket"
     );
     Ok(())
-}
-
-fn same_account(left: &Account, right: &Account) -> bool {
-    left.program_owner == right.program_owner
-        && left.balance == right.balance
-        && left.data == right.data
-        && left.nonce == right.nonce
 }
 
 async fn read_live_nonces(
@@ -867,9 +934,15 @@ fn publish_new(path: &Path, wire: &[u8]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::transactions::aggregate_signed_digest;
+    use lee_core::account::Nonce;
     use std::os::unix::fs::PermissionsExt as _;
     use tempfile::TempDir;
     use xmr_reference_actor::{Action, Cli, execute};
+
+    const PROGRAM: AccountId = AccountId::new([0xE5; 32]);
+    const CHANNEL: [u8; 32] = [40; 32];
+    const GENESIS: [u8; 32] = [41; 32];
 
     struct Packets {
         directory: TempDir,
@@ -913,35 +986,39 @@ mod tests {
         }
     }
 
-    fn parameters() -> M4StageAParameters {
-        M4StageAParameters::new([9; 32], 5_000_000_000, 75, 5_000, 15_000, 25_000)
+    const fn parameters() -> M4StageAParameters {
+        M4StageAParameters::new([9; 32], PROGRAM, 5_000_000_000, 75, 5_000, 15_000, 25_000)
+    }
+
+    fn funding_requirement() -> u128 {
+        depositor_funding_requirement(75, XMR_AGGREGATE_ACCOUNTS).expect("requirement")
     }
 
     fn live() -> LiveSnapshot {
         LiveSnapshot {
-            channel_id: [40; 32],
-            genesis_hash: [41; 32],
+            channel_id: CHANNEL,
+            genesis_hash: GENESIS,
+            zone_id: genesis_zone(&CHANNEL, &GENESIS),
             tip_hash: [42; 32],
             tip_timestamp_ms: 1_000,
             tip_height: 3,
-            metadata: Account::default(),
-            custody: Account::default(),
-            taker: Account {
-                balance: 100,
-                nonce: 7_u128.into(),
+            escrow: None,
+            taker: Some(Account {
+                nonce: Nonce(7),
+                ..Account::funded(funding_requirement())
+            }),
+            maker: Some(Account {
+                nonce: Nonce(11),
                 ..Account::default()
-            },
-            maker: Account {
-                nonce: 11_u128.into(),
-                ..Account::default()
-            },
+            }),
             reobserved_prior_tip: None,
         }
     }
 
     const fn finalized() -> FinalizedSnapshot {
         FinalizedSnapshot {
-            genesis_hash: [41; 32],
+            genesis_hash: GENESIS,
+            escrow_program_id: [0xE5; 32],
             block_hash: [44; 32],
             sequencer_block_hash: [44; 32],
             height: 3,
@@ -962,66 +1039,117 @@ mod tests {
         }
     }
 
-    #[test]
-    fn actual_role_packets_and_official_facts_compose_canonical_unsigned_stage_a() {
-        let packets = packets();
-        let first = live();
-        let validated = build_unsigned_stage_a(
-            parameters(),
-            &packets.maker,
-            &packets.taker,
-            MoneroChainIdentity::new(MoneroNetwork::Regtest, [50; 32]).expect("Monero identity"),
-            &first,
-            finalized(),
-            nonces(),
-            &first,
-            nonces(),
-        )
-        .expect("canonical unsigned Stage A");
-        let wire = validated.encode_unsigned_wire().expect("canonical wire");
-        let decoded = ValidatedXmrAgreementBodyV1::from_unsigned_wire(&wire).expect("round trip");
-        assert_eq!(decoded.commitment(), validated.commitment());
-        assert_eq!(decoded.body().monero().genesis_hash(), [50; 32]);
-        assert_eq!(decoded.body().lez().channel_id(), [40; 32]);
-        assert_eq!(decoded.body().lez().genesis_hash(), [41; 32]);
+    fn regtest() -> MoneroChainIdentity {
+        MoneroChainIdentity::new(MoneroNetwork::Regtest, [50; 32]).expect("Monero identity")
     }
 
-    #[test]
-    fn chain_free_plan_equals_actual_local_composition_and_is_deterministic() {
-        let packets = packets();
-        let first = live();
-        let expected = build_unsigned_stage_a(
+    fn build(packets: &Packets, first: &LiveSnapshot) -> Result<ValidatedXmrAgreementBodyV1> {
+        build_unsigned_stage_a(
             parameters(),
             &packets.maker,
             &packets.taker,
-            MoneroChainIdentity::new(MoneroNetwork::Regtest, [50; 32]).unwrap(),
-            &first,
+            regtest(),
+            first,
             finalized(),
             nonces(),
-            &first,
+            first,
             nonces(),
         )
-        .expect("actual-local composition")
-        .encode_unsigned_wire()
-        .expect("canonical wire");
+    }
+
+    fn plan_input(packets: &Packets) -> serde_json::Value {
         let packet =
             |name: &str| hex::encode(fs::read(packets.directory.path().join(name)).unwrap());
-        let input = serde_json::json!({
-            "schema_version": 1,
+        serde_json::json!({
+            "schema_version": 2,
             "maker_packet": packet("maker.json"),
             "taker_packet": packet("taker.json"),
             "swap_id": hex::encode([9; 32]),
             "monero_amount_piconero": 5_000_000_000_u64,
             "lez_amount": 75,
             "monero_genesis_hash": hex::encode([50; 32]),
-            "lez_channel_id": hex::encode([40; 32]),
-            "lez_genesis_hash": hex::encode([41; 32]),
+            "lez_channel_id": hex::encode(CHANNEL),
+            "lez_genesis_hash": hex::encode(GENESIS),
+            "lez_escrow_program_id": hex::encode([0xE5; 32]),
             "maker_xmr_funding_cutoff_ms": 5_000,
             "refund_at_ms": 15_000,
             "punish_at_ms": 25_000,
             "maker_owner_nonce": 11,
         })
-        .to_string();
+    }
+
+    #[test]
+    fn actual_role_packets_and_official_facts_compose_canonical_unsigned_stage_a() {
+        let packets = packets();
+        let validated = build(&packets, &live()).expect("canonical unsigned Stage A");
+        let wire = validated.encode_unsigned_wire().expect("canonical wire");
+        let decoded = ValidatedXmrAgreementBodyV1::from_unsigned_wire(&wire).expect("round trip");
+        assert_eq!(decoded.commitment(), validated.commitment());
+        assert_eq!(decoded.body().monero().genesis_hash(), [50; 32]);
+        let lez = decoded.body().lez();
+        assert_eq!(lez.channel_id(), CHANNEL);
+        assert_eq!(lez.genesis_hash(), GENESIS);
+        assert_eq!(lez.zone(), genesis_zone(&CHANNEL, &GENESIS));
+        assert_eq!(lez.escrow_program_id(), PROGRAM.into_value());
+        assert_eq!(lez.authenticated_transfer_program_id(), [0; 32]);
+        let escrow = EscrowAddress::new(PROGRAM, [9; 32]).account().into_value();
+        assert_eq!(lez.metadata_account(), escrow);
+        assert_eq!(lez.custody_account(), escrow);
+    }
+
+    #[test]
+    fn committed_claim_and_refund_are_signed_in_the_zone_of_the_agreements_chain() {
+        let packets = packets();
+        let body = build(&packets, &live()).expect("canonical unsigned Stage A");
+        let body = body.body();
+        let plan_in = |zone: [u8; 32]| {
+            plan_m4_stage_a_future_messages(M4StageAFutureMessageInput::new(
+                zone,
+                PROGRAM,
+                [9; 32],
+                AccountId::new([1; 32]),
+                AccountId::new([2; 32]),
+                body.lez().claim_aggregate_x_only_key(),
+                body.lez().refund_aggregate_x_only_key(),
+                M4StageAFinalizedNonces::new(11, 7, 0, 0),
+            ))
+            .expect("future plan")
+        };
+        let zone = genesis_zone(&CHANNEL, &GENESIS);
+        let planned = plan_in(zone);
+        assert_eq!(body.messages().claim(), planned.claim_hash());
+        assert_eq!(body.messages().refund(), planned.refund_hash());
+        assert_eq!(
+            body.messages().claim(),
+            aggregate_signed_digest(
+                planned.claim_message(),
+                &zone,
+                &body.lez().claim_aggregate_x_only_key()
+            )
+        );
+        // The same messages in another chain's zone are other values.
+        let elsewhere = plan_in(genesis_zone(&CHANNEL, &[42; 32]));
+        assert_ne!(body.messages().claim(), elsewhere.claim_hash());
+        assert_ne!(body.messages().refund(), elsewhere.refund_hash());
+    }
+
+    #[test]
+    fn a_sequencer_in_another_zone_fails_closed() {
+        let packets = packets();
+        let mut other = live();
+        other.zone_id = genesis_zone(&CHANNEL, &[42; 32]);
+        let error = build(&packets, &other).expect_err("another zone must fail");
+        assert!(error.to_string().contains("zone"), "{error:#}");
+    }
+
+    #[test]
+    fn chain_free_plan_equals_actual_local_composition_and_is_deterministic() {
+        let packets = packets();
+        let expected = build(&packets, &live())
+            .expect("actual-local composition")
+            .encode_unsigned_wire()
+            .expect("canonical wire");
+        let input = plan_input(&packets).to_string();
         let planned = plan_m4_stage_a_unsigned_wire(input.as_bytes()).expect("chain-free plan");
         assert_eq!(planned, expected);
         assert_eq!(
@@ -1031,26 +1159,46 @@ mod tests {
     }
 
     #[test]
+    fn the_chain_free_plan_binds_the_named_escrow_program_and_refuses_schema_1() {
+        let packets = packets();
+        let mut input = plan_input(&packets);
+        input["lez_escrow_program_id"] = serde_json::json!(hex::encode([0xE6; 32]));
+        let wire = plan_m4_stage_a_unsigned_wire(input.to_string().as_bytes()).expect("plan");
+        let body = ValidatedXmrAgreementBodyV1::from_unsigned_wire(&wire).expect("canonical");
+        let program = AccountId::new([0xE6; 32]);
+        assert_eq!(body.body().lez().escrow_program_id(), [0xE6; 32]);
+        assert_eq!(
+            body.body().lez().metadata_account(),
+            EscrowAddress::new(program, [9; 32]).account().into_value()
+        );
+
+        input["lez_escrow_program_id"] = serde_json::json!(hex::encode([0; 32]));
+        assert!(plan_m4_stage_a_unsigned_wire(input.to_string().as_bytes()).is_err());
+
+        // Schema 1 named no escrow program: its compiled-in program id does
+        // not exist on LEZ v0.4.1.
+        let mut schema_1 = plan_input(&packets);
+        schema_1["schema_version"] = serde_json::json!(1);
+        assert!(plan_m4_stage_a_unsigned_wire(schema_1.to_string().as_bytes()).is_err());
+        schema_1
+            .as_object_mut()
+            .expect("object")
+            .remove("lez_escrow_program_id");
+        assert!(plan_m4_stage_a_unsigned_wire(schema_1.to_string().as_bytes()).is_err());
+    }
+
+    #[test]
     fn a_stagenet_plan_input_composes_a_stagenet_agreement() {
         let packets = packets();
-        let packet =
-            |name: &str| hex::encode(fs::read(packets.directory.path().join(name)).unwrap());
         let input = |profile: serde_json::Value, refund_ms: u64, punish_ms: u64| {
-            let mut value = serde_json::json!({
-                "schema_version": 1,
-                "maker_packet": packet("maker.json"),
-                "taker_packet": packet("taker.json"),
-                "swap_id": hex::encode([9; 32]),
-                "monero_amount_piconero": 10_000_000_000_u64,
-                "lez_amount": 75,
-                "monero_genesis_hash": "76ee3cc98646292206cd3e86f74d88b4dcc1d937088645e9b0cbca84b7ce74eb",
-                "lez_channel_id": hex::encode([40; 32]),
-                "lez_genesis_hash": hex::encode([41; 32]),
-                "maker_xmr_funding_cutoff_ms": 600_000,
-                "refund_at_ms": refund_ms,
-                "punish_at_ms": punish_ms,
-                "maker_owner_nonce": 11,
-            });
+            let mut value = plan_input(&packets);
+            value["monero_amount_piconero"] = serde_json::json!(10_000_000_000_u64);
+            value["monero_genesis_hash"] = serde_json::json!(
+                "76ee3cc98646292206cd3e86f74d88b4dcc1d937088645e9b0cbca84b7ce74eb"
+            );
+            value["maker_xmr_funding_cutoff_ms"] = serde_json::json!(600_000);
+            value["refund_at_ms"] = serde_json::json!(refund_ms);
+            value["punish_at_ms"] = serde_json::json!(punish_ms);
             if !profile.is_null() {
                 value["monero_profile"] = profile;
             }
@@ -1097,7 +1245,7 @@ mod tests {
             parameters(),
             &packets.maker,
             &packets.taker,
-            MoneroChainIdentity::new(MoneroNetwork::Regtest, [50; 32]).unwrap(),
+            regtest(),
             &first,
             finalized(),
             stale,
@@ -1118,7 +1266,7 @@ mod tests {
             parameters(),
             &packets.maker,
             &packets.taker,
-            MoneroChainIdentity::new(MoneroNetwork::Regtest, [50; 32]).unwrap(),
+            regtest(),
             &first,
             finalized(),
             nonces(),
@@ -1127,6 +1275,22 @@ mod tests {
         )
         .expect_err("moving snapshot must fail");
         assert!(error.to_string().contains("same-height"));
+
+        let mut rezoned = first.clone();
+        rezoned.zone_id[0] ^= 1;
+        let error = build_unsigned_stage_a(
+            parameters(),
+            &packets.maker,
+            &packets.taker,
+            regtest(),
+            &first,
+            finalized(),
+            nonces(),
+            &rezoned,
+            nonces(),
+        )
+        .expect_err("a zone change must fail");
+        assert!(error.to_string().contains("chain identity changed"));
     }
 
     #[test]
@@ -1147,7 +1311,7 @@ mod tests {
                 parameters(),
                 &packets.maker,
                 &packets.taker,
-                MoneroChainIdentity::new(MoneroNetwork::Regtest, [50; 32]).unwrap(),
+                regtest(),
                 &first,
                 finalized(),
                 nonces(),
@@ -1168,7 +1332,7 @@ mod tests {
             parameters(),
             &packets.maker,
             &packets.taker,
-            MoneroChainIdentity::new(MoneroNetwork::Regtest, [50; 32]).unwrap(),
+            regtest(),
             &first,
             finalized(),
             nonces(),
@@ -1191,7 +1355,7 @@ mod tests {
             parameters(),
             &packets.maker,
             &packets.taker,
-            MoneroChainIdentity::new(MoneroNetwork::Regtest, [50; 32]).unwrap(),
+            regtest(),
             &first,
             finalized(),
             nonces(),
@@ -1210,7 +1374,7 @@ mod tests {
             parameters(),
             &packets.taker,
             &packets.maker,
-            MoneroChainIdentity::new(MoneroNetwork::Regtest, [50; 32]).unwrap(),
+            regtest(),
             &first,
             finalized(),
             nonces(),
@@ -1234,49 +1398,43 @@ mod tests {
     #[test]
     fn checked_program_deployment_remains_an_explicit_effect_gate() {
         assert!(M4_STAGE_A_DEPLOYMENT_RESIDUAL.contains("does not prove"));
+        assert!(M4_STAGE_A_DEPLOYMENT_RESIDUAL.contains("pinned immutable escrow header"));
         assert!(M4_STAGE_A_DEPLOYMENT_RESIDUAL.contains("tag-13"));
         assert!(M4_STAGE_A_DEPLOYMENT_RESIDUAL.contains("before submission"));
     }
 
     #[test]
-    fn nondefault_escrow_owner_or_nonce_fails_before_composition() {
+    fn existing_escrow_state_fails_before_composition_and_native_credits_do_not() {
         let packets = packets();
-        let first = live();
-        let mut owned = first.clone();
-        owned.metadata.program_owner = programs::authenticated_transfer().id();
-        let owned_error = build_unsigned_stage_a(
-            parameters(),
-            &packets.maker,
-            &packets.taker,
-            MoneroChainIdentity::new(MoneroNetwork::Regtest, [50; 32]).unwrap(),
-            &owned,
-            finalized(),
-            nonces(),
-            &owned,
-            nonces(),
-        )
-        .expect_err("owned metadata cannot be initialized");
-        assert!(owned_error.to_string().contains("exact absent/default"));
+        let mut initialized = live();
+        initialized.escrow =
+            Some(Account::funded(1).with_actor_state(PROGRAM, vec![4, 0, 0].into()));
+        let error = build(&packets, &initialized).expect_err("an initialized escrow");
+        assert!(error.to_string().contains("already carries escrow state"));
 
-        let mut consumed = first;
-        consumed.custody.nonce = 1_u128.into();
-        let nonce_error = build_unsigned_stage_a(
-            parameters(),
-            &packets.maker,
-            &packets.taker,
-            MoneroChainIdentity::new(MoneroNetwork::Regtest, [50; 32]).unwrap(),
-            &consumed,
-            finalized(),
-            nonces(),
-            &consumed,
-            nonces(),
-        )
-        .expect_err("nonzero custody nonce cannot be initialized");
-        assert!(nonce_error.to_string().contains("exact absent/default"));
+        // A third party's credit to the escrow account before initialization
+        // stays there; initialization still succeeds, so composition does.
+        let mut credited = live();
+        credited.escrow = Some(Account::funded(5));
+        drop(build(&packets, &credited).expect("credited escrow account"));
     }
 
     #[test]
-    fn finalized_anchor_mismatch_or_future_height_fails_closed() {
+    fn the_taker_must_hold_the_principal_both_fee_budgets_and_its_fees() {
+        let packets = packets();
+        let mut short = live();
+        short.taker = Some(Account {
+            nonce: Nonce(7),
+            ..Account::funded(funding_requirement() - 1)
+        });
+        let error = build(&packets, &short).expect_err("one unit short");
+        assert!(error.to_string().contains("Taker balance"));
+        // The principal alone, as LEZ v0.2 required, is not enough.
+        assert!(funding_requirement() > 75);
+    }
+
+    #[test]
+    fn finalized_anchor_mismatch_future_height_or_other_program_fails_closed() {
         let packets = packets();
         let first = live();
         for changed in [
@@ -1288,13 +1446,17 @@ mod tests {
                 height: 4,
                 ..finalized()
             },
+            FinalizedSnapshot {
+                escrow_program_id: [0xE6; 32],
+                ..finalized()
+            },
         ] {
             assert!(
                 build_unsigned_stage_a(
                     parameters(),
                     &packets.maker,
                     &packets.taker,
-                    MoneroChainIdentity::new(MoneroNetwork::Regtest, [50; 32]).unwrap(),
+                    regtest(),
                     &first,
                     changed,
                     nonces(),

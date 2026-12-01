@@ -42,6 +42,14 @@ pub use m4_finalized_facts::{
     verify_finalized_escrow_program,
 };
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod m4_stage_a_composer;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub use m4_stage_a_composer::{
+    ActualLocalM4StageAConfig, M4_STAGE_A_DEPLOYMENT_RESIDUAL, M4StageAComposeReceipt,
+    M4StageAParameters, compose_m4_stage_a_actual_local, plan_m4_stage_a_unsigned_wire,
+};
+
 mod bridge_runtime;
 mod bridge_server;
 
@@ -51,19 +59,12 @@ pub use bridge_server::{
     BridgeServerHandle, start_bridge_server,
 };
 
-// STAGE-3 (m4): the M4 composers are not ported to LEZ v0.4.1 yet. Re-enable
+// STAGE-3 (m4): the Tag-13 handoff is not ported to LEZ v0.4.1 yet. Re-enable
 // exactly these lines once they are:
 //
 // #[cfg(any(target_os = "linux", target_os = "macos"))]
-// mod m4_stage_a_composer;
-// #[cfg(any(target_os = "linux", target_os = "macos"))]
 // mod m4_tag13_handoff;
 //
-// #[cfg(any(target_os = "linux", target_os = "macos"))]
-// pub use m4_stage_a_composer::{
-//     ActualLocalM4StageAConfig, M4_STAGE_A_DEPLOYMENT_RESIDUAL, M4StageAComposeReceipt,
-//     M4StageAParameters, compose_m4_stage_a_actual_local, plan_m4_stage_a_unsigned_wire,
-// };
 // #[cfg(any(target_os = "linux", target_os = "macos"))]
 // pub use m4_tag13_handoff::{
 //     M4_TAG13_MAKER_RUNTIME_FILE, M4_TAG13_RECEIPT_FILE, M4_TAG13_TAKER_RUNTIME_FILE,

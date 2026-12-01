@@ -1,5 +1,7 @@
-//! The real `lez-v02-xmr-stage-a-plan` behind the reference actor's process
-//! planner: both halves of one reservation compose the same Stage A.
+//! The real `lez-xmr-stage-a-plan` behind the reference actor's process
+//! planner: both halves of one reservation compose the same Stage A, whose
+//! committed claim and refund values are the ones the escrow's aggregate
+//! keys sign in the zone of the roles' LEZ chain.
 
 #![cfg(target_os = "linux")]
 
@@ -9,7 +11,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use lee::AccountId;
 use lez_bridge_protocol::{Hex32, Participant, RuntimeCompatibility, RuntimeDescriptor};
+use lez_sidecar::{
+    M4StageAFinalizedNonces, M4StageAFutureMessageInput, plan_m4_stage_a_future_messages,
+    transactions::genesis_zone,
+};
+use lez_xmr_swap_sdk::lez_aggregate_signed_digest;
 use tempfile::TempDir;
 use xmr_reference_actor::{
     ValidatedRolePacket, XmrLezRole, XmrMoneroChainView, XmrReservationTerms, XmrRoleConfigV1,
@@ -19,6 +27,9 @@ use xmr_reference_actor::{
 use zeroize::Zeroizing;
 
 const NOW: u64 = 1_900_000_000;
+const CHANNEL: [u8; 32] = [40; 32];
+const GENESIS: [u8; 32] = [41; 32];
+const PROGRAM: [u8; 32] = [0xE5; 32];
 
 fn private_dir(path: &Path) -> PathBuf {
     fs::create_dir(path).unwrap();
@@ -46,7 +57,7 @@ fn config(root: &Path) -> XmrRoleConfigV1 {
         "funding_cutoff_seconds": 260,
         "refund_seconds": 360,
         "punish_seconds": 480,
-        "stage_a_planner": env!("CARGO_BIN_EXE_lez-v02-xmr-stage-a-plan"),
+        "stage_a_planner": env!("CARGO_BIN_EXE_lez-xmr-stage-a-plan"),
     });
     private_file(&path, &serde_json::to_vec(&value).unwrap());
     XmrRoleConfigV1::load(&path).expect("role config with the real planner")
@@ -56,11 +67,11 @@ fn lez(role: Participant, account: u8) -> XmrLezRole {
     XmrLezRole {
         runtime: RuntimeDescriptor::new(
             role,
-            RuntimeCompatibility::LeeV0_2_0,
-            Hex32::from_bytes([1; 32]),
-            Hex32::from_bytes([40; 32]),
-            Hex32::from_bytes([41; 32]),
-            Hex32::from_bytes([3; 32]),
+            RuntimeCompatibility::LeeV0_4_1,
+            Hex32::from_bytes(CHANNEL),
+            Hex32::from_bytes(CHANNEL),
+            Hex32::from_bytes(GENESIS),
+            Hex32::from_bytes(PROGRAM),
             Hex32::from_bytes([account; 32]),
         ),
     }
@@ -119,6 +130,36 @@ fn both_halves_compose_the_same_stage_a_with_the_real_planner() {
     .expect("the Taker's half composes the Maker's Stage A");
     let agreement = accept_xmr_maker_stage_a(&maker_root, &wire).unwrap();
     assert_eq!(agreement.body().swap_id(), terms.swap_id);
+    // The escrow program is the roles' deployment, and the committed claim
+    // and refund are the values the aggregate keys sign in the zone of the
+    // roles' LEZ chain.
+    let lez_terms = agreement.body().lez();
+    assert_eq!(lez_terms.escrow_program_id(), PROGRAM);
+    let zone = genesis_zone(&CHANNEL, &GENESIS);
+    assert_eq!(lez_terms.zone(), zone);
+    let plan = plan_m4_stage_a_future_messages(M4StageAFutureMessageInput::new(
+        zone,
+        AccountId::new(PROGRAM),
+        terms.swap_id,
+        AccountId::new([0x11; 32]),
+        AccountId::new([0x22; 32]),
+        lez_terms.claim_aggregate_x_only_key(),
+        lez_terms.refund_aggregate_x_only_key(),
+        M4StageAFinalizedNonces::new(4, 0, 0, 0),
+    ))
+    .unwrap();
+    let messages = agreement.body().messages();
+    assert_eq!(messages.claim(), plan.claim_hash());
+    assert_eq!(messages.refund(), plan.refund_hash());
+    assert_eq!(messages.punish(), plan.punish_hash());
+    assert_eq!(
+        messages.claim(),
+        lez_aggregate_signed_digest(
+            &plan.claim_message().to_bytes(),
+            &zone,
+            &lez_terms.claim_aggregate_x_only_key(),
+        )
+    );
     assert_eq!(
         fs::read(maker_root.join("stage-a.unsigned")).unwrap(),
         fs::read(taker_root.join("stage-a.unsigned")).unwrap()

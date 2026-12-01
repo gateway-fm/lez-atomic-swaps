@@ -54,32 +54,24 @@ tower-http = { version = "=0.7.0", features = ["auth"] }
 url = "=2.5.9"
 zeroize = "=1.9.0"
 
-# STAGE-3 (bridge runtime, server, m4): the Stage-A composer needs
-# xmr-reference-actor again. Its optional dependency lez-bridge-adapter reaches
-# lez-btc-swap-sdk and lez-zec-swap-sdk, which pin borsh =1.7.0, while
-# lez-escrow pins borsh =1.6.1 (the version LEZ v0.4.1 locks): cargo cannot
-# resolve the two together, so the dependency stays out until those pins
-# agree. Re-enable, in each of the two target tables below:
-#   xmr-reference-actor = { version = "=0.1.0", path = "../../crates/xmr-reference-actor", default-features = false }
-# and the two dev-dependency tables:
-#   [target.'cfg(target_os = "linux")'.dev-dependencies]
-#   xmr-reference-actor = { version = "=0.1.0", path = "../../crates/xmr-reference-actor", default-features = false, features = ["sessions"] }
-#   [target.'cfg(target_os = "macos")'.dev-dependencies]
-#   xmr-reference-actor = { version = "=0.1.0", path = "../../crates/xmr-reference-actor", default-features = false, features = ["sessions"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "=1.1.6", features = ["fs", "process"] }
+xmr-reference-actor = { version = "=0.1.0", path = "../../crates/xmr-reference-actor", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 rustix = { version = "=1.1.6", features = ["fs", "process"] }
+xmr-reference-actor = { version = "=0.1.0", path = "../../crates/xmr-reference-actor", default-features = false }
 
 [dev-dependencies]
 tokio = { version = "=1.53.3", features = ["macros", "rt-multi-thread"] }
 
-# STAGE-2 (observers) and STAGE-3 (bridge runtime, server, m4) add a [[test]]
-name = "bridge_native_refund"
-path = "tests/bridge_native_refund.rs"
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+xmr-reference-actor = { version = "=0.1.0", path = "../../crates/xmr-reference-actor", default-features = false, features = ["sessions"] }
 
-[[test]]
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+xmr-reference-actor = { version = "=0.1.0", path = "../../crates/xmr-reference-actor", default-features = false, features = ["sessions"] }
+
+# STAGE-2 (observers) and STAGE-3 (bridge runtime, server, m4) add a [[test]]
 # entry for each test file under tests/ they port, STAGE-4 a [[bin]] entry for
 # each binary under src/bin/ and an [[example]] entry for each example; the
 # files not listed here are not built.
@@ -104,6 +96,14 @@ name = "lez-xmr-regtest-verify"
 path = "src/bin/lez-xmr-regtest-verify.rs"
 
 [[bin]]
+name = "lez-xmr-stage-a-compose"
+path = "src/bin/lez-xmr-stage-a-compose.rs"
+
+[[bin]]
+name = "lez-xmr-stage-a-plan"
+path = "src/bin/lez-xmr-stage-a-plan.rs"
+
+[[bin]]
 name = "lez-xmr-tag17"
 path = "src/bin/lez-xmr-tag17.rs"
 
@@ -122,6 +122,10 @@ path = "examples/lez-local-actor-identity.rs"
 [[test]]
 name = "actor_identity_provisioner"
 path = "tests/actor_identity_provisioner.rs"
+
+[[test]]
+name = "bridge_native_refund"
+path = "tests/bridge_native_refund.rs"
 
 [[test]]
 name = "durable_reservation"
@@ -194,6 +198,10 @@ path = "tests/xmr_native_escrow_prepare.rs"
 [[test]]
 name = "xmr_stage_a_future_messages"
 path = "tests/xmr_stage_a_future_messages.rs"
+
+[[test]]
+name = "xmr_stage_a_planner_process"
+path = "tests/xmr_stage_a_planner_process.rs"
 
 [lints.rust]
 missing_debug_implementations = "warn"
