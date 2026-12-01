@@ -353,145 +353,15 @@ impl BtcLezTermsV1 {
     }
 }
 
-/// Exact custom-token fields added to one otherwise unchanged version-1 agreement.
-///
-/// Common LEZ fields are repeated deliberately and must equal the signed base
-/// agreement. This prevents an actor from accepting one amount, deadline, role,
-/// or authority while constructing a different token escrow. Native program
-/// and custody fields in the base agreement do not apply to this custom asset.
-#[derive(BorshDeserialize, BorshSerialize, Clone, Copy, Debug, Eq, PartialEq)]
-pub struct BtcLezCustomTokenTermsV1 {
-    token_program_id: [u8; 32],
-    ata_program_id: [u8; 32],
-    token_definition_account: [u8; 32],
-    depositor_owner_account: [u8; 32],
-    depositor_ata_account: [u8; 32],
-    claimant_owner_account: [u8; 32],
-    claimant_ata_account: [u8; 32],
-    custody_ata_account: [u8; 32],
-    amount: u128,
-    refund_at_ms: u64,
-    aggregate_authority_account: [u8; 32],
-    aggregate_x_only_public_key: [u8; 32],
-}
-
-impl BtcLezCustomTokenTermsV1 {
-    /// Creates untrusted primitive custom-token terms.
-    #[allow(clippy::too_many_arguments)]
-    #[must_use]
-    pub const fn new(
-        token_program_id: [u8; 32],
-        ata_program_id: [u8; 32],
-        token_definition_account: [u8; 32],
-        depositor_owner_account: [u8; 32],
-        depositor_ata_account: [u8; 32],
-        claimant_owner_account: [u8; 32],
-        claimant_ata_account: [u8; 32],
-        custody_ata_account: [u8; 32],
-        amount: u128,
-        refund_at_ms: u64,
-        aggregate_authority_account: [u8; 32],
-        aggregate_x_only_public_key: [u8; 32],
-    ) -> Self {
-        Self {
-            token_program_id,
-            ata_program_id,
-            token_definition_account,
-            depositor_owner_account,
-            depositor_ata_account,
-            claimant_owner_account,
-            claimant_ata_account,
-            custody_ata_account,
-            amount,
-            refund_at_ms,
-            aggregate_authority_account,
-            aggregate_x_only_public_key,
-        }
-    }
-
-    /// Exact token program identifier.
-    #[must_use]
-    pub const fn token_program_id(&self) -> &[u8; 32] {
-        &self.token_program_id
-    }
-
-    /// Exact associated-token-account program identifier.
-    #[must_use]
-    pub const fn ata_program_id(&self) -> &[u8; 32] {
-        &self.ata_program_id
-    }
-
-    /// Exact fungible-token definition account.
-    #[must_use]
-    pub const fn token_definition_account(&self) -> &[u8; 32] {
-        &self.token_definition_account
-    }
-
-    /// Direction-derived LEZ depositor owner.
-    #[must_use]
-    pub const fn depositor_owner_account(&self) -> &[u8; 32] {
-        &self.depositor_owner_account
-    }
-
-    /// Exact depositor holding account for this token definition.
-    #[must_use]
-    pub const fn depositor_ata_account(&self) -> &[u8; 32] {
-        &self.depositor_ata_account
-    }
-
-    /// Direction-derived LEZ claimant owner.
-    #[must_use]
-    pub const fn claimant_owner_account(&self) -> &[u8; 32] {
-        &self.claimant_owner_account
-    }
-
-    /// Exact claimant holding account for this token definition.
-    #[must_use]
-    pub const fn claimant_ata_account(&self) -> &[u8; 32] {
-        &self.claimant_ata_account
-    }
-
-    /// Exact escrow custody holding account for this token definition.
-    #[must_use]
-    pub const fn custody_ata_account(&self) -> &[u8; 32] {
-        &self.custody_ata_account
-    }
-
-    /// Exact full-width token amount.
-    #[must_use]
-    pub const fn amount(&self) -> u128 {
-        self.amount
-    }
-
-    /// Exact guest refund deadline in Unix milliseconds.
-    #[must_use]
-    pub const fn refund_at_ms(&self) -> u64 {
-        self.refund_at_ms
-    }
-
-    /// Exact aggregate-authority account.
-    #[must_use]
-    pub const fn aggregate_authority_account(&self) -> &[u8; 32] {
-        &self.aggregate_authority_account
-    }
-
-    /// Exact aggregate x-only key checked by the witnessed guest.
-    #[must_use]
-    pub const fn aggregate_x_only_public_key(&self) -> &[u8; 32] {
-        &self.aggregate_x_only_public_key
-    }
-}
-
 /// Explicit LEZ asset selection bound to a version-1 BTC agreement.
 ///
-/// The Native variant is a real canonical enum variant, rather than absence of
-/// token fields, so native and custom-token commitments cannot share bytes.
+/// Native is the only asset LEZ v0.4.0 escrows. It stays an explicit enum
+/// variant with canonical tag 0, so a native extension's bytes and commitment
+/// are what they were while a token variant existed.
 #[derive(BorshDeserialize, BorshSerialize, Clone, Debug, Eq, PartialEq)]
 pub enum BtcLezAssetV1 {
     /// Native LEZ value using the complete fields already signed in the base agreement.
     Native,
-    /// One exact custom fungible-token definition and all of its holding accounts.
-    CustomToken(Box<BtcLezCustomTokenTermsV1>),
 }
 
 /// Canonical additive asset body countersigned by both agreement roles.
@@ -541,7 +411,7 @@ impl BtcLezAssetExtensionBodyV1 {
         &self.base_agreement_commitment
     }
 
-    /// Explicit native or custom-token asset selection.
+    /// Explicit asset selection.
     #[must_use]
     pub const fn asset(&self) -> &BtcLezAssetV1 {
         &self.asset
@@ -632,8 +502,8 @@ impl BtcLezAssetExtensionV1 {
     ///
     /// # Errors
     ///
-    /// Rejects schema, commitment, agreement, role, common-term, asset,
-    /// alias, aggregate-authority, signature, encoding, and size mismatches.
+    /// Rejects schema, commitment, agreement, signature, encoding, and size
+    /// mismatches.
     pub fn validate(
         record: BtcLezAssetExtensionRecordV1,
         agreement: &BtcAgreementV1,
@@ -663,7 +533,6 @@ impl BtcLezAssetExtensionV1 {
             return Err(BtcLezAssetExtensionV1Error::BaseAgreementMismatch);
         }
 
-        validate_lez_asset(&record.body.asset, agreement)?;
         verify_asset_role_signature(
             Participant::Maker,
             agreement,
@@ -682,9 +551,9 @@ impl BtcLezAssetExtensionV1 {
 
     /// Validates an extension and requires an exact locally expected asset.
     ///
-    /// This is the actor-facing policy path for pinning official program IDs,
-    /// the token definition, and every ATA instead of trusting peer-selected
-    /// values merely because both peers signed them.
+    /// This is the actor-facing policy path for pinning the asset instead of
+    /// trusting a peer-selected value merely because both peers signed it.
+    /// Native is the only asset, so every validated extension satisfies it.
     ///
     /// # Errors
     ///
@@ -735,7 +604,7 @@ impl BtcLezAssetExtensionV1 {
     ///
     /// # Errors
     ///
-    /// Rejects native/custom-token kind changes or any custom-token field change.
+    /// Rejects an asset other than the expected one.
     pub fn ensure_asset(
         &self,
         expected: &BtcLezAssetV1,
@@ -759,7 +628,7 @@ impl BtcLezAssetExtensionV1 {
         &self.record.body.base_agreement_commitment
     }
 
-    /// Explicit validated native or custom-token asset.
+    /// Explicit validated asset.
     #[must_use]
     pub const fn asset(&self) -> &BtcLezAssetV1 {
         &self.record.body.asset
@@ -804,24 +673,6 @@ pub enum BtcLezAssetExtensionV1Error {
     /// Extension names a different version-1 agreement commitment.
     #[error("LEZ asset extension belongs to a different base agreement")]
     BaseAgreementMismatch,
-    /// Token owner roles do not match the direction-derived base-agreement roles.
-    #[error("LEZ token owner roles do not match the base agreement")]
-    LezAssetRoleMismatch,
-    /// Amount, deadline, or authority differs from the base agreement.
-    #[error("LEZ token common terms do not match the base agreement")]
-    LezBaseTermsMismatch,
-    /// A required token identity or amount is zero or invalid.
-    #[error("LEZ token asset contains an empty or invalid identity")]
-    InvalidLezAssetIdentity,
-    /// Two semantically distinct token programs or accounts are aliased.
-    #[error("LEZ token programs or accounts are aliased")]
-    LezAssetAlias,
-    /// Aggregate authority x-only key cannot be parsed canonically.
-    #[error("LEZ aggregate-authority x-only key is invalid")]
-    InvalidAggregateAuthorityKey,
-    /// Aggregate authority key differs from the base agreement's `MuSig2` aggregate.
-    #[error("LEZ aggregate authority differs from the base agreement")]
-    AggregateAuthorityMismatch,
     /// Validated asset differs from exact local program/account policy.
     #[error("LEZ asset does not match local expected asset policy")]
     LezAssetMismatch,
@@ -834,85 +685,6 @@ pub enum BtcLezAssetExtensionV1Error {
     /// Role did not sign the exact extension commitment.
     #[error("{0:?} LEZ asset-extension signature does not verify")]
     SignatureMismatch(Participant),
-}
-
-fn validate_lez_asset(
-    asset: &BtcLezAssetV1,
-    agreement: &BtcAgreementV1,
-) -> Result<(), BtcLezAssetExtensionV1Error> {
-    let BtcLezAssetV1::CustomToken(token) = asset else {
-        return Ok(());
-    };
-    let base = agreement.lez_terms();
-
-    let fixed = [
-        token.token_program_id,
-        token.ata_program_id,
-        token.token_definition_account,
-        token.depositor_owner_account,
-        token.depositor_ata_account,
-        token.claimant_owner_account,
-        token.claimant_ata_account,
-        token.custody_ata_account,
-        token.aggregate_authority_account,
-    ];
-    if token.aggregate_x_only_public_key == [0; 32] {
-        return Err(BtcLezAssetExtensionV1Error::InvalidAggregateAuthorityKey);
-    }
-    if fixed.contains(&[0; 32]) || token.amount == 0 || token.refund_at_ms == 0 {
-        return Err(BtcLezAssetExtensionV1Error::InvalidLezAssetIdentity);
-    }
-
-    if token.depositor_owner_account != *base.depositor_account()
-        || token.claimant_owner_account != *base.claimant_account()
-    {
-        return Err(BtcLezAssetExtensionV1Error::LezAssetRoleMismatch);
-    }
-    if token.amount != base.amount()
-        || token.refund_at_ms != base.refund_at_ms()
-        || token.aggregate_authority_account != *base.aggregate_authority_account()
-    {
-        return Err(BtcLezAssetExtensionV1Error::LezBaseTermsMismatch);
-    }
-
-    let aggregate_key = XOnlyPublicKey::from_slice(&token.aggregate_x_only_public_key)
-        .map_err(|_| BtcLezAssetExtensionV1Error::InvalidAggregateAuthorityKey)?;
-    if aggregate_key.serialize() != agreement.p2tr_contract().aggregate_internal_key_bytes() {
-        return Err(BtcLezAssetExtensionV1Error::AggregateAuthorityMismatch);
-    }
-
-    let accounts = [
-        *base.metadata_account(),
-        token.token_definition_account,
-        token.depositor_owner_account,
-        token.depositor_ata_account,
-        token.claimant_owner_account,
-        token.claimant_ata_account,
-        token.custody_ata_account,
-        token.aggregate_authority_account,
-    ];
-    let programs = [
-        *base.escrow_program_id(),
-        token.token_program_id,
-        token.ata_program_id,
-    ];
-    if !all_distinct(&accounts)
-        || !all_distinct(&programs)
-        || programs
-            .iter()
-            .any(|program| accounts.iter().any(|account| program == account))
-    {
-        return Err(BtcLezAssetExtensionV1Error::LezAssetAlias);
-    }
-
-    Ok(())
-}
-
-fn all_distinct(values: &[[u8; 32]]) -> bool {
-    values
-        .iter()
-        .enumerate()
-        .all(|(index, value)| !values[index + 1..].contains(value))
 }
 
 fn verify_asset_role_signature(

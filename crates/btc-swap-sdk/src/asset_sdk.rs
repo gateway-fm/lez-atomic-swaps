@@ -20,20 +20,12 @@ use crate::{
 
 const BITCOIN_FUNDING_STEP: &str = "bitcoin.funding";
 const LEZ_INITIALIZE_STEP: &str = "lez.initialize";
-const LEZ_CREATE_CUSTODY_ATA_STEP: &str = "lez.create_custody_ata";
 const LEZ_FUND_STEP: &str = "lez.fund";
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum LezAssetPlanKindV1 {
-    Native,
-    CustomToken,
-}
-
-/// Exact ordered LEZ funding effects for one explicit F7 asset kind.
+/// Exact ordered native LEZ funding effects of the F7 asset path.
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[must_use]
 pub struct PreparedLezAssetFundingV1 {
-    kind: LezAssetPlanKindV1,
     plan: ExactPublicEffectPlanV1,
 }
 
@@ -44,24 +36,8 @@ impl PreparedLezAssetFundingV1 {
     ///
     /// Rejects a missing, extra, reordered, duplicate-ID, or duplicate-bytes effect.
     pub fn native(plan: ExactPublicEffectPlanV1) -> Result<Self, BtcLezAssetSdkError> {
-        Self::new(LezAssetPlanKindV1::Native, plan)
-    }
-
-    /// Validates an exact custom-token [initialize, create-custody-ATA, fund] plan.
-    ///
-    /// # Errors
-    ///
-    /// Rejects a missing, extra, reordered, duplicate-ID, or duplicate-bytes effect.
-    pub fn custom_token(plan: ExactPublicEffectPlanV1) -> Result<Self, BtcLezAssetSdkError> {
-        Self::new(LezAssetPlanKindV1::CustomToken, plan)
-    }
-
-    fn new(
-        kind: LezAssetPlanKindV1,
-        plan: ExactPublicEffectPlanV1,
-    ) -> Result<Self, BtcLezAssetSdkError> {
-        validate_lez_asset_plan(&plan, kind)?;
-        Ok(Self { kind, plan })
+        validate_lez_asset_plan(&plan)?;
+        Ok(Self { plan })
     }
 
     /// Immutable exact ordered LEZ public-effect plan.
@@ -70,11 +46,11 @@ impl PreparedLezAssetFundingV1 {
     }
 
     fn validate(&self) -> Result<(), BtcLezAssetSdkError> {
-        validate_lez_asset_plan(&self.plan, self.kind)
+        validate_lez_asset_plan(&self.plan)
     }
 }
 
-/// Exact Bitcoin funding plus the explicit native or token F7 LEZ plan.
+/// Exact Bitcoin funding plus the native F7 LEZ plan.
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[must_use]
 pub struct BtcLezAssetPreparedLockEffectsV1 {
@@ -88,8 +64,8 @@ impl BtcLezAssetPreparedLockEffectsV1 {
     ///
     /// # Errors
     ///
-    /// Rejects extension/agreement substitution, asset-kind/plan mismatch,
-    /// malformed LEZ plan shape, or Bitcoin transaction/output substitution.
+    /// Rejects extension/agreement substitution, malformed LEZ plan shape, or
+    /// Bitcoin transaction/output substitution.
     pub fn new(
         agreement: &BtcAgreementV1,
         extension: BtcLezAssetExtensionV1,
@@ -116,7 +92,7 @@ impl BtcLezAssetPreparedLockEffectsV1 {
         &self.bitcoin
     }
 
-    /// Exact ordered native or custom-token LEZ funding effects.
+    /// Exact ordered native LEZ funding effects.
     pub const fn lez(&self) -> &PreparedLezAssetFundingV1 {
         &self.lez
     }
@@ -124,13 +100,6 @@ impl BtcLezAssetPreparedLockEffectsV1 {
     fn validate(&self, agreement: &BtcAgreementV1) -> Result<(), BtcLezAssetSdkError> {
         if self.extension.base_agreement_commitment() != agreement.agreement_commitment() {
             return Err(BtcLezAssetSdkError::AssetExtensionAgreementMismatch);
-        }
-        let expected_kind = match self.extension.asset() {
-            BtcLezAssetV1::Native => LezAssetPlanKindV1::Native,
-            BtcLezAssetV1::CustomToken(_) => LezAssetPlanKindV1::CustomToken,
-        };
-        if self.lez.kind != expected_kind {
-            return Err(BtcLezAssetSdkError::AssetPlanKindMismatch);
         }
         self.lez.validate()?;
         validate_bitcoin_funding(agreement, &self.bitcoin)
@@ -159,13 +128,6 @@ pub enum LezAssetCustodyEvidenceV1 {
     Native {
         /// Observed native custody account.
         custody_account: [u8; 32],
-    },
-    /// Token custody must identify both the exact ATA and token definition.
-    CustomToken {
-        /// Observed escrow custody associated-token account.
-        custody_ata_account: [u8; 32],
-        /// Observed fungible-token definition account.
-        token_definition_account: [u8; 32],
     },
 }
 
@@ -223,12 +185,12 @@ impl LezAssetFirstLockEvidenceV1 {
         &self.metadata_account
     }
 
-    /// Observed native or custom-token custody identity.
+    /// Observed native custody identity.
     pub const fn custody(&self) -> &LezAssetCustodyEvidenceV1 {
         &self.custody
     }
 
-    /// Observed full-width native or token amount.
+    /// Observed full-width native amount.
     #[must_use]
     pub const fn amount(&self) -> u128 {
         self.amount
@@ -412,7 +374,7 @@ impl BtcPairSdk {
 /// Additive F7 lock preparation and authorization failures.
 #[derive(Clone, Debug, Eq, PartialEq, Error)]
 pub enum BtcLezAssetSdkError {
-    /// LEZ plan does not have the asset-kind-specific semantic step order.
+    /// LEZ plan is not exactly [initialize, fund].
     #[error("LEZ asset plan has the wrong semantic step order")]
     LezAssetPlanShape,
     /// Two LEZ steps claim the same public transaction identity.
@@ -424,9 +386,6 @@ pub enum BtcLezAssetSdkError {
     /// Validated extension belongs to another base agreement.
     #[error("LEZ asset extension belongs to another base agreement")]
     AssetExtensionAgreementMismatch,
-    /// Native/token plan kind differs from the countersigned extension.
-    #[error("LEZ asset plan kind differs from the countersigned extension")]
-    AssetPlanKindMismatch,
     /// Exact Bitcoin transaction identity differs from the accepted agreement.
     #[error("Bitcoin funding identity differs from the accepted agreement")]
     BitcoinFundingAgreementMismatch,
@@ -461,7 +420,7 @@ pub enum BtcLezAssetSdkError {
     /// LEZ asset evidence is not tied to a finalized chain view.
     #[error("LEZ asset first lock is not finalized")]
     AssetFirstLockNotFinalized,
-    /// Metadata, custody identity, token definition, amount, or Bitcoin output differs.
+    /// Metadata, custody identity, amount, or Bitcoin output differs.
     #[error("asset first-lock terms differ from the accepted extension")]
     AssetFirstLockTermsMismatch,
     /// Confirmation belongs to another agreement, asset, first plan, or direction.
@@ -469,18 +428,8 @@ pub enum BtcLezAssetSdkError {
     AssetFirstLockConfirmationMismatch,
 }
 
-fn validate_lez_asset_plan(
-    plan: &ExactPublicEffectPlanV1,
-    kind: LezAssetPlanKindV1,
-) -> Result<(), BtcLezAssetSdkError> {
-    let expected_steps: &[&str] = match kind {
-        LezAssetPlanKindV1::Native => &[LEZ_INITIALIZE_STEP, LEZ_FUND_STEP],
-        LezAssetPlanKindV1::CustomToken => &[
-            LEZ_INITIALIZE_STEP,
-            LEZ_CREATE_CUSTODY_ATA_STEP,
-            LEZ_FUND_STEP,
-        ],
-    };
+fn validate_lez_asset_plan(plan: &ExactPublicEffectPlanV1) -> Result<(), BtcLezAssetSdkError> {
+    let expected_steps: &[&str] = &[LEZ_INITIALIZE_STEP, LEZ_FUND_STEP];
     if plan.steps().len() != expected_steps.len()
         || plan
             .steps()
@@ -596,15 +545,6 @@ fn validate_lez_asset_first_lock(
         (BtcLezAssetV1::Native, LezAssetCustodyEvidenceV1::Native { custody_account })
             if custody_account == agreement.lez_terms().custody_account()
                 && observed.amount() == agreement.lez_terms().amount() => {}
-        (
-            BtcLezAssetV1::CustomToken(token),
-            LezAssetCustodyEvidenceV1::CustomToken {
-                custody_ata_account,
-                token_definition_account,
-            },
-        ) if custody_ata_account == token.custody_ata_account()
-            && token_definition_account == token.token_definition_account()
-            && observed.amount() == token.amount() => {}
         _ => return Err(BtcLezAssetSdkError::AssetFirstLockTermsMismatch),
     }
     Ok(())

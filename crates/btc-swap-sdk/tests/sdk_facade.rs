@@ -2057,33 +2057,13 @@ async fn pre_lock_ports_compose_then_activation_loses_negotiation_capability() {
 use lez_btc_swap_sdk::{
     BTC_LEZ_ASSET_EXTENSION_SCHEMA_V1, BtcAgreementV1, BtcLezAssetExtensionBodyV1,
     BtcLezAssetExtensionRecordV1, BtcLezAssetExtensionV1, BtcLezAssetFirstLockEvidenceV1,
-    BtcLezAssetPreparedLockEffectsV1, BtcLezAssetSdkError, BtcLezAssetV1, BtcLezCustomTokenTermsV1,
+    BtcLezAssetPreparedLockEffectsV1, BtcLezAssetSdkError, BtcLezAssetV1,
     LezAssetCustodyEvidenceV1, LezAssetFirstLockEvidenceV1, PreparedLezAssetFundingV1,
 };
 use lez_swap_sdk_core::{
     ExactPublicEffectBytes, ExactPublicEffectPlanV1, ExpectedPublicEffectId, PublicEffectStepId,
     PublicEffectStepV1,
 };
-
-fn f7_asset(agreement: &BtcAgreementV1, custom: bool) -> BtcLezAssetV1 {
-    if !custom {
-        return BtcLezAssetV1::Native;
-    }
-    BtcLezAssetV1::CustomToken(Box::new(BtcLezCustomTokenTermsV1::new(
-        [40; 32],
-        [41; 32],
-        [42; 32],
-        *agreement.lez_terms().depositor_account(),
-        [43; 32],
-        *agreement.lez_terms().claimant_account(),
-        [44; 32],
-        [45; 32],
-        agreement.lez_terms().amount(),
-        agreement.lez_terms().refund_at_ms(),
-        *agreement.lez_terms().aggregate_authority_account(),
-        agreement.p2tr_contract().aggregate_internal_key_bytes(),
-    )))
-}
 
 fn f7_extension(agreement: &BtcAgreementV1, asset: BtcLezAssetV1) -> BtcLezAssetExtensionV1 {
     let body = BtcLezAssetExtensionBodyV1::new(*agreement.agreement_commitment(), asset);
@@ -2106,37 +2086,16 @@ fn f7_step(step: &str, public_id: &str, bytes: Vec<u8>) -> PublicEffectStepV1 {
     )
 }
 
-fn f7_plan(custom: bool, nonce: u8) -> ExactPublicEffectPlanV1 {
-    let mut steps = vec![f7_step(
-        "lez.initialize",
-        &format!("f7-initialize-{nonce}"),
-        vec![0xa0, nonce],
-    )];
-    if custom {
-        steps.push(f7_step(
-            "lez.create_custody_ata",
-            &format!("f7-custody-{nonce}"),
-            vec![0xb0, nonce],
-        ));
-    }
-    steps.push(f7_step(
-        "lez.fund",
-        &format!("f7-fund-{nonce}"),
-        vec![0xc0, nonce],
-    ));
-    ExactPublicEffectPlanV1::new(steps).expect("exact F7 plan")
-}
-
-fn f7_prepared_lez(
-    extension: &BtcLezAssetExtensionV1,
-    plan: ExactPublicEffectPlanV1,
-) -> PreparedLezAssetFundingV1 {
-    match extension.asset() {
-        BtcLezAssetV1::Native => PreparedLezAssetFundingV1::native(plan).expect("native F7 plan"),
-        BtcLezAssetV1::CustomToken(_) => {
-            PreparedLezAssetFundingV1::custom_token(plan).expect("token F7 plan")
-        }
-    }
+fn f7_plan(nonce: u8) -> ExactPublicEffectPlanV1 {
+    ExactPublicEffectPlanV1::new(vec![
+        f7_step(
+            "lez.initialize",
+            &format!("f7-initialize-{nonce}"),
+            vec![0xa0, nonce],
+        ),
+        f7_step("lez.fund", &format!("f7-fund-{nonce}"), vec![0xc0, nonce]),
+    ])
+    .expect("exact F7 plan")
 }
 
 fn f7_locks(
@@ -2154,7 +2113,7 @@ fn f7_locks(
         agreement,
         extension.clone(),
         bitcoin,
-        f7_prepared_lez(extension, plan),
+        PreparedLezAssetFundingV1::native(plan).expect("native F7 plan"),
     )
     .expect("agreement-bound F7 locks")
 }
@@ -2163,10 +2122,6 @@ fn f7_custody(extension: &BtcLezAssetExtensionV1) -> LezAssetCustodyEvidenceV1 {
     match extension.asset() {
         BtcLezAssetV1::Native => LezAssetCustodyEvidenceV1::Native {
             custody_account: [14; 32],
-        },
-        BtcLezAssetV1::CustomToken(token) => LezAssetCustodyEvidenceV1::CustomToken {
-            custody_ata_account: *token.custody_ata_account(),
-            token_definition_account: *token.token_definition_account(),
         },
     }
 }
@@ -2191,12 +2146,10 @@ fn f7_lez_evidence(
 }
 
 #[test]
-fn f7_asset_activation_authorizes_both_directions_and_both_asset_kinds() {
-    for (direction, custom) in [
-        (SwapDirection::TakerSellsForeign, false),
-        (SwapDirection::TakerSellsForeign, true),
-        (SwapDirection::TakerSellsLez, false),
-        (SwapDirection::TakerSellsLez, true),
+fn f7_asset_activation_authorizes_both_directions() {
+    for direction in [
+        SwapDirection::TakerSellsForeign,
+        SwapDirection::TakerSellsLez,
     ] {
         let fixture = fixture(direction);
         let sdk = BtcPairSdk::new(
@@ -2205,8 +2158,8 @@ fn f7_asset_activation_authorizes_both_directions_and_both_asset_kinds() {
         );
         let accepted = sdk.accept_wire(&fixture.wire).expect("accepted agreement");
         let agreement = accepted.agreement().clone();
-        let extension = f7_extension(&agreement, f7_asset(&agreement, custom));
-        let lez_plan = f7_plan(custom, 1);
+        let extension = f7_extension(&agreement, BtcLezAssetV1::Native);
+        let lez_plan = f7_plan(1);
         let locks = f7_locks(&fixture, &agreement, &extension, lez_plan.clone());
         let active = sdk
             .activate_asset(accepted, locks)
@@ -2293,8 +2246,16 @@ fn f7_prepared_lock_validation_rejects_shape_duplicates_and_substitution() {
         PreparedLezAssetFundingV1::native(duplicate_bytes),
         Err(BtcLezAssetSdkError::DuplicateLezAssetEffectBytes)
     );
+    // A plan with a custody-account creation step between the two is the
+    // removed token shape.
+    let with_custody_creation = ExactPublicEffectPlanV1::new(vec![
+        f7_step("lez.initialize", "init-c", vec![3]),
+        f7_step("lez.create_custody_ata", "custody-c", vec![4]),
+        f7_step("lez.fund", "fund-c", vec![5]),
+    ])
+    .expect("well-formed three-step plan");
     assert_eq!(
-        PreparedLezAssetFundingV1::custom_token(f7_plan(false, 3)),
+        PreparedLezAssetFundingV1::native(with_custody_creation),
         Err(BtcLezAssetSdkError::LezAssetPlanShape)
     );
 
@@ -2313,24 +2274,9 @@ fn f7_prepared_lock_validation_rejects_shape_duplicates_and_substitution() {
             &reverse_agreement,
             native_extension.clone(),
             reverse_bitcoin,
-            PreparedLezAssetFundingV1::native(f7_plan(false, 4)).expect("native plan"),
+            PreparedLezAssetFundingV1::native(f7_plan(4)).expect("native plan"),
         ),
         Err(BtcLezAssetSdkError::AssetExtensionAgreementMismatch)
-    );
-
-    let forward_bitcoin = PreparedBitcoinFundingV1::new(
-        forward.funding.compute_txid().to_string(),
-        serialize(&forward.funding),
-    )
-    .expect("forward Bitcoin funding");
-    assert_eq!(
-        BtcLezAssetPreparedLockEffectsV1::new(
-            &forward_agreement,
-            native_extension.clone(),
-            forward_bitcoin,
-            PreparedLezAssetFundingV1::custom_token(f7_plan(true, 5)).expect("token plan"),
-        ),
-        Err(BtcLezAssetSdkError::AssetPlanKindMismatch)
     );
 
     let substituted_bitcoin = PreparedBitcoinFundingV1::new(
@@ -2343,7 +2289,7 @@ fn f7_prepared_lock_validation_rejects_shape_duplicates_and_substitution() {
             &forward_agreement,
             native_extension,
             substituted_bitcoin,
-            PreparedLezAssetFundingV1::native(f7_plan(false, 6)).expect("native plan"),
+            PreparedLezAssetFundingV1::native(f7_plan(6)).expect("native plan"),
         ),
         Err(BtcLezAssetSdkError::BitcoinFundingAgreementMismatch)
     );
@@ -2358,7 +2304,7 @@ struct F7ActiveFixture {
     active: lez_btc_swap_sdk::ActiveBtcLezAssetSwapV1,
 }
 
-fn f7_active_fixture(direction: SwapDirection, custom: bool, nonce: u8) -> F7ActiveFixture {
+fn f7_active_fixture(direction: SwapDirection, nonce: u8) -> F7ActiveFixture {
     let fixture = fixture(direction);
     let sdk = BtcPairSdk::new(
         Participant::Maker,
@@ -2366,8 +2312,8 @@ fn f7_active_fixture(direction: SwapDirection, custom: bool, nonce: u8) -> F7Act
     );
     let accepted = sdk.accept_wire(&fixture.wire).expect("accepted agreement");
     let agreement = accepted.agreement().clone();
-    let extension = f7_extension(&agreement, f7_asset(&agreement, custom));
-    let lez_plan = f7_plan(custom, nonce);
+    let extension = f7_extension(&agreement, BtcLezAssetV1::Native);
+    let lez_plan = f7_plan(nonce);
     let active = sdk
         .activate_asset(
             accepted,
@@ -2398,7 +2344,7 @@ fn valid_f7_lez_evidence(f7: &F7ActiveFixture) -> BtcLezAssetFirstLockEvidenceV1
 
 #[test]
 fn f7_lez_evidence_rejects_finality_network_and_plan_substitution() {
-    let f7 = f7_active_fixture(SwapDirection::TakerSellsLez, true, 7);
+    let f7 = f7_active_fixture(SwapDirection::TakerSellsLez, 7);
     let custody = f7_custody(&f7.extension);
     for (evidence, expected) in [
         (
@@ -2428,7 +2374,7 @@ fn f7_lez_evidence_rejects_finality_network_and_plan_substitution() {
         (
             f7_lez_evidence(
                 &f7.extension,
-                f7_plan(true, 8),
+                f7_plan(8),
                 LEZ_GENESIS,
                 [13; 32],
                 custody,
@@ -2443,8 +2389,8 @@ fn f7_lez_evidence_rejects_finality_network_and_plan_substitution() {
 }
 
 #[test]
-fn f7_lez_evidence_rejects_metadata_custody_definition_and_amount_substitution() {
-    let f7 = f7_active_fixture(SwapDirection::TakerSellsLez, true, 9);
+fn f7_lez_evidence_rejects_metadata_custody_and_amount_substitution() {
+    let f7 = f7_active_fixture(SwapDirection::TakerSellsLez, 9);
     let custody = f7_custody(&f7.extension);
     for (evidence, expected) in [
         (
@@ -2465,9 +2411,8 @@ fn f7_lez_evidence_rejects_metadata_custody_definition_and_amount_substitution()
                 f7.lez_plan.clone(),
                 LEZ_GENESIS,
                 [13; 32],
-                LezAssetCustodyEvidenceV1::CustomToken {
-                    custody_ata_account: [99; 32],
-                    token_definition_account: [42; 32],
+                LezAssetCustodyEvidenceV1::Native {
+                    custody_account: [99; 32],
                 },
                 LEZ_AMOUNT,
                 true,
@@ -2492,34 +2437,12 @@ fn f7_lez_evidence_rejects_metadata_custody_definition_and_amount_substitution()
 }
 
 #[test]
-fn f7_confirmation_token_rejects_asset_and_first_plan_substitution() {
-    let f7 = f7_active_fixture(SwapDirection::TakerSellsLez, true, 10);
+fn f7_confirmation_token_rejects_first_plan_substitution() {
+    let f7 = f7_active_fixture(SwapDirection::TakerSellsLez, 10);
     let confirmed = f7
         .active
         .validate_first_lock(&valid_f7_lez_evidence(&f7))
-        .expect("valid custom-token first lock");
-
-    let native_extension = f7_extension(&f7.agreement, BtcLezAssetV1::Native);
-    let native_accepted = f7
-        .sdk
-        .accept_wire(&f7.fixture.wire)
-        .expect("same accepted agreement");
-    let native_active = f7
-        .sdk
-        .activate_asset(
-            native_accepted,
-            f7_locks(
-                &f7.fixture,
-                &f7.agreement,
-                &native_extension,
-                f7_plan(false, 11),
-            ),
-        )
-        .expect("native activation");
-    assert_eq!(
-        native_active.second_lock_plan(&confirmed),
-        Err(BtcLezAssetSdkError::AssetFirstLockConfirmationMismatch)
-    );
+        .expect("valid native first lock");
 
     let changed_plan_accepted = f7
         .sdk
@@ -2529,7 +2452,7 @@ fn f7_confirmation_token_rejects_asset_and_first_plan_substitution() {
         .sdk
         .activate_asset(
             changed_plan_accepted,
-            f7_locks(&f7.fixture, &f7.agreement, &f7.extension, f7_plan(true, 12)),
+            f7_locks(&f7.fixture, &f7.agreement, &f7.extension, f7_plan(12)),
         )
         .expect("changed-plan activation");
     assert_eq!(
@@ -2540,12 +2463,12 @@ fn f7_confirmation_token_rejects_asset_and_first_plan_substitution() {
 
 #[test]
 fn f7_direction_finality_and_role_substitution_fail_closed() {
-    let reverse = f7_active_fixture(SwapDirection::TakerSellsLez, true, 13);
+    let reverse = f7_active_fixture(SwapDirection::TakerSellsLez, 13);
     let reverse_confirmed = reverse
         .active
         .validate_first_lock(&valid_f7_lez_evidence(&reverse))
         .expect("valid reverse first lock");
-    let forward = f7_active_fixture(SwapDirection::TakerSellsForeign, false, 14);
+    let forward = f7_active_fixture(SwapDirection::TakerSellsForeign, 14);
     let lagging = BtcLezAssetFirstLockEvidenceV1::Bitcoin(
         BitcoinFirstLockEvidenceV1::new(
             BITCOIN_GENESIS,
@@ -2578,7 +2501,7 @@ fn f7_direction_finality_and_role_substitution_fail_closed() {
         &forward.fixture,
         &forward.agreement,
         &forward.extension,
-        f7_plan(false, 15),
+        f7_plan(15),
     );
     assert_eq!(
         wrong_role.activate_asset(maker_accepted, wrong_role_locks),
@@ -3095,7 +3018,7 @@ fn f7_prepared_locks_reject_txid_matching_wrong_bitcoin_output() {
             &agreement,
             extension,
             bitcoin,
-            PreparedLezAssetFundingV1::native(f7_plan(false, 16)).expect("native plan"),
+            PreparedLezAssetFundingV1::native(f7_plan(16)).expect("native plan"),
         ),
         Err(BtcLezAssetSdkError::BitcoinFundingOutputMismatch)
     );
