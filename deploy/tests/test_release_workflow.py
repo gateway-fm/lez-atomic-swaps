@@ -59,7 +59,7 @@ class ReleaseWorkflow(unittest.TestCase):
         # the Maker's Monero effect tools and both roles' Stage-A planner, which
         # package-role-node.sh puts into the Node packages
         self.assertIn('cp deploy/images/maker-node/xmr-reference-* _out/images/maker-node/', collect)
-        self.assertIn('lez-v02-xmr-stage-a-plan', collect)
+        self.assertIn('lez-xmr-stage-a-plan', collect)
         # every file a Node package carries is one of those, of lez-*, or a
         # sidecar tool the collection names
         package = (ROOT / 'deploy/scripts/package-role-node.sh').read_text()
@@ -160,7 +160,7 @@ class PackagesWorkflow(unittest.TestCase):
         packager = (ROOT / 'deploy/scripts/package-role-node.sh').read_text()
         common = re.search(r'^bins\+=\(([^)]*)\)', packager, re.M).group(1).split()
         sidecar = [b for b in common if b.startswith('lez-v02-')]
-        self.assertIn('lez-v02-xmr-stage-a-plan', sidecar)
+        self.assertIn('lez-xmr-stage-a-plan', sidecar)
         step = self.PACKAGES.split('- name: Package lez_maker_node and lez_taker_node', 1)[1].split('- name:', 1)[0]
         install = next(line for line in step.splitlines() if 'install -m 0755' in line)
         for binary in sidecar:
@@ -270,8 +270,8 @@ class NoTestHooksInARelease(unittest.TestCase):
         module = maker.split('#[cfg(feature = "test-hooks")]\npub(super) mod test_hooks {', 1)[1]
         self.assertIn(guard, module.split('\n}\n', 1)[0])
         self.assertIn('#[cfg(feature = "test-hooks")]\nmod test_hooks;',
-                      (ROOT / 'compat/lez-v0_2-sidecar/src/lib.rs').read_text())
-        self.assertIn(guard, (ROOT / 'compat/lez-v0_2-sidecar/src/test_hooks.rs').read_text())
+                      (ROOT / 'lez/sidecar/src/lib.rs').read_text())
+        self.assertIn(guard, (ROOT / 'lez/sidecar/src/test_hooks.rs').read_text())
 
     def test_no_default_or_dependent_feature_turns_the_hooks_on(self):
         for manifest in sorted(ROOT.glob('**/Cargo.toml')):

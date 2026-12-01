@@ -3,9 +3,9 @@ built and tested with, and each dependency is declared once.
 
 logosctl 0.3.x resolves every entry of a manifest's `dependencies` on its own
 and prefers the highest version that matches. A range on a patched upstream
-module (`~0.4.1-sign.4`) also matches the Logos catalog's official lez_core
-0.4.1 to 0.4.3, and a bare name next to a pinned entry pulls in the newest
-official release as well (lez_core 0.5.1). pin-package-dependencies.sh is run
+module (`~0.8.0-sign.1`) also matches the Logos catalog's official lez_core
+0.8.0 and its patch releases, and a bare name next to a pinned entry pulls in
+the newest official release as well. pin-package-dependencies.sh is run
 here on a set of small packages laid out as the module builder writes them
 (bare dependency names from metadata.json) and on the set as v0.3.0 pinned it
 (each name twice); stage-basecamp-package.sh then installs the bare names
@@ -43,7 +43,6 @@ OURS = {
 # its last release's version): the version is the one their contracts name.
 PATCHED = {
     'lez_core': 'apps/basecamp/common/deps/lez_core.lidl',
-    'lez_indexer_module': 'apps/basecamp/common/deps/lez_indexer_module.lidl',
     'zebrad_module': 'apps/basecamp/common/deps/zebrad_module.lidl',
 }
 BLOCKCHAIN_VERSION = re.search(
@@ -165,8 +164,7 @@ class PinnedDependencies(unittest.TestCase):
         versions, paths = release_set(self.tmp / 'in')
         pinned = pin(paths, self.tmp / 'out')
         required = {d['name']: d['version'] for n in OURS for d in pinned[n]['dependencies']}
-        self.assertEqual(required['lez_core'], '0.4.1-sign.4')
-        self.assertEqual(required['lez_indexer_module'], '1.1.1-rpc.4')
+        self.assertEqual(required['lez_core'], '0.8.0-sign.1')
         self.assertEqual(required['zebrad_module'], '0.2.0')
         for name in PATCHED:
             self.assertNotRegex(required[name], r'^[~^<>=*]', name)
@@ -181,7 +179,7 @@ class PinnedDependencies(unittest.TestCase):
                 self.assertEqual((out / path.name).read_bytes(), path.read_bytes(), name)
             self.assertEqual(pinned[name]['hashes'], read_manifest(path)['hashes'], name)
         rows = {r.split('\t')[0]: r.split('\t') for r in (out / 'packages.tsv').read_text().splitlines()[1:]}
-        self.assertEqual(rows['lez_swap_node'][3], 'lez_core 0.4.1-sign.4')
+        self.assertEqual(rows['lez_swap_node'][3], 'lez_core 0.8.0-sign.1')
 
     def test_the_catalogs_chat_module_is_required_exactly(self):
         # issue #147: Logos's chat_module 0.2.2 names a bare delivery_module,

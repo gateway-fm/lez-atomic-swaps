@@ -22,15 +22,15 @@ SCRIPTS = pathlib.Path(__file__).resolve().parents[1] / 'scripts'
 RELEASE_ENV = '''# written by scripts/package-dist.sh; read by scripts/start.sh
 LEZ_IMAGE_PREFIX=ghcr.io/gateway-fm/lez-atomic-swaps/lez
 LEZ_IMAGE_TAG=v0.5.0
-LEZ_ESCROW_PROGRAM_ID={program}
+LEZ_ESCROW_IMAGE_ID={program}
 LEZ_RELEASE_COMMIT=0123456789abcdef0123456789abcdef01234567
 '''.format(program='ab' * 32)
-NAMES = ('LEZ_IMAGE_PREFIX', 'LEZ_IMAGE_TAG', 'LEZ_ESCROW_PROGRAM_ID', 'LEZ_RELEASE_COMMIT', 'LEZ_IMAGES', 'LEZ_RELEASE_BUNDLE')
+NAMES = ('LEZ_IMAGE_PREFIX', 'LEZ_IMAGE_TAG', 'LEZ_ESCROW_IMAGE_ID', 'LEZ_RELEASE_COMMIT', 'LEZ_IMAGES', 'LEZ_RELEASE_BUNDLE')
 # What a script that resolves its images like up.sh does sees after sourcing lane.sh.
 PROBE = '''set -euo pipefail
 cd "$1"
 source scripts/lane.sh
-for name in LEZ_IMAGE_PREFIX LEZ_IMAGE_TAG LEZ_ESCROW_PROGRAM_ID LEZ_RELEASE_COMMIT LEZ_IMAGES LEZ_RELEASE_BUNDLE; do
+for name in LEZ_IMAGE_PREFIX LEZ_IMAGE_TAG LEZ_ESCROW_IMAGE_ID LEZ_RELEASE_COMMIT LEZ_IMAGES LEZ_RELEASE_BUNDLE; do
   printf '%s=%s\\n' "$name" "${!name:-}"
 done
 printf 'image=%s\\n' "${LEZ_IMAGE_PREFIX:-lez}-maker-node:${LEZ_IMAGE_TAG:-local}"
@@ -62,7 +62,7 @@ class ReleaseBundle(unittest.TestCase):
         seen = self.probe(self.deploy_dir(RELEASE_ENV))
         self.assertEqual(seen['image'], 'ghcr.io/gateway-fm/lez-atomic-swaps/lez-maker-node:v0.5.0')
         self.assertEqual(seen['child'], 'ghcr.io/gateway-fm/lez-atomic-swaps/lez-taker-node:v0.5.0')
-        self.assertEqual(seen['LEZ_ESCROW_PROGRAM_ID'], 'ab' * 32)
+        self.assertEqual(seen['LEZ_ESCROW_IMAGE_ID'], 'ab' * 32)
         self.assertEqual(seen['LEZ_RELEASE_COMMIT'], '0123456789abcdef0123456789abcdef01234567')
         self.assertEqual(seen['images'], 'pull')
         self.assertEqual(seen['LEZ_RELEASE_BUNDLE'], '1')
@@ -146,7 +146,7 @@ bash -c 'printf "child=%s\\n" "${{LEZ_MARKET_ROOT:-}}"'
             code = [line for line in (SCRIPTS / name).read_text().splitlines()
                     if not line.lstrip().startswith('#')]
             sourced = code.index(sources.get(name, 'source scripts/lane.sh'))
-            uses = [i for i, line in enumerate(code) if 'LEZ_IMAGE_TAG' in line or 'LEZ_ESCROW_PROGRAM_ID' in line]
+            uses = [i for i, line in enumerate(code) if 'LEZ_IMAGE_TAG' in line or 'LEZ_ESCROW_IMAGE_ID' in line]
             self.assertTrue(all(sourced < i for i in uses), name)
         self.assertIn('source "$(dirname "${BASH_SOURCE[0]}")/release-env.sh"', (SCRIPTS / 'lane.sh').read_text())
 
@@ -363,11 +363,10 @@ class BundleRegressionEntryPoints(unittest.TestCase):
     def test_the_harness_takes_release_env_in_a_bundle(self):
         harness, environment = self.load_harness(self.tree)
         self.assertTrue(harness.RELEASE_BUNDLE)
-        self.assertEqual(harness.escrow_program_id(), 'ab' * 32)
         # what it passes to compose and gen-config.sh
         self.assertEqual(environment['LEZ_IMAGE_PREFIX'], 'ghcr.io/gateway-fm/lez-atomic-swaps/lez')
         self.assertEqual(environment['LEZ_IMAGE_TAG'], 'v0.5.0')
-        self.assertEqual(environment['LEZ_ESCROW_PROGRAM_ID'], 'ab' * 32)
+        self.assertEqual(environment['LEZ_ESCROW_IMAGE_ID'], 'ab' * 32)
         self.assertEqual(environment['LEZ_IMAGES'], 'present')
 
     def test_a_checkout_harness_is_unchanged(self):
@@ -375,7 +374,6 @@ class BundleRegressionEntryPoints(unittest.TestCase):
         self.assertFalse(harness.RELEASE_BUNDLE)
         self.assertNotIn('LEZ_IMAGE_TAG', environment)
         self.assertNotIn('LEZ_IMAGES', environment)
-        self.assertRegex(harness.escrow_program_id(), r'^[0-9a-f]{64}$')
 
     def test_gen_config_takes_release_env(self):
         # gen-config.sh sources release-env.sh itself: run on its own, or from

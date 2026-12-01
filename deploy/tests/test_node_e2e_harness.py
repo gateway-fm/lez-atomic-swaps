@@ -683,7 +683,7 @@ class RecordingStartsWithoutOffers(unittest.TestCase):
 
 
 REPO = SCRIPTS.parents[1]
-PROBE = 'lez-v02-escrow-claim-probe'
+PROBE = 'lez-escrow-claim-probe'
 
 
 def probe_evidence(**changes):
@@ -725,7 +725,7 @@ class ZecMakerClaimCollision(unittest.TestCase):
         self.assertIs(e2e.ZEC_SCENARIOS['zec-maker-claim-collision'], e2e.scenario_zec_maker_claim_collision)
         self.assertIn('zec-maker-claim-collision', e2e.NATIVE_REFUSED)
         self.assertEqual(e2e.ZEC_CLAIM_NONCE_THEFT_HOOK, 'claim-nonce-thefts')
-        runtime = (REPO / 'compat/lez-v0_2-sidecar/src/bridge_runtime.rs').read_text()
+        runtime = (REPO / 'lez/sidecar/src/bridge_runtime.rs').read_text()
         self.assertIn(f'crate::test_hooks::take("{e2e.ZEC_CLAIM_NONCE_THEFT_HOOK}")', runtime)
         claim = (REPO / 'crates/zec-swap-sdk/src/claim.rs').read_text()
         attention = int(re.search(r'REVEALING_CLAIM_REPLAN_ATTENTION: u32 = (\d+);', claim).group(1))
@@ -751,7 +751,7 @@ class ZecKillMakerClaim(unittest.TestCase):
         self.assertIn('zec-kill-maker-claim', e2e.NATIVE_REFUSED)
         self.assertEqual([hook for _, hook in e2e.ZEC_CLAIM_HOLDS],
                          ['hold-claim-preparations', 'hold-claim-submissions'])
-        runtime = (REPO / 'compat/lez-v0_2-sidecar/src/bridge_runtime.rs').read_text()
+        runtime = (REPO / 'lez/sidecar/src/bridge_runtime.rs').read_text()
         for _, hook in e2e.ZEC_CLAIM_HOLDS:
             self.assertIn(f'crate::test_hooks::take("{hook}")', runtime)
 
@@ -782,7 +782,7 @@ class ZecKillMakerClaim(unittest.TestCase):
         # before the Node starts: it spawns each swap's sidecar, which reads it
         self.assertLess(entrypoint.index('export LEZ_TEST_HOOKS_DIR'),
                         entrypoint.index('exec "$bin/lez-maker-node" "${args[@]}"'))
-        self.assertNotIn('node_helper "$bin/lez-v02-bridge-poc"', entrypoint)
+        self.assertNotIn('node_helper "$bin/lez-bridge-sidecar"', entrypoint)
 
 
 class ClaimSendFails(unittest.TestCase):
@@ -793,7 +793,7 @@ class ClaimSendFails(unittest.TestCase):
         self.assertIn('claim-send-fails', e2e.NATIVE_REFUSED)
         self.assertEqual(e2e.release_unavailable('node:btc:claim-send-fails:TakerSellsLez'), e2e.RELEASE_HOOKS)
         self.assertEqual(e2e.release_unavailable('node:btc:claim-send-fails:TakerSellsForeign'), e2e.RELEASE_HOOKS)
-        runtime = (REPO / 'compat/lez-v0_2-sidecar/src/bridge_runtime.rs').read_text()
+        runtime = (REPO / 'lez/sidecar/src/bridge_runtime.rs').read_text()
         self.assertIn(f'crate::test_hooks::take("{e2e.CLAIM_SEND_FAILURE_HOOK}")', runtime)
         self.assertGreaterEqual(e2e.CLAIM_SEND_FAILURES, 2)
 
@@ -819,7 +819,7 @@ class ClaimSendFails(unittest.TestCase):
         with patch.object(e2e, 'NATIVE_RUN_ROOT', ''), patch.object(e2e, 'REVERSE', True), \
                 patch.object(e2e.subprocess, 'run', lambda *a, **k: subprocess.CompletedProcess(a, 1, b'', b'')), \
                 patch.object(e2e, 'publish_offer', lambda *_: self.fail('no swap may start')):
-            with self.assertRaisesRegex(e2e.Failure, "the maker's lez-v02-bridge-poc has no devnet test hooks.*LEZ_TEST_HOOKS=1"):
+            with self.assertRaisesRegex(e2e.Failure, "the maker's lez-bridge-sidecar has no devnet test hooks.*LEZ_TEST_HOOKS=1"):
                 e2e.scenario_claim_send_fails('1700000000')
 
     def test_the_takers_claim_may_answer_the_execution_refusal_and_nothing_else(self):
@@ -1379,9 +1379,9 @@ class MakerEarlyClaim(unittest.TestCase):
         catalog = json.loads((REPO / 'deploy/executables.json').read_text())['executables']
         entry = next(item for item in catalog if item['target'] == PROBE)
         self.assertEqual((entry['manifest'], entry['package'], entry['class'], entry['role'], entry['profiles']),
-                         ('compat/lez-v0_2-sidecar/Cargo.toml', 'lez-v0-2-sidecar', 'reference', 'maker', []))
-        self.assertTrue((REPO / f'compat/lez-v0_2-sidecar/src/bin/{PROBE}.rs').is_file())
-        self.assertIn('TEST-ONLY', (REPO / f'compat/lez-v0_2-sidecar/src/bin/{PROBE}.rs').read_text())
+                         ('lez/sidecar/Cargo.toml', 'lez-sidecar', 'reference', 'maker', []))
+        self.assertTrue((REPO / f'lez/sidecar/src/bin/{PROBE}.rs').is_file())
+        self.assertIn('TEST-ONLY', (REPO / f'lez/sidecar/src/bin/{PROBE}.rs').read_text())
         from_scratch = (SCRIPTS / 'from-scratch.sh').read_text()
         self.assertIn(f'--bin {PROBE}', from_scratch)
         self.assertIn(f'install -m 0755 "$PROVISION/sidecar/{PROBE}" "$DEPLOY_ROOT/images/maker-node/"', from_scratch)
@@ -1412,7 +1412,7 @@ def xmr_probe_evidence(**changes):
     return evidence
 
 
-CREDIT_PROBE = 'lez-v02-custody-credit-probe'
+CREDIT_PROBE = 'lez-custody-credit-probe'
 
 
 def credit_evidence(**changes):
@@ -1591,7 +1591,7 @@ class XmrOwnRefundAndAdversaries(unittest.TestCase):
             self.probe(xmr_probe_evidence(), returncode=1)
 
     def test_the_probe_sends_the_xmr_effects_the_nodes_never_send(self):
-        probe = (REPO / f'compat/lez-v0_2-sidecar/src/bin/{PROBE}.rs').read_text()
+        probe = (REPO / f'lez/sidecar/src/bin/{PROBE}.rs').read_text()
         for text in ('XmrPunish', 'XmrClaim', 'ZecEscrowInstruction::PunishNativeXmr',
                      'ZecEscrowInstruction::ClaimNativeXmr', 'TEST-ONLY'):
             self.assertIn(text, probe)
@@ -1603,7 +1603,7 @@ class XmrOwnRefundAndAdversaries(unittest.TestCase):
         self.assertIn('hooks="--features test-hooks"', from_scratch)
         self.assertIn('test-hooks = ["pair-xmr"]', (REPO / 'crates/taker-node/Cargo.toml').read_text())
         self.assertIn('test-hooks = []', (REPO / 'crates/maker-node/Cargo.toml').read_text())
-        self.assertIn('test-hooks = []', (REPO / 'compat/lez-v0_2-sidecar/Cargo.toml').read_text())
+        self.assertIn('test-hooks = []', (REPO / 'lez/sidecar/Cargo.toml').read_text())
 
     def test_the_scenarios_with_hooks_fail_at_once_without_them(self):
         for scenario, role in ((e2e.scenario_xmr_taker_clock_ahead, 'taker'),
@@ -1622,7 +1622,7 @@ class XmrOwnRefundAndAdversaries(unittest.TestCase):
         for program, text in e2e.XMR_TEST_HOOK_BUILDS.values():
             # The text is read only by code the feature builds in.
             source = {'clock-offset-ms': 'crates/taker-node/src/taker_service/xmr_supervisor.rs',
-                      'punish-nonce-thefts': 'compat/lez-v0_2-sidecar/src/bridge_runtime.rs'}[text]
+                      'punish-nonce-thefts': 'lez/sidecar/src/bridge_runtime.rs'}[text]
             uses = [line for line in (REPO / source).read_text().splitlines()
                     if f'"{text}"' in line]
             self.assertEqual(len(uses), 1, (source, uses))
@@ -1670,7 +1670,7 @@ class XmrKillMakerClaimHolds(unittest.TestCase):
         # the claim is driven again long before R: a Taker that authorised it
         # reads a missed claim as attention_required, never refund_available
         self.assertFalse(set(e2e.XMR_CLAIM_HOLDS) & e2e.XMR_KILL_MAY_REFUND)
-        runtime = (REPO / 'compat/lez-v0_2-sidecar/src/bridge_runtime.rs').read_text()
+        runtime = (REPO / 'lez/sidecar/src/bridge_runtime.rs').read_text()
         for hook in e2e.XMR_CLAIM_HOLDS.values():
             self.assertIn(f'crate::test_hooks::take("{hook}")', runtime)
         self.assertNotIn('SIGSTOP', inspect.getsource(e2e.xmr_kill_point_swap_once))
@@ -2030,19 +2030,20 @@ class CustodyCredit(unittest.TestCase):
             with self.assertRaisesRegex(e2e.Failure, 'TakerSellsLez'):
                 scenario('1700000000')
 
-    def test_the_escrow_program_falls_back_to_the_verifiers_pin(self):
-        verifier = (REPO / 'scripts/verify-lez-v02-provisional.sh').read_text()
-        with patch.dict(os.environ, {'LEZ_ESCROW_PROGRAM_ID': ''}):
-            self.assertIn(f'expected_image_id="{e2e.escrow_program_id()}"', verifier)
-        with patch.dict(os.environ, {'LEZ_ESCROW_PROGRAM_ID': 'cd' * 32}):
-            self.assertEqual(e2e.escrow_program_id(), 'cd' * 32)
+    def test_the_escrow_program_is_the_one_the_market_manifest_names(self):
+        with tempfile.TemporaryDirectory() as runtime:
+            (pathlib.Path(runtime) / 'market-bootstrap.env').write_text(
+                'M3_POC_LEZ_ESCROW_IMAGE_ID=' + 'cd' * 32 + '\nM3_POC_LEZ_ESCROW_PROGRAM_ID=' + 'ab' * 32 + '\n')
+            with patch.object(e2e, 'RUNTIME', pathlib.Path(runtime)), \
+                    patch.dict(os.environ, {'LEZ_ESCROW_IMAGE_ID': 'cd' * 32}):
+                self.assertEqual(e2e.escrow_program_id(), 'ab' * 32)
 
     def test_the_probe_ships_like_the_claim_probe_outside_the_role_packages(self):
         catalog = json.loads((REPO / 'deploy/executables.json').read_text())['executables']
         entry = next(item for item in catalog if item['target'] == CREDIT_PROBE)
         self.assertEqual((entry['manifest'], entry['package'], entry['class'], entry['role'], entry['profiles']),
-                         ('compat/lez-v0_2-sidecar/Cargo.toml', 'lez-v0-2-sidecar', 'reference', 'maker', []))
-        source = (REPO / f'compat/lez-v0_2-sidecar/src/bin/{CREDIT_PROBE}.rs').read_text()
+                         ('lez/sidecar/Cargo.toml', 'lez-sidecar', 'reference', 'maker', []))
+        source = (REPO / f'lez/sidecar/src/bin/{CREDIT_PROBE}.rs').read_text()
         self.assertIn('TEST-ONLY', source)
         self.assertIn('lez_v02_custody_credit_probe_v1', source)
         from_scratch = (SCRIPTS / 'from-scratch.sh').read_text()

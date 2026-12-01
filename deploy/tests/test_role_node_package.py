@@ -52,7 +52,7 @@ def darwin_node_build():
 
 
 def darwin_sidecar_bins():
-    command, = [c for c in darwin_cargo_commands() if 'compat/lez-v0_2-sidecar/Cargo.toml' in c]
+    command, = [c for c in darwin_cargo_commands() if 'lez/sidecar/Cargo.toml' in c]
     return set(re.findall(r'--bin ([^\s)]+)', command))
 
 
@@ -62,10 +62,10 @@ class RolePackages(unittest.TestCase):
         darwin = executables('package-role-node-darwin.sh')
         self.assertEqual(linux, darwin)
         self.assertIn('lez-xmr-maker-actor', darwin['maker'])
-        self.assertIn('lez-v02-xmr-stage-a-plan', darwin['taker'])
+        self.assertIn('lez-xmr-stage-a-plan', darwin['taker'])
         self.assertIn('lez-maker-node', linux['maker'])
         self.assertNotIn('lez-taker-node', linux['maker'])
-        self.assertIn('lez-v02-bridge-poc', linux['taker'])
+        self.assertIn('lez-bridge-sidecar', linux['taker'])
 
     def test_the_mac_build_has_the_pairs_and_crates_of_the_linux_build(self):
         # A pair added to from-scratch.sh's Node build (the Linux images and
@@ -80,7 +80,7 @@ class RolePackages(unittest.TestCase):
 
     def test_the_mac_build_makes_every_sidecar_program_the_packages_carry(self):
         packaged = {b for bins in executables('package-role-node.sh').values() for b in bins if b.startswith('lez-v02-')}
-        self.assertIn('lez-v02-xmr-stage-a-plan', packaged)
+        self.assertIn('lez-xmr-stage-a-plan', packaged)
         self.assertLessEqual(packaged, darwin_sidecar_bins())
         text = (SCRIPTS / 'package-role-node-darwin.sh').read_text()
         self.assertIn('if [[ "$b" == lez-v02-* ]]; then src="$target/sidecar/release/$b"', text)

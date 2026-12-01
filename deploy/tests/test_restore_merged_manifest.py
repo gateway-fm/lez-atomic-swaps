@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 SCRIPT = pathlib.Path(__file__).resolve().parents[1] / 'scripts/restore-merged-manifest.py'
-BASE = {'name': 'lez_core', 'version': '0.4.1-sign.4', 'display_name': 'LEZ Core Module',
+BASE = {'name': 'lez_core', 'version': '0.8.0-sign.1', 'display_name': 'LEZ Core Module',
         'type': 'core', 'manifestVersion': '0.3.0', 'dependencies': []}
 
 

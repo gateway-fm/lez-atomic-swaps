@@ -22,32 +22,33 @@ lez-indexer-module release targets LEZ v0.4.x, so its patches are gone too.
 
 ## logos-execution-zone-module (github.com/logos-blockchain/logos-execution-zone-module)
 
-Why: the swap sidecar plans the exact bytes of every LEZ transaction and must
-not hold the role's key; the wallet has no call that signs for a held account
-without building and submitting the transaction itself, and lez_core does not
-wrap the wallet FFI's own key import.
+Why (issue #197): the swap sidecar plans the exact bytes of every LEZ
+transaction and must not hold the role's key; the wallet has no call that
+signs for a held account without building and submitting the transaction
+itself, and lez_core does not wrap the wallet FFI's own key import. On LEZ
+v0.4.1 a public account's key rotates with every nonce, a witness entry
+carries the key the account rotates to, and the signed value is bound to the
+chain's zone, so the call signs a whole transaction message, never a value the
+caller computed.
 
-- `0001-lez-wallet-ffi-sign-public-message-hash.patch` — upstream
-  logos-execution-zone, `lez/wallet-ffi`: `wallet_ffi_sign_public_message_hash`,
-  a signature over a 32-byte hash with a public account the wallet holds (the
-  `lee::Signature` a public transaction's witness carries).
-- `0001-lez-darwin-metal-toolchain-for-nix-build-users.patch` — upstream
-  logos-execution-zone, `flake.nix`, macOS only (inside the existing
-  `metalStub`, used only when `stdenv.isDarwin`): risc0 compiles its Metal
-  kernels with `xcrun metal`, and xcrun finds Xcode's downloadable Metal
-  Toolchain through a per-user mapping that a nix build user (`_nixbldN`,
-  HOME `/var/empty`) does not have, so the build fails with "missing Metal
-  Toolchain" although it is installed. The stub now runs `metal`/`metallib`
-  from the toolchain's cryptex mount, with xcrun's SDK as `-isysroot`, and
-  falls back to xcrun when there is no mount. On Linux the stub is never used;
-  the flake source changes, so lez_core rebuilds once, into a byte-identical
-  `lez_core.lgx`.
-- `0002-module-import-and-sign-public-account.patch` — lez_core:
-  `import_public_account(private key hex)` over the FFI's existing import and
-  `sign_public_message_hash(account, hash)` over the call above (version
-  `0.4.1-sign.4`). Nothing else: the wallet is opened with lez_core's own
-  `open`/`create_new`, and the signer socket the Node's sidecars talk to is
-  served by our own module, which asks lez_core for each signature.
+- `0001-lez-wallet-ffi-sign-public-transaction-message.patch` — upstream
+  logos-execution-zone v0.4.1 (`347821138182`), `lez/core_ffi` (with `borsh`
+  as its dependency and the regenerated `core_ffi.h`):
+  `wallet_ffi_sign_public_transaction_message` takes the borsh bytes of a
+  public transaction message, requires the held account to be its only
+  signer, derives the key at the message's nonce and the next key, recomputes
+  the signed value in the zone of the chain the wallet is connected to (its
+  configured `zone_id`, else the sequencer's `getZoneId`) and returns the
+  witness entry's `auth_data` and next key state.
+- `0002-module-import-and-sign-public-account.patch` — lez_core at
+  `0fd841766ad6` (0.8.0): `import_public_account(secret hex)` over the FFI's
+  existing import and `sign_public_transaction_message(account_id_hex,
+  message_hex)` over the call above, answering `{"auth_data", "next"}` or
+  `{"error"}`; version `0.8.0-sign.1`, and a display name and description
+  that say it is Gateway's patched build. Nothing else: the wallet is opened
+  with lez_core's own `open`/`create_new`, and the signer socket the Node's
+  sidecars talk to is served by our own module (or the tools image's
+  `lez-wallet-signer`), which asks lez_core for each signature.
 
 ## logos-chat-module (github.com/logos-co/logos-chat-module)
 
@@ -74,7 +75,6 @@ inside Basecamp and serves that role's signer socket) is not an upstream patch.
 
 | patch | lines | applies to | upstream state |
 |---|---|---|---|
-| logos-execution-zone-module/0001 wallet-ffi-sign | 120 | logos-execution-zone `9edf4a622fe9` | not yet offered (related: logos-execution-zone-module#73, message signing) |
-| logos-execution-zone-module/0001 darwin-metal-toolchain | 35 | logos-execution-zone `9edf4a622fe9` | not yet offered |
-| logos-execution-zone-module/0002 | 111 | logos-execution-zone-module `acf0cd501b26` | not yet offered |
+| logos-execution-zone-module/0001 wallet-ffi-sign-public-transaction-message | 428 | logos-execution-zone `347821138182` (v0.4.1) | not yet offered (#197; related: logos-execution-zone-module#73, message signing) |
+| logos-execution-zone-module/0002 | 246 | logos-execution-zone-module `0fd841766ad6` (lez_core 0.8.0) | not yet offered (#197) |
 | logos-chat-module/0001 delivery-config | 66 | logos-chat-module `dfe8ccf3eff3` | not yet offered (upstream: the host owns Delivery's lifecycle); draft issue with the `logos.test` measurements: [logos-chat-delivery-report.md](../../../docs/upstream/logos-chat-delivery-report.md) |
