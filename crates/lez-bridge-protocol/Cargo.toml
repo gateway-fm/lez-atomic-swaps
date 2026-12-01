@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "Bounded serde protocol between the swap actors and the official LEZ v0.1.2 sidecar"
+description = "Bounded serde protocol between the swap actors and the LEZ v0.4.0 sidecar"
 
 [dependencies]
 base64 = "0.22.1"

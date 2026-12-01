@@ -5,8 +5,8 @@ use lez_bridge_protocol::{
     ClassifyFinalizedWitnessedInitializationResult, CompleteWitnessedAssetClaimV2Request,
     CompleteWitnessedAssetClaimV2Result, CompleteWitnessedClaimRequest,
     CompleteWitnessedClaimResult, DescribeRuntimeRequest, DescribeRuntimeResult, DiscoveryWindow,
-    ErrorCode, ErrorMessage, EscrowMetadataFacts, EscrowObservationTarget, EscrowState,
-    ExactMessageBytes, ExactTransactionBytes, FinalizedBlockIdentity,
+    ESCROW_STATE_VERSION, ErrorCode, ErrorMessage, EscrowMetadataFacts, EscrowObservationTarget,
+    EscrowState, ExactMessageBytes, ExactTransactionBytes, FinalizedBlockIdentity,
     FinalizedWitnessedAssetClaimFactsV2, FinalizedWitnessedClaimFacts,
     FinalizedWitnessedClaimObservationTarget, FinalizedWitnessedClaimScanOutcome,
     FinalizedWitnessedFundingFacts, FinalizedWitnessedFundingObservationTarget,
@@ -928,7 +928,7 @@ fn native_refund_state_exact_and_discovery_are_typed_and_timestamped() {
         context(),
         clock,
         NativeEscrowAccountObservation::found(NativeEscrowAccountFacts::new(
-            EscrowMetadataFacts::from_lee_v0_2_native_terms(
+            EscrowMetadataFacts::from_native_terms(
                 h(10),
                 h(4),
                 h(12),
@@ -1100,13 +1100,7 @@ fn native_refund_wire_preserves_hashlock_shape_and_adds_strict_witnessed_shape()
         "mixed witnessed/hashlock metadata must fail closed"
     );
     let hashlock_facts = NativeEscrowAccountFacts::new(
-        EscrowMetadataFacts::from_lee_v0_2_native_terms(
-            h(10),
-            h(4),
-            h(12),
-            &terms(),
-            EscrowState::Refunded,
-        ),
+        EscrowMetadataFacts::from_native_terms(h(10), h(4), h(12), &terms(), EscrowState::Refunded),
         NativeCustodyFacts::new(h(12), h(22), 0),
     );
     let mut mixed_hashlock_metadata = serde_json::to_value(hashlock_facts).unwrap();
@@ -1176,7 +1170,7 @@ fn context() -> MessageContext {
 fn runtime() -> RuntimeDescriptor {
     RuntimeDescriptor::new(
         Participant::Maker,
-        RuntimeCompatibility::NssaV0_1_2,
+        RuntimeCompatibility::LeeV0_4_0,
         h(1),
         h(2),
         h(3),
@@ -1186,22 +1180,30 @@ fn runtime() -> RuntimeDescriptor {
 }
 
 #[test]
-fn runtime_compatibility_wire_is_additive_and_version_exact() {
-    for (compatibility, expected_wire) in [
-        (RuntimeCompatibility::NssaV0_1_2, "nssa_v0_1_2"),
-        (RuntimeCompatibility::LeeV0_2_0, "lee_v0_2_0"),
-    ] {
-        assert_eq!(
-            serde_json::to_string(&compatibility).unwrap(),
-            format!("\"{expected_wire}\"")
-        );
-        assert_eq!(
-            serde_json::from_str::<RuntimeCompatibility>(&format!("\"{expected_wire}\"")).unwrap(),
-            compatibility
-        );
-    }
+fn runtime_compatibility_wire_is_the_one_v0_4_0_string() {
+    assert_eq!(
+        serde_json::to_string(&RuntimeCompatibility::LeeV0_4_0).unwrap(),
+        "\"lee_v0_4_0\""
+    );
+    assert_eq!(
+        serde_json::from_str::<RuntimeCompatibility>("\"lee_v0_4_0\"").unwrap(),
+        RuntimeCompatibility::LeeV0_4_0
+    );
+    assert_eq!(
+        serde_json::to_value(runtime()).unwrap()["compatibility"],
+        serde_json::json!("lee_v0_4_0")
+    );
 
-    for unsupported in ["lee_v0_2", "lee_v0_2_1", "nssa_v0_2_0"] {
+    // The strings of the two earlier LEZ releases, and near misses of this
+    // one, are refused: a sidecar of another release is not this protocol's.
+    for unsupported in [
+        "nssa_v0_1_2",
+        "lee_v0_2_0",
+        "lee_v0_4",
+        "lee_v0_4_1",
+        "lee_v0_3_0",
+        "LeeV0_4_0",
+    ] {
         assert!(
             serde_json::from_str::<RuntimeCompatibility>(&format!("\"{unsupported}\"")).is_err()
         );
@@ -1296,7 +1298,7 @@ fn native_happy_path_messages_roundtrip_without_untyped_json() {
                 AccountIds::new(vec![h(10), h(12), h(20), h(21)]).unwrap(),
                 terms(),
             ),
-            EscrowMetadataFacts::from_lee_v0_2_native_terms(
+            EscrowMetadataFacts::from_native_terms(
                 h(10),
                 h(4),
                 h(12),
@@ -1311,7 +1313,7 @@ fn native_happy_path_messages_roundtrip_without_untyped_json() {
                 AccountIds::new(vec![h(10), h(12), h(20)]).unwrap(),
                 terms().swap_id(),
             ),
-            EscrowMetadataFacts::from_lee_v0_2_native_terms(
+            EscrowMetadataFacts::from_native_terms(
                 h(10),
                 h(4),
                 h(12),
@@ -1403,29 +1405,12 @@ fn actual_guest_native_terms_are_field_by_field_bound() {
 
 #[test]
 fn actual_guest_native_metadata_is_field_by_field_bound() {
-    let compatibility_metadata = EscrowMetadataFacts::from_nssa_v0_1_2_native_terms(
-        h(10),
-        h(4),
-        h(12),
-        &terms(),
-        EscrowState::Empty,
-    );
-    let expected_metadata = EscrowMetadataFacts::from_lee_v0_2_native_terms(
-        h(10),
-        h(4),
-        h(12),
-        &terms(),
-        EscrowState::Empty,
-    );
-    assert_eq!(compatibility_metadata.version, 1);
-    assert_eq!(expected_metadata.version, 2);
-    assert_eq!(compatibility_metadata.swap_id, expected_metadata.swap_id);
-    assert_eq!(
-        compatibility_metadata.terms_hash,
-        expected_metadata.terms_hash
-    );
+    let expected_metadata =
+        EscrowMetadataFacts::from_native_terms(h(10), h(4), h(12), &terms(), EscrowState::Empty);
+    assert_eq!(ESCROW_STATE_VERSION, 4);
+    assert_eq!(expected_metadata.version, ESCROW_STATE_VERSION);
     let expected_metadata_json = serde_json::to_value(&expected_metadata).unwrap();
-    assert_eq!(expected_metadata_json["version"], serde_json::json!(2));
+    assert_eq!(expected_metadata_json["version"], serde_json::json!(4));
     assert_eq!(expected_metadata_json["status"], serde_json::json!("empty"));
     assert_eq!(
         expected_metadata_json["owner_program_id"],
@@ -1767,7 +1752,7 @@ fn revealing_claim_secret_is_redacted_but_roundtrips() {
                 terms().swap_id(),
                 RevealingPreimage::new([0x5a; 32]),
             ),
-            EscrowMetadataFacts::from_lee_v0_2_native_terms(
+            EscrowMetadataFacts::from_native_terms(
                 h(10),
                 h(4),
                 h(12),

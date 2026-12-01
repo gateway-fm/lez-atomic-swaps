@@ -77,7 +77,7 @@ fn context() -> MessageContext {
 fn runtime() -> RuntimeDescriptor {
     RuntimeDescriptor::new(
         Participant::Taker,
-        RuntimeCompatibility::LeeV0_2_0,
+        RuntimeCompatibility::LeeV0_4_0,
         h(40),
         h(41),
         h(42),
@@ -883,7 +883,7 @@ fn punish_finalized_facts_free_only_the_claimant_nonce() {
     .expect("valid XMR v3 terms");
     assert_eq!(
         classify(other_amount, facts),
-        Err(ProtocolValueError::XmrFactsMismatch("version-3 metadata"))
+        Err(ProtocolValueError::XmrFactsMismatch("escrow metadata"))
     );
 }
 

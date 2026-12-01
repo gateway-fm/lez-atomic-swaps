@@ -2,31 +2,35 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{
     AccountIds, AggregateBip340Signature, ChainClock, ChainPosition, ChainTip, DiscoveryWindow,
-    ErrorCode, ErrorMessage, ExactMessageBytes, ExactTransactionBytes, Hex32, MessageContext,
-    NativeAmount, NativeEscrowTerms, Participant, ProtocolValueError, RevealingPreimage,
-    TransactionId, WitnessedLezAssetTermsV2, WitnessedLezAssetV2, WitnessedNativeEscrowTerms,
-    WitnessedTokenEscrowTermsV2,
+    ESCROW_STATE_VERSION, ErrorCode, ErrorMessage, ExactMessageBytes, ExactTransactionBytes, Hex32,
+    MessageContext, NativeAmount, NativeEscrowTerms, Participant, ProtocolValueError,
+    RevealingPreimage, TransactionId, WitnessedLezAssetTermsV2, WitnessedLezAssetV2,
+    WitnessedNativeEscrowTerms, WitnessedTokenEscrowTermsV2,
 };
 
-/// Exact official runtime generation isolated behind the sidecar.
+/// Exact LEZ runtime the sidecar is built against.
+///
+/// There is one value. A sidecar of another LEZ release reports another
+/// string, which this protocol refuses to decode: the transaction bytes, the
+/// account model and the receipts of two releases are not interchangeable.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
 #[must_use]
 pub enum RuntimeCompatibility {
-    /// Pinned NSSA/SPeL v0.1.2 compatibility graph.
-    NssaV0_1_2,
-    /// Pinned LEE/SPeL LEZ v0.2.0 compatibility graph.
-    LeeV0_2_0,
+    /// LEZ v0.4.0 (LEE actor model): an account carries one state per
+    /// program, an actor is `(account id, program account id)`, and a program
+    /// is identified by the 32 bytes of its account id.
+    #[serde(rename = "lee_v0_4_0")]
+    LeeV0_4_0,
 }
 
-/// Primitive identity reported by a dedicated official LEZ sidecar.
+/// Primitive identity reported by a dedicated LEZ sidecar.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 #[must_use]
 pub struct RuntimeDescriptor {
     /// Participant whose key is isolated in this sidecar.
     pub sidecar_role: Participant,
-    /// Pinned official compatibility graph.
+    /// LEZ release the sidecar is built against.
     pub compatibility: RuntimeCompatibility,
     /// Configured chain identity.
     pub chain_id: Hex32,
@@ -34,7 +38,8 @@ pub struct RuntimeDescriptor {
     pub channel_id: Hex32,
     /// Genesis block hash returned by the node; upstream `BlockId` itself is numeric.
     pub genesis_block_hash: Hex32,
-    /// Escrow program account identity.
+    /// The escrow program's account id: the 32 bytes that identify the
+    /// deployment and own the escrow state of every escrow account.
     pub escrow_program_id: Hex32,
     /// Public signer account controlled by this sidecar.
     pub signer_account_id: Hex32,
@@ -189,14 +194,15 @@ impl ObserveFinalizedClockResult {
     }
 }
 
-/// Exact official-decoder ID and inner `PublicTransaction::to_bytes()` output.
+/// One signed transaction: its identity and its exact bytes.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 #[must_use]
 pub struct PreparedTransaction {
-    /// Official-decoder transaction identity.
+    /// Transaction identity: SHA-256 of `exact_bytes`.
     pub transaction_id: TransactionId,
-    /// Inner official `PublicTransaction::to_bytes()`; never outer transaction-enum bytes.
+    /// Borsh encoding of the `lee::PublicTransaction`: the inner transaction,
+    /// without the `LeeTransaction` enum tag that wraps it for submission.
     pub exact_bytes: ExactTransactionBytes,
 }
 
@@ -336,7 +342,7 @@ impl SupersedeNativeEscrowPrepareRequest {
 /// The re-planned pair, with the supersession it answers.
 ///
 /// Replaying the request with the same superseded identities returns the same
-/// pair; the nonces and identities of both generations are reported so the
+/// pair; the nonces and identities of both plans are reported so the
 /// caller's journal can carry them.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -470,7 +476,7 @@ impl SupersedeRevealingClaimResult {
 pub struct PrepareWitnessedEscrowRequest {
     /// Version, isolation, correlation, and depositor-role fields.
     pub context: MessageContext,
-    /// Expected pinned LEZ v0.2 runtime identity.
+    /// Expected LEZ v0.4.0 runtime identity.
     pub runtime: RuntimeDescriptor,
     /// Complete agreement binding, including the aggregate claim authority.
     pub terms: WitnessedNativeEscrowTerms,
@@ -634,7 +640,7 @@ impl ObserveEscrowRequest {
 pub struct ObserveWitnessedEscrowRequest {
     /// Version, isolation, correlation, and role fields.
     pub context: MessageContext,
-    /// Expected pinned LEZ v0.2 runtime identity.
+    /// Expected LEZ v0.4.0 runtime identity.
     pub runtime: RuntimeDescriptor,
     /// Exact witnessed escrow values, including aggregate claim authority.
     pub terms: WitnessedNativeEscrowTerms,
@@ -659,20 +665,21 @@ impl ObserveWitnessedEscrowRequest {
     }
 }
 
-/// Primitive transaction facts from the official decoder and node scan.
+/// Primitive facts of one included transaction, from decoding and node scan.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 #[must_use]
 pub struct ObservedTransactionFacts {
-    /// Official-decoder transaction identity.
+    /// Transaction identity: SHA-256 of `exact_bytes`.
     pub transaction_id: TransactionId,
-    /// Inner official `PublicTransaction::to_bytes()`; never outer transaction-enum bytes.
+    /// Borsh encoding of the `lee::PublicTransaction`, without the
+    /// `LeeTransaction` enum tag.
     pub exact_bytes: ExactTransactionBytes,
     /// Node-reported placement in the scanned chain.
     pub position: ChainPosition,
-    /// Ordered official-decoder signer identities.
+    /// Signer account ids, in the order of the transaction's nonce map.
     pub signer_account_ids: AccountIds,
-    /// Whether the decoded official transaction is public.
+    /// Whether the decoded transaction is a public transaction.
     pub is_public: bool,
 }
 
@@ -695,14 +702,15 @@ impl ObservedTransactionFacts {
     }
 }
 
-/// Primitive fields of the pinned guest's `InitializeNative` instruction.
+/// Primitive fields of the escrow program's `InitializeNative` message.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 #[must_use]
 pub struct NativeInitializeInstructionFacts {
-    /// Runtime escrow program targeted by the instruction.
+    /// Escrow program account id the message is sent to.
     pub program_id: Hex32,
-    /// Exact `[metadata, custody, depositor, claimant]` account order.
+    /// Role-ordered `[metadata, custody, depositor, claimant]`; the first two
+    /// entries are both the escrow account id.
     pub ordered_account_ids: AccountIds,
     /// Every decoded `InitializeNative` argument and signed role binding.
     pub terms: NativeEscrowTerms,
@@ -723,14 +731,15 @@ impl NativeInitializeInstructionFacts {
     }
 }
 
-/// Primitive fields of the pinned guest's `InitializeNativeWitnessed` instruction.
+/// Primitive fields of the escrow program's `InitializeNativeWitnessed` message.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 #[must_use]
 pub struct WitnessedNativeInitializeInstructionFacts {
-    /// Runtime escrow program targeted by the instruction.
+    /// Escrow program account id the message is sent to.
     pub program_id: Hex32,
-    /// Exact `[metadata, custody, depositor, claimant, aggregate_authority]` order.
+    /// Role-ordered `[metadata, custody, depositor, claimant, aggregate_authority]`;
+    /// the first two entries are both the escrow account id.
     pub ordered_account_ids: AccountIds,
     /// Every decoded `InitializeNativeWitnessed` argument and role binding.
     pub terms: WitnessedNativeEscrowTerms,
@@ -751,14 +760,19 @@ impl WitnessedNativeInitializeInstructionFacts {
     }
 }
 
-/// Primitive fields of the pinned guest's `FundNative` instruction.
+/// Primitive fields of the escrow program's `FundNative` message.
+///
+/// Funding moves the amount from the depositor's native balance to the escrow
+/// account's native balance and, for an aggregate-witness or XMR escrow, the
+/// fee budget to each aggregate account, in the one transaction.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 #[must_use]
 pub struct NativeFundInstructionFacts {
-    /// Runtime escrow program targeted by the instruction.
+    /// Escrow program account id the message is sent to.
     pub program_id: Hex32,
-    /// Exact `[metadata, custody, depositor]` account order.
+    /// Role-ordered `[metadata, custody, depositor]`; the first two entries
+    /// are both the escrow account id.
     pub ordered_account_ids: AccountIds,
     /// Only argument encoded by `FundNative`.
     pub swap_id: Hex32,
@@ -775,7 +789,7 @@ impl NativeFundInstructionFacts {
     }
 }
 
-/// Primitive escrow metadata states shared by the supported runtime generations.
+/// Primitive escrow states of a hashlock or aggregate-witness escrow.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 #[must_use]
@@ -790,16 +804,17 @@ pub enum EscrowState {
     Refunded,
 }
 
-/// Primitive decoded metadata account fields.
+/// Primitive decoded escrow state of a hashlock escrow: the metadata actor
+/// `(account_id, owner_program_id)`.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 #[must_use]
 pub struct EscrowMetadataFacts {
-    /// Metadata account identity read from the node.
+    /// The escrow account id.
     pub account_id: Hex32,
-    /// Node-reported metadata account owner.
+    /// The escrow program's account id, under which the state was read.
     pub owner_program_id: Hex32,
-    /// Exact pinned metadata schema version.
+    /// Escrow state version; [`ESCROW_STATE_VERSION`].
     pub version: u8,
     /// Swap identifier stored by the guest.
     pub swap_id: Hex32,
@@ -815,11 +830,11 @@ pub struct EscrowMetadataFacts {
     pub claimant_account_id: Hex32,
     /// Native claimant asset account; equal to `claimant_account_id` for native swaps.
     pub claimant_asset_account_id: Hex32,
-    /// Custody account stored by the guest.
+    /// Custody account: the escrow account itself, equal to `account_id`.
     pub custody_account_id: Hex32,
-    /// Asset program stored by the guest.
+    /// Asset program: the native token program id (32 zero bytes).
     pub asset_program_id: Hex32,
-    /// Custody program stored by the guest.
+    /// Custody program: the native token program id (32 zero bytes).
     pub custody_program_id: Hex32,
     /// Exact asset-definition sentinel; all zeroes for native swaps.
     pub asset_definition: Hex32,
@@ -832,44 +847,9 @@ pub struct EscrowMetadataFacts {
 }
 
 impl EscrowMetadataFacts {
-    /// Builds the exact native metadata shape emitted by the pinned NSSA v0.1.2 guest.
-    pub const fn from_nssa_v0_1_2_native_terms(
-        account_id: Hex32,
-        owner_program_id: Hex32,
-        custody_account_id: Hex32,
-        terms: &NativeEscrowTerms,
-        status: EscrowState,
-    ) -> Self {
-        Self::from_generation_native_terms(
-            1,
-            account_id,
-            owner_program_id,
-            custody_account_id,
-            terms,
-            status,
-        )
-    }
-
-    /// Builds the exact native metadata shape emitted by the pinned Lee v0.2 guest.
-    pub const fn from_lee_v0_2_native_terms(
-        account_id: Hex32,
-        owner_program_id: Hex32,
-        custody_account_id: Hex32,
-        terms: &NativeEscrowTerms,
-        status: EscrowState,
-    ) -> Self {
-        Self::from_generation_native_terms(
-            2,
-            account_id,
-            owner_program_id,
-            custody_account_id,
-            terms,
-            status,
-        )
-    }
-
-    const fn from_generation_native_terms(
-        version: u8,
+    /// Builds the escrow state facts the LEZ v0.4.0 escrow program holds for
+    /// hashlock terms, at state version [`ESCROW_STATE_VERSION`].
+    pub const fn from_native_terms(
         account_id: Hex32,
         owner_program_id: Hex32,
         custody_account_id: Hex32,
@@ -879,7 +859,7 @@ impl EscrowMetadataFacts {
         Self {
             account_id,
             owner_program_id,
-            version,
+            version: ESCROW_STATE_VERSION,
             swap_id: terms.swap_id(),
             terms_hash: terms.terms_hash(),
             secret_digest: terms.secret_digest(),
@@ -898,16 +878,17 @@ impl EscrowMetadataFacts {
     }
 }
 
-/// Primitive decoded metadata for an aggregate-witness native escrow.
+/// Primitive decoded escrow state of an aggregate-witness native escrow: the
+/// metadata actor `(account_id, owner_program_id)`.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 #[must_use]
 pub struct WitnessedEscrowMetadataFacts {
-    /// Metadata account identity read from the node.
+    /// The escrow account id.
     pub account_id: Hex32,
-    /// Node-reported metadata account owner.
+    /// The escrow program's account id, under which the state was read.
     pub owner_program_id: Hex32,
-    /// Exact pinned metadata schema version.
+    /// Escrow state version; [`ESCROW_STATE_VERSION`].
     pub version: u8,
     /// Swap identifier stored by the guest.
     pub swap_id: Hex32,
@@ -925,11 +906,11 @@ pub struct WitnessedEscrowMetadataFacts {
     pub claimant_account_id: Hex32,
     /// Native claimant asset account; equal to `claimant_account_id` for native swaps.
     pub claimant_asset_account_id: Hex32,
-    /// Custody account stored by the guest.
+    /// Custody account: the escrow account itself, equal to `account_id`.
     pub custody_account_id: Hex32,
-    /// Asset program stored by the guest.
+    /// Asset program: the native token program id (32 zero bytes).
     pub asset_program_id: Hex32,
-    /// Custody program stored by the guest.
+    /// Custody program: the native token program id (32 zero bytes).
     pub custody_program_id: Hex32,
     /// Exact asset-definition sentinel; all zeroes for native swaps.
     pub asset_definition: Hex32,
@@ -942,7 +923,8 @@ pub struct WitnessedEscrowMetadataFacts {
 }
 
 impl WitnessedEscrowMetadataFacts {
-    /// Builds the exact witnessed-native metadata shape emitted by the pinned guest.
+    /// Builds the escrow state facts the LEZ v0.4.0 escrow program holds for
+    /// aggregate-witness terms, at state version [`ESCROW_STATE_VERSION`].
     pub const fn from_witnessed_native_terms(
         account_id: Hex32,
         owner_program_id: Hex32,
@@ -953,7 +935,7 @@ impl WitnessedEscrowMetadataFacts {
         Self {
             account_id,
             owner_program_id,
-            version: 2,
+            version: ESCROW_STATE_VERSION,
             swap_id: terms.swap_id(),
             terms_hash: terms.terms_hash(),
             aggregate_authority_account_id: terms.aggregate_authority_account_id(),
@@ -982,7 +964,7 @@ impl WitnessedEscrowMetadataFacts {
         Self {
             account_id,
             owner_program_id,
-            version: 2,
+            version: ESCROW_STATE_VERSION,
             swap_id: terms.swap_id(),
             terms_hash: terms.terms_hash(),
             aggregate_authority_account_id: terms.aggregate_authority_account_id(),
@@ -1002,16 +984,20 @@ impl WitnessedEscrowMetadataFacts {
     }
 }
 
-/// Primitive native custody account fields.
+/// Primitive native custody fields: the custody actor
+/// `(account_id, owner_program_id)`, which is the escrow account's native
+/// balance.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 #[must_use]
 pub struct NativeCustodyFacts {
-    /// Custody account identity read from the node.
+    /// The escrow account id (the same account that carries the escrow state).
     pub account_id: Hex32,
-    /// Node-reported custody account owner.
+    /// The native token program id (32 zero bytes), under which the balance
+    /// was read.
     pub owner_program_id: Hex32,
-    /// Node-reported native balance.
+    /// The escrow account's native balance. Anyone may credit it, so it can
+    /// exceed the escrow amount; an ending pays out exactly the amount.
     pub balance: NativeAmount,
 }
 
@@ -1616,7 +1602,7 @@ impl PrepareNativeRefundRequest {
     }
 }
 
-/// Exact native refund transaction prepared by the official sidecar.
+/// Exact native refund transaction prepared by the sidecar.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 #[must_use]
@@ -1819,14 +1805,15 @@ impl From<WitnessedEscrowMetadataFacts> for NativeRefundMetadataFacts {
     }
 }
 
-/// Current primitive metadata and native custody fields at one canonical clock.
+/// Current escrow state and native balance of the one escrow account at one
+/// canonical clock.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 #[must_use]
 pub struct NativeEscrowAccountFacts {
-    /// Current metadata decoded at the bracketed stable clock.
+    /// Current escrow state decoded at the bracketed stable clock.
     pub metadata: NativeRefundMetadataFacts,
-    /// Current native custody decoded at the bracketed stable clock.
+    /// Current native balance of the same account at the same clock.
     pub custody: NativeCustodyFacts,
 }
 
@@ -1851,16 +1838,22 @@ impl NativeEscrowAccountFacts {
     }
 }
 
-/// Whether canonical native escrow accounts exist at the bracketed clock.
+/// Whether the swap's one escrow account is initialized at the bracketed clock.
+///
+/// The escrow state (metadata actor) and the native balance (custody actor)
+/// are two states of the same account, read at the same clock.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(tag = "status", content = "facts", rename_all = "snake_case")]
 #[must_use]
 pub enum NativeEscrowAccountObservation {
-    /// Both expected accounts are absent at the stable clock.
+    /// The escrow account carries no escrow-program state at the stable clock.
     ///
-    /// A partial or malformed account pair is a typed RPC error, never absence.
+    /// A malformed escrow state is a typed RPC error, never absence. A native
+    /// balance on an uninitialized escrow account is still absence: anyone
+    /// may credit any account.
     Absent,
-    /// Both accounts exist and were decoded into complete primitive facts.
+    /// The escrow state exists and was decoded, with the account's native
+    /// balance, into complete primitive facts.
     Found(Box<NativeEscrowAccountFacts>),
 }
 
@@ -1896,14 +1889,15 @@ impl<'de> Deserialize<'de> for NativeEscrowAccountObservation {
     }
 }
 
-/// Primitive fields of the pinned guest's `RefundNative` instruction.
+/// Primitive fields of the escrow program's `RefundNative` message.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 #[must_use]
 pub struct NativeRefundInstructionFacts {
-    /// Runtime escrow program targeted by the instruction.
+    /// Escrow program account id the message is sent to.
     pub program_id: Hex32,
-    /// Exact `[metadata, custody, depositor]` account order.
+    /// Role-ordered `[metadata, custody, depositor]`; the first two entries
+    /// are both the escrow account id.
     pub ordered_account_ids: AccountIds,
     /// Only argument encoded by `RefundNative`.
     pub swap_id: Hex32,
@@ -2090,7 +2084,7 @@ impl PrepareRevealingClaimRequest {
     }
 }
 
-/// Exact revealing claim transaction prepared by the official sidecar.
+/// Exact revealing claim transaction prepared by the sidecar.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 #[must_use]
@@ -2108,16 +2102,33 @@ impl PrepareRevealingClaimResult {
     }
 }
 
-/// Canonical unsigned official LEZ message reserved for aggregate signing.
+/// Unsigned transaction message reserved for aggregate signing.
+///
+/// The message names the aggregate account as its only signer, at nonce 0,
+/// and as its fee payer; its bytes are therefore fixed before either chain
+/// locks. If the completed transaction is included and reverts, nonce 0 is
+/// consumed and the message can never be signed into another transaction: the
+/// swap falls back to its timelock path.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 #[must_use]
 pub struct PreparedWitnessedClaim {
     /// Exact prepare request that owns this durable reservation within the run.
     pub preparation_request_id: crate::RequestId,
-    /// Pinned official `Message::hash()` that both `MuSig` participants sign.
+    /// The 32-byte value the aggregate key signs; the aggregate BIP-340
+    /// signature both `MuSig` participants produce is over exactly this value:
+    ///
+    /// `SHA256(KEYED_PREFIX || SHA256(PREFIX || exact_message_bytes) || 0x00 ||
+    /// SHA256(KEY_DOMAIN || x_only))`
+    ///
+    /// with the 32-byte constants
+    /// `PREFIX = b"/LEE/v0.3/Message/Public/\0\0\0\0\0\0\0"`,
+    /// `KEYED_PREFIX = b"/LEE/v0.3/KeyedMessage/Public/\0\0"`,
+    /// `KEY_DOMAIN = b"/LEE/v0.3/KeyCommitment/Schnorr/"`, and `x_only` the
+    /// aggregate x-only BIP-340 public key of the terms. It is not the plain
+    /// message hash `SHA256(PREFIX || exact_message_bytes)`.
     pub message_hash: Hex32,
-    /// Canonical Borsh encoding of that exact unsigned official `Message`.
+    /// Borsh encoding of the unsigned `lee::public_transaction::Message`.
     pub exact_message_bytes: ExactMessageBytes,
 }
 
@@ -2136,14 +2147,14 @@ impl PreparedWitnessedClaim {
     }
 }
 
-/// Reserves the exact official LEZ witnessed-claim message before either chain locks.
+/// Reserves the exact LEZ witnessed-claim message before either chain locks.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 #[must_use]
 pub struct PrepareWitnessedClaimRequest {
     /// Version, isolation, correlation, and destination-role fields.
     pub context: MessageContext,
-    /// Expected pinned LEZ v0.2 runtime identity.
+    /// Expected LEZ v0.4.0 runtime identity.
     pub runtime: RuntimeDescriptor,
     /// Complete agreement binding, including separate destination and authority accounts.
     pub terms: WitnessedNativeEscrowTerms,
@@ -2168,7 +2179,7 @@ impl PrepareWitnessedClaimRequest {
     }
 }
 
-/// Exact unsigned LEZ message/hash returned for external adaptor signing.
+/// Exact unsigned LEZ message and signed value returned for external adaptor signing.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 #[must_use]
@@ -2193,7 +2204,7 @@ impl PrepareWitnessedClaimResult {
 pub struct CompleteWitnessedClaimRequest {
     /// Version, isolation, correlation, and destination-role fields.
     pub context: MessageContext,
-    /// Expected pinned LEZ v0.2 runtime identity.
+    /// Expected LEZ v0.4.0 runtime identity.
     pub runtime: RuntimeDescriptor,
     /// Exact prepared transcript that was externally signed.
     pub claim: PreparedWitnessedClaim,
@@ -2225,7 +2236,7 @@ impl CompleteWitnessedClaimRequest {
 pub struct CompleteWitnessedClaimResult {
     /// Exact echoed completion context.
     pub context: MessageContext,
-    /// Canonical signed public transaction built by the official LEZ sidecar.
+    /// Signed public transaction built by the LEZ sidecar.
     pub claim: PreparedTransaction,
 }
 
@@ -2707,7 +2718,7 @@ impl<'de> Deserialize<'de> for FinalizedWitnessedClaimObservationTarget {
 pub struct ObserveFinalizedWitnessedClaimRequest {
     /// Version, run, request, and destination-role binding.
     pub context: MessageContext,
-    /// Expected pinned LEZ v0.2 runtime identity.
+    /// Expected LEZ v0.4.0 runtime identity.
     pub runtime: RuntimeDescriptor,
     /// Complete agreement, including claimant destination and aggregate authority.
     pub terms: WitnessedNativeEscrowTerms,
@@ -2765,9 +2776,10 @@ impl ObserveFinalizedWitnessedClaimRequest {
 #[serde(deny_unknown_fields)]
 #[must_use]
 pub struct WitnessedClaimInstructionFacts {
-    /// Runtime escrow program targeted by the claim.
+    /// Escrow program account id the message is sent to.
     pub program_id: Hex32,
-    /// Exact `[metadata, custody, claimant_destination, aggregate_authority]` order.
+    /// Role-ordered `[metadata, custody, claimant_destination, aggregate_authority]`;
+    /// the first two entries are both the escrow account id.
     pub ordered_account_ids: AccountIds,
     /// Swap identifier encoded by `ClaimNativeWitnessed`.
     pub swap_id: Hex32,
@@ -2775,7 +2787,7 @@ pub struct WitnessedClaimInstructionFacts {
     pub claimant_account_id: Hex32,
     /// Sole public account whose aggregate key supplies the claim signature.
     pub aggregate_authority_account_id: Hex32,
-    /// Canonical unsigned message and hash recovered from the found transaction.
+    /// Unsigned message and signed value recovered from the found transaction.
     pub claim: PreparedWitnessedClaim,
 }
 
@@ -2805,7 +2817,7 @@ impl WitnessedClaimInstructionFacts {
 #[serde(deny_unknown_fields)]
 #[must_use]
 pub struct FinalizedBlockIdentity {
-    /// Official numeric indexer `BlockId` used for the by-ID lookup.
+    /// Numeric indexer `BlockId` used for the by-ID lookup.
     pub block_id: u64,
     /// Exact block hash used for the independent by-hash lookup.
     pub block_hash: Hex32,
@@ -3136,9 +3148,10 @@ impl ObserveRevealingClaimRequest {
 #[serde(deny_unknown_fields)]
 #[must_use]
 pub struct NativeClaimInstructionFacts {
-    /// Program account targeted by the claim.
+    /// Escrow program account id the message is sent to.
     pub program_id: Hex32,
-    /// Exact ordered accounts consumed by the claim.
+    /// Role-ordered `[metadata, custody, claimant]`; the first two entries
+    /// are both the escrow account id.
     pub ordered_account_ids: AccountIds,
     /// Swap identifier encoded by `ClaimNative`.
     pub swap_id: Hex32,
@@ -3286,7 +3299,7 @@ pub struct SubmitTransactionRequest {
     pub context: MessageContext,
     /// Expected runtime identity.
     pub runtime: RuntimeDescriptor,
-    /// Exact expected ID and inner `PublicTransaction::to_bytes()` to submit unchanged.
+    /// Exact expected ID and `lee::PublicTransaction` bytes to submit unchanged.
     pub transaction: PreparedTransaction,
 }
 
@@ -3334,7 +3347,7 @@ pub enum SubmissionOutcome {
 pub struct SubmitTransactionResult {
     /// Echoed request context.
     pub context: MessageContext,
-    /// ID returned after official decoding and node submission.
+    /// ID recomputed from the decoded bytes and confirmed by the node.
     pub transaction_id: TransactionId,
     /// Primitive node submission outcome.
     pub outcome: SubmissionOutcome,
@@ -3417,7 +3430,7 @@ impl WitnessedAssetPreparedEffectV2 {
 pub struct PrepareWitnessedAssetEscrowV2Request {
     /// Version, isolation, correlation, and depositor-role fields.
     pub context: MessageContext,
-    /// Expected pinned LEZ v0.2 runtime identity.
+    /// Expected LEZ v0.4.0 runtime identity.
     pub runtime: RuntimeDescriptor,
     /// Explicit v2 native-or-token terms.
     pub terms: WitnessedLezAssetTermsV2,
@@ -3622,7 +3635,7 @@ impl WitnessedAssetObservedPrepareEffectV2 {
 pub struct ObserveWitnessedAssetEscrowV2Request {
     /// Version, isolation, correlation, and role fields.
     pub context: MessageContext,
-    /// Expected pinned LEZ v0.2 runtime identity.
+    /// Expected LEZ v0.4.0 runtime identity.
     pub runtime: RuntimeDescriptor,
     /// Exact v2 native-or-token terms.
     pub terms: WitnessedLezAssetTermsV2,
@@ -3778,7 +3791,7 @@ impl<'de> Deserialize<'de> for ObserveWitnessedAssetEscrowV2Result {
 pub struct PrepareWitnessedAssetClaimV2Request {
     /// Version, isolation, correlation, and destination-role fields.
     pub context: MessageContext,
-    /// Expected pinned LEZ v0.2 runtime identity.
+    /// Expected LEZ v0.4.0 runtime identity.
     pub runtime: RuntimeDescriptor,
     /// Exact v2 native-or-token agreement terms.
     pub terms: WitnessedLezAssetTermsV2,
@@ -3838,7 +3851,7 @@ impl PrepareWitnessedAssetClaimV2Result {
 pub struct CompleteWitnessedAssetClaimV2Request {
     /// Version, isolation, correlation, and destination-role fields.
     pub context: MessageContext,
-    /// Expected pinned LEZ v0.2 runtime identity.
+    /// Expected LEZ v0.4.0 runtime identity.
     pub runtime: RuntimeDescriptor,
     /// Exact v2 native-or-token agreement terms.
     pub terms: WitnessedLezAssetTermsV2,
@@ -3902,7 +3915,7 @@ impl CompleteWitnessedAssetClaimV2Result {
 pub struct ObserveFinalizedWitnessedAssetClaimV2Request {
     /// Version, isolation, correlation, and destination-role fields.
     pub context: MessageContext,
-    /// Expected pinned LEZ v0.2 runtime identity.
+    /// Expected LEZ v0.4.0 runtime identity.
     pub runtime: RuntimeDescriptor,
     /// Exact v2 native-or-token agreement terms.
     pub terms: WitnessedLezAssetTermsV2,
@@ -4098,7 +4111,7 @@ impl<'de> Deserialize<'de> for ObserveFinalizedWitnessedAssetClaimV2Result {
 pub struct PrepareWitnessedAssetRefundV2Request {
     /// Version, isolation, correlation, and depositor-role fields.
     pub context: MessageContext,
-    /// Expected pinned LEZ v0.2 runtime identity.
+    /// Expected LEZ v0.4.0 runtime identity.
     pub runtime: RuntimeDescriptor,
     /// Exact v2 native-or-token agreement terms.
     pub terms: WitnessedLezAssetTermsV2,
@@ -4154,7 +4167,7 @@ impl PrepareWitnessedAssetRefundV2Result {
 pub struct ObserveWitnessedAssetRefundV2Request {
     /// Version, isolation, correlation, and role fields.
     pub context: MessageContext,
-    /// Expected pinned LEZ v0.2 runtime identity.
+    /// Expected LEZ v0.4.0 runtime identity.
     pub runtime: RuntimeDescriptor,
     /// Exact v2 native-or-token agreement terms.
     pub terms: WitnessedLezAssetTermsV2,
@@ -4411,11 +4424,11 @@ fn validate_asset_state(
     metadata: &WitnessedEscrowMetadataFacts,
     custody: &WitnessedAssetCustodyFactsV2,
     expected_status: Option<EscrowState>,
-    // At least: anyone can credit the custody (TM-0032), and an ending pays
-    // out the whole balance.
+    // At least: anyone can credit the escrow account (TM-0032), and an ending
+    // pays out exactly the amount, so what a third party credited stays.
     minimum_balance: Option<NativeAmount>,
 ) -> Result<(), ProtocolValueError> {
-    ensure(metadata.version == 2, "metadata version")?;
+    ensure(metadata.version == ESCROW_STATE_VERSION, "metadata version")?;
     if let Some(status) = expected_status {
         ensure(metadata.status == status, "metadata status")?;
     }
@@ -4885,7 +4898,7 @@ impl FinalizedWitnessedAssetFundingFactsV2 {
 pub struct ClassifyFinalizedWitnessedAssetInitializationV2Request {
     /// Version, isolation, correlation, and destination-role fields.
     pub context: MessageContext,
-    /// Expected pinned LEZ v0.2 runtime identity.
+    /// Expected LEZ v0.4.0 runtime identity.
     pub runtime: RuntimeDescriptor,
     /// Exact v2 native-or-token agreement terms.
     pub terms: WitnessedLezAssetTermsV2,
@@ -5071,7 +5084,7 @@ impl<'de> Deserialize<'de> for ClassifyFinalizedWitnessedAssetInitializationV2Re
 pub struct ClassifyFinalizedWitnessedAssetFundingV2Request {
     /// Version, isolation, correlation, and destination-role fields.
     pub context: MessageContext,
-    /// Expected pinned LEZ v0.2 runtime identity.
+    /// Expected LEZ v0.4.0 runtime identity.
     pub runtime: RuntimeDescriptor,
     /// Exact v2 native-or-token agreement terms.
     pub terms: WitnessedLezAssetTermsV2,
@@ -5256,7 +5269,7 @@ impl<'de> Deserialize<'de> for ClassifyFinalizedWitnessedAssetFundingV2Result {
 pub struct ClassifyFinalizedWitnessedAssetClaimV2Request {
     /// Version, isolation, correlation, and destination-role fields.
     pub context: MessageContext,
-    /// Expected pinned LEZ v0.2 runtime identity.
+    /// Expected LEZ v0.4.0 runtime identity.
     pub runtime: RuntimeDescriptor,
     /// Exact v2 native-or-token agreement terms.
     pub terms: WitnessedLezAssetTermsV2,
@@ -5812,7 +5825,7 @@ impl FinalizedWitnessedAssetCustodyCreationFactsV2 {
 pub struct ClassifyFinalizedWitnessedAssetCustodyCreationV2Request {
     /// Version, isolation, correlation, and destination-role fields.
     pub context: MessageContext,
-    /// Expected pinned LEZ v0.2 runtime identity.
+    /// Expected LEZ v0.4.0 runtime identity.
     pub runtime: RuntimeDescriptor,
     /// Exact v2 custom-token agreement terms; native is rejected.
     pub terms: WitnessedLezAssetTermsV2,

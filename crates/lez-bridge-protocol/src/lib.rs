@@ -1,7 +1,29 @@
-//! Bounded wire types for pinned LEZ runtime compatibility sidecars.
+//! Bounded wire types between the swap actors and the LEZ v0.4.0 sidecar.
 //!
 //! The protocol deliberately carries primitive facts. The main process remains
 //! responsible for deciding whether those facts prove a swap transition.
+//!
+//! # The LEZ v0.4.0 model on this wire
+//!
+//! - A swap has **one escrow account**. It carries the escrow program's state
+//!   and the native balance that is the custody. Wherever a message has both
+//!   a metadata account id and a custody account id, both are that one
+//!   account id and must be equal.
+//! - A pair `(account_id, owner_program_id)` denotes an **actor**: the state
+//!   one program holds on one account. The metadata actor is
+//!   `(escrow account, escrow program account id)`; the custody actor is
+//!   `(escrow account, native token program id)`.
+//! - A program id is the 32 bytes of the program's account id. The native
+//!   token program id is 32 zero bytes, and it is the only asset program:
+//!   every `authenticated_transfer_program_id`, `asset_program_id` and
+//!   `custody_program_id` field carries it.
+//! - `ordered_account_ids` in decoded-message facts is a fixed role-ordered
+//!   list of account ids, documented on each type. It keeps a metadata slot
+//!   and a custody slot; both hold the escrow account id.
+//! - A transaction whose action fails is still included: its receipt reports
+//!   failure, the fee is charged and the signer nonce is consumed. Such a
+//!   transaction is reported as `Reverted`, never as `Found`, and its bytes
+//!   are never sent again.
 
 #![forbid(unsafe_code)]
 
@@ -76,13 +98,13 @@ pub const METHOD_SUPERSEDE_NATIVE_ESCROW_PREPARE: &str =
 /// sidecar's durable lineage and never submitted again.
 pub const METHOD_SUPERSEDE_REVEALING_CLAIM: &str = "lez_bridge.v1.supersede_revealing_claim";
 
-/// Additive v2 method for preparing native or custom-token witnessed escrow effects.
+/// Additive v2 method for preparing witnessed-asset escrow effects (native only).
 pub const METHOD_PREPARE_WITNESSED_ASSET_ESCROW_V2: &str =
     "lez_bridge.v2.prepare_witnessed_asset_escrow";
 /// Additive v2 method for observing exact prepared witnessed-asset effects.
 pub const METHOD_OBSERVE_WITNESSED_ASSET_ESCROW_V2: &str =
     "lez_bridge.v2.observe_witnessed_asset_escrow";
-/// Additive v2 method for reserving a native or token witnessed-claim transcript.
+/// Additive v2 method for reserving a witnessed-asset claim transcript.
 pub const METHOD_PREPARE_WITNESSED_ASSET_CLAIM_V2: &str =
     "lez_bridge.v2.prepare_witnessed_asset_claim";
 /// Additive v2 method for completing a witnessed-asset claim with an aggregate signature.
@@ -202,12 +224,12 @@ pub use messages::{
 };
 pub use primitives::{
     AccountIds, AggregateBip340Signature, ChainClock, ChainPosition, ChainTip, DiscoveryWindow,
-    ErrorCode, ErrorMessage, ExactMessageBytes, ExactTransactionBytes, Hex32, MAX_DISCOVERY_BLOCKS,
-    MessageContext, NativeAmount, NativeEscrowTerms, NativeEscrowTermsInput, Participant,
-    ProtocolValueError, RequestId, RevealingPreimage, RunId, SchemaVersion, TransactionId,
-    WITNESSED_LEZ_ASSET_TERMS_VERSION, WitnessedLezAssetTermsV2, WitnessedLezAssetV2,
-    WitnessedNativeEscrowTerms, WitnessedNativeEscrowTermsInput, WitnessedTokenEscrowTermsV2,
-    WitnessedTokenEscrowTermsV2Input, reservation_id_serde,
+    ESCROW_STATE_VERSION, ErrorCode, ErrorMessage, ExactMessageBytes, ExactTransactionBytes, Hex32,
+    MAX_DISCOVERY_BLOCKS, MessageContext, NativeAmount, NativeEscrowTerms, NativeEscrowTermsInput,
+    Participant, ProtocolValueError, RequestId, RevealingPreimage, RunId, SchemaVersion,
+    TransactionId, WITNESSED_LEZ_ASSET_TERMS_VERSION, WitnessedLezAssetTermsV2,
+    WitnessedLezAssetV2, WitnessedNativeEscrowTerms, WitnessedNativeEscrowTermsInput,
+    WitnessedTokenEscrowTermsV2, WitnessedTokenEscrowTermsV2Input, reservation_id_serde,
 };
 pub use xmr_v3::{
     ClassifyFinalizedNativeXmrEffectV3Request, ClassifyFinalizedNativeXmrEffectV3Result,

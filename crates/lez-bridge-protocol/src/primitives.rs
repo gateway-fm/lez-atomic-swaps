@@ -7,7 +7,10 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 
 /// Exact protocol schema understood by this crate.
 pub const SCHEMA_VERSION: u16 = 1;
-/// Additive BTC witnessed-asset terms version; v1 native RPC messages stay unchanged.
+/// State version the LEZ v0.4.0 escrow program writes
+/// (`lez_escrow::ESCROW_STATE_VERSION`); every escrow state fact carries it.
+pub const ESCROW_STATE_VERSION: u8 = 4;
+/// BTC witnessed-asset terms envelope version; v1 native RPC messages stay unchanged.
 pub const WITNESSED_LEZ_ASSET_TERMS_VERSION: u16 = 2;
 /// Maximum decoded transaction size accepted at the process boundary.
 pub const MAX_TRANSACTION_BYTES: usize = 2_000_000;
@@ -365,14 +368,15 @@ impl<'de> Deserialize<'de> for Hex32 {
     }
 }
 
-/// Official-decoder transaction identity, without importing an official type.
+/// Transaction identity: SHA-256 of the transaction's exact bytes (see
+/// [`ExactTransactionBytes`]), without importing a LEZ type.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(transparent)]
 #[must_use]
 pub struct TransactionId(Hex32);
 
 impl TransactionId {
-    /// Constructs an ID from official-decoder hash bytes.
+    /// Constructs an ID from the 32 hash bytes.
     pub const fn from_bytes(bytes: [u8; 32]) -> Self {
         Self(Hex32::from_bytes(bytes))
     }
@@ -391,15 +395,17 @@ impl TransactionId {
     }
 }
 
-/// Nonempty inner official `PublicTransaction::to_bytes()` with a 2 MB hard limit.
+/// Nonempty Borsh encoding of one `lee::PublicTransaction`, with a 2 MB hard limit.
 ///
-/// This wrapper must never contain an outer runtime transaction-enum encoding.
+/// These are the bytes of the inner public transaction, without the
+/// `LeeTransaction` enum tag that wraps it for submission. The transaction id
+/// is the SHA-256 of exactly these bytes.
 #[derive(Clone, Eq, PartialEq)]
 #[must_use]
 pub struct ExactTransactionBytes(Vec<u8>);
 
 impl ExactTransactionBytes {
-    /// Validates exact inner `PublicTransaction::to_bytes()` at the protocol boundary.
+    /// Validates exact `lee::PublicTransaction` bytes at the protocol boundary.
     ///
     /// # Errors
     ///
@@ -467,11 +473,12 @@ impl<'de> Deserialize<'de> for ExactTransactionBytes {
     }
 }
 
-/// Canonical Borsh bytes of one unsigned official LEZ public message.
+/// Borsh bytes of one unsigned `lee::public_transaction::Message`.
 ///
 /// This is deliberately distinct from [`ExactTransactionBytes`]: an external
-/// signer signs the official message hash, while submission accepts only the
-/// completed public-transaction encoding.
+/// aggregate signer signs the 32-byte value derived from these bytes and its
+/// own key (see [`crate::PreparedWitnessedClaim::message_hash`]), while
+/// submission accepts only the completed public-transaction encoding.
 #[derive(Clone, Eq, PartialEq)]
 #[must_use]
 pub struct ExactMessageBytes(Vec<u8>);
@@ -541,8 +548,8 @@ impl<'de> Deserialize<'de> for ExactMessageBytes {
 pub struct AggregateBip340Signature([u8; 64]);
 
 impl AggregateBip340Signature {
-    /// Wraps exact aggregate signature bytes. The pinned official LEZ runtime
-    /// validates completion, and the bridge client independently verifies a
+    /// Wraps exact aggregate signature bytes. The LEZ runtime validates the
+    /// completed transaction, and the bridge client independently verifies a
     /// signature before accepting its finalized observation.
     pub const fn from_bytes(bytes: [u8; 64]) -> Self {
         Self(bytes)
@@ -755,11 +762,11 @@ impl<'de> Deserialize<'de> for NativeAmount {
     }
 }
 
-/// Complete primitive input required by the pinned native guest initializer.
+/// Complete primitive input of the escrow program's `InitializeNative` message.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[must_use]
 pub struct NativeEscrowTermsInput {
-    /// Swap identifier used by the metadata and custody PDA seeds.
+    /// Swap identifier: the PDA seed of the one escrow account.
     ///
     /// This is the SDK's raw domain-separated SHA-256 output. The SDK does not
     /// remap or reserve the all-zero digest, so this boundary preserves it.
@@ -929,7 +936,7 @@ struct WitnessedNativeEscrowTermsWire {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[must_use]
 pub struct WitnessedNativeEscrowTermsInput {
-    /// Swap identifier used by the metadata and custody PDA seeds.
+    /// Swap identifier: the PDA seed of the one escrow account.
     pub swap_id: Hex32,
     /// Exact signed agreement commitment passed to the guest.
     pub terms_hash: Hex32,
@@ -943,7 +950,8 @@ pub struct WitnessedNativeEscrowTermsInput {
     pub claimant_account_id: Hex32,
     /// Aggregate public account that alone supplies the claim signature.
     pub aggregate_authority_account_id: Hex32,
-    /// Exact aggregate x-only BIP340 key whose account ID must match the authority.
+    /// Exact aggregate x-only BIP340 key; the authority account is the public
+    /// account whose initial signing key is this key.
     pub aggregate_x_only_public_key: Hex32,
     /// Full-width native amount.
     pub amount: u128,
@@ -968,8 +976,8 @@ impl WitnessedNativeEscrowTerms {
     /// # Errors
     ///
     /// Rejects aliased roles/accounts, zero amount/refund/program, and a zero
-    /// aggregate key. The pinned official LEZ key implementation performs the
-    /// curve and authority-account checks inside the sidecar.
+    /// aggregate key. The sidecar performs the curve check and rederives the
+    /// authority account from the key.
     pub fn new(input: WitnessedNativeEscrowTermsInput) -> Result<Self, ProtocolValueError> {
         if input.depositor == input.claimant {
             return Err(ProtocolValueError::SameEscrowRoles);
