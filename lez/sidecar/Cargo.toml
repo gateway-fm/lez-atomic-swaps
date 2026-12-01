@@ -80,6 +80,14 @@ tokio = { version = "=1.53.3", features = ["macros", "rt-multi-thread"] }
 # each binary under src/bin/ and an [[example]] entry for each example; the
 # files not listed here are not built.
 [[bin]]
+name = "lez-custody-credit-probe"
+path = "src/bin/lez-custody-credit-probe.rs"
+
+[[bin]]
+name = "lez-escrow-claim-probe"
+path = "src/bin/lez-escrow-claim-probe.rs"
+
+[[bin]]
 name = "lez-xmr-regtest-fund"
 path = "src/bin/lez-xmr-regtest-fund.rs"
 
