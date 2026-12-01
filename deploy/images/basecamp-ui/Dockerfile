@@ -14,7 +14,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libgles2 libgl1-mesa-dri \
     && rm -rf /var/lib/apt/lists/*
 
-# portable (self-contained) Basecamp 0.2.0-RC3 test twin with the QML
+# portable (self-contained) Basecamp 0.4.0 (protocol 0.9.0) test twin with the QML
 # inspector enabled; pristine role install trees; qt-mcp test framework
 COPY assets/bundle /opt/basecamp
 COPY assets/maker-user /var/lez-assets/maker-user

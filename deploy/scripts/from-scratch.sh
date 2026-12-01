@@ -82,8 +82,8 @@ fi
 readonly LEZ_SOURCE_TAG=v0.4.1
 readonly LEZ_SOURCE_COMMIT=347821138182b9daf09b5a8472ef003d959f51b2
 readonly LEZ_RUST=1.98.1
-readonly BASECAMP_TAG=0.2.0
-readonly BASECAMP_COMMIT=48b26c0d33573b5dd3695ae5868b04328f79e5c6
+readonly BASECAMP_TAG=0.4.0
+readonly BASECAMP_COMMIT=4ae39f36da61b9b0dda3d0ac3aecaf1eba73f40c
 readonly NIX_IMAGE="nixos/nix:2.30.2@sha256:7894650fb65234b35c80010e6ca44149b70a4a216118a6b7e5c6f6ae377c8d21"
 readonly RUST_IMAGE="rust:1.96.0-bookworm"
 # RISC Zero as LEZ v0.4.1 builds with it (lez/docker/risc0-base.Dockerfile
