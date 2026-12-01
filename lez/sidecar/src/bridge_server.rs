@@ -47,7 +47,6 @@ use lez_bridge_protocol::{
 };
 use lez_bridge_protocol::{
     METHOD_CLASSIFY_FINALIZED_WITNESSED_ASSET_CLAIM_V2,
-    METHOD_CLASSIFY_FINALIZED_WITNESSED_ASSET_CUSTODY_CREATION_V2,
     METHOD_CLASSIFY_FINALIZED_WITNESSED_ASSET_FUNDING_V2,
     METHOD_CLASSIFY_FINALIZED_WITNESSED_ASSET_INITIALIZATION_V2,
     METHOD_COMPLETE_WITNESSED_ASSET_CLAIM_V2, METHOD_OBSERVE_FINALIZED_WITNESSED_ASSET_CLAIM_V2,
@@ -62,7 +61,7 @@ use tower::ServiceBuilder;
 use tower_http::validate_request::ValidateRequestHeaderLayer;
 use zeroize::Zeroize as _;
 
-use crate::{BridgeRuntime, BridgeRuntimeError};
+use crate::{BridgeRuntime, BridgeRuntimeError, transactions::AggregateSubmissionRefusal};
 
 const MIN_CAPABILITY_BYTES: usize = 32;
 const MAX_CAPABILITY_BYTES: usize = 128;
@@ -73,7 +72,7 @@ const PROTOCOL_ERROR_NUMBER: i32 = -32_010;
 const PROTOCOL_ERROR_SUMMARY: &str = "LEZ bridge request failed";
 const MAX_REQUEST_ERROR_EVENT_BYTES: usize = 256;
 
-/// A bounded bearer capability dedicated to one local v0.2 sidecar.
+/// A bounded bearer capability dedicated to one local sidecar.
 pub struct BridgeServerCapability(String);
 
 impl BridgeServerCapability {
@@ -878,23 +877,46 @@ impl From<BridgeRuntimeError> for OperationFailure {
         match value {
             BridgeRuntimeError::Planner | BridgeRuntimeError::InvalidObservation => Self {
                 code: ErrorCode::InvalidTransaction,
-                message: "official v0.2 bridge validation failed",
+                message: "LEZ v0.4.1 bridge validation failed",
+            },
+            BridgeRuntimeError::Reverted => Self {
+                code: ErrorCode::InvalidTransaction,
+                message: "the observed LEZ v0.4.1 transaction is included and reverted",
             },
             BridgeRuntimeError::Unavailable => Self {
                 code: ErrorCode::Unavailable,
-                message: "required official v0.2 operation is unavailable",
+                message: "a required LEZ v0.4.1 operation is unavailable",
+            },
+            // The finalized escrow does not allow the aggregate-signed
+            // transaction yet (its state, custody or fee budget is not
+            // finalized): nothing was sent, and the request may be tried again.
+            BridgeRuntimeError::AggregateSubmissionRefused(
+                AggregateSubmissionRefusal::WrongState
+                | AggregateSubmissionRefusal::CustodyShort
+                | AggregateSubmissionRefusal::BudgetShort,
+            ) => Self {
+                code: ErrorCode::Unavailable,
+                message: "the finalized escrow does not allow the aggregate-signed transaction yet",
+            },
+            // The aggregate account's nonce is spent or the window closes
+            // within the margin: sent now, the transaction could only revert.
+            BridgeRuntimeError::AggregateSubmissionRefused(
+                AggregateSubmissionRefusal::NonceSpent | AggregateSubmissionRefusal::WindowMargin,
+            ) => Self {
+                code: ErrorCode::InvalidTransaction,
+                message: "the aggregate-signed transaction could only revert and is not sent",
             },
             BridgeRuntimeError::MovingTip => Self {
                 code: ErrorCode::MovingTip,
-                message: "official v0.2 tip moved during observation",
+                message: "the LEZ v0.4.1 tip moved during observation",
             },
             BridgeRuntimeError::AmbiguousDiscovery => Self {
                 code: ErrorCode::AmbiguousDiscovery,
-                message: "official v0.2 discovery matched more than once",
+                message: "LEZ v0.4.1 discovery matched more than once",
             },
             BridgeRuntimeError::ConflictingDiscovery => Self {
                 code: ErrorCode::ConflictingDiscovery,
-                message: "official v0.2 discovery conflicted with the signed transcript",
+                message: "LEZ v0.4.1 discovery conflicted with the signed transcript",
             },
             BridgeRuntimeError::UnknownSubmissionOutcome => Self {
                 code: ErrorCode::UnknownSubmissionOutcome,
@@ -902,7 +924,7 @@ impl From<BridgeRuntimeError> for OperationFailure {
             },
             BridgeRuntimeError::DepositorBalanceInsufficient => Self {
                 code: ErrorCode::DepositorBalanceInsufficient,
-                message: "LEZ depositor balance is below the native escrow amount",
+                message: "LEZ depositor balance is below the native escrow amount and fees",
             },
             BridgeRuntimeError::ReplanExhausted => Self {
                 code: ErrorCode::ReplanExhausted,
@@ -910,7 +932,7 @@ impl From<BridgeRuntimeError> for OperationFailure {
             },
             BridgeRuntimeError::EscrowAlreadyInitialized => Self {
                 code: ErrorCode::EscrowAlreadyInitialized,
-                message: "the native escrow account already exists, initialized by another transaction; this initialization can never execute",
+                message: "the native escrow account already exists, initialized by another transaction; this initialization could only revert",
             },
             BridgeRuntimeError::SupersessionInclusionMismatch => Self::invalid_request(
                 "native escrow initialization inclusion does not match the superseded step",
@@ -1027,7 +1049,7 @@ async fn restore_runtime_requests(
     ) = restored;
     if let Some((request, expected)) = restored_prepare {
         let observed = runtime
-            .prepare_native_escrow(request)
+            .restore_native_escrow(request)
             .await
             .map_err(|_| BridgeServerError::InvalidDurableState)?;
         if observed != expected {
@@ -1080,13 +1102,10 @@ async fn restore_runtime_requests(
         }
     }
     if let Some((request, expected)) = restored_refund {
-        let observed = runtime
-            .prepare_native_refund(&request)
+        runtime
+            .restore_native_refund(&request, &expected)
             .await
             .map_err(|_| BridgeServerError::InvalidDurableState)?;
-        if observed != expected {
-            return Err(BridgeServerError::InvalidDurableState);
-        }
     }
     if let Some((request, expected)) = restored_asset_escrow_v2 {
         let observed = runtime
@@ -1116,17 +1135,14 @@ async fn restore_runtime_requests(
         }
     }
     if let Some((request, expected)) = restored_asset_refund_v2 {
-        let observed = runtime
-            .prepare_witnessed_asset_refund_v2(&request)
+        runtime
+            .restore_witnessed_asset_refund_v2(&request, &expected)
             .await
             .map_err(|_| BridgeServerError::InvalidDurableState)?;
-        if observed != expected {
-            return Err(BridgeServerError::InvalidDurableState);
-        }
     }
     if let Some((request, expected)) = restored_xmr_escrow_v3 {
         let observed = runtime
-            .prepare_native_xmr_escrow_v3(&request)
+            .restore_native_xmr_escrow_v3(&request)
             .await
             .map_err(|_| BridgeServerError::InvalidDurableState)?;
         if observed != expected {
@@ -1845,11 +1861,6 @@ fn register_asset_v2_methods(
         classify_finalized_witnessed_asset_initialization_v2
     );
     register!(
-        METHOD_CLASSIFY_FINALIZED_WITNESSED_ASSET_CUSTODY_CREATION_V2,
-        lez_bridge_protocol::ClassifyFinalizedWitnessedAssetCustodyCreationV2Request,
-        classify_finalized_witnessed_asset_custody_creation_v2
-    );
-    register!(
         METHOD_CLASSIFY_FINALIZED_WITNESSED_ASSET_FUNDING_V2,
         lez_bridge_protocol::ClassifyFinalizedWitnessedAssetFundingV2Request,
         classify_finalized_witnessed_asset_funding_v2
@@ -2229,9 +2240,9 @@ impl ServerState {
         Operation: FnOnce() -> Fut,
         Fut: Future<Output = Result<Value, OperationFailure>>,
     {
-        // The XMR claim authorization's node facts move, and a tag-17
-        // punishment whose nonce was taken is re-planned: their journaled
-        // successes are decided again. The Taker's tag 14 is sent again under
+        // The XMR claim authorization's node facts move, and a punishment or
+        // a refund whose nonce was taken, or which reverted, is re-planned:
+        // their journaled successes are decided again. The Taker's tag 14 is sent again under
         // its request id only before R, after its supervisor re-read the
         // Monero funding: an unknown or in-flight outcome of it is decided on
         // the chain again (looked up, then sent once more), as for the
@@ -2244,6 +2255,8 @@ impl ServerState {
                 method,
                 METHOD_PREPARE_NATIVE_XMR_CLAIM_AUTHORIZATION_V3
                     | METHOD_PREPARE_NATIVE_XMR_PUNISH_V3
+                    | METHOD_PREPARE_NATIVE_REFUND
+                    | METHOD_PREPARE_WITNESSED_ASSET_REFUND_V2
             ),
             if method == METHOD_SUBMIT_NATIVE_XMR_CLAIM_AUTHORIZATION_V3 {
                 FailureReplay::DecideUnknownAgain
@@ -2503,7 +2516,6 @@ fn valid_method(method: &str) -> bool {
             | METHOD_PREPARE_WITNESSED_ASSET_REFUND_V2
             | METHOD_OBSERVE_WITNESSED_ASSET_REFUND_V2
             | METHOD_CLASSIFY_FINALIZED_WITNESSED_ASSET_INITIALIZATION_V2
-            | METHOD_CLASSIFY_FINALIZED_WITNESSED_ASSET_CUSTODY_CREATION_V2
             | METHOD_CLASSIFY_FINALIZED_WITNESSED_ASSET_FUNDING_V2
             | METHOD_CLASSIFY_FINALIZED_WITNESSED_ASSET_CLAIM_V2
             | METHOD_PREPARE_NATIVE_XMR_CLAIM_V3
@@ -2551,7 +2563,7 @@ mod store_capacity_tests {
                 run_id: RunId::new("capacity-test".to_owned()).expect("run id"),
                 runtime: RuntimeDescriptor::new(
                     Participant::Taker,
-                    RuntimeCompatibility::LeeV0_2_0,
+                    RuntimeCompatibility::LeeV0_4_1,
                     Hex32::from_bytes([1; 32]),
                     Hex32::from_bytes([2; 32]),
                     Hex32::from_bytes([3; 32]),

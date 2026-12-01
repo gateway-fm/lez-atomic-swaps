@@ -8,37 +8,21 @@ pub mod actor_identity;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[allow(
     dead_code,
-    reason = "STAGE-3: the bridge runtime and server that call these are not re-enabled yet"
+    reason = "STAGE-3: the Tag-13 handoff that uses the fixed-file store is not re-enabled yet"
 )]
 mod durable_reservation;
 pub mod heartbeat;
 pub mod message_signer;
-#[allow(
-    dead_code,
-    reason = "STAGE-3: the bridge runtime and server that call these are not re-enabled yet"
-)]
 mod native_prepare;
-#[allow(
-    dead_code,
-    reason = "STAGE-3: the bridge runtime and server that call these are not re-enabled yet"
-)]
 mod runtime;
 pub mod sequencer_client;
 mod server;
 #[cfg(feature = "test-hooks")]
-#[allow(
-    dead_code,
-    reason = "STAGE-3: the bridge runtime and server that call these are not re-enabled yet"
-)]
 mod test_hooks;
 pub mod transactions;
 mod xmr_stage_a_future_messages;
 
 mod finalized_asset_observation;
-#[allow(
-    dead_code,
-    reason = "STAGE-3: the bridge runtime that reads the finalized windows' ends is not re-enabled yet"
-)]
 mod finalized_claim_observation;
 mod finalized_refund_observation;
 mod finalized_xmr_observation;
@@ -58,23 +42,23 @@ pub use m4_finalized_facts::{
     verify_finalized_escrow_program,
 };
 
-// STAGE-3 (bridge runtime, server, m4): the bridge runtime, the bridge
-// server and the M4 composers are not ported to LEZ v0.4.1 yet. Re-enable
-// exactly these lines once they are, and remove the four
-// `#[allow(dead_code, reason = "STAGE-3: ...")]` attributes above:
+mod bridge_runtime;
+mod bridge_server;
+
+pub use bridge_runtime::{BridgeRuntime, BridgeRuntimeError};
+pub use bridge_server::{
+    BridgeServerCapability, BridgeServerCapabilityError, BridgeServerConfig, BridgeServerError,
+    BridgeServerHandle, start_bridge_server,
+};
+
+// STAGE-3 (m4): the M4 composers are not ported to LEZ v0.4.1 yet. Re-enable
+// exactly these lines once they are:
 //
-// mod bridge_runtime;
-// mod bridge_server;
 // #[cfg(any(target_os = "linux", target_os = "macos"))]
 // mod m4_stage_a_composer;
 // #[cfg(any(target_os = "linux", target_os = "macos"))]
 // mod m4_tag13_handoff;
 //
-// pub use bridge_runtime::{BridgeRuntime, BridgeRuntimeError};
-// pub use bridge_server::{
-//     BridgeServerCapability, BridgeServerCapabilityError, BridgeServerConfig, BridgeServerError,
-//     BridgeServerHandle, start_bridge_server,
-// };
 // #[cfg(any(target_os = "linux", target_os = "macos"))]
 // pub use m4_stage_a_composer::{
 //     ActualLocalM4StageAConfig, M4_STAGE_A_DEPLOYMENT_RESIDUAL, M4StageAComposeReceipt,
