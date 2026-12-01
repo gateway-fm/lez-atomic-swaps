@@ -1,36 +1,41 @@
 [workspace]
 
 [package]
-name = "lez-zec-escrow-v02-deployer"
+name = "lez-escrow-deployer"
 version = "0.0.0"
 edition = "2024"
-rust-version = "1.94"
+rust-version = "1.98"
 publish = false
 license = "MIT OR Apache-2.0"
 
 [dependencies]
 anyhow = "=1.0.103"
-ata_core = { package = "associated_token_account_core", version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.2.4" }
+base64 = "=0.22.1"
+borsh = { version = "=1.6.1", features = ["derive"] }
 clap = { version = "=4.6.1", features = ["derive"] }
-common = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.2.4" }
 hex = "=0.4.3"
-hmac = "=0.12.1"
-lez-zec-escrow-v02 = { version = "=0.0.0", path = ".." }
-lez-zec-escrow-v02-methods = { version = "=0.0.0", path = "../methods" }
-nssa = { package = "lee", version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.2.4" }
-nssa_core = { package = "lee_core", version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.2.4", features = ["host"] }
-risc0-zkvm = { version = "=3.0.5", features = ["std"] }
-sequencer_service_rpc = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.2.4", features = ["client"] }
+jsonrpsee = { version = "=0.26.0", features = ["http-client"] }
+lee = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.0" }
+lee_core = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.0", features = ["host"] }
+lez-escrow = { version = "=0.0.0", path = "../program" }
+lez-escrow-methods = { version = "=0.0.0", path = "../methods" }
+program_loader_core = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.0" }
+risc0-binfmt = "=3.0.6"
 serde = { version = "=1.0.228", features = ["derive"] }
 serde_json = "=1.0.149"
 sha2 = "=0.10.9"
+thiserror = "=2.0.18"
 tokio = { version = "=1.53.3", features = ["macros", "rt-multi-thread", "time"] }
-toml = "=0.8.23"
-tempfile = "=3.27.0"
 url = "=2.5.9"
 zeroize = "=1.9.0"
 
 [dev-dependencies]
 jsonrpsee = { version = "=0.26.0", features = ["server"] }
-sequencer_service_protocol = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.2.4" }
-sequencer_service_rpc = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.2.4", features = ["server"] }
+tempfile = "=3.27.0"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
