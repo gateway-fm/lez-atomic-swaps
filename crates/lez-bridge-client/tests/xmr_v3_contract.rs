@@ -71,6 +71,9 @@ enum Behavior {
     WrongTarget,
     WrongEffect,
     TamperedClock,
+    /// The clock preparation reports the sender's balance under a program
+    /// other than the native token program.
+    ClockBalanceUnderAnotherProgram,
 }
 
 #[derive(Clone, Debug)]
@@ -327,7 +330,14 @@ fn register_methods(module: &mut RpcModule<Fixture>) {
                     exclusive_punish_at_ms: request.exclusive_punish_at_ms,
                     transaction: tx(44),
                     clock_before: ChainClock::new(h(45), 10, 1_000),
-                    sender_before: clock_account(h(7), 10, 2, h(46)),
+                    sender_before: if matches!(
+                        fixture.behavior,
+                        Behavior::ClockBalanceUnderAnotherProgram
+                    ) {
+                        CurrentProfileClockAccountSnapshot::new(h(7), 10, 2, h(4), h(46))
+                    } else {
+                        clock_account(h(7), 10, 2, h(46))
+                    },
                     recipient_before: clock_account(h(8), 5, 1, h(47)),
                     metadata_account_sha256_before: h(48),
                     custody_account_sha256_before: h(48),
@@ -426,6 +436,92 @@ async fn clock_preparation_rejects_wrong_role_before_transport() {
     ));
     assert_eq!(
         sidecar.fixture.calls(METHOD_PREPARE_CURRENT_PROFILE_CLOCK),
+        0
+    );
+}
+
+#[tokio::test]
+async fn clock_preparation_refuses_a_balance_read_under_another_program() {
+    let sidecar = spawn_sidecar(
+        Participant::Taker,
+        Behavior::ClockBalanceUnderAnotherProgram,
+    )
+    .await;
+    let runtime = runtime(Participant::Taker);
+    let client = client(&sidecar.endpoint, runtime.clone(), Duration::from_secs(1));
+    let terms = terms(40);
+    let input = terms.to_input();
+    let error = client
+        .prepare_current_profile_clock(PrepareCurrentProfileClockRequest::new(
+            context(&run_id(), Participant::Taker, "clock-owner"),
+            runtime,
+            terms,
+            input.claimant_account_id,
+            input.punish_at_ms,
+        ))
+        .await
+        .expect_err("a native balance is the state under the native token program");
+
+    assert!(matches!(
+        error,
+        BridgeClientError::MalformedObservation {
+            operation: BridgeOperation::PrepareCurrentProfileClock
+        }
+    ));
+    assert_eq!(
+        sidecar.fixture.calls(METHOD_PREPARE_CURRENT_PROFILE_CLOCK),
+        1
+    );
+}
+
+#[tokio::test]
+async fn clock_verification_refuses_two_escrow_account_hashes_before_transport() {
+    let sidecar = spawn_sidecar(Participant::Taker, Behavior::Happy).await;
+    let runtime = runtime(Participant::Taker);
+    let client = client(&sidecar.endpoint, runtime.clone(), Duration::from_secs(1));
+    let terms = terms(40);
+    let input = terms.to_input();
+    let mut preparation = client
+        .prepare_current_profile_clock(PrepareCurrentProfileClockRequest::new(
+            context(&run_id(), Participant::Taker, "clock-prepare"),
+            runtime.clone(),
+            terms,
+            input.claimant_account_id,
+            input.punish_at_ms,
+        ))
+        .await
+        .expect("valid clock preparation");
+    // A preparation built in this process, describing a custody account
+    // other than the escrow account: its hash differs from the metadata hash.
+    preparation.custody_account_sha256_before = h(49);
+    let transaction_id = preparation.transaction.transaction_id;
+    let submission = SubmitTransactionResult::new(
+        MessageContext::new(
+            run_id(),
+            transaction_id.submission_request_id(),
+            Participant::Taker,
+        ),
+        transaction_id,
+        SubmissionOutcome::Accepted,
+    );
+    let error = client
+        .verify_current_profile_clock(VerifyCurrentProfileClockRequest {
+            context: context(&run_id(), Participant::Taker, "clock-verify"),
+            runtime,
+            preparation,
+            submission,
+        })
+        .await
+        .expect_err("metadata and custody are the one escrow account");
+
+    assert!(matches!(
+        error,
+        BridgeClientError::MalformedObservation {
+            operation: BridgeOperation::VerifyCurrentProfileClock
+        }
+    ));
+    assert_eq!(
+        sidecar.fixture.calls(METHOD_VERIFY_CURRENT_PROFILE_CLOCK),
         0
     );
 }

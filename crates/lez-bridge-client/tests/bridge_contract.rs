@@ -26,12 +26,14 @@ use lez_bridge_protocol::{
     ClassifyFinalizedWitnessedInitializationRequest,
     ClassifyFinalizedWitnessedInitializationResult, CompleteWitnessedClaimRequest,
     CompleteWitnessedClaimResult, DescribeRuntimeRequest, DescribeRuntimeResult, DiscoveryWindow,
-    ErrorCode, ErrorMessage, EscrowObservationTarget, EscrowState, ExactMessageBytes,
-    ExactTransactionBytes, FinalizedBlockIdentity, FinalizedWitnessedClaimFacts,
+    ErrorCode, ErrorMessage, EscrowMetadataFacts, EscrowObservationTarget, EscrowState,
+    ExactMessageBytes, ExactTransactionBytes, FinalizedBlockIdentity, FinalizedWitnessedClaimFacts,
     FinalizedWitnessedFundingFacts, FinalizedWitnessedFundingObservationTarget,
-    FinalizedWitnessedInitializationFacts, FundingObservation, Hex32, InitializationObservation,
-    MessageContext, NativeCustodyFacts, NativeEscrowAccountObservation, NativeEscrowStep,
-    NativeEscrowTerms, NativeEscrowTermsInput, NativeFundInstructionFacts, NativeRefundObservation,
+    FinalizedWitnessedInitializationFacts, FundingFoundFacts, FundingObservation, Hex32,
+    InitializationFoundFacts, InitializationObservation, MessageContext,
+    NativeClaimInstructionFacts, NativeCustodyFacts, NativeEscrowAccountFacts,
+    NativeEscrowAccountObservation, NativeEscrowStep, NativeEscrowTerms, NativeEscrowTermsInput,
+    NativeFundInstructionFacts, NativeInitializeInstructionFacts, NativeRefundObservation,
     NativeRefundObservationTarget, ObserveCurrentClockRequest, ObserveCurrentClockResult,
     ObserveEscrowRequest, ObserveEscrowResult, ObserveFinalizedClockRequest,
     ObserveFinalizedClockResult, ObserveFinalizedWitnessedClaimRequest,
@@ -43,13 +45,14 @@ use lez_bridge_protocol::{
     PrepareNativeRefundResult, PrepareRevealingClaimRequest, PrepareRevealingClaimResult,
     PrepareWitnessedClaimRequest, PrepareWitnessedClaimResult, PrepareWitnessedEscrowRequest,
     PrepareWitnessedEscrowResult, PreparedTransaction, PreparedWitnessedClaim, ProtocolErrorReply,
-    RequestId, RevealingClaimObservation, RevealingClaimObservationTarget, RevealingPreimage,
-    RunId, RuntimeCompatibility, RuntimeDescriptor, SubmissionOutcome, SubmitTransactionRequest,
-    SubmitTransactionResult, SupersedeNativeEscrowPrepareRequest,
-    SupersedeNativeEscrowPrepareResult, TransactionId, WitnessedClaimInstructionFacts,
-    WitnessedEscrowMetadataFacts, WitnessedFundingObservation, WitnessedInitializationObservation,
-    WitnessedNativeEscrowTerms, WitnessedNativeEscrowTermsInput,
-    WitnessedNativeInitializeInstructionFacts,
+    RequestId, RevealingClaimFoundFacts, RevealingClaimObservation,
+    RevealingClaimObservationTarget, RevealingPreimage, RunId, RuntimeCompatibility,
+    RuntimeDescriptor, SubmissionOutcome, SubmitTransactionRequest, SubmitTransactionResult,
+    SupersedeNativeEscrowPrepareRequest, SupersedeNativeEscrowPrepareResult, TransactionId,
+    WitnessedClaimInstructionFacts, WitnessedEscrowMetadataFacts, WitnessedFundingFoundFacts,
+    WitnessedFundingObservation, WitnessedInitializationFoundFacts,
+    WitnessedInitializationObservation, WitnessedNativeEscrowTerms,
+    WitnessedNativeEscrowTermsInput, WitnessedNativeInitializeInstructionFacts,
 };
 use secp256k1::{Keypair, Message, Secp256k1, SecretKey};
 use serde_json::json;
@@ -149,6 +152,78 @@ enum Behavior {
     CurrentClockZeroTimestamp,
     CurrentClockZeroHash,
     CurrentClockWrongRuntime,
+    /// The four tip observations report found facts of the one escrow account.
+    EscrowFound,
+    /// The shape of LEZ v0.2: the escrow state names a second account as its
+    /// custody, and the custody facts are read from that second account.
+    SplitEscrowAccounts,
+    /// The escrow state names itself, but the custody facts are read from
+    /// another account.
+    CustodyAtAnotherAccount,
+    /// The custody balance is reported under a program other than the native
+    /// token program.
+    NonNativeCustodyOwner,
+    /// Found initialization facts whose escrow state names a second account
+    /// as its custody.
+    SplitInitializationStateAccount,
+}
+
+/// What a mock reports for the escrow account `escrow`: the account of the
+/// escrow state, the custody account that state names, and the account the
+/// custody facts are read from. On LEZ v0.4.0 the three are one account.
+fn escrow_ids(behavior: Behavior, escrow: u8) -> (Hex32, Hex32, Hex32) {
+    let escrow_id = hex32(escrow);
+    let other = hex32(escrow + 1);
+    match behavior {
+        Behavior::SplitEscrowAccounts => (escrow_id, other, other),
+        Behavior::CustodyAtAnotherAccount => (escrow_id, escrow_id, other),
+        _ => (escrow_id, escrow_id, escrow_id),
+    }
+}
+
+fn custody_owner(behavior: Behavior) -> Hex32 {
+    if matches!(behavior, Behavior::NonNativeCustodyOwner) {
+        hex32(6)
+    } else {
+        NATIVE_TOKEN_PROGRAM_ID
+    }
+}
+
+/// Whether the tip observations report found facts rather than a pending lookup.
+fn reports_found_escrow(behavior: Behavior) -> bool {
+    matches!(
+        behavior,
+        Behavior::EscrowFound
+            | Behavior::SplitEscrowAccounts
+            | Behavior::CustodyAtAnotherAccount
+            | Behavior::NonNativeCustodyOwner
+            | Behavior::SplitInitializationStateAccount
+    )
+}
+
+/// The account ids initialization facts carry: the escrow state account and
+/// the custody account it names.
+fn initialization_ids(behavior: Behavior, escrow: u8) -> (Hex32, Hex32) {
+    if matches!(behavior, Behavior::SplitInitializationStateAccount) {
+        (hex32(escrow), hex32(escrow + 1))
+    } else {
+        (hex32(escrow), hex32(escrow))
+    }
+}
+
+fn observed_transaction(
+    transaction_id: TransactionId,
+    height: u64,
+    signer: Hex32,
+) -> ObservedTransactionFacts {
+    ObservedTransactionFacts::new(
+        transaction_id,
+        ExactTransactionBytes::new(vec![77; 96]).unwrap(),
+        ChainPosition::new(hex32(u8::try_from(height).unwrap()), height, 0),
+        AccountIds::new(vec![signer]).unwrap(),
+        true,
+        true,
+    )
 }
 
 #[derive(Clone, Debug)]
@@ -526,15 +601,20 @@ fn register_existing_transaction_methods(module: &mut RpcModule<Fixture>) {
             },
         )
         .expect("prepare escrow method");
+    register_escrow_and_claim_methods(module);
+}
+
+fn register_escrow_and_claim_methods(module: &mut RpcModule<Fixture>) {
     module
         .register_method(METHOD_OBSERVE_ESCROW, |params, fixture, _| {
             let request: ObserveEscrowRequest = params.one()?;
             fixture.record(METHOD_OBSERVE_ESCROW);
+            let (initialization, funding) = escrow_observations(&request, fixture.behavior);
             Ok::<_, ErrorObjectOwned>(ObserveEscrowResult::new(
                 response_context(&request.context, fixture.behavior),
                 tip(50),
-                InitializationObservation::UnknownOrPending,
-                FundingObservation::UnknownOrPending,
+                initialization,
+                funding,
                 tip(50),
             ))
         })
@@ -584,12 +664,208 @@ fn register_existing_transaction_methods(module: &mut RpcModule<Fixture>) {
             let result = ObserveRevealingClaimResult::new(
                 response_context(&request.context, fixture.behavior),
                 tip(51),
-                RevealingClaimObservation::UnknownOrPending,
+                revealing_claim_observation(&request, fixture.behavior),
                 tip(51),
             );
             Ok::<_, ErrorObjectOwned>(serde_json::to_value(result).expect("serializable result"))
         })
         .expect("observe claim method");
+}
+
+fn escrow_target_ids(target: EscrowObservationTarget) -> (TransactionId, TransactionId) {
+    match target {
+        EscrowObservationTarget::Exact {
+            initialization_transaction_id,
+            funding_transaction_id,
+        } => (initialization_transaction_id, funding_transaction_id),
+        EscrowObservationTarget::DiscoverByTerms { .. } => (txid(120), txid(121)),
+    }
+}
+
+fn escrow_observations(
+    request: &ObserveEscrowRequest,
+    behavior: Behavior,
+) -> (InitializationObservation, FundingObservation) {
+    if !reports_found_escrow(behavior) {
+        return (
+            InitializationObservation::UnknownOrPending,
+            FundingObservation::UnknownOrPending,
+        );
+    }
+    let terms = &request.terms;
+    let program = request.runtime.escrow_program_id;
+    let (initialization_id, funding_id) = escrow_target_ids(request.target);
+    let (state, named_custody) = initialization_ids(behavior, 110);
+    let initialization = InitializationObservation::found(InitializationFoundFacts::new(
+        observed_transaction(initialization_id, 48, terms.depositor_account_id()),
+        NativeInitializeInstructionFacts::new(
+            program,
+            AccountIds::new(vec![
+                state,
+                named_custody,
+                terms.depositor_account_id(),
+                terms.claimant_account_id(),
+            ])
+            .unwrap(),
+            terms.clone(),
+        ),
+        EscrowMetadataFacts::from_native_terms(
+            state,
+            program,
+            named_custody,
+            terms,
+            EscrowState::Funded,
+        ),
+    ));
+    let (state, named_custody, custody_account) = escrow_ids(behavior, 110);
+    let funding = FundingObservation::found(FundingFoundFacts::new(
+        observed_transaction(funding_id, 49, terms.depositor_account_id()),
+        NativeFundInstructionFacts::new(
+            program,
+            AccountIds::new(vec![state, named_custody, terms.depositor_account_id()]).unwrap(),
+            terms.swap_id(),
+        ),
+        EscrowMetadataFacts::from_native_terms(
+            state,
+            program,
+            named_custody,
+            terms,
+            EscrowState::Funded,
+        ),
+        NativeCustodyFacts::new(
+            custody_account,
+            custody_owner(behavior),
+            terms.amount().as_u128(),
+        ),
+    ));
+    (initialization, funding)
+}
+
+fn witnessed_escrow_observations(
+    request: &ObserveWitnessedEscrowRequest,
+    behavior: Behavior,
+) -> (
+    WitnessedInitializationObservation,
+    WitnessedFundingObservation,
+) {
+    if !reports_found_escrow(behavior) {
+        return (
+            WitnessedInitializationObservation::UnknownOrPending,
+            WitnessedFundingObservation::UnknownOrPending,
+        );
+    }
+    let terms = &request.terms;
+    let program = request.runtime.escrow_program_id;
+    let (initialization_id, funding_id) = escrow_target_ids(request.target);
+    let (state, named_custody) = initialization_ids(behavior, 112);
+    let initialization =
+        WitnessedInitializationObservation::found(WitnessedInitializationFoundFacts::new(
+            observed_transaction(initialization_id, 50, terms.depositor_account_id()),
+            WitnessedNativeInitializeInstructionFacts::new(
+                program,
+                AccountIds::new(vec![
+                    state,
+                    named_custody,
+                    terms.depositor_account_id(),
+                    terms.claimant_account_id(),
+                    terms.aggregate_authority_account_id(),
+                ])
+                .unwrap(),
+                terms.clone(),
+            ),
+            WitnessedEscrowMetadataFacts::from_witnessed_native_terms(
+                state,
+                program,
+                named_custody,
+                terms,
+                EscrowState::Funded,
+            ),
+        ));
+    let (state, named_custody, custody_account) = escrow_ids(behavior, 112);
+    let funding = WitnessedFundingObservation::found(WitnessedFundingFoundFacts::new(
+        observed_transaction(funding_id, 51, terms.depositor_account_id()),
+        NativeFundInstructionFacts::new(
+            program,
+            AccountIds::new(vec![state, named_custody, terms.depositor_account_id()]).unwrap(),
+            terms.swap_id(),
+        ),
+        WitnessedEscrowMetadataFacts::from_witnessed_native_terms(
+            state,
+            program,
+            named_custody,
+            terms,
+            EscrowState::Funded,
+        ),
+        NativeCustodyFacts::new(
+            custody_account,
+            custody_owner(behavior),
+            terms.amount().as_u128(),
+        ),
+    ));
+    (initialization, funding)
+}
+
+fn revealing_claim_observation(
+    request: &ObserveRevealingClaimRequest,
+    behavior: Behavior,
+) -> RevealingClaimObservation {
+    if !reports_found_escrow(behavior) {
+        return RevealingClaimObservation::UnknownOrPending;
+    }
+    let terms = &request.terms;
+    let program = request.runtime.escrow_program_id;
+    let claim_id = match request.target {
+        RevealingClaimObservationTarget::Exact {
+            claim_transaction_id,
+        } => claim_transaction_id,
+        RevealingClaimObservationTarget::DiscoverByTerms { .. } => txid(122),
+    };
+    let (state, named_custody, custody_account) = escrow_ids(behavior, 114);
+    RevealingClaimObservation::found(RevealingClaimFoundFacts::new(
+        observed_transaction(claim_id, 51, terms.claimant_account_id()),
+        NativeClaimInstructionFacts::new(
+            program,
+            AccountIds::new(vec![state, named_custody, terms.claimant_account_id()]).unwrap(),
+            terms.swap_id(),
+            RevealingPreimage::new([7; 32]),
+        ),
+        EscrowMetadataFacts::from_native_terms(
+            state,
+            program,
+            named_custody,
+            terms,
+            EscrowState::Claimed,
+        ),
+        NativeCustodyFacts::new(custody_account, custody_owner(behavior), 0),
+    ))
+}
+
+fn native_escrow_account_observation(
+    request: &ObserveNativeRefundRequest,
+    behavior: Behavior,
+) -> NativeEscrowAccountObservation {
+    if !reports_found_escrow(behavior) {
+        return NativeEscrowAccountObservation::Absent;
+    }
+    let terms = request
+        .terms
+        .hashlock()
+        .expect("the refund fixtures use hashlock terms");
+    let (state, named_custody, custody_account) = escrow_ids(behavior, 116);
+    NativeEscrowAccountObservation::found(NativeEscrowAccountFacts::new(
+        EscrowMetadataFacts::from_native_terms(
+            state,
+            request.runtime.escrow_program_id,
+            named_custody,
+            terms,
+            EscrowState::Funded,
+        ),
+        NativeCustodyFacts::new(
+            custody_account,
+            custody_owner(behavior),
+            terms.amount().as_u128(),
+        ),
+    ))
 }
 
 fn register_finalized_witnessed_initialization_presence_method(module: &mut RpcModule<Fixture>) {
@@ -599,8 +875,7 @@ fn register_finalized_witnessed_initialization_presence_method(module: &mut RpcM
             |params, fixture, _| {
                 let request: ClassifyFinalizedWitnessedInitializationRequest = params.one()?;
                 fixture.record(METHOD_CLASSIFY_FINALIZED_WITNESSED_INITIALIZATION);
-                let metadata_id = Hex32::from_bytes([96; 32]);
-                let custody_id = Hex32::from_bytes([97; 32]);
+                let (metadata_id, named_custody_id, custody_id) = escrow_ids(fixture.behavior, 96);
                 let exact_bytes = if matches!(
                     fixture.behavior,
                     Behavior::MutatedFinalizedInitializationBytes
@@ -622,7 +897,7 @@ fn register_finalized_witnessed_initialization_presence_method(module: &mut RpcM
                         request.runtime.escrow_program_id,
                         AccountIds::new(vec![
                             metadata_id,
-                            custody_id,
+                            named_custody_id,
                             request.terms.depositor_account_id(),
                             request.terms.claimant_account_id(),
                             request.terms.aggregate_authority_account_id(),
@@ -634,15 +909,11 @@ fn register_finalized_witnessed_initialization_presence_method(module: &mut RpcM
                     WitnessedEscrowMetadataFacts::from_witnessed_native_terms(
                         metadata_id,
                         request.runtime.escrow_program_id,
-                        custody_id,
+                        named_custody_id,
                         &request.terms,
                         EscrowState::Empty,
                     ),
-                    NativeCustodyFacts::new(
-                        custody_id,
-                        request.terms.authenticated_transfer_program_id(),
-                        0,
-                    ),
+                    NativeCustodyFacts::new(custody_id, custody_owner(fixture.behavior), 0),
                 );
                 let clock = ChainClock::new(Hex32::from_bytes([100; 32]), 61, 1_850_000_000_061);
                 let scanned_window = if matches!(
@@ -741,13 +1012,12 @@ fn finalized_witnessed_funding_transaction(
 fn finalized_witnessed_funding_escrow_facts(
     request: &ObserveFinalizedWitnessedFundingRequest,
     behavior: Behavior,
-    metadata_id: Hex32,
-    custody_id: Hex32,
 ) -> (
     NativeFundInstructionFacts,
     WitnessedEscrowMetadataFacts,
     NativeCustodyFacts,
 ) {
+    let (metadata_id, named_custody_id, custody_id) = escrow_ids(behavior, 91);
     let instruction_program = if matches!(behavior, Behavior::MutatedFinalizedFundingInstruction) {
         Hex32::from_bytes([94; 32])
     } else {
@@ -757,7 +1027,7 @@ fn finalized_witnessed_funding_escrow_facts(
         instruction_program,
         AccountIds::new(vec![
             metadata_id,
-            custody_id,
+            named_custody_id,
             request.terms.depositor_account_id(),
         ])
         .unwrap(),
@@ -771,7 +1041,7 @@ fn finalized_witnessed_funding_escrow_facts(
     let metadata = WitnessedEscrowMetadataFacts::from_witnessed_native_terms(
         metadata_id,
         request.runtime.escrow_program_id,
-        custody_id,
+        named_custody_id,
         &request.terms,
         metadata_status,
     );
@@ -780,11 +1050,7 @@ fn finalized_witnessed_funding_escrow_facts(
     } else {
         request.terms.amount().as_u128()
     };
-    let custody = NativeCustodyFacts::new(
-        custody_id,
-        request.terms.authenticated_transfer_program_id(),
-        custody_balance,
-    );
+    let custody = NativeCustodyFacts::new(custody_id, custody_owner(behavior), custody_balance);
     (instruction, metadata, custody)
 }
 
@@ -794,10 +1060,8 @@ fn finalized_witnessed_funding_result(
 ) -> ObserveFinalizedWitnessedFundingResult {
     let block_id = finalized_witnessed_funding_block_id(request, behavior);
     let transaction = finalized_witnessed_funding_transaction(request, behavior, block_id);
-    let metadata_id = Hex32::from_bytes([91; 32]);
-    let custody_id = Hex32::from_bytes([92; 32]);
     let (instruction, metadata, custody) =
-        finalized_witnessed_funding_escrow_facts(request, behavior, metadata_id, custody_id);
+        finalized_witnessed_funding_escrow_facts(request, behavior);
     let (finalized_hash, finalized_height) = match behavior {
         Behavior::FinalizedTipHashDisagreement => (Hex32::from_bytes([95; 32]), block_id),
         Behavior::FinalizedFundingTipBeforeWindowEnd => (Hex32::from_bytes([93; 32]), block_id),
@@ -950,21 +1214,18 @@ fn finalized_witnessed_claim_result(
         true,
         true,
     );
+    let (metadata_id, named_custody_id, custody_id) = escrow_ids(behavior, 82);
     let mut metadata = WitnessedEscrowMetadataFacts::from_witnessed_native_terms(
-        Hex32::from_bytes([82; 32]),
+        metadata_id,
         request.runtime.escrow_program_id,
-        Hex32::from_bytes([83; 32]),
+        named_custody_id,
         &request.terms,
         EscrowState::Claimed,
     );
     if matches!(behavior, Behavior::MutatedFinalizedMetadata) {
         metadata.status = EscrowState::Funded;
     }
-    let custody = NativeCustodyFacts::new(
-        Hex32::from_bytes([83; 32]),
-        request.terms.authenticated_transfer_program_id(),
-        0,
-    );
+    let custody = NativeCustodyFacts::new(custody_id, custody_owner(behavior), 0);
     let aggregate_signature = finalized_signature(request, behavior);
     let finalized_height = if matches!(behavior, Behavior::FinalizedTipHashDisagreement) {
         block_id
@@ -979,8 +1240,8 @@ fn finalized_witnessed_claim_result(
             WitnessedClaimInstructionFacts::new(
                 request.runtime.escrow_program_id,
                 AccountIds::new(vec![
-                    Hex32::from_bytes([82; 32]),
-                    Hex32::from_bytes([83; 32]),
+                    metadata_id,
+                    named_custody_id,
                     request.terms.claimant_account_id(),
                     request.terms.aggregate_authority_account_id(),
                 ])
@@ -1109,11 +1370,13 @@ fn register_witnessed_escrow_method(module: &mut RpcModule<Fixture>) {
         .register_method(METHOD_OBSERVE_WITNESSED_ESCROW, |params, fixture, _| {
             let request: ObserveWitnessedEscrowRequest = params.one()?;
             fixture.record(METHOD_OBSERVE_WITNESSED_ESCROW);
+            let (initialization, funding) =
+                witnessed_escrow_observations(&request, fixture.behavior);
             Ok::<_, ErrorObjectOwned>(ObserveWitnessedEscrowResult::new(
                 response_context(&request.context, fixture.behavior),
                 tip(52),
-                WitnessedInitializationObservation::UnknownOrPending,
-                WitnessedFundingObservation::UnknownOrPending,
+                initialization,
+                funding,
                 tip(52),
             ))
         })
@@ -1160,7 +1423,7 @@ fn register_refund_methods(module: &mut RpcModule<Fixture>) {
                 let result = ObserveNativeRefundResult::new(
                     response_context(&request.context, fixture.behavior),
                     clock(52),
-                    NativeEscrowAccountObservation::Absent,
+                    native_escrow_account_observation(&request, fixture.behavior),
                     NativeRefundObservation::UnknownOrPending,
                     clock(52),
                 );
@@ -2337,6 +2600,195 @@ async fn finalized_witnessed_claim_presence_rejects_substituted_scan_window() {
                 operation: BridgeOperation::ClassifyFinalizedWitnessedClaim,
             }
         ));
+    }
+}
+
+/// What one tip observation returned for the escrow facts it asked for.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum TipOutcome {
+    /// The client returned found facts.
+    Found,
+    /// The client refused the response as a malformed observation.
+    Refused(BridgeOperation),
+}
+
+fn tip_outcome<T>(result: Result<T, BridgeClientError>, found: impl Fn(&T) -> bool) -> TipOutcome {
+    match result {
+        Ok(value) => {
+            assert!(found(&value), "the mock reports found facts");
+            TipOutcome::Found
+        }
+        Err(BridgeClientError::MalformedObservation { operation }) => {
+            TipOutcome::Refused(operation)
+        }
+        Err(error) => panic!("unexpected error class: {error:?}"),
+    }
+}
+
+/// Runs the four v1 tip observations (hashlock escrow, witnessed escrow,
+/// revealing claim, escrow account state) against one mock, one call each.
+async fn tip_observation_outcomes(behavior: Behavior) -> [TipOutcome; 4] {
+    let expected_runtime = runtime(Participant::Maker, 33);
+    let sidecar = spawn_sidecar(expected_runtime.clone(), MAKER_CAPABILITY, behavior).await;
+    let run = RunId::new(TEST_RUN).expect("run id");
+    let client = client_for(&sidecar.endpoint, &run, expected_runtime.clone());
+    let escrow = client
+        .observe_escrow(ObserveEscrowRequest::new(
+            context(&run, Participant::Maker, "tip-escrow"),
+            expected_runtime.clone(),
+            terms(),
+            EscrowObservationTarget::Exact {
+                initialization_transaction_id: txid(41),
+                funding_transaction_id: txid(42),
+            },
+        ))
+        .await;
+    let witnessed = client
+        .observe_witnessed_escrow(ObserveWitnessedEscrowRequest::new(
+            context(&run, Participant::Maker, "tip-witnessed-escrow"),
+            expected_runtime.clone(),
+            witnessed_deposit_terms(&expected_runtime),
+            EscrowObservationTarget::Exact {
+                initialization_transaction_id: txid(46),
+                funding_transaction_id: txid(47),
+            },
+        ))
+        .await;
+    let claim = client
+        .observe_revealing_claim(ObserveRevealingClaimRequest::new(
+            context(&run, Participant::Maker, "tip-claim"),
+            expected_runtime.clone(),
+            terms(),
+            RevealingClaimObservationTarget::Exact {
+                claim_transaction_id: txid(43),
+            },
+        ))
+        .await;
+    let accounts = client
+        .observe_native_refund(ObserveNativeRefundRequest::new(
+            context(&run, Participant::Maker, "tip-accounts"),
+            expected_runtime,
+            terms(),
+            NativeRefundObservationTarget::StateOnly,
+        ))
+        .await;
+    for method in [
+        METHOD_OBSERVE_ESCROW,
+        METHOD_OBSERVE_WITNESSED_ESCROW,
+        METHOD_OBSERVE_REVEALING_CLAIM,
+        METHOD_OBSERVE_NATIVE_REFUND,
+    ] {
+        assert_eq!(sidecar.fixture.calls(method), 1, "method {method}");
+    }
+    [
+        tip_outcome(escrow, |result| {
+            matches!(result.initialization, InitializationObservation::Found(_))
+                && matches!(result.funding, FundingObservation::Found(_))
+        }),
+        tip_outcome(witnessed, |result| {
+            matches!(
+                result.initialization,
+                WitnessedInitializationObservation::Found(_)
+            ) && matches!(result.funding, WitnessedFundingObservation::Found(_))
+        }),
+        tip_outcome(claim, |result| {
+            matches!(result.claim, RevealingClaimObservation::Found(_))
+        }),
+        tip_outcome(accounts, |result| {
+            matches!(result.accounts, NativeEscrowAccountObservation::Found(_))
+        }),
+    ]
+}
+
+#[tokio::test]
+async fn tip_observations_accept_found_facts_of_the_one_escrow_account() {
+    assert_eq!(
+        tip_observation_outcomes(Behavior::EscrowFound).await,
+        [TipOutcome::Found; 4]
+    );
+}
+
+#[tokio::test]
+async fn tip_observations_refuse_a_custody_that_is_not_the_escrow_account() {
+    for behavior in [
+        Behavior::SplitEscrowAccounts,
+        Behavior::CustodyAtAnotherAccount,
+        Behavior::NonNativeCustodyOwner,
+    ] {
+        assert_eq!(
+            tip_observation_outcomes(behavior).await,
+            [
+                TipOutcome::Refused(BridgeOperation::ObserveEscrow),
+                TipOutcome::Refused(BridgeOperation::ObserveWitnessedEscrow),
+                TipOutcome::Refused(BridgeOperation::ObserveRevealingClaim),
+                TipOutcome::Refused(BridgeOperation::ObserveNativeRefund),
+            ],
+            "{behavior:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn found_initializations_refuse_an_escrow_state_that_names_another_custody_account() {
+    assert_eq!(
+        tip_observation_outcomes(Behavior::SplitInitializationStateAccount).await,
+        [
+            TipOutcome::Refused(BridgeOperation::ObserveEscrow),
+            TipOutcome::Refused(BridgeOperation::ObserveWitnessedEscrow),
+            TipOutcome::Found,
+            TipOutcome::Found,
+        ]
+    );
+}
+
+#[tokio::test]
+async fn finalized_witnessed_facts_refuse_a_custody_that_is_not_the_escrow_account() {
+    for (behavior, name) in [
+        (Behavior::SplitEscrowAccounts, "split"),
+        (Behavior::CustodyAtAnotherAccount, "elsewhere"),
+        (Behavior::NonNativeCustodyOwner, "owner"),
+    ] {
+        assert!(
+            matches!(
+                classify_initialization_for_behavior(behavior, &format!("one-account-init-{name}"))
+                    .await
+                    .unwrap_err(),
+                BridgeClientError::MalformedObservation {
+                    operation: BridgeOperation::ClassifyFinalizedWitnessedInitialization,
+                }
+            ),
+            "{behavior:?}"
+        );
+        assert_finalized_funding_rejected(behavior, &format!("one-account-funding-{name}")).await;
+        assert!(
+            matches!(
+                classify_funding_for_behavior(
+                    behavior,
+                    &format!("one-account-funding-presence-{name}")
+                )
+                .await
+                .unwrap_err(),
+                BridgeClientError::MalformedObservation {
+                    operation: BridgeOperation::ClassifyFinalizedWitnessedFunding,
+                }
+            ),
+            "{behavior:?}"
+        );
+        assert_finalized_observation_rejected(behavior, &format!("one-account-claim-{name}")).await;
+        assert!(
+            matches!(
+                classify_presence_for_behavior(
+                    behavior,
+                    &format!("one-account-claim-presence-{name}")
+                )
+                .await
+                .unwrap_err(),
+                BridgeClientError::MalformedObservation {
+                    operation: BridgeOperation::ClassifyFinalizedWitnessedClaim,
+                }
+            ),
+            "{behavior:?}"
+        );
     }
 }
 

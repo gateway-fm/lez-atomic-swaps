@@ -1,7 +1,16 @@
 //! Bounded SDK-side client of the LEZ sidecar (LEZ v0.4.0).
 //!
 //! The sidecar is the only process that links LEZ; this crate has no LEZ
-//! dependency and checks what the sidecar returns against the request.
+//! dependency and checks what the sidecar returns against the request and
+//! against the model of the escrow program:
+//!
+//! - One account per swap, the escrow account, carries the escrow state and
+//!   the native balance. Facts name it twice, as the metadata account and as
+//!   the custody account: the two ids must be equal, and the custody owner
+//!   must be the native token program id (32 zero bytes). The protocol crate
+//!   enforces this for the v2 asset and XMR v3 facts when it decodes them;
+//!   the v1 facts have no validating constructor there, so this client
+//!   enforces it for them.
 //!
 //! This client accepts only an explicit loopback IP literal over plain HTTP.
 //! `jsonrpsee`'s direct Hyper connector does not follow redirects or consult
@@ -43,9 +52,10 @@ use lez_bridge_protocol::{
     FinalizedWitnessedClaimObservationTarget, FinalizedWitnessedClaimScanOutcome,
     FinalizedWitnessedFundingObservationTarget, FinalizedWitnessedFundingScanOutcome,
     FinalizedWitnessedInitializationFacts, FinalizedWitnessedInitializationScanOutcome,
-    MessageContext, NativeRefundObservationTarget, ObserveCurrentClockRequest,
-    ObserveCurrentClockResult, ObserveEscrowRequest, ObserveEscrowResult,
-    ObserveFinalizedClockRequest, ObserveFinalizedClockResult,
+    FundingObservation, Hex32, InitializationObservation, MessageContext, NativeCustodyFacts,
+    NativeEscrowAccountObservation, NativeRefundMetadataFacts, NativeRefundObservationTarget,
+    ObserveCurrentClockRequest, ObserveCurrentClockResult, ObserveEscrowRequest,
+    ObserveEscrowResult, ObserveFinalizedClockRequest, ObserveFinalizedClockResult,
     ObserveFinalizedWitnessedAssetClaimV2Request, ObserveFinalizedWitnessedAssetClaimV2Result,
     ObserveFinalizedWitnessedClaimRequest, ObserveFinalizedWitnessedClaimResult,
     ObserveFinalizedWitnessedFundingRequest, ObserveFinalizedWitnessedFundingResult,
@@ -66,15 +76,16 @@ use lez_bridge_protocol::{
     PrepareWitnessedAssetEscrowV2Result, PrepareWitnessedAssetRefundV2Request,
     PrepareWitnessedAssetRefundV2Result, PrepareWitnessedClaimRequest, PrepareWitnessedClaimResult,
     PrepareWitnessedEscrowRequest, PrepareWitnessedEscrowResult, PreparedTransaction,
-    PreparedWitnessedClaim, ProtocolErrorReply, RequestId, RunId, RuntimeDescriptor,
-    SubmissionOutcome, SubmitNativeXmrClaimAuthorizationV3Request,
+    PreparedWitnessedClaim, ProtocolErrorReply, RequestId, RevealingClaimObservation, RunId,
+    RuntimeDescriptor, SubmissionOutcome, SubmitNativeXmrClaimAuthorizationV3Request,
     SubmitNativeXmrClaimAuthorizationV3Result, SubmitTransactionRequest, SubmitTransactionResult,
     SupersedeNativeEscrowPrepareRequest, SupersedeNativeEscrowPrepareResult,
     SupersedeRevealingClaimRequest, SupersedeRevealingClaimResult,
     VerifyCurrentProfileClockRequest, VerifyCurrentProfileClockResult,
     WitnessedAssetPreparedEffectV2, WitnessedAssetRefundObservationV2,
-    WitnessedEscrowMetadataFacts, WitnessedLezAssetTermsV2, WitnessedNativeEscrowTerms,
-    XmrNativeEffectV3, XmrNativeEscrowTermsV3,
+    WitnessedEscrowMetadataFacts, WitnessedFundingObservation, WitnessedInitializationObservation,
+    WitnessedLezAssetTermsV2, WitnessedNativeEscrowTerms, XmrNativeEffectV3,
+    XmrNativeEscrowTermsV3,
 };
 pub use lez_bridge_protocol::{
     MAX_NATIVE_ESCROW_REPLANS, MAX_RPC_BODY_BYTES, METHOD_CLASSIFY_FINALIZED_NATIVE_XMR_EFFECT_V3,
@@ -115,6 +126,9 @@ pub const MAX_REQUEST_TIMEOUT: Duration = Duration::from_mins(2);
 const MAX_EXACT_TRANSACTION_BYTES: usize = 2_000_000;
 const OFFICIAL_PUBLIC_MESSAGE_HASH_PREFIX: &[u8; 32] =
     b"/LEE/v0.3/Message/Public/\x00\x00\x00\x00\x00\x00\x00";
+/// The native token program id of LEZ v0.4.0: the program under which an
+/// account's native balance is held, and the only asset program of an escrow.
+const NATIVE_TOKEN_PROGRAM_ID: Hex32 = Hex32::from_bytes([0; 32]);
 const MIN_CAPABILITY_BYTES: usize = 32;
 const MAX_CAPABILITY_BYTES: usize = 128;
 
@@ -764,7 +778,10 @@ impl BridgeClient {
     /// # Errors
     ///
     /// Fails closed on context/runtime/terms drift, request-ID reuse, timeout,
-    /// strict decoding, or malformed transaction and account evidence.
+    /// strict decoding, or malformed transaction and account evidence: a
+    /// balance read under a program other than the native token program, or
+    /// metadata and custody hashes that differ (they are the hash of the one
+    /// escrow account).
     pub async fn prepare_current_profile_clock(
         &self,
         request: PrepareCurrentProfileClockRequest,
@@ -789,7 +806,6 @@ impl BridgeClient {
             )
             .await?;
         Self::validate_response_context(operation, &context, &result.context)?;
-        let terms = request.terms.to_input();
         if result.runtime != self.expected_runtime
             || result.terms != request.terms
             || result.recipient_account_id != request.recipient_account_id
@@ -799,14 +815,15 @@ impl BridgeClient {
             || result.clock_before.timestamp_ms == 0
             || result.clock_before.timestamp_ms >= request.exclusive_punish_at_ms
             || result.sender_before.account_id != self.expected_runtime.signer_account_id
-            || result.sender_before.program_owner != terms.authenticated_transfer_program_id
+            || result.sender_before.program_owner != NATIVE_TOKEN_PROGRAM_ID
             || result.sender_before.balance == 0
             || result.sender_before.account_sha256.as_bytes() == &[0; 32]
             || result.recipient_before.account_id != request.recipient_account_id
-            || result.recipient_before.program_owner != terms.authenticated_transfer_program_id
+            || result.recipient_before.program_owner != NATIVE_TOKEN_PROGRAM_ID
             || result.recipient_before.account_sha256.as_bytes() == &[0; 32]
             || result.metadata_account_sha256_before.as_bytes() == &[0; 32]
-            || result.custody_account_sha256_before.as_bytes() == &[0; 32]
+            // One escrow account: the custody hash is the metadata hash.
+            || result.custody_account_sha256_before != result.metadata_account_sha256_before
         {
             return Err(BridgeClientError::MalformedObservation { operation });
         }
@@ -818,7 +835,9 @@ impl BridgeClient {
     /// # Errors
     ///
     /// Fails closed on context/runtime drift, request-ID reuse, timeout,
-    /// transport uncertainty, strict decoding, or malformed invariant evidence.
+    /// transport uncertainty, strict decoding, or malformed invariant
+    /// evidence, including any escrow account hash that differs from the one
+    /// hash the preparation recorded.
     pub async fn verify_current_profile_clock(
         &self,
         request: VerifyCurrentProfileClockRequest,
@@ -845,6 +864,9 @@ impl BridgeClient {
                     .transaction_id
                     .submission_request_id()
             || request.submission.transaction_id != request.preparation.transaction.transaction_id
+            // One escrow account: the custody hash is the metadata hash.
+            || request.preparation.custody_account_sha256_before
+                != request.preparation.metadata_account_sha256_before
         {
             return Err(BridgeClientError::MalformedObservation { operation });
         }
@@ -860,7 +882,6 @@ impl BridgeClient {
             .await?;
         Self::validate_response_context(operation, &context, &result.context)?;
         let preparation = &request.preparation;
-        let terms = preparation.terms.to_input();
         let expected_attempts = match request.submission.outcome {
             SubmissionOutcome::Accepted => 1,
             SubmissionOutcome::AlreadyKnown | SubmissionOutcome::Superseded { .. } => 0,
@@ -887,24 +908,26 @@ impl BridgeClient {
             || result.sender_before != preparation.sender_before
             || result.recipient_before != preparation.recipient_before
             || result.sender_before.account_id != self.expected_runtime.signer_account_id
-            || result.sender_before.program_owner != terms.authenticated_transfer_program_id
+            || result.sender_before.program_owner != NATIVE_TOKEN_PROGRAM_ID
             || result.sender_after.account_id != result.sender_before.account_id
             || result.sender_after.program_owner != result.sender_before.program_owner
             || result.sender_after.balance.checked_add(1) != Some(result.sender_before.balance)
             || result.sender_before.nonce.checked_add(1) != Some(result.sender_after.nonce)
             || result.sender_after.account_sha256.as_bytes() == &[0; 32]
             || result.recipient_before.account_id != result.recipient_account_id
-            || result.recipient_before.program_owner != terms.authenticated_transfer_program_id
+            || result.recipient_before.program_owner != NATIVE_TOKEN_PROGRAM_ID
             || result.recipient_after.account_id != result.recipient_before.account_id
             || result.recipient_after.program_owner != result.recipient_before.program_owner
             || result.recipient_before.balance.checked_add(1)
                 != Some(result.recipient_after.balance)
             || result.recipient_after.nonce != result.recipient_before.nonce
             || result.recipient_after.account_sha256.as_bytes() == &[0; 32]
+            // One escrow account, untouched by the clock transaction: all
+            // four hashes are the hash the preparation recorded.
             || result.metadata_account_sha256_before != preparation.metadata_account_sha256_before
             || result.metadata_account_sha256_after != preparation.metadata_account_sha256_before
-            || result.custody_account_sha256_before != preparation.custody_account_sha256_before
-            || result.custody_account_sha256_after != preparation.custody_account_sha256_before
+            || result.custody_account_sha256_before != preparation.metadata_account_sha256_before
+            || result.custody_account_sha256_after != preparation.metadata_account_sha256_before
             || !result.escrow_accounts_byte_identical
             || !result.accounting_verified
             || !result.local_only
@@ -1064,7 +1087,9 @@ impl BridgeClient {
     /// # Errors
     ///
     /// Fails closed on context/runtime mismatch, unknown delivery, strict
-    /// decoding failure, or typed remote error.
+    /// decoding failure, typed remote error, or found facts whose metadata
+    /// and custody are not the one escrow account under the native token
+    /// program.
     pub async fn observe_escrow(
         &self,
         request: ObserveEscrowRequest,
@@ -1077,6 +1102,21 @@ impl BridgeClient {
             .request(operation, METHOD_OBSERVE_ESCROW, request, &context)
             .await?;
         Self::validate_response_context(operation, &context, &result.context)?;
+        if let InitializationObservation::Found(facts) = &result.initialization {
+            validate_escrow_state_account(
+                operation,
+                facts.metadata.account_id,
+                facts.metadata.custody_account_id,
+            )?;
+        }
+        if let FundingObservation::Found(facts) = &result.funding {
+            validate_one_escrow_account(
+                operation,
+                facts.metadata.account_id,
+                facts.metadata.custody_account_id,
+                &facts.custody,
+            )?;
+        }
         Ok(result)
     }
 
@@ -1085,7 +1125,9 @@ impl BridgeClient {
     /// # Errors
     ///
     /// Fails closed on context/runtime mismatch, unknown delivery, strict
-    /// decoding failure, or typed remote error.
+    /// decoding failure, typed remote error, or found facts whose metadata
+    /// and custody are not the one escrow account under the native token
+    /// program.
     pub async fn observe_witnessed_escrow(
         &self,
         request: ObserveWitnessedEscrowRequest,
@@ -1103,6 +1145,21 @@ impl BridgeClient {
             )
             .await?;
         Self::validate_response_context(operation, &context, &result.context)?;
+        if let WitnessedInitializationObservation::Found(facts) = &result.initialization {
+            validate_escrow_state_account(
+                operation,
+                facts.metadata.account_id,
+                facts.metadata.custody_account_id,
+            )?;
+        }
+        if let WitnessedFundingObservation::Found(facts) = &result.funding {
+            validate_one_escrow_account(
+                operation,
+                facts.metadata.account_id,
+                facts.metadata.custody_account_id,
+                &facts.custody,
+            )?;
+        }
         Ok(result)
     }
 
@@ -2008,7 +2065,9 @@ impl BridgeClient {
     /// # Errors
     ///
     /// Fails closed on context/runtime mismatch, unknown delivery, strict
-    /// decoding failure, or typed remote error.
+    /// decoding failure, typed remote error, or found facts whose metadata
+    /// and custody are not the one escrow account under the native token
+    /// program.
     pub async fn observe_revealing_claim(
         &self,
         request: ObserveRevealingClaimRequest,
@@ -2021,6 +2080,14 @@ impl BridgeClient {
             .request(operation, METHOD_OBSERVE_REVEALING_CLAIM, request, &context)
             .await?;
         Self::validate_response_context(operation, &context, &result.context)?;
+        if let RevealingClaimObservation::Found(facts) = &result.claim {
+            validate_one_escrow_account(
+                operation,
+                facts.metadata.account_id,
+                facts.metadata.custody_account_id,
+                &facts.custody,
+            )?;
+        }
         Ok(result)
     }
 
@@ -2387,12 +2454,15 @@ impl BridgeClient {
         Ok(result)
     }
 
-    /// Observes canonical native escrow state and an optional refund lookup once.
+    /// Observes the escrow account's state and native balance and an optional
+    /// refund lookup once.
     ///
     /// # Errors
     ///
     /// Fails closed on context/runtime mismatch, unknown delivery, strict
-    /// decoding failure, or typed remote error.
+    /// decoding failure, typed remote error, or account facts whose metadata
+    /// and custody are not the one escrow account under the native token
+    /// program.
     pub async fn observe_native_refund(
         &self,
         request: ObserveNativeRefundRequest,
@@ -2405,6 +2475,17 @@ impl BridgeClient {
             .request(operation, METHOD_OBSERVE_NATIVE_REFUND, request, &context)
             .await?;
         Self::validate_response_context(operation, &context, &result.context)?;
+        if let NativeEscrowAccountObservation::Found(facts) = &result.accounts {
+            let (account_id, custody_account_id) = match &facts.metadata {
+                NativeRefundMetadataFacts::Hashlock(metadata) => {
+                    (metadata.account_id, metadata.custody_account_id)
+                }
+                NativeRefundMetadataFacts::Witnessed(metadata) => {
+                    (metadata.account_id, metadata.custody_account_id)
+                }
+            };
+            validate_one_escrow_account(operation, account_id, custody_account_id, &facts.custody)?;
+        }
         Ok(result)
     }
 
@@ -3061,7 +3142,7 @@ fn validate_finalized_witnessed_funding_facts(
     operation: BridgeOperation,
     expected_transaction_id: Option<lez_bridge_protocol::TransactionId>,
     expected_terms: &WitnessedNativeEscrowTerms,
-    expected_program: lez_bridge_protocol::Hex32,
+    expected_program: Hex32,
     window_start: u64,
     window_end: u64,
     finalized_tip: ChainTip,
@@ -3094,7 +3175,7 @@ fn validate_finalized_witnessed_funding_facts(
         || instruction.swap_id != expected_terms.swap_id()
         || instruction.ordered_account_ids.as_slice() != expected_accounts
         || metadata != &expected_metadata
-        || custody.account_id != metadata.custody_account_id
+        || !is_one_escrow_account(metadata.account_id, metadata.custody_account_id, custody)
         || custody.owner_program_id != expected_terms.authenticated_transfer_program_id()
         || custody.balance < expected_terms.amount()
         || !exact_signer
@@ -3115,7 +3196,7 @@ fn validate_finalized_witnessed_initialization_facts(
     expected_transaction_id: lez_bridge_protocol::TransactionId,
     expected_transaction_bytes: &lez_bridge_protocol::ExactTransactionBytes,
     expected_terms: &WitnessedNativeEscrowTerms,
-    expected_program: lez_bridge_protocol::Hex32,
+    expected_program: Hex32,
     window_start: u64,
     window_end: u64,
     finalized_tip: ChainTip,
@@ -3150,7 +3231,7 @@ fn validate_finalized_witnessed_initialization_facts(
         || &instruction.terms != expected_terms
         || instruction.ordered_account_ids.as_slice() != expected_accounts
         || metadata != &expected_metadata
-        || custody.account_id != metadata.custody_account_id
+        || !is_one_escrow_account(metadata.account_id, metadata.custody_account_id, custody)
         || custody.owner_program_id != expected_terms.authenticated_transfer_program_id()
         || block.timestamp_ms == 0
         || block.block_id < window_start
@@ -3170,7 +3251,7 @@ fn validate_finalized_witnessed_claim_facts(
     expected_transaction_id: Option<lez_bridge_protocol::TransactionId>,
     expected_claim: &PreparedWitnessedClaim,
     expected_terms: &WitnessedNativeEscrowTerms,
-    expected_program: lez_bridge_protocol::Hex32,
+    expected_program: Hex32,
     window_start: u64,
     window_end: u64,
     finalized_tip: ChainTip,
@@ -3208,7 +3289,7 @@ fn validate_finalized_witnessed_claim_facts(
         || &instruction.claim != expected_claim
         || instruction.ordered_account_ids.as_slice() != expected_accounts
         || metadata != &expected_metadata
-        || custody.account_id != metadata.custody_account_id
+        || !is_one_escrow_account(metadata.account_id, metadata.custody_account_id, custody)
         || custody.owner_program_id != expected_terms.authenticated_transfer_program_id()
         || !aggregate_signature_is_valid(
             claim.aggregate_signature.as_bytes(),
@@ -3225,6 +3306,47 @@ fn validate_finalized_witnessed_claim_facts(
         return Err(BridgeClientError::MalformedObservation { operation });
     }
     Ok(())
+}
+
+/// Whether a metadata and custody pair describes the one escrow account of a
+/// swap: the escrow state names itself as its custody account, the custody
+/// facts are read from that same account, and the balance is the account's
+/// state under the native token program.
+fn is_one_escrow_account(
+    metadata_account_id: Hex32,
+    metadata_custody_account_id: Hex32,
+    custody: &NativeCustodyFacts,
+) -> bool {
+    metadata_custody_account_id == metadata_account_id
+        && custody.account_id == metadata_account_id
+        && custody.owner_program_id == NATIVE_TOKEN_PROGRAM_ID
+}
+
+fn validate_one_escrow_account(
+    operation: BridgeOperation,
+    metadata_account_id: Hex32,
+    metadata_custody_account_id: Hex32,
+    custody: &NativeCustodyFacts,
+) -> Result<(), BridgeClientError> {
+    if is_one_escrow_account(metadata_account_id, metadata_custody_account_id, custody) {
+        Ok(())
+    } else {
+        Err(BridgeClientError::MalformedObservation { operation })
+    }
+}
+
+/// The same rule for facts that carry the escrow state only: the state names
+/// its own account as the custody account.
+fn validate_escrow_state_account(
+    operation: BridgeOperation,
+    metadata_account_id: Hex32,
+    metadata_custody_account_id: Hex32,
+) -> Result<(), BridgeClientError> {
+    if metadata_custody_account_id == metadata_account_id {
+        Ok(())
+    } else {
+        Err(BridgeClientError::MalformedObservation { operation })
+    }
 }
 
 fn validate_endpoint(endpoint: &str) -> Result<(), BridgeClientError> {
@@ -3352,7 +3474,7 @@ const fn configuration(reason: ConfigurationError) -> BridgeClientError {
 #[cfg(test)]
 mod tests {
     use lez_bridge_protocol::{
-        ChainPosition, ExactMessageBytes, Hex32, RuntimeCompatibility, TransactionId,
+        ChainPosition, ExactMessageBytes, RuntimeCompatibility, TransactionId,
         WitnessedNativeEscrowTermsInput,
     };
 
