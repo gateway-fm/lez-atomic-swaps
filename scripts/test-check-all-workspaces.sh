@@ -15,7 +15,7 @@ readonly check_all="scripts/check-all.sh"
 readonly ci_workflow=".github/workflows/ci.yml"
 readonly escrow_verifier="scripts/verify-lez-escrow.sh"
 readonly sidecar_verifier="scripts/verify-lez-sidecar.sh"
-readonly release_service_verifier="scripts/verify-lez-v02-xmr-release-service.sh"
+readonly release_service_verifier="scripts/verify-lez-xmr-release-service.sh"
 
 fail() {
   echo "check-all workspace policy: $*" >&2
@@ -139,10 +139,10 @@ release_service_flags="$(tr -s ' \\\n' ' ' <"$release_service_verifier")"
 for needle in \
   'cargo +1.96.0 clippy --manifest-path "${manifest}" --locked --all-targets --all-features -- -D warnings' \
   'cargo +1.96.0 rustdoc --manifest-path "${manifest}" --locked --all-features --lib -- -D warnings' \
-  'readonly crate_dir="${repository_root}/compat/lez-v0_2-xmr-release-service"'; do
+  'readonly crate_dir="${repository_root}/lez/xmr-release-service"'; do
   grep -Fq -- "$needle" <<<"$release_service_flags" \
     || fail "${release_service_verifier} no longer runs: ${needle} (update ${check_all} with it)"
 done
-require_fixed 'run: ./scripts/verify-lez-v02-xmr-release-service.sh' "$ci_workflow"
+require_fixed 'run: ./scripts/verify-lez-xmr-release-service.sh' "$ci_workflow"
 
 echo "check-all covers the $(wc -l <<<"$found" | tr -d ' ') Cargo workspaces of the tree with the flags CI and the verifiers use"

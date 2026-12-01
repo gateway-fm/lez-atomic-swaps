@@ -465,7 +465,7 @@ for manifest in \
   lez/escrow/methods/Cargo.toml \
   lez/escrow/methods/guest/Cargo.toml \
   lez/escrow/deployer/Cargo.toml \
-  compat/lez-v0_2-xmr-release-service/Cargo.toml \
+  lez/xmr-release-service/Cargo.toml \
   fuzz/Cargo.toml; do
   require_fixed "manifest-path: $manifest" "$ci_workflow"
   require_fixed "arguments: --all-features --config ${manifest%Cargo.toml}deny.toml" "$ci_workflow"

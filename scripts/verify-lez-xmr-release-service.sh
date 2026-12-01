@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Formats, tests, lints and documents the separately locked M4 XMR release
-# service (compat/lez-v0_2-xmr-release-service) with the flags CI uses. The
+# service (lez/xmr-release-service) with the flags CI uses. The
 # service reads sealed memfd descriptors and /proc, so it builds on Linux only;
 # on any other system this script refuses to start Cargo.
 set -euo pipefail
@@ -12,7 +12,7 @@ fi
 
 repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly repository_root
-readonly crate_dir="${repository_root}/compat/lez-v0_2-xmr-release-service"
+readonly crate_dir="${repository_root}/lez/xmr-release-service"
 readonly manifest="${crate_dir}/Cargo.toml"
 
 [[ -f "${manifest}" ]] || {

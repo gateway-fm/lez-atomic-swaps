@@ -22,7 +22,7 @@
 #
 # The commands are those of the rust job in .github/workflows/ci.yml and of
 # scripts/verify-lez-escrow.sh, verify-lez-sidecar.sh and
-# verify-lez-v02-xmr-release-service.sh. Those still run their own checks;
+# verify-lez-xmr-release-service.sh. Those still run their own checks;
 # scripts/test-check-all-workspaces.sh fails when this list and the tree, or
 # these commands and theirs, drift apart. The escrow crates are formatted and
 # linted with the Rust toolchain their verifier names (rustup toolchain
@@ -70,7 +70,7 @@ done
 #                deployer)
 #   sidecar      scripts/verify-lez-sidecar.sh
 #   xmr-release-service
-#                scripts/verify-lez-v02-xmr-release-service.sh; Linux only
+#                scripts/verify-lez-xmr-release-service.sh; Linux only
 #   fmt-only     no CI job or verifier lints it; fmt only
 readonly workspaces=(
   "Cargo.toml|root"
@@ -80,7 +80,7 @@ readonly workspaces=(
   "lez/escrow/methods/Cargo.toml|escrow-methods"
   "lez/escrow/deployer/Cargo.toml|escrow-deployer"
   "lez/sidecar/Cargo.toml|sidecar"
-  "compat/lez-v0_2-xmr-release-service/Cargo.toml|xmr-release-service"
+  "lez/xmr-release-service/Cargo.toml|xmr-release-service"
 )
 # The Rust toolchain of the escrow crates, as scripts/verify-lez-escrow.sh
 # names it.
@@ -281,7 +281,7 @@ lint_workspace() {
       ;;
     xmr-release-service)
       if [[ "$(uname -s)" != Linux ]]; then
-        note_skip "clippy and doc of ${manifest}: the M4 XMR release service requires Linux file-safety semantics; the lez-v02-xmr-release-service job of ci.yml runs them (scripts/verify-lez-v02-xmr-release-service.sh)"
+        note_skip "clippy and doc of ${manifest}: the M4 XMR release service requires Linux file-safety semantics; the lez-xmr-release-service job of ci.yml runs them (scripts/verify-lez-xmr-release-service.sh)"
         return
       fi
       run "clippy ${manifest}" in_nested_target cargo +1.96.0 clippy \

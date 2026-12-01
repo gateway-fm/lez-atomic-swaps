@@ -106,7 +106,7 @@ jobs:
           - shard: sidecar
             manifests: lez/sidecar/Cargo.toml
           - shard: M4 XMR release service
-            manifests: compat/lez-v0_2-xmr-release-service/Cargo.toml
+            manifests: lez/xmr-release-service/Cargo.toml
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -475,9 +475,9 @@ jobs:
         uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
         with:
           rust-version: "1.96.0"
-          manifest-path: compat/lez-v0_2-xmr-release-service/Cargo.toml
+          manifest-path: lez/xmr-release-service/Cargo.toml
           command: check
-          arguments: --all-features --config compat/lez-v0_2-xmr-release-service/deny.toml
+          arguments: --all-features --config lez/xmr-release-service/deny.toml
           command-arguments: advisories bans licenses sources
   lez-sidecar:
     name: isolated LEZ sidecar contract
@@ -571,7 +571,7 @@ jobs:
           path: ${{ env.CARGO_CACHE_PATHS }}
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
-  lez-v02-xmr-release-service:
+  lez-xmr-release-service:
     name: isolated M4 XMR release service
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -586,7 +586,7 @@ jobs:
           toolchain: 1.96.0
           components: clippy, rustfmt
       - name: Format, test, lint and document the release service
-        run: ./scripts/verify-lez-v02-xmr-release-service.sh
+        run: ./scripts/verify-lez-xmr-release-service.sh
 
   lez-escrow:
     name: LEZ escrow (tests, pinned guest, locked sources, dependency policy)
