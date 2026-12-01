@@ -583,7 +583,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
-          toolchain: 1.96.0
+          toolchain: 1.98.1
           components: clippy, rustfmt
       - name: Format, test, lint and document the release service
         run: ./scripts/verify-lez-xmr-release-service.sh

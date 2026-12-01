@@ -137,8 +137,8 @@ require_fixed 'cargo "+${sidecar_rust_version}" rustdoc' "$check_all"
 # M4 XMR release service.
 release_service_flags="$(tr -s ' \\\n' ' ' <"$release_service_verifier")"
 for needle in \
-  'cargo +1.96.0 clippy --manifest-path "${manifest}" --locked --all-targets --all-features -- -D warnings' \
-  'cargo +1.96.0 rustdoc --manifest-path "${manifest}" --locked --all-features --lib -- -D warnings' \
+  'cargo +1.98.1 clippy --manifest-path "${manifest}" --locked --all-targets --all-features -- -D warnings' \
+  'cargo +1.98.1 rustdoc --manifest-path "${manifest}" --locked --all-features --lib -- -D warnings' \
   'readonly crate_dir="${repository_root}/lez/xmr-release-service"'; do
   grep -Fq -- "$needle" <<<"$release_service_flags" \
     || fail "${release_service_verifier} no longer runs: ${needle} (update ${check_all} with it)"

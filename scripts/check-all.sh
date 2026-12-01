@@ -284,9 +284,9 @@ lint_workspace() {
         note_skip "clippy and doc of ${manifest}: the M4 XMR release service requires Linux file-safety semantics; the lez-xmr-release-service job of ci.yml runs them (scripts/verify-lez-xmr-release-service.sh)"
         return
       fi
-      run "clippy ${manifest}" in_nested_target cargo +1.96.0 clippy \
+      run "clippy ${manifest}" in_nested_target cargo +1.98.1 clippy \
         --manifest-path "$manifest" --locked --all-targets --all-features -- -D warnings
-      run "doc ${manifest}" in_nested_target cargo +1.96.0 rustdoc \
+      run "doc ${manifest}" in_nested_target cargo +1.98.1 rustdoc \
         --manifest-path "$manifest" --locked --all-features --lib -- -D warnings
       ;;
     fmt-only)

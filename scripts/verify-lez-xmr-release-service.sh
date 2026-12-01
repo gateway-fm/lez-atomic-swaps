@@ -20,24 +20,24 @@ readonly manifest="${crate_dir}/Cargo.toml"
   exit 2
 }
 
-cargo +1.96.0 fmt \
+cargo +1.98.1 fmt \
   --manifest-path "${manifest}" \
   --all \
   -- \
   --check
-cargo +1.96.0 test \
+cargo +1.98.1 test \
   --manifest-path "${manifest}" \
   --locked \
   --all-targets \
   --all-features
-cargo +1.96.0 clippy \
+cargo +1.98.1 clippy \
   --manifest-path "${manifest}" \
   --locked \
   --all-targets \
   --all-features \
   -- \
   -D warnings
-cargo +1.96.0 rustdoc \
+cargo +1.98.1 rustdoc \
   --manifest-path "${manifest}" \
   --locked \
   --all-features \
