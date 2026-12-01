@@ -1,4 +1,4 @@
-// Minimal LEZ v0.2 explorer: static UI + JSON-RPC proxy to the indexer.
+// Minimal LEZ v0.4.1 explorer: static UI + JSON-RPC proxy to the indexer.
 // No dependencies; Node >= 18.
 const http = require("node:http");
 const fs = require("node:fs");
@@ -160,6 +160,9 @@ async function api(req, res, url) {
     if (h) { send(res, 200, JSON.stringify(await indexerCall("getBlockByHash", [h[1]])), "application/json"); return; }
     const t = route.match(/^tx\/(.+)$/);
     if (t) { send(res, 200, JSON.stringify(await indexerCall("getTransaction", [t[1]])), "application/json"); return; }
+    // LEZ v0.4.1: whether the transaction's action succeeded, and its fee
+    const r = route.match(/^receipt\/([0-9a-fA-F]{64})$/);
+    if (r) { send(res, 200, JSON.stringify(await indexerCall("getTransactionReceipt", [r[1]])), "application/json"); return; }
     const a = route.match(/^account\/([1-9A-HJ-NP-Za-km-z]{20,64})$/);
     // LEZ v0.4.1: the account summary (nonce, native balance, actor states by size)
     if (a) { send(res, 200, JSON.stringify(await indexerCall("getAccountSummary", [a[1]])), "application/json"); return; }

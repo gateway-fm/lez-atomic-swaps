@@ -151,12 +151,15 @@ def main() -> int:
             txid = effect["transaction_id"]
             status, body = get(f"{args.lez}/api/tx/{txid}")
             payload = json.loads(body) if status == 200 else None
-            inner = (payload or {}).get("Public") or (payload or {}).get("Private") or {}
-            live = bool(inner.get("message", {}).get("program_id"))
+            # LEZ v0.4.1: {"Public": {hash, message: {public_context: {actors}, root}, ...}}
+            inner = (payload or {}).get("Public") or (payload or {}).get("PrivacyPreserving") or {}
+            live = bool(inner.get("message", {}).get("root", {}).get("to"))
             if live:
-                accounts = len(inner["message"].get("account_ids", []))
-                check(f"{run_id} · {effect['label']}", accounts > 0,
-                      f"live tx, {accounts} accounts")
+                actors = len(inner["message"].get("public_context", {}).get("actors", []))
+                status, body = get(f"{args.lez}/api/receipt/{txid}")
+                receipt = json.loads(body) if status == 200 else None
+                check(f"{run_id} · {effect['label']}", actors > 0 and (receipt or {}).get("success") is True,
+                      f"live tx, {actors} actors, receipt {'succeeded' if (receipt or {}).get('success') else receipt}")
             else:
                 # A run predating the standing chains resolves via certified evidence.
                 status, body = get(f"{args.lez}/api/evidence/tx/{txid}")
