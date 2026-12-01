@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Generates the runtime config tree for the local LEZ v0.2 devnet + Bitcoin
-# regtest stack. Mirrors scripts/run-lez-v02-stack.sh from the repo (channel,
-# genesis allocations, deployment-settings rendering) but static, local-test
-# oriented, and compose-first.
+# Generates the runtime config tree for the local LEZ v0.4.1 devnet + Bitcoin
+# regtest stack: the Bedrock node's settings and each new chain's genesis, the
+# sequencer's and the indexer's configs with the genesis allocations, the
+# Bitcoin, Zcash and Monero settings, and runtime.env.
 set -euo pipefail
 
 DEPLOY_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -10,7 +10,7 @@ readonly DEPLOY_ROOT
 # shellcheck source=host.sh
 source "$DEPLOY_ROOT/scripts/host.sh"
 # In a release bundle, the images its release.env names (the Taker image for
-# zebra's miner address, the LEZ network image for regenesis), also when this
+# zebra's miner address, the LEZ network image for the Bedrock genesis), also when this
 # runs on its own or from node-e2e.py rather than from start.sh or up.sh (#190).
 # shellcheck source=release-env.sh
 source "$DEPLOY_ROOT/scripts/release-env.sh"
@@ -19,56 +19,79 @@ readonly RUNTIME
 readonly LEZ_SOURCE="$DEPLOY_ROOT/assets/lez-source"
 
 readonly channel_id="b6adb2d238911395adde0b2f40b880ec03ffd1a3a8d97e7df8cacadf08873748"
-readonly maker_account_id="B1UN3hPgxacgHKBRoThcAmsPajGcUf6YXUhgB36x4DAd"
-readonly taker_account_id="34Kqgek6R7N1zU5FSJz8ziXwSPEPCuWGcn1T7GCVrfib"
-# 2 000 000 LEZ each: a whole scenario matrix on one chain with margin. A ZEC
-# corridor's lot is 50 000 LEZ and it leaves the depositor for good on a
-# completed swap (the Taker in TakerSellsLez, the Maker in TakerSellsForeign);
-# the old 200 000 covered four swaps, and the fifth failed its LEZ funding
-# (the escrow program reports an insufficient depositor balance as
-# "native funding account binding mismatch", error 6003).
-readonly maker_genesis_allocation=2000000
-readonly taker_genesis_allocation=2000000
-# Persistent settlement wallets (owner account ids of the identities held in
-# the market root, LEZ_MARKET_ROOT). Swaps run on this long-standing chain and
-# these accounts accumulate real balances across swaps — the local analog of
-# funded wallets on a real network.
-# LEZ_WALLET_IDENTITIES (the market root's identities directory) overrides
-# the recorded ids with the ids of the identities that directory holds.
-wallet_account_id() { # wallet_account_id <wallet> <recorded-id>
-  local identity="${LEZ_WALLET_IDENTITIES:-}/$1.json"
-  if [[ -n "${LEZ_WALLET_IDENTITIES:-}" && -f "$identity" ]]; then jq -er '.account_id' "$identity"; else echo "$2"; fi
+# Every account the genesis funds is named by its identity in the market root
+# (LEZ_MARKET_ROOT/identities, or LEZ_WALLET_IDENTITIES): <wallet>.json holds
+# the account's `initial_key`, the 66 hex digits of its nonce-0 key state
+# (builder/genesis-identity prints it from the account's secret). A LEZ v0.4.1
+# genesis funds a public account by that key (supply_account
+# recipient.identified.key): it derives the account id from it and installs
+# the key, so the account can sign its first transaction. An identity without
+# one was minted for another LEZ release and stops this script; a wallet whose
+# identity file is missing is not funded.
+wallet_initial_key() { # wallet_initial_key <wallet>: prints the key, or nothing when there is no identity
+  local identity="${LEZ_WALLET_IDENTITIES:-}/$1.json" key
+  [[ -n "${LEZ_WALLET_IDENTITIES:-}" && -f "$identity" ]] || return 0
+  key="$(jq -r '.initial_key // empty' "$identity")"
+  [[ "$key" =~ ^[0-9a-f]{66}$ ]] || {
+    echo "$identity names no initial_key (66 hex digits): it was minted for another LEZ release; mint the identities again (from-scratch.sh --only build:identities)" >&2
+    return 1
+  }
+  echo "$key"
 }
-wallet_munich_account_id="$(wallet_account_id maker-munich-01 BD6TpNTSLjeonDFmA3PXg6YtDy7xXt2LTm46266NpwJY)"
-wallet_basel_account_id="$(wallet_account_id maker-basel-02 A81AE1KTGdZ5GCDfy4XdUe9XvgNmkFzfgZcRkkQXm8vm)"
-wallet_zurich_account_id="$(wallet_account_id taker-zurich-01 4vDRakzuvKqJFJZ6k4ig3ybzds6fTLv1xDpwU283SwBM)"
-wallet_limmat_account_id="$(wallet_account_id taker-limmat-02 5A8bRmav5wjYQex6z7SpuuNNyhesqHwweAqjc3eWfchH)"
-readonly wallet_munich_account_id wallet_basel_account_id wallet_zurich_account_id wallet_limmat_account_id
-readonly wallet_maker_allocation=2000000
-readonly wallet_taker_allocation=2000000
+# Native balance of every funded account: 10^12. Every LEZ v0.4.1 transaction
+# pays a fee: its reserve is gas_limit x the execution base fee (8 a unit at
+# least) plus its bytes x the storage base fee, and a reverted transaction is
+# charged its whole gas limit. At a gas limit of 100 000 and 64 a unit that is
+# 6.4 x 10^6 a transaction, so 10^12 pays for more than 150 000 of them: a
+# whole scenario matrix on one chain, beside the amounts the swaps move.
+readonly genesis_allocation=1000000000000
+genesis_actions="[]"
+fund_wallets() { # fund_wallets <wallet>...: a supply_account for each that has an identity; sets funded_count
+  local wallet key
+  funded_count=0
+  for wallet in "$@"; do
+    key="$(wallet_initial_key "$wallet")" || exit 1
+    [[ -n "$key" ]] || continue
+    genesis_actions="$(jq -c --arg key "$key" --argjson balance "$genesis_allocation" \
+      '. + [{"supply_account": {"recipient": {"identified": {"key": $key}}, "balance": $balance}}]' <<<"$genesis_actions")"
+    funded_count=$(( funded_count + 1 ))
+  done
+}
+# The four persistent settlement wallets: the Nodes of lane 1 settle as
+# maker-munich-01 and taker-zurich-01, lane 2 as maker-basel-02 and
+# taker-limmat-02. Swaps run on a long-standing chain and these accounts
+# accumulate real balances across swaps, the local analog of funded wallets on
+# a real network.
+fund_wallets maker-munich-01 maker-basel-02 taker-zurich-01 taker-limmat-02
+readonly wallets_funded="$funded_count"
+(( wallets_funded == 4 )) || echo "warning: $wallets_funded of the 4 market wallets have an identity (LEZ_WALLET_IDENTITIES=${LEZ_WALLET_IDENTITIES:-}); the genesis funds only those" >&2
+readonly wallet_maker_allocation="$genesis_allocation"
+readonly wallet_taker_allocation="$genesis_allocation"
+# The account that pays for the escrow program's deployment (the market
+# bootstrap), never a role's or a wallet's account.
+fund_wallets escrow-deployer-01
+readonly deployer_allocation=$(( funded_count * genesis_allocation ))
 # The finality heartbeat's two accounts (sender, recipient): funded only when
-# their identities exist in the market root (from-scratch.sh / start.sh mint
-# them); 100 000 units is 23 days of one unit per 20 s. LEZ_HEARTBEAT_SECONDS
-# (0 disables the service) and LEZ_HEARTBEAT_STALL_SECONDS reach up.sh and the
-# service through runtime.env.
-heartbeat_pulse_account_id="$(wallet_account_id heartbeat-pulse-01 "")"
-heartbeat_echo_account_id="$(wallet_account_id heartbeat-echo-02 "")"
+# both identities exist in the market root (from-scratch.sh / start.sh mint
+# them). LEZ_HEARTBEAT_SECONDS (0 disables the service) and
+# LEZ_HEARTBEAT_STALL_SECONDS reach up.sh and the service through runtime.env.
 heartbeat_allocation=0
-if [[ -n "$heartbeat_pulse_account_id" && -n "$heartbeat_echo_account_id" ]]; then heartbeat_allocation=100000; fi
-readonly heartbeat_pulse_account_id heartbeat_echo_account_id heartbeat_allocation
+if [[ -n "$(wallet_initial_key heartbeat-pulse-01)" && -n "$(wallet_initial_key heartbeat-echo-02)" ]]; then
+  fund_wallets heartbeat-pulse-01 heartbeat-echo-02
+  heartbeat_allocation="$genesis_allocation"
+fi
+readonly heartbeat_allocation
 # Regression lanes 3..9 (scripts/lane.sh) settle as wallets of their own,
 # maker-laneNN and taker-laneNN, funded like the market wallets once their
 # identities exist (scripts/lanes.sh mint); lane 2 uses basel/limmat above.
-lane_genesis="[]"
+lane_wallets=()
 for lane in 3 4 5 6 7 8 9; do
-  for wallet in "$(printf 'maker-lane%02d' "$lane")" "$(printf 'taker-lane%02d' "$lane")"; do
-    account="$(wallet_account_id "$wallet" "")"
-    [[ -n "$account" ]] || continue
-    lane_genesis="$(jq -c --arg account "$account" --argjson amount "$wallet_maker_allocation" \
-      '. + [{"supply_account": {"account_id": $account, "balance": $amount}}]' <<<"$lane_genesis")"
-  done
+  lane_wallets+=("$(printf 'maker-lane%02d' "$lane")" "$(printf 'taker-lane%02d' "$lane")")
 done
-readonly lane_genesis
+fund_wallets "${lane_wallets[@]}"
+readonly genesis_actions
+[[ "$(jq '[.[].supply_account.recipient.identified.key] | unique | length' <<<"$genesis_actions")" == "$(jq length <<<"$genesis_actions")" ]] ||
+  { echo "two identities in ${LEZ_WALLET_IDENTITIES:-} name the same initial key" >&2; exit 1; }
 heartbeat_seconds="${LEZ_HEARTBEAT_SECONDS:-20}"
 heartbeat_stall_seconds="${LEZ_HEARTBEAT_STALL_SECONDS:-60}"
 [[ "$heartbeat_seconds" =~ ^[0-9]+$ && "$heartbeat_stall_seconds" =~ ^[0-9]+$ ]] || { echo "LEZ_HEARTBEAT_SECONDS and LEZ_HEARTBEAT_STALL_SECONDS must be integers" >&2; exit 1; }
@@ -334,174 +357,212 @@ if [[ -s "$RUNTIME/runtime.env" ]]; then
   done
 fi
 
-# Bedrock starts from upstream's genesis with three devnet changes.
-# - Finality depth 2 (security_param, upstream 5). Bedrock's LIB trails its
-#   tip by ~2 slots instead of ~5, and an epoch is 40 s instead of 100 s. 1 is
-#   too low: Cryptarchia's s_gen (k / 4f) is then 0, which its bootstrap fork
-#   choice refuses with a panic.
-# - The 48 genesis notes of key 2e03.. hold 10^12 each instead of 10^6, and 40
-#   of them belong to the node's own SDP key ed26.. (in its KMS and wallet)
-#   instead: those pay for the sequencer's inscriptions, and the other 8 are the
-#   block producer's alone. Bedrock's leader can only win a slot with a note
-#   that is in its epoch's aged snapshot and still unspent, and the sequencer
-#   spends one note per LEZ block, oldest first. Paid from the leader's own
-#   notes (upstream), it went through all 48 in ~100 s at ~2 s a block, so the
-#   leader ran on one or two eligible notes at the end of each epoch; a little
-#   faster (a LEZ block every 1.5 s, the merged LEZ network's pace) and no note
-#   was left: Bedrock stopped at an epoch turn, the wallet's reservations no
-#   longer expired, and the sequencer stopped on "Wallet does not have enough
-#   funds, available=0" (FREEZE-INVESTIGATION.md §3.3).
-#   Bedrock re-prices storage at every epoch turn and the price only drifts up
-#   (~+0.5 per turn: +45 an hour with 40 s epochs). Upstream's 48 x 10^6 ran
-#   dry in 46 minutes at 1 s blocks. The sequencer's 4 x 10^13 lasts ~40 days at
-#   the tip set below.
-# - The chain's genesis time (in the genesis inscription) is when the chain is
-#   made, not upstream's (2026-07-31). Bedrock counts slots (one a second) from
-#   it, and the LEZ indexer's cold start reads every slot from 0 to the last
-#   irreversible one in 100-slot batches before it stores the first LEZ block:
-#   with upstream's time, ~9 million slots, ~100 s of a new chain's first
-#   finality and of every re-index (scripts/repair-indexer.sh).
-# The notes' values and owners are part of the genesis transaction and the time
-# is part of the inscription, so the genesis block root and the SDP
-# declaration's locked note id change with them. builder/regenesis computes
-# both (README there), in the LEZ network's image, for a new chain: one whose
-# Bedrock state is empty and whose time runtime.env does not record yet
-# (LEZ_GENESIS_TIME; up.sh --fresh-lez drops it with the old chain). Every
-# later run, a restart of the same chain too, renders the same genesis. The values
-# for upstream's time were computed once and are checked here against the
-# upstream file they were computed from; a chain made before LEZ_GENESIS_TIME
-# was recorded, or by an image without regenesis, keeps them.
-readonly upstream_genesis_root=cb5951ac1ffa1aa5d0e585fb54e784bd9c025b28d752324e98b3837f34648692
-readonly upstream_locked_note=7e449a14172fc90679f6fca7b49a2d58c305ebf7ac42ef20202e533c31115222
-readonly upstream_inscription=05302e322e3123766c6a2d2ddf918544bca603c5a291c7dd1b902d6769ff4b00021506780e075c06051a
-readonly upstream_genesis_time=1785493027
-readonly fixed_genesis_root=d0d73d3b253006bdb8086dc867442dac1a81e8fdbcdfceb74f0c7a9761db0192
-readonly fixed_locked_note=a4c6c9828735678bf91667e26ab47e26b8196b6c1be137b7a9e686be22fd6205
+# --- Bedrock: node settings and the chain's genesis ---------------------------
+# The Bedrock node (logos-blockchain 0.4.0, the release LEZ v0.4.1 is
+# built against) takes two files: its own settings (keys, wallet, API), and the
+# deployment settings every node of a chain shares (consensus parameters and
+# the genesis block). Both come from the files LEZ v0.4.1 ships for its own
+# local Bedrock (assets/lez-source/bedrock), with the devnet's changes:
+#
+# node-config.yaml: the HTTP API answers under the names the stack calls it by
+# (the Compose alias `bedrock`; upstream allows only its own Compose service
+# name, and the node refuses any other Host header).
+#
+# deployment-settings.yaml: upstream's consensus parameters (its `eras`) with
+# - one-second slots (slot_duration_in_seconds, upstream 4; whole seconds only)
+#   and finality depth 2 (security_param, upstream 3). Bedrock's last
+#   irreversible block then trails its tip by two blocks, and the LEZ indexer
+#   serves a LEZ block once the Bedrock block carrying it is irreversible. 1 is
+#   refused: Cryptarchia's s_gen (k / 4f, f = 1/2) is then 0;
+# and a genesis block of the devnet's own, made for each new chain:
+# - its genesis time is when the chain is made. Bedrock counts slots from it,
+#   and the LEZ indexer's cold start reads every slot from 0 to the last
+#   irreversible one before it serves the first LEZ block;
+# - the block producer (the node's leader key 2e03..) holds 8 notes of 10^12
+#   and the node's SDP key ed26.. holds 40: the sequencer pays its inscriptions
+#   from those 40 (SEQUENCER_FUNDING_PUBLIC_KEY, compose.yaml) and never
+#   spends a note the leader needs to win a slot with;
+# - the service provider declaration, the consensus-excluded key and the
+#   reward pool are upstream's.
+# The genesis block (its body root, the declaration's locked note id) depends
+# on all of these, so it is computed, by upstream's own genesis ceremony
+# (logos-blockchain-tools-genesis, built from the node's release tag:
+# from-scratch.sh --only build:bedrock-tools): for a new chain, one whose
+# genesis time runtime.env does not record yet (LEZ_GENESIS_TIME; up.sh
+# --fresh-lez drops it with the old chain). A later run keeps the chain's
+# deployment settings as they are, and renders them again from the recorded
+# time only when the file is gone.
+readonly bedrock_source="$LEZ_SOURCE/bedrock"
+readonly bedrock_api_hosts="bedrock"
+readonly devnet_slot_seconds=1
+readonly devnet_security_param=2
 readonly devnet_note_value=1000000000000
 readonly devnet_leader_notes=8
-# Both are public keys (note owners in upstream's public devnet genesis), not secrets.
+readonly devnet_sequencer_notes=40
+# Public keys and ids of LEZ's own local Bedrock (bedrock/node-config.yaml and
+# the genesis of bedrock/deployment-settings.yaml there), not secrets: the
+# node's leader key, its SDP key, the service provider's declaration and the
+# consensus-excluded key. Checked below against the files they come from.
 readonly leader_note_owner=2e03b2eff5a45478e7e79668d2a146cf2c5c7925bce927f2b1c67f2ab4fc0d26
 readonly sequencer_note_owner=ed266e6e887b9b97059dc1aa1b7b2e19b934291753c6336a163fe4ebaa28e717
-readonly devnet_security_param=2
-network_image="${LEZ_IMAGE_PREFIX:-lez}-network-module:${LEZ_IMAGE_TAG:-local}"
-previous_genesis_time=""
-[[ ! -s "$RUNTIME/runtime.env" ]] || previous_genesis_time="$(sed -n 's/^LEZ_GENESIS_TIME=//p' "$RUNTIME/runtime.env" | head -1)"
-has_regenesis() { docker image inspect "$network_image" >/dev/null 2>&1 &&
-  docker run --rm --network none --entrypoint /bin/sh "$network_image" -c 'test -x /usr/local/bin/regenesis' 2>/dev/null; }
-regenesis_present=0
-if [[ -n "$(ls -A "$RUNTIME/bedrock" 2>/dev/null)" || -n "$previous_genesis_time" ]]; then
-  genesis_time="${previous_genesis_time:-$upstream_genesis_time}"
-  [[ "$genesis_time" == "$upstream_genesis_time" ]] || ! has_regenesis || regenesis_present=1
-elif has_regenesis; then
-  genesis_time="$(date +%s)"; regenesis_present=1
+readonly provider_id=59c662860b737f4e2515599adb3434856db8070b373a449ff66955ad3da6b473
+readonly provider_zk_id=6b2bcd3029fba573cff0c332dc4de7430faf5e261383d693d8dbb5b97665660a
+readonly provider_stake=100000
+readonly provider_locator=/ip4/65.109.51.37/udp/3400/quic-v1
+readonly excluded_zk_id=c2a6a4a0981d5bdcf8ddeb8d7934fd8c5510efeb1053f613b45871670b6f7b19
+readonly excluded_funds=18446744073709551615
+readonly pow_reward_pool=1000000000
+upstream_has() { # upstream_has <file> <fixed string>...
+  local file="$1" needle; shift
+  for needle in "$@"; do
+    grep -qF -- "$needle" "$bedrock_source/$file" ||
+      { echo "assets/lez-source/bedrock/$file is not the upstream file the devnet's Bedrock settings were written for (no '$needle')" >&2; exit 1; }
+  done
+}
+upstream_has node-config.yaml "funding_pk: \"$leader_note_owner\"" "funding_pk: $sequencer_note_owner" \
+  "$leader_note_owner: !Zk" "$sequencer_note_owner: !Zk"
+upstream_has deployment-settings.yaml "provider_id: '$provider_id'" "zk_id: '$provider_zk_id'" "- $provider_locator" \
+  "pk: $excluded_zk_id" "value: $excluded_funds" "pk: '$provider_zk_id'"
+[[ "$(grep -c '^    allowed_hosts: \[logos-blockchain-node-0\]$' "$bedrock_source/node-config.yaml")" == 1 ]] ||
+  { echo "assets/lez-source/bedrock/node-config.yaml is not the upstream file the devnet's Bedrock settings were written for (allowed_hosts)" >&2; exit 1; }
+sed "s/^    allowed_hosts: \[logos-blockchain-node-0\]$/    allowed_hosts: [$bedrock_api_hosts]/" \
+  "$bedrock_source/node-config.yaml" >"$RUNTIME/config/node-config.yaml"
+
+# The LEZ genesis salt (sequencer_config.json genesis.salt, 32 bytes) is made
+# with the chain too: LEZ v0.4.1 derives the chain's zone, which every
+# signature is bound to, from the channel and the LEZ genesis block, and the
+# salt gives each new chain on the devnet's fixed channel a genesis block, so
+# a zone, of its own (a signature made for an earlier chain does not replay).
+# It is recorded with the genesis time (LEZ_GENESIS_SALT) and dropped with it.
+previous_genesis_time=""; previous_genesis_salt=""
+if [[ -s "$RUNTIME/runtime.env" ]]; then
+  previous_genesis_time="$(sed -n 's/^LEZ_GENESIS_TIME=//p' "$RUNTIME/runtime.env" | head -1)"
+  previous_genesis_salt="$(sed -n 's/^LEZ_GENESIS_SALT=//p' "$RUNTIME/runtime.env" | head -1)"
+fi
+if [[ -n "$previous_genesis_time" ]]; then
+  genesis_time="$previous_genesis_time"
+  genesis_salt="$previous_genesis_salt"
+elif [[ -n "$(ls -A "$RUNTIME/bedrock" 2>/dev/null)" ]]; then
+  echo "runtime/bedrock holds a chain whose genesis time runtime.env does not record: start a new chain (scripts/up.sh --fresh-lez)" >&2
+  exit 1
 else
-  genesis_time="$upstream_genesis_time"
-  echo "$network_image has no regenesis (from-scratch.sh --only build:regenesis, --only stage, then build it): the new chain keeps upstream's genesis time" >&2
+  genesis_time="$(date +%s)"
+  genesis_salt="$(openssl rand -hex 32)"
+  rm -f "$RUNTIME/config/deployment-settings.yaml"
 fi
 [[ "$genesis_time" =~ ^[1-9][0-9]{9}$ ]] || { echo "runtime.env's LEZ_GENESIS_TIME is not a unix time in seconds: '$genesis_time'" >&2; exit 1; }
-if [[ "$genesis_time" == "$upstream_genesis_time" ]]; then
-  devnet_genesis_root="$fixed_genesis_root"; devnet_locked_note="$fixed_locked_note"; devnet_inscription="$upstream_inscription"
-else
-  (( regenesis_present )) || { echo "this chain's genesis time $genesis_time needs regenesis in $network_image (from-scratch.sh --only build:regenesis), or a new chain: scripts/up.sh --fresh-lez" >&2; exit 1; }
-  # It prints the root and the locked note as YAML byte lists, the inscription in hex.
-  regenesis_out="$(docker run --rm --network none --entrypoint /usr/local/bin/regenesis \
-    -v "$LEZ_SOURCE/bedrock/deployment-settings.yaml:/upstream.yaml:ro" "$network_image" /upstream.yaml \
-    "$leader_note_owner" "$devnet_note_value" $(( 48 - devnet_leader_notes )) "$sequencer_note_owner" "time=$genesis_time")"
-  regenesis_bytes() { awk -v key="$1" '$1 ~ /^[a-z_]+$/ { on = ($1 == key) }
-    on { for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+$/) printf "%02x", $i }' <<<"$regenesis_out"; }
-  devnet_genesis_root="$(regenesis_bytes block_root)"
-  devnet_locked_note="$(regenesis_bytes locked_note_id)"
-  devnet_inscription="$(sed -n 's/^inscription //p' <<<"$regenesis_out")"
-  [[ "$devnet_genesis_root" =~ ^[0-9a-f]{64}$ && "$devnet_locked_note" =~ ^[0-9a-f]{64}$ && "$devnet_inscription" =~ ^[0-9a-f]{${#upstream_inscription}}$ ]] ||
-    { echo "regenesis printed no genesis for time $genesis_time:" >&2; echo "$regenesis_out" >&2; exit 1; }
-  echo "LEZ genesis time $genesis_time ($(date -u -d "@$genesis_time" +%FT%TZ 2>/dev/null || date -u -r "$genesis_time" +%FT%TZ)), root $devnet_genesis_root"
+[[ "$genesis_salt" =~ ^[0-9a-f]{64}$ ]] ||
+  { echo "runtime.env records the chain's genesis time but no LEZ_GENESIS_SALT (a chain made for another LEZ release): start a new chain (scripts/up.sh --fresh-lez)" >&2; exit 1; }
+readonly genesis_time genesis_salt
+
+# The genesis ceremony, with the directory of its input files as its working
+# directory. LEZ_BEDROCK_GENESIS_TOOL names a logos-blockchain-tools-genesis
+# this host can run; otherwise it runs in a container: the tool from-scratch.sh
+# staged (images/lez-network-module), in a pinned Debian (the distribution the
+# release node is built for), before the LEZ network image is built, or else
+# the LEZ network image itself (a release bundle has no staged tool).
+network_image="${LEZ_IMAGE_PREFIX:-lez}-network-module:${LEZ_IMAGE_TAG:-local}"
+readonly genesis_tool_base="debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
+genesis_ceremony() { # genesis_ceremony <directory> <ceremony arguments...>
+  local dir="$1" staged="$DEPLOY_ROOT/images/lez-network-module/logos-blockchain-tools-genesis"; shift
+  if [[ -n "${LEZ_BEDROCK_GENESIS_TOOL:-}" ]]; then
+    (cd "$dir" && "$LEZ_BEDROCK_GENESIS_TOOL" ceremony "$@")
+  elif [[ -x "$staged" ]]; then
+    docker run --rm --network none --user "$(id -u):$(id -g)" -v "$staged:/logos-blockchain-tools-genesis:ro" \
+      -v "$dir:/genesis" -w /genesis --entrypoint /logos-blockchain-tools-genesis "$genesis_tool_base" ceremony "$@" </dev/null
+  elif command -v docker >/dev/null 2>&1 && docker image inspect "$network_image" >/dev/null 2>&1; then
+    docker run --rm --network none --user "$(id -u):$(id -g)" -v "$dir:/genesis" -w /genesis \
+      --entrypoint /usr/local/bin/logos-blockchain-tools-genesis "$network_image" ceremony "$@" </dev/null
+  else
+    echo "no Bedrock genesis tool: stage it (from-scratch.sh --only build:bedrock-tools, then --only stage), build or pull $network_image, or name one in LEZ_BEDROCK_GENESIS_TOOL" >&2
+    return 1
+  fi
+}
+if [[ ! -s "$RUNTIME/config/deployment-settings.yaml" ]]; then
+  genesis_dir="$(cd "$RUNTIME" && pwd -P)/genesis"
+  rm -rf "$genesis_dir"; mkdir -p "$genesis_dir"
+  # the consensus parameters: upstream's eras, as the template the ceremony
+  # completes (a mapping of eras keyed by the epoch each starts at)
+  awk '/^eras:$/ { on = 1; next } /^[^ #]/ { on = 0 } on { sub(/^  /, ""); print }' \
+    "$bedrock_source/deployment-settings.yaml" >"$genesis_dir/template.yaml"
+  [[ "$(grep -c '^0: !V2$' "$genesis_dir/template.yaml")" == 1 \
+     && "$(grep -c '^    security_param: 3$' "$genesis_dir/template.yaml")" == 1 \
+     && "$(grep -c '^    slot_duration_in_seconds: 4$' "$genesis_dir/template.yaml")" == 1 ]] ||
+    { echo "assets/lez-source/bedrock/deployment-settings.yaml is not the upstream file the devnet's Bedrock settings were written for (eras)" >&2; exit 1; }
+  sed -i -e "s/^    security_param: 3$/    security_param: $devnet_security_param/" \
+    -e "s/^    slot_duration_in_seconds: 4$/    slot_duration_in_seconds: $devnet_slot_seconds/" "$genesis_dir/template.yaml"
+  {
+    printf 'chain_id: "lez-devnet/%s"\n' "$genesis_time"
+    printf 'genesis_time: "%s"\n' "$(date -u -d "@$genesis_time" +%FT%TZ 2>/dev/null || date -u -r "$genesis_time" +%FT%TZ)"
+    printf 'entropy_sources:\n  - "0000000000000000000000000000000000000000000000000000000000000001"\n'
+    printf 'pow_reward_pool: %s\n' "$pow_reward_pool"
+  } >"$genesis_dir/inscribe.yaml"
+  {
+    for _ in $(seq 1 "$devnet_leader_notes"); do printf -- '- zk_id: %s\n  stake: %s\n' "$leader_note_owner" "$devnet_note_value"; done
+    printf -- '- zk_id: %s\n  stake: %s\n' "$provider_zk_id" "$provider_stake"
+    for _ in $(seq 1 "$devnet_sequencer_notes"); do printf -- '- zk_id: %s\n  stake: %s\n' "$sequencer_note_owner" "$devnet_note_value"; done
+  } >"$genesis_dir/stakeholders.yaml"
+  printf -- '- provider_id: %s\n  zk_id: %s\n  locators:\n    - %s\n  service_type: BN\n' \
+    "$provider_id" "$provider_zk_id" "$provider_locator" >"$genesis_dir/providers.yaml"
+  printf 'zk_id: %s\nfunds: %s\n' "$excluded_zk_id" "$excluded_funds" >"$genesis_dir/consensus_excluded_keys.yaml"
+  genesis_ceremony "$genesis_dir" --inscription-params inscribe.yaml --stake-holders stakeholders.yaml \
+    --providers providers.yaml --consensus-excluded-keys consensus_excluded_keys.yaml \
+    --template template.yaml >"$genesis_dir/deployment-settings.yaml" ||
+    { echo "the Bedrock genesis ceremony failed for genesis time $genesis_time" >&2; exit 1; }
+  grep -q '^genesis_block:' "$genesis_dir/deployment-settings.yaml" && grep -q '^eras:' "$genesis_dir/deployment-settings.yaml" ||
+    { echo "the Bedrock genesis ceremony printed no deployment settings" >&2; exit 1; }
+  # (written in place when the file exists: a bind mount pins the inode)
+  cat "$genesis_dir/deployment-settings.yaml" >"$RUNTIME/config/deployment-settings.yaml"
+  echo "LEZ genesis time $genesis_time ($(date -u -d "@$genesis_time" +%FT%TZ 2>/dev/null || date -u -r "$genesis_time" +%FT%TZ)): runtime/config/deployment-settings.yaml"
 fi
-readonly genesis_time devnet_genesis_root devnet_locked_note devnet_inscription
-awk -v up_root="$upstream_genesis_root" -v root="$devnet_genesis_root" \
-    -v up_locked="$upstream_locked_note" -v locked="$devnet_locked_note" \
-    -v up_inscription="$upstream_inscription" -v inscription="$devnet_inscription" \
-    -v value="$devnet_note_value" -v k="$devnet_security_param" \
-    -v leader="$leader_note_owner" -v leader_notes="$devnet_leader_notes" -v sequencer="$sequencer_note_owner" '
-  # a note line is followed by its owner: hold it until the owner is known
-  held != "" { if (index($0, "pk: '\''" leader "'\''")) { sub(/value: 1000000$/, "value: " value, held); notes++
-                 if (notes > leader_notes) { sub(leader, sequencer); moved++ } }
-               print held; held = "" }
-  /^ *- value: 1000000$/ { held = $0; next }
-  /^  security_param: 5$/ { sub(/5$/, k); params++ }
-  $0 ~ "block_root: " up_root "$" { sub(up_root, root); roots++ }
-  $0 ~ "locked_note_id: .?" up_locked { sub(up_locked, locked); lockeds++ }
-  $0 ~ "inscription: .?" up_inscription { sub(up_inscription, inscription); inscriptions++ }
-  { print }
-  END { if (notes != 48 || moved != 48 - leader_notes || params != 1 || roots != 1 || lockeds != 1 || inscriptions != 1) {
-          printf "deployment-settings.yaml is not the upstream file the devnet genesis was computed from (%d notes, %d security_param, %d roots, %d locked notes, %d inscriptions)\n", notes, params, roots, lockeds, inscriptions > "/dev/stderr"; exit 1 } }
-' "$LEZ_SOURCE/bedrock/deployment-settings.yaml" >"$RUNTIME/config/deployment-settings.yaml"
 
-jq --arg channel "$channel_id" \
-  '.bedrock_config.addr = "http://bedrock:18080" | .channel_id = $channel' \
-  "$LEZ_SOURCE/indexer-config/indexer_config.json" \
-  >"$RUNTIME/config/indexer_config.json"
+# --- LEZ: the indexer and the sequencer ----------------------------------------
+# The indexer (upstream's indexer_service) follows the channel on Bedrock and
+# serves what is final there. `archival` keeps every event (getEvents);
+# allow_chain_reset lets it start over when the channel under it is another
+# chain's (up.sh --fresh-lez moves its store aside anyway).
+jq -n --arg channel "$channel_id" '{
+    consensus_info_polling_interval: "1s",
+    bedrock_config: {addr: "http://bedrock:18080"},
+    channel_id: $channel,
+    allow_chain_reset: true,
+    event_filter: "archival"
+  }' >"$RUNTIME/config/indexer_config.json"
 
-# The sequencer pays for its inscriptions from its own genesis notes (above).
-funding_key="$sequencer_note_owner"
-# The sequencer makes a LEZ block every second (block_create_timeout, upstream
-# 10 s) and retries a pending one after 2 s (upstream 7 s). Bedrock includes one
-# inscription about every 2 s at this pace, so a transaction is finalized in the
-# indexer ~5 s after it is sent (~9 s with upstream's timing).
-# Bedrock funds each inscription at the storage price of the tip it is funded
-# against, plus this tip (priority_fee, upstream 200). It re-prices storage at
-# every epoch turn: by up to an eighth, and by at least one unit. An inscription
-# in flight across a turn that raised the price no longer pays enough. Bedrock
-# drops it (InsufficientBalance), and every later inscription with it, because
-# each names the dropped one as its parent (InvalidParent). That is the finality
-# freeze, logos-blockchain#3643. The tip has to absorb one price step:
-# storage gas is about the inscription's bytes + 370, so 10^7 covers a 9 KB LEZ
-# block until the price passes ~8000 (a week of drift at +45 an hour), and a
-# 2 KB one for a month. It costs ~10^7 per LEZ block, ~1.7 x 10^10 an hour.
-sequencer_priority_fee="${LEZ_SEQUENCER_PRIORITY_FEE:-10000000}"
-[[ "$sequencer_priority_fee" =~ ^[0-9]+$ ]] || { echo "LEZ_SEQUENCER_PRIORITY_FEE must be a number" >&2; exit 1; }
-
-jq --arg channel "$channel_id" --arg funding "$funding_key" --argjson priority_fee "$sequencer_priority_fee" \
-  --arg maker "$maker_account_id" --argjson maker_amount "$maker_genesis_allocation" \
-  --arg taker "$taker_account_id" --argjson taker_amount "$taker_genesis_allocation" \
-  --arg munich "$wallet_munich_account_id" --arg basel "$wallet_basel_account_id" \
-  --arg zurich "$wallet_zurich_account_id" --arg limmat "$wallet_limmat_account_id" \
-  --argjson wallet_maker_amount "$wallet_maker_allocation" \
-  --argjson wallet_taker_amount "$wallet_taker_allocation" \
-  --arg pulse "$heartbeat_pulse_account_id" --arg echo "$heartbeat_echo_account_id" \
-  --argjson heartbeat_amount "$heartbeat_allocation" \
-  --argjson lanes "$lane_genesis" \
-  '.home = "/var/lib/sequencer_service"
-   | .bedrock_config.node_url = "http://bedrock:18080"
-   | .bedrock_config.channel_id = $channel
-   | .bedrock_config.funding_key = $funding
-   | .bedrock_config.priority_fee = $priority_fee
-   | .block_create_timeout = "1s"
-   | .retry_pending_blocks_timeout = "2s"
-   | del(.bedrock_config.backoff)
-   | .genesis = [
-       {"supply_account": {"account_id": $maker, "balance": $maker_amount}},
-       {"supply_account": {"account_id": $taker, "balance": $taker_amount}},
-       {"supply_account": {"account_id": $munich, "balance": $wallet_maker_amount}},
-       {"supply_account": {"account_id": $basel, "balance": $wallet_maker_amount}},
-       {"supply_account": {"account_id": $zurich, "balance": $wallet_taker_amount}},
-       {"supply_account": {"account_id": $limmat, "balance": $wallet_taker_amount}}
-     ] + (if $heartbeat_amount > 0 then [
-       {"supply_account": {"account_id": $pulse, "balance": $heartbeat_amount}},
-       {"supply_account": {"account_id": $echo, "balance": $heartbeat_amount}}
-     ] else [] end) + $lanes' \
-  "$LEZ_SOURCE/sequencer-config/sequencer_config.json" \
-  >"$RUNTIME/config/sequencer_config.json"
-
-jq -e --arg channel "$channel_id" '.channel_id == $channel' "$RUNTIME/config/indexer_config.json" >/dev/null
-jq -e --arg channel "$channel_id" '.bedrock_config.channel_id == $channel' "$RUNTIME/config/sequencer_config.json" >/dev/null
-expected_genesis_accounts=6; (( heartbeat_allocation > 0 )) && expected_genesis_accounts=8
-expected_genesis_accounts=$(( expected_genesis_accounts + $(jq length <<<"$lane_genesis") ))
-[[ "$(jq -r '.genesis | length' "$RUNTIME/config/sequencer_config.json")" == "$expected_genesis_accounts" ]]
-[[ "$(jq -r '[.genesis[].supply_account.account_id] | unique | length' \
-  "$RUNTIME/config/sequencer_config.json")" == "$expected_genesis_accounts" ]]
-
-# The sequencer generates its own bedrock signing key under its state dir
-# (load_or_create_signing_key); no key file is mounted for the local stack.
+# The sequencer makes a LEZ block every second (block_create_timeout) and
+# retries a pending one after 2 s; it creates the channel with this genesis
+# when Bedrock does not have it yet (SEQUENCER_CREATE_CHANNEL, compose.yaml)
+# and, alone on its channel, stakes its own channel signing key.
+# posting_timeout (slots a turn may stay idle before it passes on) must stay
+# above block_create_timeout and is 10 at least; finality_depth must exceed
+# Bedrock's security_param. The Bedrock key that pays for the inscriptions is
+# the sequencer's own option (SEQUENCER_FUNDING_PUBLIC_KEY), not this file's.
+jq -n --arg channel "$channel_id" --argjson actions "$genesis_actions" --arg salt "$genesis_salt" \
+  --argjson finality_depth $(( devnet_security_param + 1 )) '{
+    home: "/var/lib/sequencer_service",
+    max_num_tx_in_block: 20,
+    mempool_max_size: 10000,
+    block_create_timeout: "1s",
+    retry_pending_blocks_timeout: "2s",
+    bedrock_config: {channel_id: $channel, node_url: "http://bedrock:18080"},
+    genesis: {
+      channel_params: {
+        minimum_sequencer_stake: 149,
+        posting_timeframe: 300,
+        posting_timeout: 25,
+        max_block_size: 1048576,
+        finality_depth: $finality_depth
+      },
+      salt: $salt,
+      actions: $actions
+    }
+  }' >"$RUNTIME/config/sequencer_config.json"
+# The sequencer's channel signing key (Ed25519, 32 raw bytes), minted with the
+# chain: `sequencer_service start` reads <home>/channel_signing_key and does
+# not make one. up.sh --fresh-lez moves the old chain's away with its state.
+if [[ ! -s "$RUNTIME/sequencer/channel_signing_key" ]]; then
+  (umask 077; openssl rand 32 >"$RUNTIME/sequencer/channel_signing_key")
+fi
 
 # --- Bitcoin regtest --------------------------------------------------------
 # NOTE: rewrite files IN PLACE (never rm+recreate): docker bind-mounts pin
@@ -757,15 +818,16 @@ printf '%s\n' \
   "LEZ_TAKER_OBSERVER_SWEEP_SECONDS=$taker_sweep" \
   "LEZ_NODE_FINALITY_STALL_SECONDS=$node_finality_stall" \
   "LEZ_GENESIS_TIME=$genesis_time" \
-  "LEZ_V02_CHANNEL_ID=$channel_id" \
-  "LEZ_V02_MAKER_ACCOUNT_ID=$maker_account_id" \
-  "LEZ_V02_TAKER_ACCOUNT_ID=$taker_account_id" \
+  "LEZ_GENESIS_SALT=$genesis_salt" \
+  "LEZ_CHANNEL_ID=$channel_id" \
+  "LEZ_SEQUENCER_FUNDING_PUBLIC_KEY=$sequencer_note_owner" \
   "BTC_RPC_USER=lezrpc" \
   "BTC_RPC_PASSWORD=$btc_rpc_password" \
   "LEZ_MARKET_ROOT=$market_root" \
   "LEZ_WALLET_MAKER_ALLOCATION=$wallet_maker_allocation" \
   "LEZ_WALLET_TAKER_ALLOCATION=$wallet_taker_allocation" \
   "LEZ_HEARTBEAT_ALLOCATION=$heartbeat_allocation" \
+  "LEZ_DEPLOYER_ALLOCATION=$deployer_allocation" \
   "LEZ_HEARTBEAT_SECONDS=$heartbeat_seconds" \
   "LEZ_HEARTBEAT_STALL_SECONDS=$heartbeat_stall_seconds" \
   "LEZ_MONERO=$monero" \
