@@ -32,7 +32,7 @@ A cold Nix build fetches immutable GitHub flake inputs and immutable NARs from
 `cache.nixos.org`. DNS, GitHub, or the Nix cache can therefore delay or fail
 setup. Once the closure exists, the product tests run with no container network.
 They use no public RPC, faucet, explorer, public funds, or public deployment.
-The full chain corridors separately use isolated local LEZ v0.2 and foreign
+The full chain corridors separately use isolated local LEZ v0.4.1 and foreign
 Regtest nodes with deterministic local funds.
 
 ## Build all role outputs
@@ -185,7 +185,7 @@ download goes over HTTP only after that request fails, half a minute or more
 per package; with HTTP every package downloads directly.
 
 One install plans each package once: the desk, its role's Node package
-(`lez_<role>_node`), `lez_swap_node` and `lez_core` 0.4.1-sign.4 from this
+(`lez_<role>_node`), `lez_swap_node` and `lez_core` 0.8.0-sign.1 from this
 catalog, `chat_module` 0.2.2-delivery.1 from this catalog, and
 `delivery_module` 0.2.1 from the official catalog. `package deps --recursive`
 then reports every dependency `installed` at a version its requirement
@@ -228,7 +228,7 @@ macOS") lists every setting and its default under `LEZ_NODE_HOME`.
 | `LEZ_<ROLE>_SIGNER_SOCKET`, `LEZ_<ROLE>_SIGNER_IDENTITY`, `LEZ_WALLET_DIR` | the role's LEZ signer in `lez_core` (`common/lez_role_signer.h`); `LEZ_<ROLE>_WALLET_SIGNER_SOCKET` names the same socket for the Node |
 | `LEZ_NODE_HOME` | the Node's inputs (identity, `market-bootstrap.env`, `btc-rpc-cookie`) and state |
 | `LEZ_SEQUENCER_URL`, `LEZ_WALLET_SEQUENCER_URL`, `LEZ_INDEXER_URL` | the LEZ chain the Node and the wallet use |
-| `LEZ_V02_CHANNEL_ID`, `LEZ_<ROLE>_SIDECAR_PORT_BASE`, `LEZ_<ROLE>_BTC_WALLET`, `LEZ_BTC_CLAIM_DESTINATION`, the timing profile | as the devnet's `runtime/runtime.env` sets them |
+| `LEZ_CHANNEL_ID`, `LEZ_<ROLE>_SIDECAR_PORT_BASE`, `LEZ_<ROLE>_BTC_WALLET`, `LEZ_BTC_CLAIM_DESTINATION`, the timing profile | as the devnet's `runtime/runtime.env` sets them |
 
 **The directory holding the Node's files must not be writable by its group
 or by others**, nor any directory above it: the Node's LEZ sidecars refuse
