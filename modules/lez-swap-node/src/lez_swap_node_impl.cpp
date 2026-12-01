@@ -578,6 +578,15 @@ namespace {
         return s.size() == 64 && std::all_of(s.begin(), s.end(), [](unsigned char c) { return std::isxdigit(c) != 0; });
     }
 
+    // A non-empty even number of hex digits: the bytes of a transaction message.
+    bool hex_bytes(const std::string& s) {
+        return !s.empty() && s.size() % 2 == 0 &&
+               std::all_of(s.begin(), s.end(), [](unsigned char c) { return std::isxdigit(c) != 0; });
+    }
+
+    // The longest request line: the account id, and a message of up to 8 KiB in hex.
+    constexpr std::size_t MAX_SIGN_REQUEST = 16 * 1024 + 256;
+
     // The string value of `"key":"…"` in a flat JSON object of hex strings (the
     // whole signer protocol); empty when absent.
     std::string field(const std::string& json, const std::string& key) {
@@ -647,19 +656,20 @@ namespace {
             ::setsockopt(connection, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
             std::string line;
             char byte = 0;
-            while (line.size() < 1024 && ::read(connection, &byte, 1) == 1 && byte != '\n') line.push_back(byte);
+            // A public transaction message is a few hundred bytes of borsh, in hex.
+            while (line.size() < MAX_SIGN_REQUEST && ::read(connection, &byte, 1) == 1 && byte != '\n') line.push_back(byte);
             std::string requested = field(line, "account_id");
             std::transform(requested.begin(), requested.end(), requested.begin(), [](unsigned char c) { return std::tolower(c); });
-            const std::string hash = field(line, "message_hash");
+            const std::string message = field(line, "message");
             std::string reply;
-            if (!hex64(requested) || !hex64(hash)) {
-                reply = R"({"error":"the request must be {\"account_id\", \"message_hash\"}, 64 hex characters each"})";
+            if (!hex64(requested) || !hex_bytes(message)) {
+                reply = R"({"error":"the request must be {\"account_id\": 64 hex characters, \"message\": the hex of a transaction message}"})";
             } else if (requested != account) {
                 reply = R"({"error":"this signer holds another account"})";
             } else if (stopping) {
                 reply = R"({"error":"the signer is stopping"})";
             } else {
-                reply = sign(hash);
+                reply = sign(message);
                 if (reply.empty() || reply.front() != '{') reply = R"({"error":"the wallet did not sign"})";
             }
             reply.push_back('\n');
@@ -833,13 +843,13 @@ int64_t LezSwapNodeImpl::serve_signer(const std::string& socket_path, const std:
     // lez_core (object_unavailable after 40 s on the devnet). So the signer
     // thread posts each call to the main thread and waits for its answer; a
     // call still queued when the module goes away is answered empty.
-    signer->sign = [this, account, alive = s.alive](const std::string& hash) {
+    signer->sign = [this, account, alive = s.alive](const std::string& message) {
         auto answer = std::make_shared<std::promise<std::string>>();
         auto signature = answer->get_future();
         const bool posted = QMetaObject::invokeMethod(
             QCoreApplication::instance(),
-            [this, account, hash, alive, answer] {
-                answer->set_value(*alive ? modules().lez_core.sign_public_message_hash(account, hash) : std::string());
+            [this, account, message, alive, answer] {
+                answer->set_value(*alive ? modules().lez_core.sign_public_transaction_message(account, message) : std::string());
             },
             Qt::QueuedConnection);
         if (!posted || signature.wait_for(SIGN_TIMEOUT) != std::future_status::ready) return std::string();

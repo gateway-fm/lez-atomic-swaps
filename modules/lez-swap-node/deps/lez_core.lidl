@@ -1,9 +1,11 @@
-; lez_core contract — the one call this module makes: a signature of Basecamp's
-; LEZ wallet (the LEZ wallet as a Logos module, built with
-; deploy/builder/patches/logos-execution-zone-module) for a public account it
-; holds. Hand-maintained: keep it in sync with that patch.
+; lez_core contract — the one call this module makes: the witness entry of
+; Basecamp's LEZ wallet (the LEZ wallet as a Logos module, built with
+; deploy/builder/patches/logos-execution-zone-module) for a public transaction
+; message whose only signer is a public account the wallet holds. The wallet
+; recomputes the signed value from the message. Hand-maintained: keep it in
+; sync with that patch.
 module lez_core {
-  version "0.4.1-sign.4"
+  version "0.6.0-sign.1"
 
-  method sign_public_message_hash(account_id_hex: tstr, message_hash_hex: tstr) -> tstr
+  method sign_public_transaction_message(account_id_hex: tstr, message_hex: tstr) -> tstr
 }

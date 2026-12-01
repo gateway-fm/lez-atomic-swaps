@@ -1,50 +1,56 @@
 diff --git a/metadata.json b/metadata.json
-index 7908a08..bc14194 100644
+index 3560e7c..d560028 100644
 --- a/metadata.json
 +++ b/metadata.json
-@@ -1,7 +1,7 @@
+@@ -1,8 +1,8 @@
  {
    "name": "lez_core",
-   "display_name": "LEZ Core Module",
--  "version": "0.4.1",
-+  "version": "0.4.1-sign.4",
-   "description": "Logos Execution Zone Core Module for Logos Core",
+-  "display_name": "LEZ Core Module",
+-  "version": "0.6.0",
+-  "description": "Logos Execution Zone Core Module for Logos Core",
++  "display_name": "LEZ Core Module (Gateway patched build: import and sign public account)",
++  "version": "0.6.0-sign.1",
++  "description": "Logos Execution Zone Core Module for Logos Core, built by Gateway from logos-execution-zone-module with two additions: import_public_account and sign_public_transaction_message. Not an upstream release.",
    "author": "Logos Blockchain Team",
    "type": "core",
+   "category": "blockchain",
 diff --git a/src/lez_core_module.cpp b/src/lez_core_module.cpp
-index 8ce0cab..d5534ae 100644
+index 30009e5..5d2b4c7 100644
 --- a/src/lez_core_module.cpp
 +++ b/src/lez_core_module.cpp
-@@ -305,6 +305,35 @@ std::string LEZCoreModule::create_account_private() {
+@@ -362,6 +362,38 @@ std::string LEZCoreModule::create_account_private() {
      return bytes32ToHex(id);
  }
  
-+int64_t LEZCoreModule::import_public_account(const std::string& private_key_hex) {
-+    const WalletFfiError error = wallet_ffi_import_public_account(walletHandle, private_key_hex.c_str());
-+    if (error != SUCCESS) {
++int64_t LEZCoreModule::import_public_account(const std::string& secret_hex) {
++    const FfiOperationError error = wallet_ffi_import_public_account(walletHandle, secret_hex.c_str());
++    if (error != FfiOperationError_Success) {
 +        fprintf(stderr, "import_public_account: wallet FFI error %d\n", error);
 +    }
 +    return static_cast<int64_t>(error);
 +}
 +
-+std::string LEZCoreModule::sign_public_message_hash(const std::string& account_id_hex, const std::string& message_hash_hex) {
++std::string LEZCoreModule::sign_public_transaction_message(const std::string& account_id_hex, const std::string& message_hex) {
 +    nlohmann::json obj = nlohmann::json::object();
-+    FfiBytes32 id{}, hash{};
-+    if (!hexToBytes32(account_id_hex, &id) || !hexToBytes32(message_hash_hex, &hash)) {
-+        fprintf(stderr, "sign_public_message_hash: invalid hex\n");
-+        obj["error"] = "sign_public_message_hash: account_id_hex and message_hash_hex must be 64 hex characters";
++    FfiBytes32 id{};
++    std::vector<uint8_t> message;
++    if (!hexToBytes32(account_id_hex, &id) || !hexToBytes(message_hex, message, -1) || message.empty()) {
++        fprintf(stderr, "sign_public_transaction_message: invalid hex\n");
++        obj["error"] = "sign_public_transaction_message: account_id_hex must be 64 hex characters and message_hex non-empty hex";
 +        return obj.dump();
 +    }
-+    uint8_t signature[64]{};
-+    FfiBytes32 publicKey{};
-+    const WalletFfiError error = wallet_ffi_sign_public_message_hash(walletHandle, &id, &hash, &signature, &publicKey);
-+    if (error != SUCCESS) {
-+        fprintf(stderr, "sign_public_message_hash: wallet FFI error %d\n", error);
-+        obj["error"] = "sign_public_message_hash: wallet FFI error " + std::to_string(error);
++    uint8_t authData[WALLET_FFI_AUTH_DATA_CAPACITY]{};
++    uintptr_t authDataLen = 0;
++    uint8_t nextKey[WALLET_FFI_KEY_STATE_LEN]{};
++    const FfiOperationError error = wallet_ffi_sign_public_transaction_message(
++        walletHandle, &id, message.data(), message.size(), &authData, &authDataLen, &nextKey);
++    if (error != FfiOperationError_Success || authDataLen > sizeof(authData)) {
++        fprintf(stderr, "sign_public_transaction_message: wallet FFI error %d\n", error);
++        obj["error"] = "sign_public_transaction_message: wallet FFI error " + std::to_string(error);
 +        return obj.dump();
 +    }
-+    obj["signature"] = bytesToHex(signature, sizeof(signature));
-+    obj["public_key"] = bytes32ToHex(publicKey);
++    obj["auth_data"] = bytesToHex(authData, authDataLen);
++    obj["next"] = bytesToHex(nextKey, sizeof(nextKey));
 +    return obj.dump();
 +}
 +
@@ -52,60 +58,186 @@ index 8ce0cab..d5534ae 100644
      LogosList result = nlohmann::json::array();
      FfiAccountList list{};
 diff --git a/src/lez_core_module.h b/src/lez_core_module.h
-index 863250f..ef22893 100644
+index 81301f0..c82140e 100644
 --- a/src/lez_core_module.h
 +++ b/src/lez_core_module.h
-@@ -39,6 +39,14 @@ public:
+@@ -54,6 +54,18 @@ public:
      // === Account Management ===
      std::string create_account_public();
      std::string create_account_private();
-+    // Import an existing public account by its private key (hex), so the module
-+    // wallet holds accounts whose keys exist outside it (wallet_ffi_import_public_account).
-+    // Returns 0 on success, the wallet FFI error code otherwise.
-+    int64_t import_public_account(const std::string& private_key_hex);
-+    // Sign a 32-byte message hash (hex) with a held public account's key; builds and
-+    // submits nothing (wallet_ffi_sign_public_message_hash). Returns
-+    // {"signature": 128 hex, "public_key": 64 hex}, or {"error": ...}.
-+    std::string sign_public_message_hash(const std::string& account_id_hex, const std::string& message_hash_hex);
++    // Import an existing public account by its secret (hex), so the module
++    // wallet holds accounts whose secrets exist outside it
++    // (wallet_ffi_import_public_account). Returns 0 on success, the FFI error
++    // code otherwise.
++    int64_t import_public_account(const std::string& secret_hex);
++    // Sign a public transaction message (hex of its borsh bytes) with a held
++    // public account, which must be the message's only signer
++    // (wallet_ffi_sign_public_transaction_message). The wallet recomputes the
++    // signed value from the message; it builds and submits nothing. Returns
++    // {"auth_data": hex, "next": 66 hex}, the account's witness entry, or
++    // {"error": ...}.
++    std::string sign_public_transaction_message(const std::string& account_id_hex, const std::string& message_hex);
      LogosList list_accounts();
  
      // === Account Queries ===
-diff --git a/tests/mocks/mock_wallet_ffi.cpp b/tests/mocks/mock_wallet_ffi.cpp
-index 7fe13a4..34ba10a 100644
---- a/tests/mocks/mock_wallet_ffi.cpp
-+++ b/tests/mocks/mock_wallet_ffi.cpp
-@@ -88,6 +88,21 @@ WalletFfiError wallet_ffi_restore_data(WalletHandle*, const char*, const char*,
+diff --git a/tests/mocks/mock_core_ffi.cpp b/tests/mocks/mock_core_ffi.cpp
+index ec95311..a8477aa 100644
+--- a/tests/mocks/mock_core_ffi.cpp
++++ b/tests/mocks/mock_core_ffi.cpp
+@@ -122,6 +122,25 @@ FfiOperationError wallet_ffi_create_account_public(WalletHandle*, FfiBytes32* ou
+     return static_cast<FfiOperationError>(err);
+ }
  
- // === Account management ===
- 
-+WalletFfiError wallet_ffi_import_public_account(WalletHandle*, const char*) {
++FfiOperationError wallet_ffi_import_public_account(WalletHandle*, const char*) {
 +    LOGOS_CMOCK_RECORD("wallet_ffi_import_public_account");
-+    return static_cast<WalletFfiError>(LOGOS_CMOCK_RETURN(int, "wallet_ffi_import_public_account"));
++    return static_cast<FfiOperationError>(LOGOS_CMOCK_RETURN(int, "wallet_ffi_import_public_account"));
 +}
 +
-+WalletFfiError wallet_ffi_sign_public_message_hash(WalletHandle*, const FfiBytes32*, const FfiBytes32*, uint8_t (*out_signature)[64], FfiBytes32* out_public_key) {
-+    LOGOS_CMOCK_RECORD("wallet_ffi_sign_public_message_hash");
-+    const int err = LOGOS_CMOCK_RETURN(int, "wallet_ffi_sign_public_message_hash");
-+    if (err == 0 && out_signature && out_public_key) {
-+        memset(*out_signature, 0xCD, sizeof(*out_signature));
-+        memset(out_public_key->data, 0xEF, sizeof(out_public_key->data));
++FfiOperationError wallet_ffi_sign_public_transaction_message(
++    WalletHandle*, const FfiBytes32*, const uint8_t*, uintptr_t,
++    uint8_t (*out_auth_data)[WALLET_FFI_AUTH_DATA_CAPACITY], uintptr_t* out_auth_data_len,
++    uint8_t (*out_next_key)[WALLET_FFI_KEY_STATE_LEN]) {
++    LOGOS_CMOCK_RECORD("wallet_ffi_sign_public_transaction_message");
++    const int err = LOGOS_CMOCK_RETURN(int, "wallet_ffi_sign_public_transaction_message");
++    if (err == 0 && out_auth_data && out_auth_data_len && out_next_key) {
++        memset(*out_auth_data, 0xCD, 96);
++        *out_auth_data_len = 96;
++        memset(*out_next_key, 0xEF, sizeof(*out_next_key));
 +    }
-+    return static_cast<WalletFfiError>(err);
++    return static_cast<FfiOperationError>(err);
 +}
 +
- WalletFfiError wallet_ffi_create_account_public(WalletHandle*, FfiBytes32* out_id) {
-     LOGOS_CMOCK_RECORD("wallet_ffi_create_account_public");
-     const int err = LOGOS_CMOCK_RETURN(int, "wallet_ffi_create_account_public");
-diff --git a/tests/stubs/wallet_ffi.h b/tests/stubs/wallet_ffi.h
-index 03d126d..0df989a 100644
---- a/tests/stubs/wallet_ffi.h
-+++ b/tests/stubs/wallet_ffi.h
-@@ -202,6 +202,8 @@ WalletFfiError wallet_ffi_restore_data(WalletHandle *handle, const char *mnemoni
+ FfiOperationError wallet_ffi_create_account_private(WalletHandle*, FfiBytes32* out_id) {
+     LOGOS_CMOCK_RECORD("wallet_ffi_create_account_private");
+     const int err = LOGOS_CMOCK_RETURN(int, "wallet_ffi_create_account_private");
+diff --git a/tests/stubs/core_ffi.h b/tests/stubs/core_ffi.h
+index 621a80e..1c1a4f2 100644
+--- a/tests/stubs/core_ffi.h
++++ b/tests/stubs/core_ffi.h
+@@ -8,6 +8,17 @@
+ #include <stdint.h>
+ #include <stdlib.h>
  
- WalletFfiError wallet_ffi_create_account_public(WalletHandle* handle, FfiBytes32* out_id);
- WalletFfiError wallet_ffi_create_account_private(WalletHandle* handle, FfiBytes32* out_id);
-+WalletFfiError wallet_ffi_import_public_account(WalletHandle* handle, const char* private_key_hex);
-+WalletFfiError wallet_ffi_sign_public_message_hash(WalletHandle* handle, const FfiBytes32* account_id, const FfiBytes32* message_hash, uint8_t (*out_signature)[64], FfiBytes32* out_public_key);
- WalletFfiError wallet_ffi_list_accounts(WalletHandle* handle, FfiAccountList* out_list);
- void wallet_ffi_free_account_list(FfiAccountList* list);
++/**
++ * Length of a signing-key state: the key type byte and the 32-byte commitment.
++ */
++#define WALLET_FFI_KEY_STATE_LEN 33
++
++/**
++ * Longest authentication data of one Schnorr witness entry: at nonce 0 the
++ * initial key state, then the 64-byte signature and the 32-byte public key.
++ */
++#define WALLET_FFI_AUTH_DATA_CAPACITY (WALLET_FFI_KEY_STATE_LEN + 96)
++
+ typedef enum FfiPublicAccountEvidenceKind {
+   FfiPublicAccountEvidenceKind_Key = 0,
+   FfiPublicAccountEvidenceKind_Pda,
+@@ -2934,6 +2945,48 @@ enum FfiOperationError wallet_ffi_program_loader_update(struct WalletHandle *han
+  */
+ void wallet_ffi_free_ffi_program(struct FfiProgram *ffi_program);
  
++/**
++ * Sign a public transaction message with a public account this wallet holds.
++ *
++ * For a caller that plans the exact bytes of its own public transaction and
++ * must not hold the account's secret. `message` is the borsh encoding of a
++ * `lee::public_transaction::Message`; the account must be its only signer.
++ * The wallet decodes the message, takes the account's nonce from it, derives
++ * the key at that nonce and the key at the next, recomputes the value a
++ * witness signs and writes the account's witness entry. It builds, submits
++ * and records nothing, and it signs no value the caller computed.
++ *
++ * # Parameters
++ * - `handle`: Valid wallet handle
++ * - `account_id`: The public account that signs
++ * - `message`: The message's borsh bytes
++ * - `message_len`: Their length
++ * - `out_auth_data`: Output for the entry's authentication data
++ * - `out_auth_data_len`: Output for its length (97 or, at nonce 0, 129)
++ * - `out_next_key`: Output for the 33-byte key state the account rotates to
++ *
++ * # Returns
++ * - `Success` on successful signing
++ * - `AccountNotFound` when the wallet holds no secret for the account
++ * - `SerializationError` when the bytes are not exactly a public message
++ * - `InvalidArgument` when the account is not the message's only signer
++ *
++ * # Safety
++ * - `handle` must be a valid wallet handle from `wallet_ffi_create_new` or `wallet_ffi_open`
++ * - `account_id` must be a valid pointer to a `FfiBytes32`
++ * - `message` must point to `message_len` readable bytes
++ * - `out_auth_data` must point to `WALLET_FFI_AUTH_DATA_CAPACITY` writable bytes,
++ *   `out_auth_data_len` to a writable `usize` and `out_next_key` to
++ *   `WALLET_FFI_KEY_STATE_LEN` writable bytes
++ */
++enum FfiOperationError wallet_ffi_sign_public_transaction_message(struct WalletHandle *handle,
++                                                                  const struct FfiBytes32 *account_id,
++                                                                  const uint8_t *message,
++                                                                  uintptr_t message_len,
++                                                                  uint8_t (*out_auth_data)[WALLET_FFI_AUTH_DATA_CAPACITY],
++                                                                  uintptr_t *out_auth_data_len,
++                                                                  uint8_t (*out_next_key)[WALLET_FFI_KEY_STATE_LEN]);
++
+ /**
+  * Synchronize private accounts to a specific block.
+  *
+diff --git a/tests/test_lez_core.cpp b/tests/test_lez_core.cpp
+index 2ff8d34..08db959 100644
+--- a/tests/test_lez_core.cpp
++++ b/tests/test_lez_core.cpp
+@@ -65,6 +65,55 @@ LOGOS_TEST(create_account_public_returns_empty_on_error) {
+     LOGOS_ASSERT_TRUE(module.create_account_public().empty());
+ }
+ 
++LOGOS_TEST(import_public_account_returns_the_ffi_code) {
++    auto t = LogosTestContext("logos_execution_zone");
++    LEZCoreModule module;
++
++    LOGOS_ASSERT_EQ(module.import_public_account(std::string(64, 'a')), static_cast<int64_t>(0));
++    LOGOS_ASSERT(t.cFunctionCalled("wallet_ffi_import_public_account"));
++
++    t.mockCFunction("wallet_ffi_import_public_account").returns(static_cast<int>(FfiOperationError_InvalidKeyValue));
++    LOGOS_ASSERT_EQ(
++        module.import_public_account("zz"), static_cast<int64_t>(FfiOperationError_InvalidKeyValue));
++}
++
++LOGOS_TEST(sign_public_transaction_message_returns_the_witness_entry) {
++    auto t = LogosTestContext("logos_execution_zone");
++    LEZCoreModule module;
++
++    const auto signedEntry =
++        nlohmann::json::parse(module.sign_public_transaction_message(std::string(64, 'a'), "00ff10"));
++    LOGOS_ASSERT(t.cFunctionCalled("wallet_ffi_sign_public_transaction_message"));
++    // The mock writes 96 bytes of 0xCD and a 33-byte next key of 0xEF.
++    std::string authData, next;
++    for (int i = 0; i < 96; ++i) authData += "cd";
++    for (int i = 0; i < 33; ++i) next += "ef";
++    LOGOS_ASSERT_EQ(signedEntry["auth_data"].get<std::string>(), authData);
++    LOGOS_ASSERT_EQ(signedEntry["next"].get<std::string>(), next);
++    LOGOS_ASSERT_FALSE(signedEntry.contains("error"));
++}
++
++LOGOS_TEST(sign_public_transaction_message_reports_bad_input_and_ffi_errors) {
++    auto t = LogosTestContext("logos_execution_zone");
++    LEZCoreModule module;
++
++    // Not hex, an account id of the wrong length, an empty message: the FFI is not reached.
++    for (const auto& [account, message] : std::vector<std::pair<std::string, std::string>>{
++             {std::string(64, 'a'), "zz"}, {"abcd", "00"}, {std::string(64, 'a'), ""}}) {
++        const auto refused = nlohmann::json::parse(module.sign_public_transaction_message(account, message));
++        LOGOS_ASSERT_TRUE(refused.contains("error"));
++        LOGOS_ASSERT_FALSE(refused.contains("auth_data"));
++    }
++    LOGOS_ASSERT_FALSE(t.cFunctionCalled("wallet_ffi_sign_public_transaction_message"));
++
++    t.mockCFunction("wallet_ffi_sign_public_transaction_message")
++        .returns(static_cast<int>(FfiOperationError_AccountNotFound));
++    const auto failed =
++        nlohmann::json::parse(module.sign_public_transaction_message(std::string(64, 'a'), "00"));
++    LOGOS_ASSERT_TRUE(failed.contains("error"));
++    LOGOS_ASSERT_FALSE(failed.contains("auth_data"));
++}
++
+ LOGOS_TEST(create_account_private_returns_hex_on_success) {
+     auto t = LogosTestContext("logos_execution_zone");
+     LEZCoreModule module;

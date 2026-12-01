@@ -18,10 +18,8 @@
 
 #include <QDir>
 #include <QFile>
-#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QRandomGenerator>
 #include <QString>
 
 #include <string>
@@ -69,7 +67,7 @@ void start(LezCore& wallet, LezSwapNode& node, const QString& role)
         const QJsonObject connection{{QStringLiteral("sequencer_addr"), sequencer},
                                      {QStringLiteral("basic_auth"), QJsonValue()}};
         configFile.write(QJsonDocument(QJsonObject{
-            {QStringLiteral("sequencers"), QJsonArray{connection}},
+            {QStringLiteral("sequencer"), connection},
             {QStringLiteral("seq_poll_timeout"), QStringLiteral("12s")},
             {QStringLiteral("seq_tx_poll_max_blocks"), 5},
             {QStringLiteral("seq_poll_max_retries"), 5},
@@ -80,13 +78,17 @@ void start(LezCore& wallet, LezSwapNode& node, const QString& role)
     // open already (the desk was opened again) refuses both, and the import
     // below then succeeds on it; with no wallet at all the import fails.
     const QString storage = directory + QStringLiteral("/storage.json");
-    const QString statistics = directory + QStringLiteral("/statistics.json");
+    // The storage is not encrypted (an empty password): it holds the secret
+    // the role's key file beside it holds in the clear already, and the
+    // wallet must open again without a prompt when the desk restarts. The
+    // wallet reaches the sequencer by RPC (`force_rpc`), not through a
+    // sequencer hosted in lez_core.
+    const QString password;
     int opened = 0;
     if (QFile::exists(storage)) {
-        opened = wallet.open(config, storage, statistics);
+        opened = wallet.open(config, storage, password, true);
     } else {
-        const QString password = QString::number(QRandomGenerator::system()->generate64(), 16);
-        opened = blank(wallet.create_new(config, storage, statistics, password)) ? 1 : 0;
+        opened = blank(wallet.create_new(config, storage, password, true)) ? 1 : 0;
     }
     const int imported = wallet.import_public_account(keyHex);
     const int serving = imported == 0 ? node.serve_signer(socket, account) : -1;
