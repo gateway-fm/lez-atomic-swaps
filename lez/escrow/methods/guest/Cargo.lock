@@ -1000,7 +1000,7 @@ dependencies = [
 [[package]]
 name = "lee_core"
 version = "0.1.0"
-source = "git+https://github.com/logos-blockchain/logos-execution-zone.git?tag=v0.4.0#a255b42c0fc80d1cb219454a3a1f5ec3b5d92115"
+source = "git+https://github.com/logos-blockchain/logos-execution-zone.git?tag=v0.4.1#347821138182b9daf09b5a8472ef003d959f51b2"
 dependencies = [
  "base58",
  "borsh",

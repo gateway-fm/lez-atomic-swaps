@@ -1,7 +1,7 @@
-//! Deploys the escrow guest through LEZ v0.4.0's program loader and checks a
+//! Deploys the escrow guest through LEZ v0.4.1's program loader and checks a
 //! deployed program against the pinned image id.
 //!
-//! A program's identity on LEZ v0.4.0 is the account that holds its header,
+//! A program's identity on LEZ v0.4.1 is the account that holds its header,
 //! not its image id: the same guest can be deployed at any number of addresses.
 //! What makes an address *the* escrow is its header: the image id the loader
 //! computed from the stored bytecode must be the pinned one, and the header
@@ -250,12 +250,18 @@ impl DeploymentPlan {
     }
 
     /// Signs `step` by its target, at nonce 0, and by the payer at
-    /// `payer_nonce`. The payer signs for the fee alone.
+    /// `payer_nonce`, for the chain whose zone is `zone`. The payer signs for
+    /// the fee alone.
     ///
     /// # Errors
     ///
     /// When the loader message does not serialize.
-    pub fn transaction(&self, step: &LoaderStep, payer_nonce: u128) -> Result<PublicTransaction> {
+    pub fn transaction(
+        &self,
+        step: &LoaderStep,
+        payer_nonce: u128,
+        zone: &[u8; 32],
+    ) -> Result<PublicTransaction> {
         let payer = self.payer_account_id();
         let target = Actor::new(step.target, PROGRAM_LOADER_ACCOUNT_ID);
         let message_bytes = borsh::to_vec(&step.message).context("loader message serializes")?;
@@ -290,7 +296,7 @@ impl DeploymentPlan {
                 KeyType::Schnorr,
             ),
         ];
-        let witness = WitnessSet::sign(&message, &signers);
+        let witness = WitnessSet::sign(&message, zone, &signers);
         Ok(PublicTransaction::new(message, witness))
     }
 }
@@ -413,6 +419,7 @@ pub async fn deploy(
     timeout: std::time::Duration,
 ) -> Result<DeploymentReport> {
     let deadline = tokio::time::Instant::now() + timeout;
+    let zone = rpc.zone_id().await?;
     let mut transactions = Vec::new();
     for step in plan.steps() {
         let existing = loader_state(rpc, step.target).await?;
@@ -426,7 +433,7 @@ pub async fn deploy(
             continue;
         }
         let payer_nonce = rpc.nonce(plan.payer_account_id()).await?;
-        let transaction = plan.transaction(&step, payer_nonce)?;
+        let transaction = plan.transaction(&step, payer_nonce, &zone)?;
         let hash = rpc.send_transaction(&transaction).await?;
         let receipt = await_receipt(rpc, &hash, deadline).await?;
         if !receipt.success {

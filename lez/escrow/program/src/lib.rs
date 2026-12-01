@@ -1,4 +1,4 @@
-//! Native escrow for LEZ v0.4.0: one actor per swap.
+//! Native escrow for LEZ v0.4.1: one actor per swap.
 //!
 //! A swap's escrow is one public account, the program-derived account of this
 //! program's deployed address and the swap id. That account carries two actor
@@ -45,7 +45,7 @@ pub const ESCROW_GAS_LIMIT: u64 = 100_000;
 
 /// The highest base fee, per unit of gas and per transaction byte, at which a
 /// client's declared `max_fee` still covers the reserve: eight times the
-/// minimum base fee of LEZ v0.4.0.
+/// minimum base fee of LEZ v0.4.1.
 pub const FEE_PRICE_CEILING: u128 = 64;
 
 /// Upper bound on the borsh size of any escrow transaction, in bytes.
@@ -64,7 +64,7 @@ pub const WITNESSED_FEE_BUDGET: u128 = max_fee_for(ESCROW_GAS_LIMIT);
 
 const XMR_CLAIM_PARTIAL_DOMAIN: &[u8] = b"logos.gateway.lez-xmr.claim-partial-commitment.v1\0";
 
-/// `lee::signature::Schnorr`'s key-commitment domain at LEZ v0.4.0
+/// `lee::signature::Schnorr`'s key-commitment domain at LEZ v0.4.1
 /// (`lee/state_machine/src/signature/schnorr.rs`). `lee_core` exposes the
 /// account-id derivation but not this hash, and the host crate `lee` does not
 /// build for the guest. `methods/tests` cross-checks the mapping against

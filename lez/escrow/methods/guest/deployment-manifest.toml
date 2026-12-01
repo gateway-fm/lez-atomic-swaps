@@ -8,15 +8,15 @@ format_version = 2
 program = "lez_escrow"
 
 [source]
-lez_tag = "v0.4.0"
-lez_commit = "a255b42c0fc80d1cb219454a3a1f5ec3b5d92115"
+lez_tag = "v0.4.1"
+lez_commit = "347821138182b9daf09b5a8472ef003d959f51b2"
 risc0_version = "3.1.0"
 risc0_guest_builder = "risczero/risc0-guest-builder:r0.1.94.1@sha256:c2f63fdd720337c0727e05c5e1733083baba04c00a864a89b0e3f4f8d92617be"
 
 [artifact]
 # SHA-256 of the program binary (`lez_escrow.bin`, user ELF plus the v1compat kernel).
-binary_sha256 = "8c7b6cb488518b8698cad362b055994eff35c17bd6b63de4af64f2acd2b0d318"
-image_id = "b33f9d460c8c8ef435cc23f460cda77f506659c126ec465378688538ce30c2d4"
+binary_sha256 = "7e8b35d3115319a48457a7b734d79f2f1666cefd357095bf35cb09a4813c84dc"
+image_id = "c9f70441a02c4a568ad538f5092e3c3df29a54d8c70885e8dcba34dc11cda27d"
 # The loader stores the user ELF in 96 KiB segments, one account each.
 user_elf_bytes = 244728
 segments = 3

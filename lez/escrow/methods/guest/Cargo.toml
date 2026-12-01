@@ -13,7 +13,7 @@ name = "lez_escrow"
 path = "src/bin/lez_escrow.rs"
 
 [dependencies]
-lee_core = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.0" }
+lee_core = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1" }
 lez-escrow = { version = "=0.0.0", path = "../../program" }
 risc0-zkvm = { version = "=3.1.0", default-features = false, features = ["std"] }
 
@@ -26,7 +26,7 @@ strip = "symbols"
 lto = "fat"
 codegen-units = 1
 
-# LEZ v0.4.0 builds its guests with these (its root Cargo.toml): the Keccak
+# LEZ v0.4.1 builds its guests with these (its root Cargo.toml): the Keccak
 # sponge used by ML-KEM in lee_core, and RISC Zero's accelerated field
 # arithmetic.
 [patch.crates-io]

@@ -47,6 +47,6 @@ fn the_manifest_states_the_programs_surface() {
     let last =
         borsh::to_vec(&lez_escrow::Message::PunishNativeXmr { swap_id: [0; 32] }).unwrap()[0];
     assert_eq!(value("message_count"), (u32::from(last) + 1).to_string());
-    assert_eq!(value("lez_tag"), "v0.4.0");
+    assert_eq!(value("lez_tag"), "v0.4.1");
     assert_eq!(value("risc0_version"), "3.1.0");
 }

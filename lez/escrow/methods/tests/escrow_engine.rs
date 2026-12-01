@@ -1,4 +1,4 @@
-//! The built escrow guest run by LEZ v0.4.0's own state machine.
+//! The built escrow guest run by LEZ v0.4.1's own state machine.
 //!
 //! Every test submits real signed public transactions to
 //! `V03State::transition_from_public_transaction` with the guest deployed at
@@ -25,6 +25,8 @@ use lez_escrow_methods::LEZ_ESCROW_ELF;
 use sha2::{Digest as _, Sha256};
 
 const PROGRAM: AccountId = AccountId::new([0xE5; 32]);
+/// The zone the test chain's signatures are bound to (LEZ v0.4.1).
+const ZONE: [u8; 32] = [0x5A; 32];
 const SWAP_ID: [u8; 32] = [11; 32];
 const PREIMAGE: [u8; 32] = [12; 32];
 const TERMS: [u8; 32] = [13; 32];
@@ -89,7 +91,7 @@ impl WitnessKey {
     /// Signs as the account's nonce-0 key and rotates to the same key.
     fn witness(&self, message: &TxMessage) -> WitnessSet {
         let key_state = witnessed_key_state(&self.x_only());
-        let digest = message.message_with_keys(&[key_state]);
+        let digest = message.message_with_keys(&ZONE, &[key_state]);
         witness_from_signature(
             &self.x_only(),
             &Signature::new(&self.private, &digest).value,
@@ -139,6 +141,7 @@ impl World {
         let stranger = Party::new(3);
         let program = Program::new(Cow::Borrowed(LEZ_ESCROW_ELF)).unwrap();
         let state = V03State::new()
+            .with_zone(ZONE)
             .with_programs_at([(PROGRAM, program, true)])
             .with_public_account_balances([
                 (depositor.id(), DEPOSITOR_BALANCE),
@@ -194,7 +197,7 @@ impl World {
             None,
             [escrow_evidence(), self.aggregate_evidence()].concat(),
         );
-        let witness = WitnessSet::sign(&tx_message, &[party.signer(nonce)]);
+        let witness = WitnessSet::sign(&tx_message, &ZONE, &[party.signer(nonce)]);
         self.submit(PublicTransaction::new(tx_message, witness), timestamp)
     }
 
@@ -545,7 +548,7 @@ fn only_the_escrow_program_moves_the_custody() {
         None,
         Vec::new(),
     );
-    let witness = WitnessSet::sign(&steal, &[stranger.signer(nonce)]);
+    let witness = WitnessSet::sign(&steal, &ZONE, &[stranger.signer(nonce)]);
     assert!(
         world
             .submit(PublicTransaction::new(steal, witness), 0)
@@ -596,7 +599,7 @@ fn a_third_party_credit_neither_blocks_the_swap_nor_leaves_with_it() {
             None,
             escrow_evidence(),
         );
-        let witness = WitnessSet::sign(&message, &[stranger.signer(nonce)]);
+        let witness = WitnessSet::sign(&message, &ZONE, &[stranger.signer(nonce)]);
         world
             .submit(PublicTransaction::new(message, witness), 0)
             .unwrap();
@@ -729,7 +732,7 @@ fn a_musig2_aggregate_signature_claims() {
     );
     // The value both parties sign is fixed by the message bytes and the key
     // the aggregate account rotates to, both known before either chain locks.
-    let digest = tx_message.message_with_keys(&[key_state]);
+    let digest = tx_message.message_with_keys(&ZONE, &[key_state]);
 
     let mut first: Vec<FirstRound> = secrets
         .iter()
@@ -849,6 +852,7 @@ fn an_escrow_of_one_deployment_is_not_an_escrow_of_another() {
     let program = Program::new(Cow::Borrowed(LEZ_ESCROW_ELF)).unwrap();
     let mut world = World::new();
     world.state = V03State::new()
+        .with_zone(ZONE)
         .with_programs_at([
             (PROGRAM, program.clone(), true),
             (other_program, program, true),
@@ -872,7 +876,7 @@ fn an_escrow_of_one_deployment_is_not_an_escrow_of_another() {
         None,
         escrow_evidence(),
     );
-    let witness = WitnessSet::sign(&on_wrong_account, &[depositor.signer(nonce)]);
+    let witness = WitnessSet::sign(&on_wrong_account, &ZONE, &[depositor.signer(nonce)]);
     assert!(
         world
             .submit(PublicTransaction::new(on_wrong_account, witness), 0)
@@ -981,4 +985,40 @@ fn every_escrow_message_fits_the_declared_gas_limit() {
         );
     }
     assert_eq!(rows.len(), 11, "one row per escrow message");
+}
+
+#[test]
+fn a_signature_for_another_zone_is_refused() {
+    // The same signed hashlock initialisation, made for a chain with another
+    // zone (another channel or genesis), does not authorise anything here.
+    let mut world = World::new();
+    let depositor = Party::new(1);
+    let tx_message = TxMessage::new(
+        escrow_actor(),
+        borsh::to_vec(&hashlock()).unwrap(),
+        vec![
+            (escrow_actor(), Authority::None),
+            (
+                authorization_actor(depositor.id(), PROGRAM),
+                Authority::Signer,
+            ),
+        ],
+        BTreeMap::from([(depositor.id(), Nonce(0))]),
+        None,
+        escrow_evidence(),
+    );
+    let other_zone = [0xA5; 32];
+    let witness = WitnessSet::sign(&tx_message, &other_zone, &[depositor.signer(0)]);
+    assert!(
+        world
+            .submit(PublicTransaction::new(tx_message.clone(), witness), 0)
+            .is_err()
+    );
+    assert_eq!(world.escrow_state(), None);
+
+    let witness = WitnessSet::sign(&tx_message, &ZONE, &[depositor.signer(0)]);
+    world
+        .submit(PublicTransaction::new(tx_message, witness), 0)
+        .unwrap();
+    assert_eq!(world.status(), EscrowStatus::Empty);
 }

@@ -1,4 +1,4 @@
-//! The sequencer JSON-RPC calls the deployer makes, over LEZ v0.4.0's wire
+//! The sequencer JSON-RPC calls the deployer makes, over LEZ v0.4.1's wire
 //! shapes (`lez/sequencer/service/rpc`, `lez/common/src/transaction.rs`).
 //!
 //! The deployer does not depend on LEZ's `common` or RPC crates: they pull the
@@ -159,6 +159,20 @@ impl SequencerRpc {
     /// On an RPC failure.
     pub async fn account_view(&self, actor: Actor) -> Result<Option<Account>> {
         self.call("getAccountView", rpc_params![actor]).await
+    }
+
+    /// The zone every signature on this chain is bound to: the hash of the
+    /// channel id and the genesis block's hash (LEZ v0.4.1).
+    ///
+    /// # Errors
+    ///
+    /// On an RPC failure or a malformed answer.
+    pub async fn zone_id(&self) -> Result<[u8; 32]> {
+        let zone: String = self.call("getZoneId", rpc_params![]).await?;
+        let mut bytes = [0_u8; 32];
+        hex::decode_to_slice(&zone, &mut bytes)
+            .context("the sequencer returned a malformed zone id")?;
+        Ok(bytes)
     }
 
     /// The channel the sequencer inscribes to, as lower-case hex.

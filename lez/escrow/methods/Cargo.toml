@@ -14,8 +14,8 @@ risc0-build = "=3.0.7"
 
 [dev-dependencies]
 borsh = { version = "=1.6.1", features = ["derive"] }
-lee = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.0", features = ["test-utils"] }
-lee_core = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.0", features = ["host"] }
+lee = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1", features = ["test-utils"] }
+lee_core = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1", features = ["host"] }
 lez-escrow = { version = "=0.0.0", path = "../program" }
 musig2 = { version = "=0.4.1", default-features = false, features = ["secp256k1"] }
 risc0-zkvm = { version = "=3.1.0", features = ["std"] }

@@ -95,7 +95,7 @@ fn segments_are_written_tail_first_and_the_header_last_and_immutable() {
 fn a_step_is_signed_by_its_target_and_paid_by_the_payer() {
     let plan = plan(1);
     let step = plan.steps().remove(0);
-    let transaction = plan.transaction(&step, 7).unwrap();
+    let transaction = plan.transaction(&step, 7, &[3; 32]).unwrap();
     let message = transaction.message();
 
     assert_eq!(

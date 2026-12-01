@@ -1,7 +1,7 @@
 # LEZ escrow
 
-The escrow program of the swaps, for LEZ v0.4.0 (`logos-blockchain/logos-execution-zone`,
-tag `v0.4.0`), and the tool that deploys it.
+The escrow program of the swaps, for LEZ v0.4.1 (`logos-blockchain/logos-execution-zone`,
+tag `v0.4.1`), and the tool that deploys it.
 
 | Directory | Crate | What it is |
 |---|---|---|

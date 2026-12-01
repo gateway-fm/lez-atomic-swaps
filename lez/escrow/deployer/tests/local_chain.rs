@@ -1,4 +1,4 @@
-//! Deploys to a running LEZ v0.4.0 sequencer on loopback.
+//! Deploys to a running LEZ v0.4.1 sequencer on loopback.
 //!
 //! Skipped unless both variables are set:
 //! `LEZ_ESCROW_TEST_RPC_URL` (for example `http://127.0.0.1:3040`) and

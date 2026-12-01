@@ -1,4 +1,4 @@
-//! `lez-escrow-deployer`: deploy the pinned escrow guest to a LEZ v0.4.0
+//! `lez-escrow-deployer`: deploy the pinned escrow guest to a LEZ v0.4.1
 //! sequencer on a loopback endpoint, or check a deployed address against it.
 
 #![forbid(unsafe_code)]
@@ -14,7 +14,7 @@ use lez_escrow_deployer::{
 use serde_json::json;
 
 #[derive(Debug, Parser)]
-#[command(about = "Deploys and verifies the LEZ escrow program (LEZ v0.4.0 program loader)")]
+#[command(about = "Deploys and verifies the LEZ escrow program (LEZ v0.4.1 program loader)")]
 struct Arguments {
     #[command(subcommand)]
     command: Command,
@@ -61,7 +61,7 @@ async fn main() -> Result<()> {
     let output = match arguments.command {
         Command::Inspect => json!({
             "program": "lez_escrow",
-            "lez_tag": "v0.4.0",
+            "lez_tag": "v0.4.1",
             "image_id": artifact.image_id_hex(),
             "binary_sha256": artifact.binary_sha256(),
             "binary_bytes": artifact.binary.len(),
