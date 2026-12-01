@@ -15,11 +15,12 @@ use crate::{
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[must_use]
 pub enum RuntimeCompatibility {
-    /// LEZ v0.4.0 (LEE actor model): an account carries one state per
-    /// program, an actor is `(account id, program account id)`, and a program
-    /// is identified by the 32 bytes of its account id.
-    #[serde(rename = "lee_v0_4_0")]
-    LeeV0_4_0,
+    /// LEZ v0.4.1 (LEE actor model): an account carries one state per
+    /// program, an actor is `(account id, program account id)`, a program is
+    /// identified by the 32 bytes of its account id, and every signature is
+    /// bound to the chain's zone ([`crate::lez_genesis_zone`]).
+    #[serde(rename = "lee_v0_4_1")]
+    LeeV0_4_1,
 }
 
 /// Primitive identity reported by a dedicated LEZ sidecar.
@@ -45,6 +46,16 @@ pub struct RuntimeDescriptor {
 }
 
 impl RuntimeDescriptor {
+    /// The zone of this runtime's chain: every signature its sidecar makes,
+    /// and every aggregate signature over its transactions, is bound to it.
+    #[must_use]
+    pub fn zone(&self) -> [u8; 32] {
+        crate::lez_genesis_zone(
+            self.channel_id.as_bytes(),
+            self.genesis_block_hash.as_bytes(),
+        )
+    }
+
     /// Creates primitive runtime identity facts.
     pub const fn new(
         sidecar_role: Participant,
@@ -475,7 +486,7 @@ impl SupersedeRevealingClaimResult {
 pub struct PrepareWitnessedEscrowRequest {
     /// Version, isolation, correlation, and depositor-role fields.
     pub context: MessageContext,
-    /// Expected LEZ v0.4.0 runtime identity.
+    /// Expected LEZ v0.4.1 runtime identity.
     pub runtime: RuntimeDescriptor,
     /// Complete agreement binding, including the aggregate claim authority.
     pub terms: WitnessedNativeEscrowTerms,
@@ -639,7 +650,7 @@ impl ObserveEscrowRequest {
 pub struct ObserveWitnessedEscrowRequest {
     /// Version, isolation, correlation, and role fields.
     pub context: MessageContext,
-    /// Expected LEZ v0.4.0 runtime identity.
+    /// Expected LEZ v0.4.1 runtime identity.
     pub runtime: RuntimeDescriptor,
     /// Exact witnessed escrow values, including aggregate claim authority.
     pub terms: WitnessedNativeEscrowTerms,
@@ -914,7 +925,7 @@ pub struct EscrowMetadataFacts {
 }
 
 impl EscrowMetadataFacts {
-    /// Builds the escrow state facts the LEZ v0.4.0 escrow program holds for
+    /// Builds the escrow state facts the LEZ v0.4.1 escrow program holds for
     /// hashlock terms, at state version [`ESCROW_STATE_VERSION`].
     pub const fn from_native_terms(
         account_id: Hex32,
@@ -990,7 +1001,7 @@ pub struct WitnessedEscrowMetadataFacts {
 }
 
 impl WitnessedEscrowMetadataFacts {
-    /// Builds the escrow state facts the LEZ v0.4.0 escrow program holds for
+    /// Builds the escrow state facts the LEZ v0.4.1 escrow program holds for
     /// aggregate-witness terms, at state version [`ESCROW_STATE_VERSION`].
     pub const fn from_witnessed_native_terms(
         account_id: Hex32,
@@ -2253,17 +2264,20 @@ pub struct PreparedWitnessedClaim {
     /// Exact prepare request that owns this durable reservation within the run.
     pub preparation_request_id: crate::RequestId,
     /// The 32-byte value the aggregate key signs; the aggregate BIP-340
-    /// signature both `MuSig` participants produce is over exactly this value:
+    /// signature both `MuSig` participants produce is over exactly this value
+    /// ([`crate::lez_aggregate_signed_digest`]):
     ///
-    /// `SHA256(KEYED_PREFIX || SHA256(PREFIX || exact_message_bytes) || 0x00 ||
-    /// SHA256(KEY_DOMAIN || x_only))`
+    /// `SHA256(KEYED_PREFIX || zone || SHA256(PREFIX || exact_message_bytes)
+    /// || 0x00 || SHA256(KEY_DOMAIN || x_only))`
     ///
     /// with the 32-byte constants
     /// `PREFIX = b"/LEE/v0.3/Message/Public/\0\0\0\0\0\0\0"`,
-    /// `KEYED_PREFIX = b"/LEE/v0.3/KeyedMessage/Public/\0\0"`,
-    /// `KEY_DOMAIN = b"/LEE/v0.3/KeyCommitment/Schnorr/"`, and `x_only` the
-    /// aggregate x-only BIP-340 public key of the terms. It is not the plain
-    /// message hash `SHA256(PREFIX || exact_message_bytes)`.
+    /// `KEYED_PREFIX = b"/LEE/v0.4/KeyedMessage/Public/\0\0"`,
+    /// `KEY_DOMAIN = b"/LEE/v0.3/KeyCommitment/Schnorr/"`, `zone` the zone of
+    /// the runtime's channel and genesis block ([`crate::lez_genesis_zone`],
+    /// [`RuntimeDescriptor::zone`]) and `x_only` the aggregate x-only BIP-340
+    /// public key of the terms. It is not the plain message hash
+    /// `SHA256(PREFIX || exact_message_bytes)`.
     pub message_hash: Hex32,
     /// Borsh encoding of the unsigned `lee::public_transaction::Message`.
     pub exact_message_bytes: ExactMessageBytes,
@@ -2291,7 +2305,7 @@ impl PreparedWitnessedClaim {
 pub struct PrepareWitnessedClaimRequest {
     /// Version, isolation, correlation, and destination-role fields.
     pub context: MessageContext,
-    /// Expected LEZ v0.4.0 runtime identity.
+    /// Expected LEZ v0.4.1 runtime identity.
     pub runtime: RuntimeDescriptor,
     /// Complete agreement binding, including separate destination and authority accounts.
     pub terms: WitnessedNativeEscrowTerms,
@@ -2341,7 +2355,7 @@ impl PrepareWitnessedClaimResult {
 pub struct CompleteWitnessedClaimRequest {
     /// Version, isolation, correlation, and destination-role fields.
     pub context: MessageContext,
-    /// Expected LEZ v0.4.0 runtime identity.
+    /// Expected LEZ v0.4.1 runtime identity.
     pub runtime: RuntimeDescriptor,
     /// Exact prepared transcript that was externally signed.
     pub claim: PreparedWitnessedClaim,
@@ -2920,7 +2934,7 @@ impl<'de> Deserialize<'de> for FinalizedWitnessedClaimObservationTarget {
 pub struct ObserveFinalizedWitnessedClaimRequest {
     /// Version, run, request, and destination-role binding.
     pub context: MessageContext,
-    /// Expected LEZ v0.4.0 runtime identity.
+    /// Expected LEZ v0.4.1 runtime identity.
     pub runtime: RuntimeDescriptor,
     /// Complete agreement, including claimant destination and aggregate authority.
     pub terms: WitnessedNativeEscrowTerms,
@@ -3711,7 +3725,7 @@ impl WitnessedAssetPreparedEffectV2 {
 pub struct PrepareWitnessedAssetEscrowV2Request {
     /// Version, isolation, correlation, and depositor-role fields.
     pub context: MessageContext,
-    /// Expected LEZ v0.4.0 runtime identity.
+    /// Expected LEZ v0.4.1 runtime identity.
     pub runtime: RuntimeDescriptor,
     /// Explicit v2 asset terms.
     pub terms: WitnessedLezAssetTermsV2,
@@ -3870,7 +3884,7 @@ impl WitnessedAssetObservedPrepareEffectV2 {
 pub struct ObserveWitnessedAssetEscrowV2Request {
     /// Version, isolation, correlation, and role fields.
     pub context: MessageContext,
-    /// Expected LEZ v0.4.0 runtime identity.
+    /// Expected LEZ v0.4.1 runtime identity.
     pub runtime: RuntimeDescriptor,
     /// Exact v2 asset terms.
     pub terms: WitnessedLezAssetTermsV2,
@@ -4030,7 +4044,7 @@ impl<'de> Deserialize<'de> for ObserveWitnessedAssetEscrowV2Result {
 pub struct PrepareWitnessedAssetClaimV2Request {
     /// Version, isolation, correlation, and destination-role fields.
     pub context: MessageContext,
-    /// Expected LEZ v0.4.0 runtime identity.
+    /// Expected LEZ v0.4.1 runtime identity.
     pub runtime: RuntimeDescriptor,
     /// Exact v2 asset agreement terms.
     pub terms: WitnessedLezAssetTermsV2,
@@ -4090,7 +4104,7 @@ impl PrepareWitnessedAssetClaimV2Result {
 pub struct CompleteWitnessedAssetClaimV2Request {
     /// Version, isolation, correlation, and destination-role fields.
     pub context: MessageContext,
-    /// Expected LEZ v0.4.0 runtime identity.
+    /// Expected LEZ v0.4.1 runtime identity.
     pub runtime: RuntimeDescriptor,
     /// Exact v2 asset agreement terms.
     pub terms: WitnessedLezAssetTermsV2,
@@ -4154,7 +4168,7 @@ impl CompleteWitnessedAssetClaimV2Result {
 pub struct ObserveFinalizedWitnessedAssetClaimV2Request {
     /// Version, isolation, correlation, and destination-role fields.
     pub context: MessageContext,
-    /// Expected LEZ v0.4.0 runtime identity.
+    /// Expected LEZ v0.4.1 runtime identity.
     pub runtime: RuntimeDescriptor,
     /// Exact v2 asset agreement terms.
     pub terms: WitnessedLezAssetTermsV2,
@@ -4353,7 +4367,7 @@ impl<'de> Deserialize<'de> for ObserveFinalizedWitnessedAssetClaimV2Result {
 pub struct PrepareWitnessedAssetRefundV2Request {
     /// Version, isolation, correlation, and depositor-role fields.
     pub context: MessageContext,
-    /// Expected LEZ v0.4.0 runtime identity.
+    /// Expected LEZ v0.4.1 runtime identity.
     pub runtime: RuntimeDescriptor,
     /// Exact v2 asset agreement terms.
     pub terms: WitnessedLezAssetTermsV2,
@@ -4409,7 +4423,7 @@ impl PrepareWitnessedAssetRefundV2Result {
 pub struct ObserveWitnessedAssetRefundV2Request {
     /// Version, isolation, correlation, and role fields.
     pub context: MessageContext,
-    /// Expected LEZ v0.4.0 runtime identity.
+    /// Expected LEZ v0.4.1 runtime identity.
     pub runtime: RuntimeDescriptor,
     /// Exact v2 asset agreement terms.
     pub terms: WitnessedLezAssetTermsV2,
@@ -5063,7 +5077,7 @@ impl FinalizedWitnessedAssetFundingFactsV2 {
 pub struct ClassifyFinalizedWitnessedAssetInitializationV2Request {
     /// Version, isolation, correlation, and destination-role fields.
     pub context: MessageContext,
-    /// Expected LEZ v0.4.0 runtime identity.
+    /// Expected LEZ v0.4.1 runtime identity.
     pub runtime: RuntimeDescriptor,
     /// Exact v2 asset agreement terms.
     pub terms: WitnessedLezAssetTermsV2,
@@ -5286,7 +5300,7 @@ impl<'de> Deserialize<'de> for ClassifyFinalizedWitnessedAssetInitializationV2Re
 pub struct ClassifyFinalizedWitnessedAssetFundingV2Request {
     /// Version, isolation, correlation, and destination-role fields.
     pub context: MessageContext,
-    /// Expected LEZ v0.4.0 runtime identity.
+    /// Expected LEZ v0.4.1 runtime identity.
     pub runtime: RuntimeDescriptor,
     /// Exact v2 asset agreement terms.
     pub terms: WitnessedLezAssetTermsV2,
@@ -5508,7 +5522,7 @@ impl<'de> Deserialize<'de> for ClassifyFinalizedWitnessedAssetFundingV2Result {
 pub struct ClassifyFinalizedWitnessedAssetClaimV2Request {
     /// Version, isolation, correlation, and destination-role fields.
     pub context: MessageContext,
-    /// Expected LEZ v0.4.0 runtime identity.
+    /// Expected LEZ v0.4.1 runtime identity.
     pub runtime: RuntimeDescriptor,
     /// Exact v2 asset agreement terms.
     pub terms: WitnessedLezAssetTermsV2,

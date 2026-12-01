@@ -1171,7 +1171,7 @@ fn context() -> MessageContext {
 fn runtime() -> RuntimeDescriptor {
     RuntimeDescriptor::new(
         Participant::Maker,
-        RuntimeCompatibility::LeeV0_4_0,
+        RuntimeCompatibility::LeeV0_4_1,
         h(1),
         h(2),
         h(3),
@@ -1181,29 +1181,30 @@ fn runtime() -> RuntimeDescriptor {
 }
 
 #[test]
-fn runtime_compatibility_wire_is_the_one_v0_4_0_string() {
+fn runtime_compatibility_wire_is_the_one_v0_4_1_string() {
     assert_eq!(
-        serde_json::to_string(&RuntimeCompatibility::LeeV0_4_0).unwrap(),
-        "\"lee_v0_4_0\""
+        serde_json::to_string(&RuntimeCompatibility::LeeV0_4_1).unwrap(),
+        "\"lee_v0_4_1\""
     );
     assert_eq!(
-        serde_json::from_str::<RuntimeCompatibility>("\"lee_v0_4_0\"").unwrap(),
-        RuntimeCompatibility::LeeV0_4_0
+        serde_json::from_str::<RuntimeCompatibility>("\"lee_v0_4_1\"").unwrap(),
+        RuntimeCompatibility::LeeV0_4_1
     );
     assert_eq!(
         serde_json::to_value(runtime()).unwrap()["compatibility"],
-        serde_json::json!("lee_v0_4_0")
+        serde_json::json!("lee_v0_4_1")
     );
 
-    // The strings of the two earlier LEZ releases, and near misses of this
-    // one, are refused: a sidecar of another release is not this protocol's.
+    // The strings of the earlier LEZ releases, v0.4.0 among them (its
+    // signatures are bound to no zone), and near misses of this one are
+    // refused: a sidecar of another release is not this protocol's.
     for unsupported in [
         "nssa_v0_1_2",
         "lee_v0_2_0",
         "lee_v0_4",
-        "lee_v0_4_1",
+        "lee_v0_4_0",
         "lee_v0_3_0",
-        "LeeV0_4_0",
+        "LeeV0_4_1",
     ] {
         assert!(
             serde_json::from_str::<RuntimeCompatibility>(&format!("\"{unsupported}\"")).is_err()

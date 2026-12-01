@@ -28,7 +28,7 @@ pub struct CurrentProfileClockAccountSnapshot {
     /// Public transaction nonce.
     pub nonce: u128,
     /// Program whose state `balance` is: the native token program id
-    /// (32 zero bytes). A LEZ v0.4.0 account has no single owner.
+    /// (32 zero bytes). A LEZ v0.4.1 account has no single owner.
     pub program_owner: Hex32,
     /// SHA-256 of the Borsh encoding of the whole account (nonce and every
     /// program's state).
@@ -398,7 +398,8 @@ pub struct XmrNativeEscrowTermsV3Input {
     pub punish_at_ms: u64,
     /// The 32-byte value the claim aggregate key signs for the claim message
     /// (signer = the claim authority account only, nonce 0, fee payer = that
-    /// account): `SHA256(KEYED_PREFIX || SHA256(PREFIX || message bytes) ||
+    /// account), in the zone of the terms' channel and genesis block:
+    /// `SHA256(KEYED_PREFIX || zone || SHA256(PREFIX || message bytes) ||
     /// 0x00 || SHA256(KEY_DOMAIN || claim x-only key))`, the value defined on
     /// [`PreparedWitnessedClaim::message_hash`]. The aggregate BIP-340 claim
     /// signature is over exactly this value.
@@ -475,7 +476,7 @@ impl XmrNativeEscrowTermsV3 {
     ///
     /// # Errors
     ///
-    /// Rejects a runtime other than LEZ v0.4.0, role mismatch, wrong escrow program, or a
+    /// Rejects a runtime other than LEZ v0.4.1, role mismatch, wrong escrow program, or a
     /// sidecar signer that is not the exact agreement account for its role.
     pub fn validate_runtime_binding(
         self,
@@ -483,7 +484,7 @@ impl XmrNativeEscrowTermsV3 {
         runtime: &RuntimeDescriptor,
     ) -> Result<(), ProtocolValueError> {
         ensure_fact(
-            runtime.compatibility == crate::RuntimeCompatibility::LeeV0_4_0,
+            runtime.compatibility == crate::RuntimeCompatibility::LeeV0_4_1,
             "runtime compatibility",
         )?;
         ensure_fact(

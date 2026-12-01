@@ -1,9 +1,9 @@
-//! Bounded wire types between the swap actors and the LEZ v0.4.0 sidecar.
+//! Bounded wire types between the swap actors and the LEZ v0.4.1 sidecar.
 //!
 //! The protocol deliberately carries primitive facts. The main process remains
 //! responsible for deciding whether those facts prove a swap transition.
 //!
-//! # The LEZ v0.4.0 model on this wire
+//! # The LEZ v0.4.1 model on this wire
 //!
 //! - A swap has **one escrow account**. It carries the escrow program's state
 //!   and the native balance that is the custody. Wherever a message has both
@@ -24,12 +24,23 @@
 //!   failure, the fee is charged and the signer nonce is consumed. Such a
 //!   transaction is reported as `Reverted`, never as `Found`, and its bytes
 //!   are never sent again.
+//! - Every signature is bound to the chain's zone, the hash of its channel id
+//!   and genesis block hash ([`lez_genesis_zone`]). Both are runtime facts on
+//!   this wire, so the value an aggregate key signs for a transaction
+//!   ([`lez_aggregate_signed_digest`]) is computable by every party.
 
 #![forbid(unsafe_code)]
 
+mod lez_signing;
 mod messages;
 mod primitives;
 mod xmr_v3;
+
+pub use lez_signing::{
+    LEZ_GENESIS_ZONE_DOMAIN, LEZ_PUBLIC_KEYED_MESSAGE_PREFIX, LEZ_PUBLIC_MESSAGE_PREFIX,
+    LEZ_SCHNORR_KEY_COMMITMENT_DOMAIN, lez_aggregate_signed_digest, lez_genesis_zone,
+    lez_public_message_hash,
+};
 
 /// Stable JSON-RPC method for runtime and signer identity discovery.
 pub const METHOD_DESCRIBE_RUNTIME: &str = "lez_bridge.v1.describe_runtime";

@@ -7,7 +7,7 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 
 /// Exact protocol schema understood by this crate.
 pub const SCHEMA_VERSION: u16 = 1;
-/// State version the LEZ v0.4.0 escrow program writes
+/// State version the LEZ v0.4.1 escrow program writes
 /// (`lez_escrow::ESCROW_STATE_VERSION`); every escrow state fact carries it.
 pub const ESCROW_STATE_VERSION: u8 = 4;
 /// BTC witnessed-asset terms envelope version; v1 native RPC messages stay unchanged.
@@ -72,7 +72,7 @@ pub enum ProtocolValueError {
     /// The pinned guest rejects a zero refund timestamp.
     #[error("native escrow refund_at_ms must be nonzero")]
     ZeroRefundAt,
-    /// The asset program was not the native token program. LEZ v0.4.0 has no
+    /// The asset program was not the native token program. LEZ v0.4.1 has no
     /// other asset program, and its id is 32 zero bytes.
     #[error(
         "authenticated-transfer program id must be the native token program id (32 zero bytes)"
@@ -1100,7 +1100,7 @@ impl From<WitnessedNativeEscrowTerms> for WitnessedNativeEscrowTermsWire {
 
 /// LEZ asset terms selected by the v2 envelope.
 ///
-/// LEZ v0.4.0 has one asset, the native token, so `native` is the only kind.
+/// LEZ v0.4.1 has one asset, the native token, so `native` is the only kind.
 /// The adjacently tagged shape `{"kind":"native","terms":{...}}` is kept, so
 /// the native wire bytes are what they were while the envelope also carried
 /// custom-token terms; any other kind, including `custom_token`, is refused.

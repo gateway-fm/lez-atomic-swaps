@@ -77,7 +77,7 @@ fn context() -> MessageContext {
 fn runtime() -> RuntimeDescriptor {
     RuntimeDescriptor::new(
         Participant::Taker,
-        RuntimeCompatibility::LeeV0_4_0,
+        RuntimeCompatibility::LeeV0_4_1,
         h(40),
         h(41),
         h(42),
