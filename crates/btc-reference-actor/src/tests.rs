@@ -46,10 +46,10 @@ use lez_bridge_protocol::{
     ObservedTransactionFacts, PrepareWitnessedAssetEscrowV2Request,
     PrepareWitnessedAssetEscrowV2Result, PrepareWitnessedClaimResult, PreparedTransaction,
     PreparedWitnessedClaim, SubmissionOutcome, SubmitTransactionRequest, SubmitTransactionResult,
-    TokenHoldingFactsV2, TransactionId, WitnessedAssetClaimInstructionFactsV2,
-    WitnessedAssetCustodyFactsV2, WitnessedAssetEffectInstructionFactsV2,
-    WitnessedAssetPrepareStepV2, WitnessedAssetPreparedEffectV2, WitnessedClaimInstructionFacts,
-    WitnessedEscrowMetadataFacts, WitnessedLezAssetV2,
+    TransactionId, WitnessedAssetClaimInstructionFactsV2, WitnessedAssetCustodyFactsV2,
+    WitnessedAssetEffectInstructionFactsV2, WitnessedAssetPrepareStepV2,
+    WitnessedAssetPreparedEffectV2, WitnessedClaimInstructionFacts, WitnessedEscrowMetadataFacts,
+    WitnessedLezAssetV2,
 };
 
 #[test]
@@ -63,11 +63,11 @@ use lez_btc_swap_sdk::{
     AdaptorSessionContext, BTC_AGREEMENT_SCHEMA_V1, BTC_LEZ_ASSET_EXTENSION_SCHEMA_V1,
     BtcAgreementBodyV1, BtcAgreementRecordV1, BtcChainPolicyV1, BtcClaimTermsV1, BtcFundingTermsV1,
     BtcLezAssetExtensionBodyV1, BtcLezAssetExtensionRecordV1, BtcLezAssetExtensionV1,
-    BtcLezAssetV1, BtcLezCustomTokenTermsV1, BtcLezTermsV1, BtcP2trTermsV1,
-    BtcParticipantIdentityV1, BtcParticipantsV1, BtcRecoveryPlanV1, CsvBlockDelay,
-    FreshAdaptorNonce, P2trSwapOutput, PersistedAdaptorSigningMaterial, RefundXOnlyKey,
-    SigningRole, TwoPartyAggregateKey, aggregate_adaptor_presignature,
-    sign_persisted_adaptor_partial, verify_adaptor_partial_signature, verify_nonce_commitment,
+    BtcLezAssetV1, BtcLezTermsV1, BtcP2trTermsV1, BtcParticipantIdentityV1, BtcParticipantsV1,
+    BtcRecoveryPlanV1, CsvBlockDelay, FreshAdaptorNonce, P2trSwapOutput,
+    PersistedAdaptorSigningMaterial, RefundXOnlyKey, SigningRole, TwoPartyAggregateKey,
+    aggregate_adaptor_presignature, sign_persisted_adaptor_partial,
+    verify_adaptor_partial_signature, verify_nonce_commitment,
 };
 use lez_swap_core::SwapDirection;
 use lez_swap_store::{
@@ -181,6 +181,8 @@ struct ExactBaselineLezAssetRefundPort {
     exact_calls: Arc<AtomicUsize>,
     prepare_calls: Arc<AtomicUsize>,
     submit_calls: Arc<AtomicUsize>,
+    /// The exact refund is reported included and reverted.
+    reverted: bool,
 }
 
 #[async_trait]
@@ -217,27 +219,33 @@ impl LezAssetRefundChainPort for ExactBaselineLezAssetRefundPort {
                 return Err(ActorCommandError::AgreementBindingInvalid);
             }
         };
-        let WitnessedLezAssetV2::CustomToken(token) = binding.terms().asset() else {
-            return Err(ActorCommandError::AgreementBindingInvalid);
-        };
+        let WitnessedLezAssetV2::Native(terms) = binding.terms().asset();
         let clock = finalized_asset_clock(window);
+        let escrow = Hex32::from_bytes(*binding.metadata_account_id());
         ObserveWitnessedAssetRefundV2Result::new(
             MessageContext::new(self.run_id.clone(), request_id, self.role),
             binding.terms().clone(),
             clock,
-            WitnessedEscrowMetadataFacts::from_witnessed_token_terms(
-                Hex32::from_bytes(*binding.metadata_account_id()),
+            WitnessedEscrowMetadataFacts::from_witnessed_native_terms(
+                escrow,
                 self.escrow_program_id,
-                token,
+                escrow,
+                terms,
                 EscrowState::Funded,
             ),
-            WitnessedAssetCustodyFactsV2::CustomToken(TokenHoldingFactsV2::new(
-                token.custody_ata_account_id(),
-                token.token_program_id(),
-                token.token_definition_account_id(),
-                token.amount().as_u128(),
+            WitnessedAssetCustodyFactsV2::Native(NativeCustodyFacts::new(
+                escrow,
+                terms.authenticated_transfer_program_id(),
+                terms.amount().as_u128(),
             )),
-            WitnessedAssetRefundObservationV2::UnknownOrPending,
+            if self.reverted {
+                WitnessedAssetRefundObservationV2::reverted(
+                    self.transaction.transaction_id,
+                    ChainPosition::new(clock.block_hash, clock.height, 0),
+                )
+            } else {
+                WitnessedAssetRefundObservationV2::UnknownOrPending
+            },
             clock,
         )
         .map_err(|_| ActorCommandError::AgreementBindingInvalid)
@@ -270,6 +278,7 @@ async fn schema5_asset_refund_owner_uses_exact_finalized_baseline_not_moving_lat
         exact_calls: Arc::new(AtomicUsize::new(0)),
         prepare_calls: Arc::new(AtomicUsize::new(0)),
         submit_calls: Arc::new(AtomicUsize::new(0)),
+        reverted: false,
     };
     let observer = LezAssetRefundObserver {
         config: &fixture.config,
@@ -287,6 +296,34 @@ async fn schema5_asset_refund_owner_uses_exact_finalized_baseline_not_moving_lat
     assert_eq!(port.prepare_calls.load(Ordering::SeqCst), 1);
     assert_eq!(port.exact_calls.load(Ordering::SeqCst), 1);
     assert_eq!(port.submit_calls.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn schema5_asset_refund_owner_never_resends_a_reverted_refund() {
+    let mut fixture =
+        ActorFixture::for_direction(SwapDirection::TakerSellsForeign, ActorRole::Maker);
+    let _ = configure_schema5_asset_extension(&mut fixture);
+    let port = ExactBaselineLezAssetRefundPort {
+        run_id: fixture.config.lez_bridge.run_id.clone(),
+        role: fixture.config.role.bridge(),
+        escrow_program_id: fixture.config.lez_bridge.runtime.escrow_program_id,
+        transaction: asset_claim_transaction(),
+        state_only_calls: Arc::new(AtomicUsize::new(0)),
+        exact_calls: Arc::new(AtomicUsize::new(0)),
+        prepare_calls: Arc::new(AtomicUsize::new(0)),
+        submit_calls: Arc::new(AtomicUsize::new(0)),
+        reverted: true,
+    };
+    let observer = LezAssetRefundObserver {
+        config: &fixture.config,
+        chain: port.clone(),
+        state_db: fixture.config.state_db.clone(),
+    };
+    let _ = observer
+        .observe(&fixture.agreement, RefundTransition::MakerLeg)
+        .await;
+    assert_eq!(port.exact_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(port.submit_calls.load(Ordering::SeqCst), 0);
 }
 
 impl ActorFixture {
@@ -360,7 +397,7 @@ impl ActorFixture {
                 run_id: RunId::new("m3-internal-actor-test").expect("run ID"),
                 runtime: RuntimeDescriptor::new(
                     role.bridge(),
-                    RuntimeCompatibility::LeeV0_2_0,
+                    RuntimeCompatibility::LeeV0_4_1,
                     Hex32::from_bytes([99; 32]),
                     Hex32::from_bytes([17; 32]),
                     Hex32::from_bytes([18; 32]),
@@ -438,7 +475,7 @@ fn seed_activation_material(
         ),
         PreparedWitnessedClaim::new(
             preparation_request_id,
-            Hex32::from_bytes(support::lez_claim_message_hash()),
+            Hex32::from_bytes(*agreement.lez_terms().claim_message_hash()),
             ExactMessageBytes::new(support::LEZ_PREPARED_MESSAGE_BYTES.to_vec())
                 .expect("prepared message bytes"),
         ),
@@ -765,14 +802,16 @@ fn directional_agreement(direction: SwapDirection) -> BtcAgreementV1 {
         BtcChainPolicyV1::new([8; 32], support::REQUIRED_CONFIRMATIONS),
         participants.clone(),
         adaptor_point,
+        // The native token program (zero) and one escrow account: the
+        // custody account is the metadata account.
         BtcLezTermsV1::new(
-            [17; 32],
-            [18; 32],
+            support::LEZ_CHANNEL_ID,
+            support::LEZ_GENESIS_BLOCK_HASH,
             [15; 32],
-            [16; 32],
+            [0; 32],
             [12; 32],
             [13; 32],
-            [14; 32],
+            [13; 32],
             *participants
                 .for_participant(lez_depositor)
                 .lez_owner_account(),
@@ -784,7 +823,7 @@ fn directional_agreement(direction: SwapDirection) -> BtcAgreementV1 {
                 SwapDirection::TakerSellsForeign => 1_700_000_100_000,
                 SwapDirection::TakerSellsLez => 1_700_000_500_000,
             },
-            support::lez_claim_message_hash(),
+            support::lez_claim_message_hash_for(&aggregate_key),
         ),
         BtcP2trTermsV1::from_contract(&contract),
         funding,
@@ -812,8 +851,6 @@ fn directional_agreement(direction: SwapDirection) -> BtcAgreementV1 {
 const TEST_LEZ_INITIALIZATION_ID: [u8; 32] = [81; 32];
 const TEST_LEZ_FUNDING_ID: [u8; 32] = [82; 32];
 const TEST_LEZ_INITIALIZATION_BYTES: &[u8] = b"exact-lez-initialize";
-const TEST_LEZ_CUSTODY_CREATION_ID: [u8; 32] = [83; 32];
-const TEST_LEZ_CUSTODY_CREATION_BYTES: &[u8] = b"exact-lez-create-custody-ata";
 const TEST_LEZ_FUNDING_BYTES: &[u8] = b"exact-lez-fund";
 const TEST_TAKER_LEZ_INITIALIZATION_ID: &str = "taker-lez-initialize";
 const TEST_TAKER_LEZ_FUNDING_ID: &str = "taker-lez-fund";
@@ -1105,27 +1142,10 @@ fn provision_replay_rejects_dangling_opposite_role_symlink() {
     );
 }
 
-fn custom_token_asset_extension(fixture: &ActorFixture) -> BtcLezAssetExtensionV1 {
-    let token = BtcLezCustomTokenTermsV1::new(
-        [40; 32],
-        [41; 32],
-        [42; 32],
-        *fixture.agreement.lez_terms().depositor_account(),
-        [43; 32],
-        *fixture.agreement.lez_terms().claimant_account(),
-        [44; 32],
-        [45; 32],
-        fixture.agreement.lez_terms().amount(),
-        fixture.agreement.lez_terms().refund_at_ms(),
-        *fixture.agreement.lez_terms().aggregate_authority_account(),
-        fixture
-            .agreement
-            .p2tr_contract()
-            .aggregate_internal_key_bytes(),
-    );
+fn native_asset_extension(fixture: &ActorFixture) -> BtcLezAssetExtensionV1 {
     let body = BtcLezAssetExtensionBodyV1::new(
         *fixture.agreement.agreement_commitment(),
-        BtcLezAssetV1::CustomToken(Box::new(token)),
+        BtcLezAssetV1::Native,
     );
     let commitment = body.commitment();
     let record = BtcLezAssetExtensionRecordV1::from_parts(
@@ -1144,7 +1164,7 @@ fn configure_schema5_asset_extension(fixture: &mut ActorFixture) -> BtcLezAssetE
             .expect("legacy prepared claim"),
     )
     .expect("legacy prepared claim JSON");
-    let extension = custom_token_asset_extension(fixture);
+    let extension = native_asset_extension(fixture);
     let commitment = *extension.asset_commitment();
     let extension_path = fixture.directory.path().join("lez-asset-extension.borsh");
     fs::write(
@@ -1223,14 +1243,6 @@ fn configure_schema5_asset_material(fixture: &mut ActorFixture) -> BtcLezAssetEx
                 ),
             ),
             WitnessedAssetPreparedEffectV2::new(
-                WitnessedAssetPrepareStepV2::CreateCustodyAta,
-                PreparedTransaction::new(
-                    TransactionId::from_bytes(TEST_LEZ_CUSTODY_CREATION_ID),
-                    ExactTransactionBytes::new(TEST_LEZ_CUSTODY_CREATION_BYTES.to_vec())
-                        .expect("custody bytes"),
-                ),
-            ),
-            WitnessedAssetPreparedEffectV2::new(
                 WitnessedAssetPrepareStepV2::Fund,
                 PreparedTransaction::new(
                     TransactionId::from_bytes(TEST_LEZ_FUNDING_ID),
@@ -1299,23 +1311,15 @@ fn configure_schema5_bitcoin_asset_material(fixture: &mut ActorFixture) -> BtcLe
                 WitnessedAssetPrepareStepV2::InitializeWitnessed,
                 PreparedTransaction::new(
                     TransactionId::from_bytes([50; 32]),
-                    ExactTransactionBytes::new(b"exact-taker-token-initialize".to_vec())
+                    ExactTransactionBytes::new(b"exact-taker-native-initialize".to_vec())
                         .expect("initialization bytes"),
-                ),
-            ),
-            WitnessedAssetPreparedEffectV2::new(
-                WitnessedAssetPrepareStepV2::CreateCustodyAta,
-                PreparedTransaction::new(
-                    TransactionId::from_bytes([51; 32]),
-                    ExactTransactionBytes::new(b"exact-taker-token-custody".to_vec())
-                        .expect("custody bytes"),
                 ),
             ),
             WitnessedAssetPreparedEffectV2::new(
                 WitnessedAssetPrepareStepV2::Fund,
                 PreparedTransaction::new(
                     TransactionId::from_bytes([52; 32]),
-                    ExactTransactionBytes::new(b"exact-taker-token-funding".to_vec())
+                    ExactTransactionBytes::new(b"exact-taker-native-funding".to_vec())
                         .expect("funding bytes"),
                 ),
             ),
@@ -1419,21 +1423,11 @@ fn fresh_maker_eligibility(fixture: &ActorFixture) -> FreshMakerLockEligibilityV
                 let (extension, _) =
                     validated_asset_extension_material(&fixture.config, &fixture.agreement)
                         .expect("asset extension");
-                let (custody, amount) = match extension.asset() {
-                    lez_btc_swap_sdk::BtcLezAssetV1::Native => (
-                        lez_btc_swap_sdk::LezAssetCustodyEvidenceV1::Native {
-                            custody_account: *fixture.agreement.lez_terms().custody_account(),
-                        },
-                        fixture.agreement.lez_terms().amount(),
-                    ),
-                    lez_btc_swap_sdk::BtcLezAssetV1::CustomToken(token) => (
-                        lez_btc_swap_sdk::LezAssetCustodyEvidenceV1::CustomToken {
-                            custody_ata_account: *token.custody_ata_account(),
-                            token_definition_account: *token.token_definition_account(),
-                        },
-                        token.amount(),
-                    ),
+                let lez_btc_swap_sdk::BtcLezAssetV1::Native = extension.asset();
+                let custody = lez_btc_swap_sdk::LezAssetCustodyEvidenceV1::Native {
+                    custody_account: *fixture.agreement.lez_terms().custody_account(),
                 };
+                let amount = fixture.agreement.lez_terms().amount();
                 FreshMakerLockEligibilityV1 {
                     prepared_first_lock: PreparedFirstLockMaterialV1::LezAsset(
                         prepared.prepared.clone(),
@@ -2080,14 +2074,12 @@ impl LezAssetFundingClassifierPort for FixedPeerlessAssetFundingClassifier {
         FinalizedWitnessedAssetScanOutcomeV2<FinalizedWitnessedAssetFundingFactsV2>,
         ActorCommandError,
     > {
-        assert!(matches!(
-            binding.terms().asset(),
-            WitnessedLezAssetV2::CustomToken(_)
-        ));
+        let WitnessedLezAssetV2::Native(_) = binding.terms().asset();
         let scanned_window = match &self.outcome {
             FinalizedWitnessedAssetScanOutcomeV2::Found { scanned_window, .. }
             | FinalizedWitnessedAssetScanOutcomeV2::Absent { scanned_window, .. }
-            | FinalizedWitnessedAssetScanOutcomeV2::Uncertain { scanned_window, .. } => {
+            | FinalizedWitnessedAssetScanOutcomeV2::Uncertain { scanned_window, .. }
+            | FinalizedWitnessedAssetScanOutcomeV2::Reverted { scanned_window, .. } => {
                 Some(*scanned_window)
             }
             FinalizedWitnessedAssetScanOutcomeV2::Unavailable { .. } => None,
@@ -2111,9 +2103,7 @@ fn exact_peerless_asset_funding_outcome(
     let binding =
         BtcLezAssetBridgeBindingV2::new(&fixture.agreement, &extension, extension.asset())
             .expect("asset binding");
-    let WitnessedLezAssetV2::CustomToken(token) = binding.terms().asset() else {
-        panic!("custom-token fixture");
-    };
+    let WitnessedLezAssetV2::Native(terms) = binding.terms().asset();
     let window = fixture.config.discovery_window().expect("asset window");
     let height = window.start_height() + 1;
     let block_hash = Hex32::from_bytes([0xe1; 32]);
@@ -2128,10 +2118,10 @@ fn exact_peerless_asset_funding_outcome(
     let metadata_account = Hex32::from_bytes(*binding.metadata_account_id());
     let transaction = ObservedTransactionFacts::new(
         TransactionId::from_bytes([0xe2; 32]),
-        ExactTransactionBytes::new(b"peerless-custom-token-funding".to_vec())
-            .expect("funding bytes"),
+        ExactTransactionBytes::new(b"peerless-native-funding".to_vec()).expect("funding bytes"),
         ChainPosition::new(block_hash, height, 0),
-        AccountIds::new(vec![token.depositor_owner_account_id()]).expect("depositor signer"),
+        AccountIds::new(vec![terms.depositor_account_id()]).expect("depositor signer"),
+        true,
         true,
     );
     let facts = FinalizedWitnessedAssetFundingFactsV2::new(
@@ -2141,25 +2131,25 @@ fn exact_peerless_asset_funding_outcome(
             fixture.config.lez_bridge.runtime.escrow_program_id,
             AccountIds::new(vec![
                 metadata_account,
-                token.depositor_owner_account_id(),
-                token.depositor_ata_account_id(),
-                token.custody_ata_account_id(),
+                metadata_account,
+                terms.depositor_account_id(),
             ])
             .expect("funding accounts"),
-            token.swap_id(),
+            terms.swap_id(),
         ),
         FinalizedBlockIdentity::new(height, block_hash, timestamp_ms),
-        WitnessedEscrowMetadataFacts::from_witnessed_token_terms(
+        WitnessedEscrowMetadataFacts::from_witnessed_native_terms(
             metadata_account,
             fixture.config.lez_bridge.runtime.escrow_program_id,
-            token,
+            metadata_account,
+            terms,
             EscrowState::Funded,
         ),
-        WitnessedAssetCustodyFactsV2::CustomToken(TokenHoldingFactsV2::new(
-            token.custody_ata_account_id(),
-            token.token_program_id(),
-            token.token_definition_account_id(),
-            75,
+        // A credited escrow holds more than the amount (TM-0032).
+        WitnessedAssetCustodyFactsV2::Native(NativeCustodyFacts::new(
+            metadata_account,
+            terms.authenticated_transfer_program_id(),
+            terms.amount().as_u128() + 75,
         )),
     );
     FinalizedWitnessedAssetScanOutcomeV2::Found {
@@ -2170,7 +2160,7 @@ fn exact_peerless_asset_funding_outcome(
 }
 
 #[tokio::test]
-async fn schema5_taker_projects_custom_token_maker_lock_from_v2_peerless_funding() {
+async fn schema5_taker_projects_native_maker_lock_from_v2_peerless_funding() {
     let mut fixture =
         ActorFixture::for_direction(SwapDirection::TakerSellsForeign, ActorRole::Taker);
     let _ = configure_schema5_asset_extension(&mut fixture);
@@ -2230,7 +2220,7 @@ async fn schema5_taker_projects_custom_token_maker_lock_from_v2_peerless_funding
 }
 
 #[tokio::test]
-async fn schema5_maker_projects_custom_token_taker_lock_from_v2_peerless_funding() {
+async fn schema5_maker_projects_native_taker_lock_from_v2_peerless_funding() {
     let mut fixture = ActorFixture::for_direction(SwapDirection::TakerSellsLez, ActorRole::Maker);
     let _ = configure_schema5_bitcoin_asset_material(&mut fixture);
     assert_eq!(
@@ -2310,28 +2300,28 @@ async fn schema5_peerless_asset_absence_uncertainty_and_unavailability_remain_pe
 }
 
 #[test]
-fn schema5_asset_extension_maps_and_stages_exact_three_step_f7_plan() {
+fn schema5_asset_extension_maps_and_stages_exact_two_step_native_plan() {
     let mut fixture =
         ActorFixture::for_direction(SwapDirection::TakerSellsForeign, ActorRole::Maker);
     let extension = configure_schema5_asset_material(&mut fixture);
     let prepared = load_prepared_maker_lock_material(&fixture.config, &fixture.agreement)
         .expect("asset maker material");
     let plan = prepared.plan();
-    assert_eq!(plan.steps().len(), 3);
+    assert_eq!(plan.steps().len(), 2);
     assert_eq!(
         plan.steps()
             .iter()
             .map(|step| step.step().as_str())
             .collect::<Vec<_>>(),
-        ["lez.initialize", "lez.create_custody_ata", "lez.fund"]
+        ["lez.initialize", "lez.fund"]
     );
     assert_eq!(
         plan.steps()[1].expected_public_id().as_str(),
-        hex::encode(TEST_LEZ_CUSTODY_CREATION_ID)
+        hex::encode(TEST_LEZ_FUNDING_ID)
     );
     assert_eq!(
         plan.steps()[1].exact_bytes().as_slice(),
-        TEST_LEZ_CUSTODY_CREATION_BYTES
+        TEST_LEZ_FUNDING_BYTES
     );
     let submissions = plan
         .steps()
@@ -2341,14 +2331,14 @@ fn schema5_asset_extension_maps_and_stages_exact_three_step_f7_plan() {
                 .expect("asset step is an exact submit request")
         })
         .collect::<Vec<_>>();
-    assert_eq!(submissions.len(), 3);
+    assert_eq!(submissions.len(), 2);
     assert_eq!(
         submissions[1].transaction.transaction_id.as_bytes(),
-        &TEST_LEZ_CUSTODY_CREATION_ID
+        &TEST_LEZ_FUNDING_ID
     );
     assert_eq!(
         submissions[1].transaction.exact_bytes.as_slice(),
-        TEST_LEZ_CUSTODY_CREATION_BYTES
+        TEST_LEZ_FUNDING_BYTES
     );
     assert_eq!(
         submissions
@@ -2356,7 +2346,7 @@ fn schema5_asset_extension_maps_and_stages_exact_three_step_f7_plan() {
             .map(|request| request.context.request_id.as_str())
             .collect::<HashSet<_>>()
             .len(),
-        3
+        2
     );
 
     let first = activate(&fixture.config).expect("asset-bound activation");
@@ -2509,8 +2499,7 @@ fn schema5_reverse_bitcoin_plan_stages_with_asset_commitment_and_replays() {
 fn schema5_reverse_asset_eligibility(
     fixture: &ActorFixture,
     observed_plan: ExactPublicEffectPlanV1,
-    custody_ata: [u8; 32],
-    token_definition: [u8; 32],
+    custody_account: [u8; 32],
     amount: u128,
     finalized: bool,
 ) -> FreshMakerLockEligibilityV1 {
@@ -2523,10 +2512,7 @@ fn schema5_reverse_asset_eligibility(
                 *fixture.agreement.lez_terms().genesis_block_hash(),
                 observed_plan,
                 *fixture.agreement.lez_terms().metadata_account(),
-                lez_btc_swap_sdk::LezAssetCustodyEvidenceV1::CustomToken {
-                    custody_ata_account: custody_ata,
-                    token_definition_account: token_definition,
-                },
+                lez_btc_swap_sdk::LezAssetCustodyEvidenceV1::Native { custody_account },
                 amount,
                 finalized,
             ),
@@ -2576,18 +2562,14 @@ fn schema5_asset_sdk_authorizes_exact_fresh_first_lock_in_both_directions() {
 }
 
 #[test]
-fn schema5_asset_sdk_rejects_finality_bytes_custody_amount_and_asset_drift() {
+fn schema5_asset_sdk_rejects_finality_bytes_custody_and_amount_drift() {
     let mut fixture = ActorFixture::for_direction(SwapDirection::TakerSellsLez, ActorRole::Maker);
-    let extension = configure_schema5_bitcoin_asset_material(&mut fixture);
-    let lez_btc_swap_sdk::BtcLezAssetV1::CustomToken(token) = extension.asset() else {
-        panic!("custom-token fixture")
-    };
+    let _ = configure_schema5_bitcoin_asset_material(&mut fixture);
     let retained = load_prepared_taker_asset_first_lock(&fixture.config, &fixture.agreement)
         .expect("retained taker first lock");
     let exact_plan = retained.prepared.plan().clone();
-    let exact_custody = *token.custody_ata_account();
-    let exact_definition = *token.token_definition_account();
-    let exact_amount = token.amount();
+    let exact_custody = *fixture.agreement.lez_terms().custody_account();
+    let exact_amount = fixture.agreement.lez_terms().amount();
 
     let mut changed_steps = exact_plan.steps().to_vec();
     let first = &changed_steps[0];
@@ -2603,7 +2585,6 @@ fn schema5_asset_sdk_rejects_finality_bytes_custody_amount_and_asset_drift() {
             &fixture,
             exact_plan.clone(),
             exact_custody,
-            exact_definition,
             exact_amount,
             false,
         ),
@@ -2611,7 +2592,6 @@ fn schema5_asset_sdk_rejects_finality_bytes_custody_amount_and_asset_drift() {
             &fixture,
             changed_plan,
             exact_custody,
-            exact_definition,
             exact_amount,
             true,
         ),
@@ -2619,24 +2599,14 @@ fn schema5_asset_sdk_rejects_finality_bytes_custody_amount_and_asset_drift() {
             &fixture,
             exact_plan.clone(),
             [0xa1; 32],
-            exact_definition,
             exact_amount,
-            true,
-        ),
-        schema5_reverse_asset_eligibility(
-            &fixture,
-            exact_plan.clone(),
-            exact_custody,
-            exact_definition,
-            exact_amount + 1,
             true,
         ),
         schema5_reverse_asset_eligibility(
             &fixture,
             exact_plan,
             exact_custody,
-            [0xa2; 32],
-            exact_amount,
+            exact_amount + 1,
             true,
         ),
     ];
@@ -2677,7 +2647,8 @@ fn schema5_asset_scan_never_turns_uncertainty_unavailability_or_conflict_into_se
                 lez_bridge_protocol::FinalizedWitnessedAssetUnavailableReasonV2::HistoryUnavailable,
         },
     ] {
-        let observation = asset_scan_step_observation(step, outcome, |()| unreachable!());
+        let observation = asset_scan_step_observation(step, outcome, |()| unreachable!())
+            .expect("uncertainty is an observation");
         assert_eq!(observation, MakerLockStepChainObservationV1::Uncertain);
         assert!(!observation.can_authorize_submission());
     }
@@ -2694,6 +2665,7 @@ fn schema5_asset_scan_never_turns_uncertainty_unavailability_or_conflict_into_se
         ChainPosition::new(Hex32::from_bytes([0xb1; 32]), height, 0),
         AccountIds::new(vec![Hex32::from_bytes([0xb2; 32])]).expect("signer"),
         true,
+        true,
     );
     let observation = asset_scan_step_observation(
         step,
@@ -2703,16 +2675,31 @@ fn schema5_asset_scan_never_turns_uncertainty_unavailability_or_conflict_into_se
             facts: Box::new(conflicting),
         },
         |facts| facts,
-    );
+    )
+    .expect("conflict is an observation");
     assert_eq!(
         observation,
         MakerLockStepChainObservationV1::ConflictingPresence
     );
     assert!(!observation.can_authorize_submission());
+
+    // The exact step included and reverted: its bytes are spent, so the
+    // actor stops with a named error instead of resubmitting them.
+    let reverted = asset_scan_step_observation(
+        step,
+        FinalizedWitnessedAssetScanOutcomeV2::<()>::Reverted {
+            finalized_clock: clock,
+            scanned_window: window,
+            transaction_id: TransactionId::from_bytes([0xb3; 32]),
+            position: ChainPosition::new(Hex32::from_bytes([0xb1; 32]), height, 0),
+        },
+        |()| unreachable!(),
+    );
+    assert_eq!(reverted, Err(ActorCommandError::LezTransactionReverted));
 }
 
 #[tokio::test]
-async fn schema5_three_step_asset_lock_is_ordered_and_uncertainty_never_submits() {
+async fn schema5_two_step_asset_lock_is_ordered_and_uncertainty_never_submits() {
     freeze_wall_clock_before_maker_cutoff();
     for observation in [
         MakerLockStepChainObservationV1::Uncertain,
@@ -3802,7 +3789,14 @@ async fn activation_rejects_crosswired_journals_and_prepared_result_drift() {
                     "valid_other_message" => {
                         let other = b"internally-valid-but-not-agreement-bound".to_vec();
                         prepared.claim.message_hash =
-                            Hex32::from_bytes(support::lez_message_hash(&other));
+                            Hex32::from_bytes(lez_btc_swap_sdk::lez_aggregate_signed_digest(
+                                &other,
+                                &fixture.agreement.lez_terms().zone(),
+                                &fixture
+                                    .agreement
+                                    .p2tr_contract()
+                                    .aggregate_internal_key_bytes(),
+                            ));
                         prepared.claim.exact_message_bytes =
                             ExactMessageBytes::new(other).expect("other message");
                     }
@@ -3897,6 +3891,7 @@ fn finalized_funding_facts(
             AccountIds::new(vec![request.terms.depositor_account_id()])
                 .expect("single funding signer"),
             true,
+            true,
         ),
         NativeFundInstructionFacts::new(
             request.runtime.escrow_program_id,
@@ -3969,7 +3964,7 @@ fn finalized_lez_evidence_retains_the_authenticated_prefix() {
         value["request"]["context"]["run_id"],
         "m3-internal-actor-test"
     );
-    assert_eq!(value["request"]["runtime"]["compatibility"], "lee_v0_2_0");
+    assert_eq!(value["request"]["runtime"]["compatibility"], "lee_v0_4_1");
     assert_eq!(value["request"]["window"]["start_height"], 1);
     assert_eq!(
         value["request"]["terms"]["terms_hash"],
@@ -6053,6 +6048,7 @@ fn exact_lez_claim_presence_at(
         ChainPosition::new(block_hash, block_height, 0),
         AccountIds::new(vec![authority]).expect("one signer"),
         true,
+        true,
     );
     let instruction = WitnessedClaimInstructionFacts::new(
         request.runtime.escrow_program_id,
@@ -6223,7 +6219,7 @@ fn prepared_lez_asset_claim(
 fn asset_claim_transaction() -> PreparedTransaction {
     PreparedTransaction::new(
         TransactionId::from_bytes([0xd1; 32]),
-        ExactTransactionBytes::new(b"exact-schema-5-token-claim".to_vec())
+        ExactTransactionBytes::new(b"exact-schema-5-native-claim".to_vec())
             .expect("asset claim bytes"),
     )
 }
@@ -6256,6 +6252,20 @@ fn uncertain_asset_claim_outcome(
     }
 }
 
+fn reverted_asset_claim_outcome(
+    config: &ActorConfig,
+    transaction: &PreparedTransaction,
+) -> FinalizedWitnessedAssetScanOutcomeV2<FinalizedWitnessedAssetClaimFactsV2> {
+    let window = config.discovery_window().expect("asset window");
+    let clock = finalized_asset_clock(window);
+    FinalizedWitnessedAssetScanOutcomeV2::Reverted {
+        finalized_clock: clock,
+        scanned_window: window,
+        transaction_id: transaction.transaction_id,
+        position: ChainPosition::new(clock.block_hash, window.start_height() + 1, 0),
+    }
+}
+
 fn unavailable_asset_claim_outcome()
 -> FinalizedWitnessedAssetScanOutcomeV2<FinalizedWitnessedAssetClaimFactsV2> {
     FinalizedWitnessedAssetScanOutcomeV2::Unavailable {
@@ -6274,15 +6284,13 @@ fn exact_asset_claim_outcome(
     let binding =
         BtcLezAssetBridgeBindingV2::new(&fixture.agreement, &extension, extension.asset())
             .expect("asset binding");
-    let WitnessedLezAssetV2::CustomToken(token) = binding.terms().asset() else {
-        panic!("custom-token claim fixture");
-    };
+    let WitnessedLezAssetV2::Native(terms) = binding.terms().asset();
     let prepared = prepared_lez_asset_claim(&fixture.config, &fixture.agreement);
     let window = fixture.config.discovery_window().expect("asset window");
     let height = window.start_height() + 1;
     let block_hash = Hex32::from_bytes([0xd3; 32]);
     let metadata_account = Hex32::from_bytes(*binding.metadata_account_id());
-    let authority = token.aggregate_authority_account_id();
+    let authority = terms.aggregate_authority_account_id();
     let facts = FinalizedWitnessedAssetClaimFactsV2::new(
         ObservedTransactionFacts::new(
             transaction.transaction_id,
@@ -6290,32 +6298,32 @@ fn exact_asset_claim_outcome(
             ChainPosition::new(block_hash, height, 0),
             AccountIds::new(vec![authority]).expect("asset claim signer"),
             true,
+            true,
         ),
         WitnessedAssetClaimInstructionFactsV2::new(
             fixture.config.lez_bridge.runtime.escrow_program_id,
             AccountIds::new(vec![
                 metadata_account,
-                token.custody_ata_account_id(),
-                token.claimant_owner_account_id(),
-                token.claimant_ata_account_id(),
+                metadata_account,
+                terms.claimant_account_id(),
                 authority,
             ])
             .expect("asset claim accounts"),
-            token.swap_id(),
+            terms.swap_id(),
             prepared.clone(),
         ),
         AggregateBip340Signature::from_bytes(aggregate_signature),
         FinalizedBlockIdentity::new(height, block_hash, 1_700_000_001_000),
-        WitnessedEscrowMetadataFacts::from_witnessed_token_terms(
+        WitnessedEscrowMetadataFacts::from_witnessed_native_terms(
             metadata_account,
             fixture.config.lez_bridge.runtime.escrow_program_id,
-            token,
+            metadata_account,
+            terms,
             EscrowState::Claimed,
         ),
-        WitnessedAssetCustodyFactsV2::CustomToken(TokenHoldingFactsV2::new(
-            token.custody_ata_account_id(),
-            token.token_program_id(),
-            token.token_definition_account_id(),
+        WitnessedAssetCustodyFactsV2::Native(NativeCustodyFacts::new(
+            metadata_account,
+            terms.authenticated_transfer_program_id(),
             0,
         )),
     );
@@ -6368,7 +6376,7 @@ fn schema5_claim_material_is_strict_and_bound_to_context_terms_and_transcript() 
     );
 
     let mut changed_terms = serde_json::to_value(&exact).expect("asset claim value");
-    changed_terms["terms"]["asset"]["terms"]["token_definition_account_id"] =
+    changed_terms["terms"]["asset"]["terms"]["claimant_account_id"] =
         Value::String(hex::encode([0x2e; 32]));
     fs::write(
         path,
@@ -6603,7 +6611,7 @@ async fn schema5_asset_claim_nonowner_discovers_without_completion_send_or_peer_
 #[tokio::test(flavor = "current_thread")]
 #[allow(clippy::too_many_lines)]
 async fn schema5_asset_claim_uncertainty_unavailability_and_conflict_never_authorize_send() {
-    for outcome in ["uncertain", "unavailable"] {
+    for outcome in ["uncertain", "unavailable", "reverted"] {
         let mut fixture =
             ActorFixture::for_direction(SwapDirection::TakerSellsForeign, ActorRole::Taker);
         let _ = configure_schema5_asset_claim(&mut fixture);
@@ -6628,6 +6636,10 @@ async fn schema5_asset_claim_uncertainty_unavailability_and_conflict_never_autho
         let scan = match outcome {
             "uncertain" => uncertain_asset_claim_outcome(&fixture.config),
             "unavailable" => unavailable_asset_claim_outcome(),
+            // The aggregate-signed claim is included and reverted: nonce 0
+            // is burnt, the bytes are never resent and the swap falls back
+            // to its timelock path.
+            "reverted" => reverted_asset_claim_outcome(&fixture.config, &transaction),
             _ => unreachable!("fixed outcomes"),
         };
         let port = FixedLezAssetClaimPort::new(
@@ -8148,6 +8160,7 @@ impl FixedLezRefundPort {
                 self.transaction.exact_bytes.clone(),
                 ChainPosition::new(block_hash, block_height, 0),
                 AccountIds::new(Vec::new()).expect("permissionless refund has no signers"),
+                true,
                 true,
             ),
             NativeRefundInstructionFacts::new(
@@ -9809,3 +9822,56 @@ mod issue156;
 
 #[path = "issue174_tests.rs"]
 mod issue174;
+
+#[test]
+fn prepared_claim_must_be_the_aggregate_signed_value_in_the_agreement_zone() {
+    let fixture = ActorFixture::new();
+    let agreement = &fixture.agreement;
+    let key = agreement.p2tr_contract().aggregate_internal_key_bytes();
+    let bytes = support::LEZ_PREPARED_MESSAGE_BYTES;
+    let claim = |hash: [u8; 32]| {
+        PreparedWitnessedClaim::new(
+            RequestId::new("zone-bound-claim").expect("request ID"),
+            Hex32::from_bytes(hash),
+            ExactMessageBytes::new(bytes.to_vec()).expect("message bytes"),
+        )
+    };
+    let zone = agreement.lez_terms().zone();
+    let exact = claim(lez_btc_swap_sdk::lez_aggregate_signed_digest(
+        bytes, &zone, &key,
+    ));
+    assert!(prepared_claim_binds_agreement(
+        &fixture.config,
+        agreement,
+        &exact
+    ));
+
+    // Signed for the same bytes in another chain's zone.
+    let other_zone = lez_btc_swap_sdk::lez_genesis_zone(&[0x77; 32], &[0x78; 32]);
+    let elsewhere = claim(lez_btc_swap_sdk::lez_aggregate_signed_digest(
+        bytes,
+        &other_zone,
+        &key,
+    ));
+    assert!(!prepared_claim_binds_agreement(
+        &fixture.config,
+        agreement,
+        &elsewhere
+    ));
+    // The plain message hash is not what the aggregate key signs.
+    let plain = claim(lez_btc_swap_sdk::lez_public_message_hash(bytes));
+    assert!(!prepared_claim_binds_agreement(
+        &fixture.config,
+        agreement,
+        &plain
+    ));
+
+    // The exact claim against a runtime of another chain (another zone).
+    let mut other_runtime = fixture.config.clone();
+    other_runtime.lez_bridge.runtime.genesis_block_hash = Hex32::from_bytes([0x79; 32]);
+    assert!(!prepared_claim_binds_agreement(
+        &other_runtime,
+        agreement,
+        &exact
+    ));
+}
