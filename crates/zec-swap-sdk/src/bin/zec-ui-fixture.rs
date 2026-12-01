@@ -231,7 +231,7 @@ fn create_maker_config(
             "capability_file": paths.maker.join("bridge.capability"),
             "runtime": {
                 "sidecar_role": "maker",
-                "compatibility": "lee_v0_2_0",
+                "compatibility": "lee_v0_4_0",
                 "chain_id": "06".repeat(32),
                 "channel_id": "08".repeat(32),
                 "genesis_block_hash": "07".repeat(32),
