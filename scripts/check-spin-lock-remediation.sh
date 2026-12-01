@@ -9,20 +9,20 @@ readonly spin_checksum="3763264f6b73151db08c50ff20d7d8a0b8796e021cdea7ceedad07b8
 
 readonly -a lockfiles=(
   Cargo.lock
-  compat/lez-v0.2-provisional/Cargo.lock
-  compat/lez-v0.2-provisional/escrow/deployer/Cargo.lock
-  compat/lez-v0.2-provisional/escrow/methods/Cargo.lock
-  compat/lez-v0.2-provisional/escrow/methods/guest/Cargo.lock
-  compat/lez-v0_2-sidecar/Cargo.lock
+  lez/escrow/program/Cargo.lock
+  lez/escrow/deployer/Cargo.lock
+  lez/escrow/methods/Cargo.lock
+  lez/escrow/methods/guest/Cargo.lock
+  lez/sidecar/Cargo.lock
 )
 
 readonly -a policies=(
   deny.toml
-  compat/lez-v0.2-provisional/deny.toml
-  compat/lez-v0.2-provisional/escrow/deployer/deny.toml
-  compat/lez-v0.2-provisional/escrow/methods/deny.toml
-  compat/lez-v0.2-provisional/escrow/methods/guest/deny.toml
-  compat/lez-v0_2-sidecar/deny.toml
+  lez/escrow/program/deny.toml
+  lez/escrow/deployer/deny.toml
+  lez/escrow/methods/deny.toml
+  lez/escrow/methods/guest/deny.toml
+  lez/sidecar/deny.toml
 )
 
 fail() {
@@ -85,10 +85,10 @@ for policy in "${policies[@]}"; do
   fi
 done
 
-sidecar_policy="${repository_root}/compat/lez-v0_2-sidecar/check-dependency-policy.sh"
-[[ -f "$sidecar_policy" ]] || fail "missing v0.2 sidecar dependency policy"
+sidecar_policy="${repository_root}/lez/sidecar/check-dependency-policy.sh"
+[[ -f "$sidecar_policy" ]] || fail "missing sidecar dependency policy"
 if grep -Eiq '(^|[^[:alnum:]])spin([@[:space:]_]|$)' "$sidecar_policy"; then
-  fail "v0.2 sidecar dependency policy must not special-case spin"
+  fail "sidecar dependency policy must not special-case spin"
 fi
 
-echo "all eleven Rust lockfiles retain the audited spin 0.9.9 remediation"
+echo "all ${#lockfiles[@]} Rust lockfiles retain the audited spin 0.9.9 remediation"

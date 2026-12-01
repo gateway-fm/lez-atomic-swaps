@@ -1,14 +1,16 @@
+# Dependency policy of lez-escrow-methods, the guest build and the engine tests.
+# Every entry of `ignore` names what brings the crate into this graph, why
+# the advisory is accepted here and what removes it.
+# scripts/verify-lez-escrow.sh checks this file with cargo-deny and fails when
+# the set of ignored advisories differs from the one it lists.
 [advisories]
 unmaintained = "workspace"
 yanked = "deny"
 unused-ignored-advisory = "deny"
 ignore = [
-    { crate = "risc0-zkvm@3.0.5", reason = "Yanked upstream on 2026-11-19 after risc0-zkvm 3.1.0 fixed GHSA-g6qg-9j8p-7j87 (Groth16 claim substitution and other soundness issues). The pin follows LEZ v0.2.4, and 3.1.0 receipts do not verify on older versions, so this graph cannot move alone. The advisory applies; it is an accepted risk on devnet-only software. Removed with the LEZ 0.4 port (#107); tracked in #184." },
-    { crate = "risc0-groth16@3.0.4", reason = "Yanked upstream on 2026-11-19 after risc0-zkvm 3.1.0 fixed GHSA-g6qg-9j8p-7j87 (Groth16 claim substitution and other soundness issues). The pin follows LEZ v0.2.4, and 3.1.0 receipts do not verify on older versions, so this graph cannot move alone. The advisory applies; it is an accepted risk on devnet-only software. Removed with the LEZ 0.4 port (#107); tracked in #184." },
-    { crate = "risc0-circuit-recursion@4.0.4", reason = "Yanked upstream on 2026-11-19 after risc0-zkvm 3.1.0 fixed GHSA-g6qg-9j8p-7j87 (Groth16 claim substitution and other soundness issues). The pin follows LEZ v0.2.4, and 3.1.0 receipts do not verify on older versions, so this graph cannot move alone. The advisory applies; it is an accepted risk on devnet-only software. Removed with the LEZ 0.4 port (#107); tracked in #184." },
-    { id = "RUSTSEC-2026-0387", reason = "Exact LEZ v0.2.4 (programs -> lee -> k256 0.13 -> elliptic-curve 0.13) forces crypto-bigint 0.5.5 into the methods host graph; the fixed 0.7.6 line is reachable only through the k256 0.14 pre-release. The methods tests execute only checked LEZ state transitions and sign nothing with it; the guest ELF is built from its own locked graph. Treat as a Logos-owned production blocker and re-audit on every Risc0 or LEZ pin change." },
-    { id = "RUSTSEC-2023-0071", reason = "Exact Risc0 3.0.5 methods build tooling forces rsa 0.9.10 through rzup. The verifier proves rzup publish/install features are absent; the methods tests execute only checked LEZ state transitions. Re-audit on every Risc0 or LEZ pin change." },
-    { id = "RUSTSEC-2025-0055", reason = "Exact Risc0 3.0.5 methods tooling forces tracing-subscriber 0.2.25 through arkworks. The verifier proves vulnerable fmt and ansi features are absent. Re-audit on every Risc0 or LEZ pin change." },
+    { id = "RUSTSEC-2025-0055", reason = "tracing-subscriber 0.2.25 enters through ark-relations 0.5.1 <- ark-groth16 0.5.0 <- risc0-groth16 3.0.6 <- risc0-zkvm 3.1.0, a dev-dependency of the engine tests and a dependency of lee and lee_core (LEZ v0.4.0). The advisory is the fmt formatter writing ANSI escape sequences from logged input; ark-relations asks for the crate without default features and nothing in this graph enables fmt or ansi, so the formatter is not compiled (scripts/verify-lez-escrow.sh fails when either feature appears). risc0-zkvm 3.1.0 is the newest release and still depends on arkworks 0.5; remove this entry when a RISC Zero pin moves to ark-relations 0.6." },
+    { id = "RUSTSEC-2023-0071", reason = "rsa 0.9.10 enters through rzup 0.5.2, which risc0-build 3.0.7 and risc0-zkvm 3.1.0 use to find the installed RISC Zero toolchain; rzup 0.5.2 requires rsa ^0.9 and the fixed rsa 0.10 is outside that range. The advisory is a timing leak of an RSA private key. rzup is built here without features, and its only private-key operation (signing a published toolchain) is compiled under its publish feature; without it rzup holds no RSA private key (scripts/verify-lez-escrow.sh fails when publish or install appears). Remove this entry when RISC Zero depends on an rzup that uses rsa 0.10." },
+    { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5.5 enters through elliptic-curve 0.13.8 <- k256 0.13.4 <- lee of LEZ v0.4.0, which pins k256 0.13; the fixed crypto-bigint 0.7.6 belongs to k256 0.14. The advisory is secret-dependent timing in big-integer arithmetic. In this graph lee is a dev-dependency: tests/escrow_engine.rs signs test transactions with keys the tests generate and nothing else runs the code, so no key of value passes through it. Remove this entry when a LEZ pin moves lee to k256 0.14." },
 ]
 
 [licenses]
@@ -24,33 +26,6 @@ allow = [
     "Zlib",
 ]
 confidence-threshold = 0.93
-exceptions = [
-    { crate = "webpki-roots@1.0.11", allow = ["CDLA-Permissive-2.0"] },
-]
-
-[[licenses.clarify]]
-crate = "spel-framework@0.6.0"
-expression = "MIT OR Apache-2.0"
-license-files = [
-    { path = "../LICENSE-MIT", hash = 0x6193b12d },
-    { path = "../LICENSE-APACHE-v2", hash = 0x0b75c107 },
-]
-
-[[licenses.clarify]]
-crate = "spel-framework-core@0.6.0"
-expression = "MIT OR Apache-2.0"
-license-files = [
-    { path = "../LICENSE-MIT", hash = 0x6193b12d },
-    { path = "../LICENSE-APACHE-v2", hash = 0x0b75c107 },
-]
-
-[[licenses.clarify]]
-crate = "spel-framework-macros@0.6.0"
-expression = "MIT OR Apache-2.0"
-license-files = [
-    { path = "../LICENSE-MIT", hash = 0x6193b12d },
-    { path = "../LICENSE-APACHE-v2", hash = 0x0b75c107 },
-]
 
 [bans]
 multiple-versions = "warn"
@@ -61,12 +36,5 @@ unknown-git = "deny"
 unknown-registry = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 allow-git = [
-    "https://github.com/EspressoSystems/jellyfish",
-    "https://github.com/logos-blockchain/logos-blockchain-circuits.git",
-    "https://github.com/logos-blockchain/logos-blockchain-rust-rapidsnark.git",
-    "https://github.com/logos-blockchain/logos-blockchain.git",
     "https://github.com/logos-blockchain/logos-execution-zone.git",
-    "https://github.com/logos-co/Overwatch",
-    "https://github.com/logos-co/spel.git",
-    "https://github.com/arkworks-rs/spongefish.git",
 ]
