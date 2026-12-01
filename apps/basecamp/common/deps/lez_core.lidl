@@ -5,7 +5,7 @@
 ; dependency_override (see the role metadata.json). Hand-maintained: keep it in
 ; sync with that module.
 module lez_core {
-  version "0.6.0-sign.1"
+  version "0.8.0-sign.1"
 
   method create_new(config_path: tstr, storage_path: tstr, password: tstr, force_rpc: bool) -> tstr
   method open(config_path: tstr, storage_path: tstr, password: tstr, force_rpc: bool) -> int

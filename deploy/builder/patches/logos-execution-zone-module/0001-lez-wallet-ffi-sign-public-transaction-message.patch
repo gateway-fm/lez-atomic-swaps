@@ -1,8 +1,8 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index 77de92f..68c556c 100644
+index 2c3dd91..0609197 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -1968,6 +1968,7 @@ version = "0.1.0"
+@@ -1969,6 +1969,7 @@ version = "0.1.0"
  dependencies = [
   "anyhow",
   "bip39",
@@ -11,7 +11,7 @@ index 77de92f..68c556c 100644
   "common",
   "kameo",
 diff --git a/lez/core_ffi/Cargo.toml b/lez/core_ffi/Cargo.toml
-index 8b20afa..c219a91 100644
+index b1192fe..5ec5aa9 100644
 --- a/lez/core_ffi/Cargo.toml
 +++ b/lez/core_ffi/Cargo.toml
 @@ -7,6 +7,7 @@ edition = "2024"
@@ -23,7 +23,7 @@ index 8b20afa..c219a91 100644
  sequencer_service.workspace = true
  sequencer_executor_actor = { workspace = true, features = ["actor"] }
 diff --git a/lez/core_ffi/core_ffi.h b/lez/core_ffi/core_ffi.h
-index 146cba9..3f1bf9f 100644
+index aa543b5..90a8f83 100644
 --- a/lez/core_ffi/core_ffi.h
 +++ b/lez/core_ffi/core_ffi.h
 @@ -5,6 +5,17 @@
@@ -44,7 +44,7 @@ index 146cba9..3f1bf9f 100644
  typedef enum FfiPublicAccountEvidenceKind {
    FfiPublicAccountEvidenceKind_Key = 0,
    FfiPublicAccountEvidenceKind_Pda,
-@@ -2931,6 +2942,48 @@ enum FfiOperationError wallet_ffi_program_loader_update(struct WalletHandle *han
+@@ -2995,6 +3006,51 @@ enum FfiOperationError wallet_ffi_program_loader_update(struct WalletHandle *han
   */
  void wallet_ffi_free_ffi_program(struct FfiProgram *ffi_program);
  
@@ -56,8 +56,10 @@ index 146cba9..3f1bf9f 100644
 + * `lee::public_transaction::Message`; the account must be its only signer.
 + * The wallet decodes the message, takes the account's nonce from it, derives
 + * the key at that nonce and the key at the next, recomputes the value a
-+ * witness signs and writes the account's witness entry. It builds, submits
-+ * and records nothing, and it signs no value the caller computed.
++ * witness signs in the zone of the chain the wallet is connected to (its
++ * configured `zone_id`, else the sequencer's `getZoneId`) and writes the
++ * account's witness entry. It builds, submits and records nothing, and it
++ * signs no value the caller computed.
 + *
 + * # Parameters
 + * - `handle`: Valid wallet handle
@@ -73,6 +75,7 @@ index 146cba9..3f1bf9f 100644
 + * - `AccountNotFound` when the wallet holds no secret for the account
 + * - `SerializationError` when the bytes are not exactly a public message
 + * - `InvalidArgument` when the account is not the message's only signer
++ * - `NetworkError` when the wallet cannot learn its chain's zone
 + *
 + * # Safety
 + * - `handle` must be a valid wallet handle from `wallet_ffi_create_new` or `wallet_ffi_open`
@@ -107,10 +110,10 @@ index bd7a10e..a555d0b 100644
  pub mod types;
 diff --git a/lez/core_ffi/src/wallet/signing.rs b/lez/core_ffi/src/wallet/signing.rs
 new file mode 100644
-index 0000000..e7b1a33
+index 0000000..23c3e4c
 --- /dev/null
 +++ b/lez/core_ffi/src/wallet/signing.rs
-@@ -0,0 +1,278 @@
+@@ -0,0 +1,312 @@
 +//! Signing a public transaction someone else built.
 +
 +use lee::{
@@ -123,7 +126,7 @@ index 0000000..e7b1a33
 +use crate::{
 +    error::{FfiOperationError, print_error},
 +    primitives::types::FfiBytes32,
-+    wallet::{lifecycle::get_wallet, types::WalletHandle},
++    wallet::{block_on, lifecycle::get_wallet, types::WalletHandle},
 +};
 +
 +/// Length of a signing-key state: the key type byte and the 32-byte commitment.
@@ -146,11 +149,13 @@ index 0000000..e7b1a33
 +///
 +/// The bytes must be the canonical borsh encoding of a
 +/// `lee::public_transaction::Message` whose only signer is `account_id`. The
-+/// value signed is recomputed here from those bytes and the key the account
-+/// rotates to; the caller supplies no hash.
++/// value signed is recomputed here from those bytes, the zone of the chain
++/// the wallet is connected to and the key the account rotates to; the caller
++/// supplies no hash.
 +fn witness_entry(
 +    secret: &PublicAccountSecret,
 +    account_id: AccountId,
++    zone: &[u8; 32],
 +    bytes: &[u8],
 +) -> Result<WitnessEntry, Refusal> {
 +    let message: Message = borsh::from_slice(bytes).map_err(|_err| Refusal::NotAMessage)?;
@@ -169,7 +174,7 @@ index 0000000..e7b1a33
 +        return Err(Refusal::NotTheOnlySigner);
 +    }
 +    let next = signer.next();
-+    let digest = message.message_with_keys(&[next]);
++    let digest = message.message_with_keys(zone, &[next]);
 +    Ok(WitnessEntry {
 +        auth_data: signer.auth_data(&digest),
 +        next,
@@ -183,8 +188,10 @@ index 0000000..e7b1a33
 +/// `lee::public_transaction::Message`; the account must be its only signer.
 +/// The wallet decodes the message, takes the account's nonce from it, derives
 +/// the key at that nonce and the key at the next, recomputes the value a
-+/// witness signs and writes the account's witness entry. It builds, submits
-+/// and records nothing, and it signs no value the caller computed.
++/// witness signs in the zone of the chain the wallet is connected to (its
++/// configured `zone_id`, else the sequencer's `getZoneId`) and writes the
++/// account's witness entry. It builds, submits and records nothing, and it
++/// signs no value the caller computed.
 +///
 +/// # Parameters
 +/// - `handle`: Valid wallet handle
@@ -200,6 +207,7 @@ index 0000000..e7b1a33
 +/// - `AccountNotFound` when the wallet holds no secret for the account
 +/// - `SerializationError` when the bytes are not exactly a public message
 +/// - `InvalidArgument` when the account is not the message's only signer
++/// - `NetworkError` when the wallet cannot learn its chain's zone
 +///
 +/// # Safety
 +/// - `handle` must be a valid wallet handle from `wallet_ffi_create_new` or `wallet_ffi_open`
@@ -246,8 +254,15 @@ index 0000000..e7b1a33
 +        print_error("No public account secret for this account in the wallet");
 +        return FfiOperationError::AccountNotFound;
 +    };
++    let zone = match block_on(wallet.zone()) {
++        Ok(zone) => zone,
++        Err(e) => {
++            print_error(format!("Failed to learn the chain's zone: {e}"));
++            return FfiOperationError::NetworkError;
++        }
++    };
 +    let bytes = unsafe { std::slice::from_raw_parts(message, message_len) };
-+    let entry = match witness_entry(secret, account_id, bytes) {
++    let entry = match witness_entry(secret, account_id, &zone, bytes) {
 +        Ok(entry) => entry,
 +        Err(Refusal::NotAMessage) => {
 +            print_error("The bytes are not the borsh encoding of a public transaction message");
@@ -286,6 +301,8 @@ index 0000000..e7b1a33
 +
 +    use super::*;
 +
++    const ZONE: [u8; 32] = [0x5A; 32];
++
 +    fn secret(tag: u8) -> PublicAccountSecret {
 +        PublicAccountSecret::new([tag; 32])
 +    }
@@ -308,6 +325,7 @@ index 0000000..e7b1a33
 +        let (alice, bob) = (secret(1), secret(2));
 +        let (alice_id, bob_id) = (public_account_id(&alice), public_account_id(&bob));
 +        let mut state = V03State::new()
++            .with_zone(ZONE)
 +            .with_public_accounts([
 +            (alice_id, lee_core::account::Account::funded(100)),
 +            (bob_id, lee_core::account::Account::funded(1)),
@@ -316,7 +334,7 @@ index 0000000..e7b1a33
 +        // Nonce 0 carries the initial key; nonce 1 signs with the rotated key.
 +        for (nonce, auth_data_len) in [(0, WALLET_FFI_AUTH_DATA_CAPACITY), (1, 96)] {
 +            let message = transfer(alice_id, nonce, bob_id);
-+            let entry = witness_entry(&alice, alice_id, &message.to_bytes()).unwrap();
++            let entry = witness_entry(&alice, alice_id, &ZONE, &message.to_bytes()).unwrap();
 +            assert_eq!(entry.auth_data.len(), auth_data_len);
 +            let signer = Signer::new(&alice, Nonce(nonce), KeyType::Schnorr, KeyType::Schnorr);
 +            assert_eq!(entry.next, signer.next());
@@ -337,17 +355,17 @@ index 0000000..e7b1a33
 +        let bytes = transfer(alice_id, 0, AccountId::new([9; 32])).to_bytes();
 +
 +        assert_eq!(
-+            witness_entry(&alice, alice_id, &[0_u8; 32]),
++            witness_entry(&alice, alice_id, &ZONE, &[0_u8; 32]),
 +            Err(Refusal::NotAMessage)
 +        );
 +        assert_eq!(
-+            witness_entry(&alice, alice_id, &bytes[..bytes.len() - 1]),
++            witness_entry(&alice, alice_id, &ZONE, &bytes[..bytes.len() - 1]),
 +            Err(Refusal::NotAMessage)
 +        );
 +        let mut trailing = bytes;
 +        trailing.push(0);
 +        assert_eq!(
-+            witness_entry(&alice, alice_id, &trailing),
++            witness_entry(&alice, alice_id, &ZONE, &trailing),
 +            Err(Refusal::NotAMessage)
 +        );
 +    }
@@ -360,12 +378,12 @@ index 0000000..e7b1a33
 +        // Bob's message, asked of Alice's key.
 +        let bobs = transfer(bob_id, 0, alice_id).to_bytes();
 +        assert_eq!(
-+            witness_entry(&alice, alice_id, &bobs),
++            witness_entry(&alice, alice_id, &ZONE, &bobs),
 +            Err(Refusal::NotTheOnlySigner)
 +        );
 +        // Alice's secret, asked for an account it does not give.
 +        assert_eq!(
-+            witness_entry(&alice, bob_id, &bobs),
++            witness_entry(&alice, bob_id, &ZONE, &bobs),
 +            Err(Refusal::NotTheOnlySigner)
 +        );
 +        // Two signers: the value signed would cover a key this wallet does not know.
@@ -373,7 +391,7 @@ index 0000000..e7b1a33
 +        both.nonces.insert(bob_id, Nonce(0));
 +        both.public_context.authorized_accounts.insert(bob_id);
 +        assert_eq!(
-+            witness_entry(&alice, alice_id, &both.to_bytes()),
++            witness_entry(&alice, alice_id, &ZONE, &both.to_bytes()),
 +            Err(Refusal::NotTheOnlySigner)
 +        );
 +    }
@@ -383,9 +401,28 @@ index 0000000..e7b1a33
 +        let alice = secret(1);
 +        let alice_id = public_account_id(&alice);
 +        let mut message = transfer(alice_id, 0, AccountId::new([9; 32]));
-+        let unpaid = witness_entry(&alice, alice_id, &message.to_bytes()).unwrap();
++        let unpaid = witness_entry(&alice, alice_id, &ZONE, &message.to_bytes()).unwrap();
 +        message.fee = Some(FeeDeclaration::new(alice_id, 1_000, 0, 10_000));
-+        let paid = witness_entry(&alice, alice_id, &message.to_bytes()).unwrap();
++        let paid = witness_entry(&alice, alice_id, &ZONE, &message.to_bytes()).unwrap();
 +        assert_ne!(unpaid.auth_data, paid.auth_data);
++    }
++
++    #[test]
++    fn the_entry_is_bound_to_the_wallets_zone() {
++        let (alice, bob) = (secret(1), secret(2));
++        let (alice_id, bob_id) = (public_account_id(&alice), public_account_id(&bob));
++        let state = V03State::new()
++            .with_zone([0xA5; 32])
++            .with_public_accounts([
++                (alice_id, lee_core::account::Account::funded(100)),
++                (bob_id, lee_core::account::Account::funded(1)),
++            ]);
++        let message = transfer(alice_id, 0, bob_id);
++        let entry = witness_entry(&alice, alice_id, &ZONE, &message.to_bytes()).unwrap();
++        let tx = PublicTransaction::new(message, WitnessSet::from_raw_parts(vec![entry]));
++        assert!(
++            lee::ValidatedStateDiff::from_public_transaction(&tx, &state, 1, 0).is_err(),
++            "an entry signed for one zone authorised a transaction in another"
++        );
 +    }
 +}

@@ -5,7 +5,7 @@
 ; recomputes the signed value from the message. Hand-maintained: keep it in
 ; sync with that patch.
 module lez_core {
-  version "0.6.0-sign.1"
+  version "0.8.0-sign.1"
 
   method sign_public_transaction_message(account_id_hex: tstr, message_hex: tstr) -> tstr
 }
