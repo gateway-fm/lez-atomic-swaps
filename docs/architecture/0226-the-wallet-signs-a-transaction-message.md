@@ -42,7 +42,7 @@ construction.
    account's witness entry: `auth_data` and `next`.
 2. **The wallet derives everything else.** The patched FFI call
    (`wallet_ffi_sign_public_transaction_message`,
-   `deploy/builder/patches/logos-execution-zone-module/0001`) decodes the
+   `deploy/builder/patches/logos-execution-zone-module/0001-lez-wallet-ffi-sign-public-transaction-message.patch`) decodes the
    bytes, refuses anything that is not exactly a public message, requires the
    held account to be the message's **only** signer, takes the nonce from the
    message, derives the key at that nonce and the key at the next, recomputes

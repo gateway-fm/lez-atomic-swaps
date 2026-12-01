@@ -165,7 +165,9 @@ item 4 bounds its resend by the claim window.
   claim selling LEZ) through a failed call, a garbled answer, a stop
   mid-call, a contradiction on the chain, the closed claim window, and the
   custom-token claim.
-- `compat/lez-v0_2-sidecar/tests/bridge_witnessed_claim_resend.rs` covers the
+- `lez/sidecar/tests/bridge_witnessed_claim_resend.rs` (at the time under
+  `compat/lez-v0_2-sidecar/`; since the port to LEZ v0.4.1 a claim that is
+  included and reverted is final and never resent, ADR 0223) covers the
   sidecar: a refusal before the send, an unknown outcome and an in-flight
   marker left by a kill are each decided on the chain again under the same
   request id.
