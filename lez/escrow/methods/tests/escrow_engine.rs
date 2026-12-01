@@ -17,8 +17,9 @@ use lee::{
 };
 use lee_core::{account::Nonce, native_token, signing_key::KeyType};
 use lez_escrow::{
-    ClaimAuthority, EscrowState, EscrowStatus, Message, authorization_actor, escrow_account_id,
-    escrow_seed, witnessed_account_id, witnessed_key_state, xmr_claim_partial_commitment,
+    ClaimAuthority, ESCROW_GAS_LIMIT, EscrowState, EscrowStatus, Message, authorization_actor,
+    escrow_account_id, escrow_seed, witnessed_account_id, witnessed_key_state,
+    xmr_claim_partial_commitment,
 };
 use lez_escrow_methods::LEZ_ESCROW_ELF;
 use sha2::{Digest as _, Sha256};
@@ -34,6 +35,10 @@ const DEPOSITOR_BALANCE: u128 = 200;
 const CLAIMANT_BALANCE: u128 = 10;
 const XMR_CONTEXT: [u8; 32] = [48; 32];
 const XMR_PARTIAL: [u8; 32] = [49; 32];
+const CLAIM_FEE_BUDGET: u128 = 9;
+const REFUND_FEE_BUDGET: u128 = 8;
+/// The engine's default budget for a public transaction without a fee.
+const CYCLE_BUDGET: u64 = 32 * 1024 * 1024;
 
 struct Party {
     secret: PublicAccountSecret,
@@ -108,6 +113,8 @@ struct World {
     depositor: Party,
     claimant: Party,
     stranger: Party,
+    /// Executor cycles of each successful transaction, in order.
+    cycles: Vec<u64>,
 }
 
 fn escrow() -> AccountId {
@@ -143,6 +150,7 @@ impl World {
             depositor,
             claimant,
             stranger,
+            cycles: Vec::new(),
         }
     }
 
@@ -184,16 +192,55 @@ impl World {
             actors,
             BTreeMap::from([(party.id(), Nonce(nonce))]),
             None,
-            escrow_evidence(),
+            [escrow_evidence(), self.aggregate_evidence()].concat(),
         );
         let witness = WitnessSet::sign(&tx_message, &[party.signer(nonce)]);
         self.submit(PublicTransaction::new(tx_message, witness), timestamp)
     }
 
+    /// The x-only keys of the escrow's aggregate accounts, from its state.
+    fn aggregate_keys(&self) -> Vec<[u8; 32]> {
+        match self.escrow_state().map(|state| state.claim_authority) {
+            Some(ClaimAuthority::AggregateWitness {
+                x_only_public_key, ..
+            }) => vec![x_only_public_key],
+            Some(ClaimAuthority::XmrDualAdaptor {
+                claim_aggregate_x_only_public_key,
+                refund_aggregate_x_only_public_key,
+                ..
+            }) => vec![
+                claim_aggregate_x_only_public_key,
+                refund_aggregate_x_only_public_key,
+            ],
+            _ => Vec::new(),
+        }
+    }
+
+    /// Admission evidence for the aggregate accounts, which exist on chain
+    /// only once funding credits them.
+    fn aggregate_evidence(&self) -> Vec<PublicAccountEvidence> {
+        self.aggregate_keys()
+            .iter()
+            .map(|key| PublicAccountEvidence::Key(witnessed_key_state(key)))
+            .collect()
+    }
+
     fn submit(&mut self, tx: PublicTransaction, timestamp: u64) -> Result<(), LeeError> {
+        let (_diff, charge) = lee::ValidatedStateDiff::from_public_transaction_with_cycle_budget(
+            &tx,
+            &self.state,
+            1,
+            timestamp,
+            CYCLE_BUDGET,
+        )?;
+        self.cycles.push(charge.cycles);
         self.state
             .transition_from_public_transaction(&tx, 1, timestamp)
             .map(|_events| ())
+    }
+
+    fn last_cycles(&self) -> u64 {
+        *self.cycles.last().expect("a successful transaction")
     }
 
     fn initialize(&mut self, message: &Message) -> Result<(), LeeError> {
@@ -214,13 +261,20 @@ impl World {
 
     fn fund(&mut self) -> Result<(), LeeError> {
         let depositor = Party::new(1);
+        let mut actors = vec![
+            (escrow_actor(), Authority::None),
+            (Actor::native_balance(depositor.id()), Authority::Signer),
+            (Actor::native_balance(escrow()), Authority::None),
+        ];
+        actors.extend(self.aggregate_keys().iter().map(|key| {
+            (
+                Actor::native_balance(witnessed_account_id(key)),
+                Authority::None,
+            )
+        }));
         self.send(
             &depositor,
-            vec![
-                (escrow_actor(), Authority::None),
-                (Actor::native_balance(depositor.id()), Authority::Signer),
-                (Actor::native_balance(escrow()), Authority::None),
-            ],
+            actors,
             &Message::FundNative { swap_id: SWAP_ID },
             0,
         )
@@ -310,6 +364,7 @@ fn witnessed(key: &WitnessKey) -> Message {
         claimant: Party::new(2).id(),
         amount: AMOUNT,
         refund_at: REFUND_AT,
+        claim_fee_budget: CLAIM_FEE_BUDGET,
     }
 }
 
@@ -328,6 +383,8 @@ fn xmr(claim: &WitnessKey, refund: &WitnessKey) -> Message {
         amount: AMOUNT,
         refund_at: REFUND_AT,
         punish_at: PUNISH_AT,
+        claim_fee_budget: CLAIM_FEE_BUDGET,
+        refund_fee_budget: REFUND_FEE_BUDGET,
     }
 }
 
@@ -484,7 +541,11 @@ fn only_the_escrow_program_moves_the_custody() {
         Vec::new(),
     );
     let witness = WitnessSet::sign(&steal, &[stranger.signer(nonce)]);
-    assert!(world.submit(PublicTransaction::new(steal, witness), 0).is_err());
+    assert!(
+        world
+            .submit(PublicTransaction::new(steal, witness), 0)
+            .is_err()
+    );
     assert_eq!(world.balance(escrow()), AMOUNT);
 }
 
@@ -578,6 +639,12 @@ fn a_witnessed_claim_is_one_aggregate_signature_at_nonce_zero() {
     let mut world = funded(&witnessed(&key));
     let claimant = world.claimant.id();
     let claim = Message::ClaimNativeWitnessed { swap_id: SWAP_ID };
+    // Funding paid the aggregate account's fee budget from the depositor.
+    assert_eq!(world.balance(key.id()), CLAIM_FEE_BUDGET);
+    assert_eq!(
+        world.balance(world.depositor.id()),
+        DEPOSITOR_BALANCE - AMOUNT - CLAIM_FEE_BUDGET
+    );
 
     // Another key cannot stand in for the aggregate account.
     let other = WitnessKey::new(22);
@@ -593,8 +660,7 @@ fn a_witnessed_claim_is_one_aggregate_signature_at_nonce_zero() {
 
     // A signature over other message bytes does not authorize this claim.
     let message = World::witnessed_message(&key, claimant, &claim);
-    let other_message =
-        World::witnessed_message(&key, world.stranger.id(), &claim);
+    let other_message = World::witnessed_message(&key, world.stranger.id(), &claim);
     let forged = PublicTransaction::new(message, key.witness(&other_message));
     assert!(world.submit(forged, 0).is_err());
 
@@ -637,9 +703,11 @@ fn a_musig2_aggregate_signature_claims() {
             claimant: world.claimant.id(),
             amount: AMOUNT,
             refund_at: REFUND_AT,
+            claim_fee_budget: CLAIM_FEE_BUDGET,
         })
         .unwrap();
     world.fund().unwrap();
+    assert_eq!(world.balance(aggregate_account), CLAIM_FEE_BUDGET);
 
     let claimant = world.claimant.id();
     let key_state = witnessed_key_state(&x_only);
@@ -702,6 +770,8 @@ fn an_xmr_escrow_claims_only_after_the_partial_and_refunds_before_punishment() {
     // Claim path.
     let mut world = funded(&xmr(&claim_key, &refund_key));
     let (depositor, claimant) = (world.depositor.id(), world.claimant.id());
+    assert_eq!(world.balance(claim_key.id()), CLAIM_FEE_BUDGET);
+    assert_eq!(world.balance(refund_key.id()), REFUND_FEE_BUDGET);
     assert!(
         world
             .send_witnessed(&claim_key, claimant, &claim, 0)
@@ -747,7 +817,10 @@ fn an_xmr_escrow_claims_only_after_the_partial_and_refunds_before_punishment() {
         .send_witnessed(&refund_key, depositor, &refund, REFUND_AT)
         .unwrap();
     assert_eq!(world.status(), EscrowStatus::Refunded);
-    assert_eq!(world.balance(depositor), DEPOSITOR_BALANCE);
+    assert_eq!(
+        world.balance(depositor),
+        DEPOSITOR_BALANCE - CLAIM_FEE_BUDGET - REFUND_FEE_BUDGET
+    );
 
     // Punishment: the claimant alone, from punish_at.
     let mut world = funded(&xmr(&claim_key, &refund_key));
@@ -800,4 +873,107 @@ fn an_escrow_of_one_deployment_is_not_an_escrow_of_another() {
             .submit(PublicTransaction::new(on_wrong_account, witness), 0)
             .is_err()
     );
+}
+
+/// Executor cycles of every escrow message, as the sequencer meters them for
+/// the execution fee. `docs/lez-compute-units.md` records the printed table:
+/// run with `--nocapture`.
+#[test]
+fn every_escrow_message_fits_the_declared_gas_limit() {
+    let mut rows: Vec<(&str, u64)> = Vec::new();
+
+    let mut world = World::new();
+    world.initialize(&hashlock()).unwrap();
+    rows.push(("InitializeNative", world.last_cycles()));
+    world.fund().unwrap();
+    rows.push(("FundNative", world.last_cycles()));
+    world.claim_with_preimage(PREIMAGE, 0).unwrap();
+    rows.push(("ClaimNative", world.last_cycles()));
+
+    let mut world = funded(&hashlock());
+    world.refund(REFUND_AT).unwrap();
+    rows.push(("RefundNative", world.last_cycles()));
+
+    let key = WitnessKey::new(21);
+    let mut world = World::new();
+    world.initialize(&witnessed(&key)).unwrap();
+    rows.push(("InitializeNativeWitnessed", world.last_cycles()));
+    world.fund().unwrap();
+    let claimant = world.claimant.id();
+    world
+        .send_witnessed(
+            &key,
+            claimant,
+            &Message::ClaimNativeWitnessed { swap_id: SWAP_ID },
+            0,
+        )
+        .unwrap();
+    rows.push(("ClaimNativeWitnessed", world.last_cycles()));
+
+    let (claim_key, refund_key) = (WitnessKey::new(23), WitnessKey::new(24));
+    let mut world = World::new();
+    world.initialize(&xmr(&claim_key, &refund_key)).unwrap();
+    rows.push(("InitializeNativeXmr", world.last_cycles()));
+    world.fund().unwrap();
+    let (depositor, claimant) = (world.depositor.id(), world.claimant.id());
+    let own = Party::new(1);
+    world
+        .send(
+            &own,
+            vec![
+                (escrow_actor(), Authority::None),
+                (authorization_actor(depositor, PROGRAM), Authority::Signer),
+            ],
+            &Message::AuthorizeNativeXmrClaim {
+                swap_id: SWAP_ID,
+                claim_partial: XMR_PARTIAL,
+            },
+            0,
+        )
+        .unwrap();
+    rows.push(("AuthorizeNativeXmrClaim", world.last_cycles()));
+    world
+        .send_witnessed(
+            &claim_key,
+            claimant,
+            &Message::ClaimNativeXmr { swap_id: SWAP_ID },
+            0,
+        )
+        .unwrap();
+    rows.push(("ClaimNativeXmr", world.last_cycles()));
+
+    let mut world = funded(&xmr(&claim_key, &refund_key));
+    world
+        .send_witnessed(
+            &refund_key,
+            depositor,
+            &Message::RefundNativeXmr { swap_id: SWAP_ID },
+            REFUND_AT,
+        )
+        .unwrap();
+    rows.push(("RefundNativeXmr", world.last_cycles()));
+
+    let mut world = funded(&xmr(&claim_key, &refund_key));
+    let own = Party::new(2);
+    world
+        .send(
+            &own,
+            World::ending_actors(claimant, claimant),
+            &Message::PunishNativeXmr { swap_id: SWAP_ID },
+            PUNISH_AT,
+        )
+        .unwrap();
+    rows.push(("PunishNativeXmr", world.last_cycles()));
+
+    println!("| Message | Executor cycles |");
+    println!("|---|---|");
+    for (name, cycles) in &rows {
+        println!("| `{name}` | {cycles} |");
+        assert!(*cycles > 0, "{name} ran no guest cycles");
+        assert!(
+            *cycles <= ESCROW_GAS_LIMIT,
+            "{name} used {cycles} cycles, over the declared gas limit"
+        );
+    }
+    assert_eq!(rows.len(), 11, "one row per escrow message");
 }

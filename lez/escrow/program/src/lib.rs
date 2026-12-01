@@ -18,6 +18,11 @@
 //! A credit lands in the same transaction only if the transaction declares the
 //! receiving native-balance actor, so an observer accepts a funded state only
 //! together with the account's native balance (ADR 0221).
+//!
+//! A claim or refund that an aggregate key authorizes is signed before either
+//! chain locks, by that key alone, so the aggregate account is the only signer
+//! and must pay the transaction's fee itself. Funding therefore also moves the
+//! agreed fee budget from the depositor to each aggregate account (ADR 0223).
 
 use std::collections::BTreeSet;
 
@@ -32,6 +37,11 @@ use sha2::{Digest, Sha256};
 
 /// Version byte of every [`EscrowState`] this program writes.
 pub const ESCROW_STATE_VERSION: u8 = 4;
+
+/// The gas limit a client declares for any escrow transaction. A reverted
+/// transaction is charged its whole gas limit, so this stays close to the
+/// measured cost: `methods/tests` holds every message under it.
+pub const ESCROW_GAS_LIMIT: u64 = 100_000;
 
 const XMR_CLAIM_PARTIAL_DOMAIN: &[u8] = b"logos.gateway.lez-xmr.claim-partial-commitment.v1\0";
 
@@ -54,6 +64,9 @@ pub enum EscrowStatus {
 }
 
 /// Immutable authority required to claim a funded escrow.
+// The variants are the borsh layout of the stored state; boxing one would not
+// change it, and a state is decoded once per delivery.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
 pub enum ClaimAuthority {
     /// ZEC: reveal the SHA-256 preimage in the claim message.
@@ -62,6 +75,8 @@ pub enum ClaimAuthority {
     AggregateWitness {
         x_only_public_key: [u8; 32],
         account_id: AccountId,
+        /// Paid to `account_id` at funding, for the claim transaction's fee.
+        fee_budget: u128,
     },
     /// XMR: distinct aggregate accounts sign the claim and the refund.
     XmrDualAdaptor {
@@ -74,7 +89,39 @@ pub enum ClaimAuthority {
         claim_partial_context_binding: [u8; 32],
         claim_partial_commitment: [u8; 32],
         punish_at: u64,
+        /// Paid to each aggregate account at funding, for its transaction's fee.
+        claim_fee_budget: u128,
+        refund_fee_budget: u128,
     },
+}
+
+impl ClaimAuthority {
+    /// The fee budgets funding pays, with the accounts that receive them.
+    #[must_use]
+    pub fn fee_budgets(&self) -> Vec<(AccountId, u128)> {
+        let budgets = match *self {
+            Self::Sha256Preimage { .. } => Vec::new(),
+            Self::AggregateWitness {
+                account_id,
+                fee_budget,
+                ..
+            } => vec![(account_id, fee_budget)],
+            Self::XmrDualAdaptor {
+                claim_aggregate_account_id,
+                refund_aggregate_account_id,
+                claim_fee_budget,
+                refund_fee_budget,
+                ..
+            } => vec![
+                (claim_aggregate_account_id, claim_fee_budget),
+                (refund_aggregate_account_id, refund_fee_budget),
+            ],
+        };
+        budgets
+            .into_iter()
+            .filter(|(_, budget)| *budget != 0)
+            .collect()
+    }
 }
 
 /// This program's actor state on a swap's escrow account.
@@ -117,6 +164,7 @@ pub enum Message {
         claimant: AccountId,
         amount: u128,
         refund_at: u64,
+        claim_fee_budget: u128,
     },
     FundNative {
         swap_id: [u8; 32],
@@ -145,6 +193,8 @@ pub enum Message {
         amount: u128,
         refund_at: u64,
         punish_at: u64,
+        claim_fee_budget: u128,
+        refund_fee_budget: u128,
     },
     AuthorizeNativeXmrClaim {
         swap_id: [u8; 32],
@@ -248,6 +298,7 @@ fn valid_claim_authority(
         ClaimAuthority::AggregateWitness {
             x_only_public_key,
             account_id,
+            fee_budget: _,
         } => {
             x_only_public_key != [0; 32]
                 && witnessed_account_id(&x_only_public_key) == account_id
@@ -263,6 +314,8 @@ fn valid_claim_authority(
             claim_partial_context_binding,
             claim_partial_commitment,
             punish_at,
+            claim_fee_budget: _,
+            refund_fee_budget: _,
         } => {
             claim_aggregate_x_only_public_key != [0; 32]
                 && refund_aggregate_x_only_public_key != [0; 32]
@@ -428,6 +481,7 @@ pub fn handle(input: &ReceiveInput, message: Message) -> Result<Response, Escrow
             claimant,
             amount,
             refund_at,
+            claim_fee_budget,
         } => initialize(
             &delivery,
             swap_id,
@@ -435,6 +489,7 @@ pub fn handle(input: &ReceiveInput, message: Message) -> Result<Response, Escrow
             ClaimAuthority::AggregateWitness {
                 x_only_public_key: aggregate_x_only_public_key,
                 account_id: witnessed_account_id(&aggregate_x_only_public_key),
+                fee_budget: claim_fee_budget,
             },
             depositor,
             claimant,
@@ -455,6 +510,8 @@ pub fn handle(input: &ReceiveInput, message: Message) -> Result<Response, Escrow
             amount,
             refund_at,
             punish_at,
+            claim_fee_budget,
+            refund_fee_budget,
         } => {
             if punish_at <= refund_at {
                 return Err(EscrowError::InvalidTerms);
@@ -477,6 +534,8 @@ pub fn handle(input: &ReceiveInput, message: Message) -> Result<Response, Escrow
                     claim_partial_context_binding,
                     claim_partial_commitment,
                     punish_at,
+                    claim_fee_budget,
+                    refund_fee_budget,
                 },
                 depositor,
                 claimant,
@@ -489,18 +548,21 @@ pub fn handle(input: &ReceiveInput, message: Message) -> Result<Response, Escrow
             require_status(&state, &[EscrowStatus::Empty])?;
             let depositor_balance = Actor::native_balance(state.depositor);
             delivery.require_grant(depositor_balance)?;
-            let transfer = SyncMessage::new(
-                depositor_balance,
-                &native_token::Message::Transfer {
-                    to: delivery.escrow(),
-                    amount: state.amount,
-                },
-            )
-            .with_grants(BTreeSet::from([depositor_balance]));
+            let transfer_from_depositor = |to: AccountId, amount: u128| {
+                SyncMessage::new(
+                    depositor_balance,
+                    &native_token::Message::Transfer { to, amount },
+                )
+                .with_grants(BTreeSet::from([depositor_balance]))
+            };
+            let budgets = state.claim_authority.fee_budgets();
             state.status = EscrowStatus::Funded;
-            Ok(store(&state)
-                .send(transfer)
-                .timestamp_window(..state.refund_at))
+            let mut response =
+                store(&state).send(transfer_from_depositor(delivery.escrow(), state.amount));
+            for (account_id, budget) in budgets {
+                response = response.send(transfer_from_depositor(account_id, budget));
+            }
+            Ok(response.timestamp_window(..state.refund_at))
         }
         Message::ClaimNative { swap_id, preimage } => {
             let mut state = delivery.state(&swap_id)?;

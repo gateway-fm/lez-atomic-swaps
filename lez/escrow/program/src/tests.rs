@@ -23,6 +23,8 @@ const XMR_CLAIM_KEY: [u8; 32] = [44; 32];
 const XMR_REFUND_KEY: [u8; 32] = [45; 32];
 const XMR_CONTEXT: [u8; 32] = [48; 32];
 const XMR_PARTIAL: [u8; 32] = [49; 32];
+const CLAIM_FEE_BUDGET: u128 = 900;
+const REFUND_FEE_BUDGET: u128 = 800;
 
 fn escrow() -> AccountId {
     escrow_account_id(&PROGRAM, &SWAP_ID)
@@ -90,6 +92,7 @@ fn initialize_witnessed() -> Message {
         claimant: CLAIMANT,
         amount: AMOUNT,
         refund_at: REFUND_AT,
+        claim_fee_budget: CLAIM_FEE_BUDGET,
     }
 }
 
@@ -108,6 +111,8 @@ fn initialize_xmr() -> Message {
         amount: AMOUNT,
         refund_at: REFUND_AT,
         punish_at: PUNISH_AT,
+        claim_fee_budget: CLAIM_FEE_BUDGET,
+        refund_fee_budget: REFUND_FEE_BUDGET,
     }
 }
 
@@ -292,6 +297,60 @@ fn funding_moves_the_amount_with_the_depositors_lent_grant() {
         }]
     );
     assert_eq!(timestamps(&response), (None, Some(REFUND_AT)));
+}
+
+#[test]
+fn funding_pays_each_aggregate_accounts_fee_budget_from_the_depositor() {
+    let depositor_balance = Actor::native_balance(DEPOSITOR);
+    let transfers = |initialize: Message| -> Vec<(AccountId, u128)> {
+        let empty = initialized(initialize);
+        let response = deliver(
+            &empty,
+            &[depositor_balance],
+            Message::FundNative { swap_id: SWAP_ID },
+        )
+        .unwrap();
+        response
+            .sync_messages
+            .iter()
+            .map(|message| {
+                assert_eq!(message.to, depositor_balance);
+                assert_eq!(message.grants, BTreeSet::from([depositor_balance]));
+                assert!(message.pda_seeds.is_empty());
+                match borsh::from_slice(&message.message).unwrap() {
+                    native_token::Message::Transfer { to, amount } => (to, amount),
+                    other => panic!("unexpected native message {other:?}"),
+                }
+            })
+            .collect()
+    };
+
+    assert_eq!(transfers(initialize_hashlock()), vec![(escrow(), AMOUNT)]);
+    assert_eq!(
+        transfers(initialize_witnessed()),
+        vec![
+            (escrow(), AMOUNT),
+            (witnessed_account_id(&AGGREGATE_KEY), CLAIM_FEE_BUDGET)
+        ]
+    );
+    assert_eq!(
+        transfers(initialize_xmr()),
+        vec![
+            (escrow(), AMOUNT),
+            (witnessed_account_id(&XMR_CLAIM_KEY), CLAIM_FEE_BUDGET),
+            (witnessed_account_id(&XMR_REFUND_KEY), REFUND_FEE_BUDGET),
+        ]
+    );
+
+    // A zero budget sends no transfer.
+    let mut unbudgeted = initialize_witnessed();
+    if let Message::InitializeNativeWitnessed {
+        claim_fee_budget, ..
+    } = &mut unbudgeted
+    {
+        *claim_fee_budget = 0;
+    }
+    assert_eq!(transfers(unbudgeted), vec![(escrow(), AMOUNT)]);
 }
 
 #[test]
