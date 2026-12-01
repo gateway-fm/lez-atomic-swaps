@@ -68,6 +68,7 @@ def write_lgx(path, manifest):
     with tarfile.open(path, 'w:gz') as t:
         for name, data in (('manifest.json', json.dumps(manifest, indent=2).encode()),
                            ('assets/icon.png', ICON),
+                           ('variants/linux-arm64/assets/icon.png', ICON),
                            ('variants/linux-arm64/' + manifest['main']['linux-arm64'], b'\0plugin')):
             info = tarfile.TarInfo(name)
             info.size = len(data)
@@ -268,6 +269,7 @@ class PinnedDependencies(unittest.TestCase):
                 packaged = t.extractfile('manifest.json').read()
             self.assertEqual((directory / 'manifest.json').read_bytes(), packaged, name)
             self.assertEqual((directory / 'assets/icon.png').read_bytes(), ICON, name)
+            self.assertFalse((directory / 'assets/assets').exists(), name)
             self.assertEqual((directory / 'variant').read_text(), 'linux-arm64\n', name)
             self.assertEqual((directory / f'{name}_plugin.so').read_bytes(), b'\0plugin', name)
         self.assertEqual(json.loads((installed['lez_swap_node'] / 'manifest.json').read_text())['dependencies'],
@@ -278,7 +280,8 @@ class PinnedDependencies(unittest.TestCase):
         for role in ('maker', 'taker'):
             dockerfile = (ROOT / f'deploy/images/{role}-node/Dockerfile').read_text()
             self.assertIn('cp "$unpacked/manifest.json" "$module/manifest.json"', dockerfile, role)
-            self.assertIn('cp -R "$unpacked/assets" "$module/assets"', dockerfile, role)
+            # merged into the variant's tree, never nested as assets/assets
+            self.assertIn('cp -R "$unpacked/assets/." "$module/assets/"', dockerfile, role)
             self.assertNotIn('.dependencies |= map', dockerfile, role)
 
 

@@ -58,7 +58,7 @@ RUN set -eu; module=/var/lez/basecamp-taker-user/modules/lez_taker_node; unpacke
     jq -e --arg v "$variant" '.main[$v] | strings' "$unpacked/manifest.json" >/dev/null \
       || { echo "lez_taker_node.lgx has no $variant variant" >&2; exit 1; }; \
     mkdir -p "$module"; cp -R "$unpacked/variants/$variant/." "$module/"; \
-    if [ -d "$unpacked/assets" ]; then cp -R "$unpacked/assets" "$module/assets"; fi; \
+    if [ -d "$unpacked/assets" ]; then mkdir -p "$module/assets"; cp -R "$unpacked/assets/." "$module/assets/"; fi; \
     cp "$unpacked/manifest.json" "$module/manifest.json"; printf '%s\n' "$variant" > "$module/variant"; \
     rm -rf "$unpacked" /tmp/lez_taker_node.lgx; \
     test -x "$module/bin/node-entrypoint.sh"; test -x "$module/bin/lez-taker-node"; \

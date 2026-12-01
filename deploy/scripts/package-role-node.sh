@@ -71,6 +71,9 @@ done
 variant="$(tar -xzOf /w/plugin.lgx manifest.json | jq -r '.main | keys[0]')"
 main="$(tar -xzOf /w/plugin.lgx manifest.json | jq -r --arg v "$variant" '.main[$v]')"
 "$lgx" extract /w/plugin.lgx -v "$variant" -o /w/x >/dev/null
+# extract lays the package's root assets/ beside the variant's files; they
+# stay the package's own, not a second copy inside the variant
+rm -rf "/w/x/$variant/assets"
 mkdir -p "/w/x/$variant/bin"
 for f in /w/in/*; do
   [[ "$f" == */payload.base.json ]] && continue

@@ -177,6 +177,9 @@ class PackagesWorkflow(unittest.TestCase):
         loop = loop[:loop.index('done')]
         self.assertIn('"$candidate" verify /w/plugin.lgx', loop)
         self.assertIn('lgx="$candidate"; break', loop)
+        # the variant added back must not carry the package's assets/ again
+        self.assertIn('rm -rf "/w/x/$variant/assets"', pack)
+        self.assertLess(pack.index('rm -rf "/w/x/$variant/assets"'), pack.index('"$lgx" add /w/pkg.lgx'))
 
     def test_actions_are_pinned_by_commit(self):
         for ref in re.findall(r'uses: (\S+)', self.PACKAGES):

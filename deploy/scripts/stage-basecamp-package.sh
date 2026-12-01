@@ -72,7 +72,7 @@ esac
 rm -rf "$dest"
 mkdir -p "$dest"
 cp -R "$unpacked/variants/$variant"/. "$dest"/
-[[ ! -d "$unpacked/assets" ]] || cp -R "$unpacked/assets" "$dest/assets"
+[[ ! -d "$unpacked/assets" ]] || { mkdir -p "$dest/assets"; cp -R "$unpacked/assets/." "$dest/assets/"; }
 cp "$manifest" "$dest/manifest.json"
 [[ ! -f "$unpacked/manifest.sig" ]] || cp "$unpacked/manifest.sig" "$dest/manifest.sig"
 printf '%s\n' "$variant" > "$dest/variant"
