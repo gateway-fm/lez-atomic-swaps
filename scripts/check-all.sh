@@ -78,8 +78,6 @@ readonly workspaces=(
   "compat/lez-v0.2-provisional/escrow/deployer/Cargo.toml|provisional-deployer"
   "compat/lez-v0_2-sidecar/Cargo.toml|sidecar"
   "compat/lez-v0_2-xmr-release-service/Cargo.toml|xmr-release-service"
-  "compat/lez-v0.2-sequencer-reproducers/Cargo.toml|fmt-only"
-  "compat/lez-v0.2-sequencer-reproducers/guest/Cargo.toml|fmt-only"
 )
 
 # Crates the rust job of ci.yml leaves out of its root clippy, test and doc
