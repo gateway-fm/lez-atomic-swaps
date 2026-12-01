@@ -184,7 +184,7 @@ if [[ -n "$stack" ]]; then
     cp "$stack/runtime/lez/maker/monerod.login" "$stack/runtime/lez/maker/monero-wallet-rpc.login" "$payload/stack/maker/"
     stack_containers+=("$stack_prefix-monerod" "$stack_prefix-maker-xmr-wallet")
   fi
-  grep -E '^(LEZ_V02_CHANNEL_ID|LEZ_BTC_|LEZ_LEZ_DISCOVERY_MAX_BLOCKS|LEZ_MAKER_ACTOR_|LEZ_TAKER_OBSERVER_|LEZ_NODE_FINALITY_|LEZ_XMR_)' \
+  grep -E '^(LEZ_CHANNEL_ID|LEZ_BTC_|LEZ_LEZ_DISCOVERY_MAX_BLOCKS|LEZ_MAKER_ACTOR_|LEZ_TAKER_OBSERVER_|LEZ_NODE_FINALITY_|LEZ_XMR_)' \
     "$stack/runtime/runtime.env" >"$payload/stack/profile.env"
   {
     echo "stack: $(git -C "$stack" rev-parse HEAD)"
@@ -432,7 +432,7 @@ for role in maker taker; do
   # owner-only and owned by the Node's user, as they require.
   run install -o lez-swap -g lez-swap -m 0600 /payload/stack/zebra-cookie "/etc/lez/$role/zebra-cookie"
   sed -e "s#^LEZ_BTC_WALLET=.*#LEZ_BTC_WALLET=$(cat "/payload/stack/$role/wallet")#" \
-    -e '/^LEZ_V02_CHANNEL_ID=/d' "/etc/lez/$role/env.example" >"/etc/lez/$role/env"
+    -e '/^LEZ_CHANNEL_ID=/d' "/etc/lez/$role/env.example" >"/etc/lez/$role/env"
   # The devnet's channel and timing profile (its runtime.env), as the lane's containers get them.
   cat /payload/stack/profile.env >>"/etc/lez/$role/env"
   echo "LEZ_ZEBRA_COOKIE_FILE=/etc/lez/$role/zebra-cookie" >>"/etc/lez/$role/env"
