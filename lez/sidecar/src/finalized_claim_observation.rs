@@ -1,38 +1,77 @@
-use std::{fmt, sync::Arc, time::Duration};
+//! Finalized observation of the witnessed (BTC) escrow through the LEZ v0.4.1
+//! indexer.
+//!
+//! The indexer is read through `indexer_service_rpc`'s client and the plain
+//! JSON shapes of `indexer_service_protocol` (without its `convert` feature,
+//! which would pull the node crates). Every transaction an observer accepts
+//! is rebuilt as a `lee::PublicTransaction` from those shapes and hashed
+//! again; nothing the indexer claims about a transaction is trusted beyond
+//! the bytes that hash to the expected identity.
+//!
+//! # What an observer reports
+//!
+//! - **Found** (`PresentExact`): the transaction is included in a finalized
+//!   block, its receipt says it succeeded, and the escrow account's state
+//!   after that block is the state the transaction must leave.
+//! - **Reverted**: the transaction is included and its receipt says its
+//!   action failed. Its fee was charged and its signer's nonce consumed;
+//!   the result is terminal for those bytes and never becomes Found.
+//! - **Absent** (`NotFound`): the transaction is not included anywhere in
+//!   the complete, finalized window that was asked for.
+//! - **Uncertain**: the indexer has not finalized the whole window yet and
+//!   the transaction is not in the finalized prefix.
+//!
+//! The escrow account of a swap carries both the escrow program's state
+//! (actor state under the escrow program's account id) and the custody (its
+//! native balance, actor state under the native token program `[0; 32]`).
+//! Each is read on its own with `getAccountViewAtBlock`, so a third party's
+//! actor states on the same account never reach the observer.
+
+use std::{collections::BTreeMap, fmt, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use borsh::{BorshDeserialize as _, to_vec};
-use common::transaction::LeeTransaction;
 use indexer_service_protocol::{
-    Account as IndexedAccount, AccountId as IndexedAccountId, BedrockStatus, Block, BlockHeader,
-    HashType as IndexedHash, PublicTransaction as IndexedPublicTransaction,
-    Transaction as IndexedTransaction,
+    Account as IndexedAccount, AccountId as IndexedAccountId, Actor as IndexedActor,
+    Authority as IndexedAuthority, BedrockStatus, Block, BlockHeader, HashType as IndexedHash,
+    PublicAccountEvidence as IndexedEvidence, PublicTransaction as IndexedPublicTransaction,
+    SigningKeyState as IndexedKeyState, Transaction as IndexedTransaction,
+    TransactionReceipt as IndexedReceipt,
 };
 use indexer_service_rpc::RpcClient as _;
+use jsonrpsee::http_client::{HttpClient, HttpClientBuilder};
+use lee::{
+    Account, AccountId, Actor, Authority, FeeDeclaration, PublicAccountEvidence,
+    PublicExecutionContext, PublicTransaction, RootCall,
+    public_transaction::{Message, PublicExecution, WitnessEntry, WitnessSet},
+};
+use lee_core::{
+    account::{ActorState, Nonce},
+    program::PdaSeed,
+    signing_key::{KeyType, SigningKeyState},
+};
 use lez_bridge_protocol::{
     AccountIds, AggregateBip340Signature, ChainClock, ChainPosition, ChainTip,
     ClassifyFinalizedWitnessedClaimResult, ClassifyFinalizedWitnessedFundingResult,
     ClassifyFinalizedWitnessedInitializationRequest,
-    ClassifyFinalizedWitnessedInitializationResult, DiscoveryWindow, EscrowState,
+    ClassifyFinalizedWitnessedInitializationResult, DiscoveryWindow, EscrowState as StateFacts,
     FinalizedBlockIdentity, FinalizedWitnessedClaimFacts, FinalizedWitnessedClaimObservationTarget,
     FinalizedWitnessedClaimScanOutcome, FinalizedWitnessedFundingFacts,
     FinalizedWitnessedFundingObservationTarget, FinalizedWitnessedFundingScanOutcome,
     FinalizedWitnessedInitializationFacts, Hex32, NativeCustodyFacts, NativeFundInstructionFacts,
     ObserveFinalizedWitnessedClaimRequest, ObserveFinalizedWitnessedClaimResult,
     ObserveFinalizedWitnessedFundingRequest, ObserveFinalizedWitnessedFundingResult,
-    ObservedTransactionFacts, WitnessedClaimInstructionFacts, WitnessedEscrowMetadataFacts,
+    ObservedTransactionFacts, PreparedTransaction, RuntimeDescriptor, TransactionId,
+    WitnessedClaimInstructionFacts, WitnessedEscrowMetadataFacts, WitnessedNativeEscrowTerms,
     WitnessedNativeInitializeInstructionFacts,
 };
-use lez_zec_escrow_v02::{ClaimAuthority, EscrowMetadata, EscrowStatus};
-use nssa::{
-    AccountId, PublicKey, PublicTransaction, Signature,
-    public_transaction::{Message, WitnessSet},
+use lez_escrow::{
+    ClaimAuthority, ESCROW_STATE_VERSION, EscrowState, EscrowStatus, Message as EscrowMessage,
+    WITNESSED_FEE_BUDGET, witnessed_account_id,
 };
-use sequencer_service_rpc::{SequencerClient, SequencerClientBuilder};
 
 use crate::{
-    BridgeRuntimeError, ZecEscrowInstruction, compute_custody_pda, compute_metadata_pda,
-    prepared_from_transaction, program_id_from_hex, program_id_to_hex,
+    RuntimeBoundaryError, decode_prepared_for_signer, descriptor_zone, prepared_from_transaction,
+    transactions::{EscrowAddress, aggregate_signed_digest, aggregate_witness},
     validate_loopback_http_endpoint,
 };
 
@@ -43,55 +82,112 @@ const INDEXER_MAX_CONCURRENT_REQUESTS: usize = 1;
 const HISTORICAL_ACCOUNT_REQUEST_TIMEOUT: Duration = Duration::from_secs(90);
 const HISTORICAL_ACCOUNT_MAX_CONCURRENT_REQUESTS: usize = 3;
 
-/// Provenance-preserving historical account state from pinned indexer v0.2.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum HistoricalAccount {
-    /// The pinned state machine returned its canonical default for a missing account.
-    Absent,
-    /// The historical account existed with these exact indexed fields.
-    Present(IndexedAccount),
+/// The first block of a LEZ v0.4.1 chain.
+const GENESIS_BLOCK_ID: u64 = lee::GENESIS_BLOCK_ID;
+
+/// Why a finalized observation produced no result.
+///
+/// Every variant fails closed: none of them is a statement that a
+/// transaction is absent.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
+pub enum ObservationError {
+    /// The request does not match this observer's role, signer or runtime.
+    #[error("the observation request does not match the observer's role, signer or runtime")]
+    Planner,
+    /// The indexer did not answer, or has not finalized what was asked for.
+    #[error("the LEZ v0.4.1 indexer observation is unavailable")]
+    Unavailable,
+    /// The finalized tip or a pinned block changed while the observation was assembled.
+    #[error("the finalized tip moved during the observation")]
+    MovingTip,
+    /// Block, transaction, receipt or account facts are malformed or contradict the request.
+    #[error("the LEZ v0.4.1 indexer returned invalid observation facts")]
+    InvalidObservation,
+    /// More than one included transaction matched a terms-based target.
+    #[error("the finalized terms discovery was ambiguous")]
+    AmbiguousDiscovery,
+    /// An included transaction for the same swap and step differs from the expected one.
+    #[error("the finalized terms discovery conflicted with the expected transaction")]
+    ConflictingDiscovery,
+    /// A found-only observation found the transaction included and reverted:
+    /// it is terminal for those bytes.
+    #[error("the observed transaction is included and reverted")]
+    Reverted,
 }
 
-impl HistoricalAccount {
-    pub(crate) fn require_present(self) -> Result<IndexedAccount, BridgeRuntimeError> {
-        match self {
-            Self::Present(account) => Ok(account),
-            Self::Absent => Err(BridgeRuntimeError::InvalidObservation),
+impl From<RuntimeBoundaryError> for ObservationError {
+    fn from(value: RuntimeBoundaryError) -> Self {
+        match value {
+            RuntimeBoundaryError::InconsistentSnapshot => Self::MovingTip,
+            RuntimeBoundaryError::NodeUnavailable => Self::Unavailable,
+            RuntimeBoundaryError::WrongCompatibility
+            | RuntimeBoundaryError::WrongRole
+            | RuntimeBoundaryError::WrongSigner
+            | RuntimeBoundaryError::InvalidRuntimeIdentity
+            | RuntimeBoundaryError::InvalidNodeEndpoint => Self::Planner,
+            _ => Self::InvalidObservation,
         }
     }
 }
 
-/// Narrow read-only official indexer boundary used by finalized claim observation.
+/// One account as the indexer held it after a finalized block.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum HistoricalAccount {
+    /// No such account existed after that block.
+    Absent,
+    /// The account existed; for a view, only the selected actor state is
+    /// present.
+    Present(Account),
+}
+
+impl HistoricalAccount {
+    pub(crate) fn require_present(self) -> Result<Account, ObservationError> {
+        match self {
+            Self::Present(account) => Ok(account),
+            Self::Absent => Err(ObservationError::InvalidObservation),
+        }
+    }
+
+    /// The account's nonce; 0 for an account that does not exist.
+    #[must_use]
+    pub const fn nonce(&self) -> u128 {
+        match self {
+            Self::Absent => 0,
+            Self::Present(account) => account.nonce.0,
+        }
+    }
+}
+
+/// Narrow read-only boundary to the LEZ v0.4.1 indexer used by every
+/// finalized observer.
 #[async_trait]
 pub trait FinalizedIndexerApi: Send + Sync + fmt::Debug {
-    /// Returns the official indexer's latest finalized numeric block ID.
-    async fn last_finalized_block_id(&self) -> Result<Option<u64>, BridgeRuntimeError>;
+    /// `getLastFinalizedBlockId`: the indexer's latest finalized block id.
+    async fn last_finalized_block_id(&self) -> Result<Option<u64>, ObservationError>;
 
-    /// Reads one exact block by official numeric ID.
-    async fn block_by_id(&self, block_id: u64) -> Result<Option<Block>, BridgeRuntimeError>;
+    /// `getBlockById`: one block by id.
+    async fn block_by_id(&self, block_id: u64) -> Result<Option<Block>, ObservationError>;
 
-    /// Reads one exact block independently by its hash.
-    async fn block_by_hash(
+    /// `getBlockByHash`: one block, read independently by its hash.
+    async fn block_by_hash(&self, block_hash: [u8; 32]) -> Result<Option<Block>, ObservationError>;
+
+    /// `getAccountViewAtBlock`: the account's nonce and the one actor state
+    /// `actor` selects, as they were after block `block_id`.
+    async fn account_view_at_block(
         &self,
-        block_hash: [u8; 32],
-    ) -> Result<Option<Block>, BridgeRuntimeError>;
-
-    /// Reads one exact account from the historical state at a numeric block ID.
-    async fn account_at_block(
-        &self,
-        account_id: [u8; 32],
+        actor: Actor,
         block_id: u64,
-    ) -> Result<HistoricalAccount, BridgeRuntimeError>;
+    ) -> Result<HistoricalAccount, ObservationError>;
 
-    /// Reads up to `limit` blocks below numeric ID `before` in one call, newest
-    /// first (the pinned indexer's `getBlocks`). `None` when this boundary has
-    /// no such read; callers then read block by block. Nothing returned here is
-    /// trusted until `read_finalized_run` has checked it.
+    /// `getBlocks`: up to `limit` blocks below `before` in one call, newest
+    /// first. `None` when this boundary has no such read; callers then read
+    /// block by block. Nothing returned here is trusted until
+    /// `read_finalized_run` has checked it.
     async fn blocks_before(
         &self,
         _before: u64,
         _limit: u64,
-    ) -> Result<Option<Vec<Block>>, BridgeRuntimeError> {
+    ) -> Result<Option<Vec<Block>>, ObservationError> {
         Ok(None)
     }
 }
@@ -109,20 +205,20 @@ const FINALIZED_RUN_BATCH_BLOCKS: u64 = 64;
 /// block's `prev_block_hash` must be the hash of the block before it (and of
 /// `linked_to`, when given, for the first one), and the last block is read
 /// again by its hash. The run is therefore one hash-linked finalized chain
-/// ending at a block the indexer serves by hash, as before; it costs one call
-/// per [`FINALIZED_RUN_BATCH_BLOCKS`] blocks plus one, instead of two per
-/// block. A boundary without the batch read, or a batch the indexer does not
-/// answer, falls back to [`read_finalized_block`] for each block.
+/// ending at a block the indexer serves by hash. It costs one call per
+/// [`FINALIZED_RUN_BATCH_BLOCKS`] blocks plus one, instead of two per block.
+/// A boundary without the batch read, or a batch the indexer does not answer,
+/// falls back to [`read_finalized_block`] for each block.
 pub(crate) async fn read_finalized_run(
     indexer: &dyn FinalizedIndexerApi,
     start: u64,
     end: u64,
     linked_to: Option<IndexedHash>,
-) -> Result<Vec<Block>, BridgeRuntimeError> {
+) -> Result<Vec<Block>, ObservationError> {
     if end < start {
         return Ok(Vec::new());
     }
-    let capacity = usize::try_from(end - start + 1).map_err(|_| BridgeRuntimeError::Unavailable)?;
+    let capacity = usize::try_from(end - start + 1).map_err(|_| ObservationError::Unavailable)?;
     let mut blocks: Vec<Block> = Vec::with_capacity(capacity);
     let mut previous_hash = linked_to;
     let mut next = start;
@@ -144,7 +240,7 @@ pub(crate) async fn read_finalized_run(
                 || block.bedrock_status != BedrockStatus::Finalized
                 || previous_hash.is_some_and(|hash| block.header.prev_block_hash != hash)
             {
-                return Err(BridgeRuntimeError::InvalidObservation);
+                return Err(ObservationError::InvalidObservation);
             }
             previous_hash = Some(block.header.hash);
             blocks.push(block);
@@ -152,16 +248,16 @@ pub(crate) async fn read_finalized_run(
         next = chunk_end + 1;
     }
     if blocks.len() != capacity {
-        return Err(BridgeRuntimeError::Unavailable);
+        return Err(ObservationError::Unavailable);
     }
     if batched {
-        let last = blocks.last().ok_or(BridgeRuntimeError::Unavailable)?;
+        let last = blocks.last().ok_or(ObservationError::Unavailable)?;
         let by_hash = indexer
             .block_by_hash(last.header.hash.0)
             .await?
-            .ok_or(BridgeRuntimeError::Unavailable)?;
+            .ok_or(ObservationError::Unavailable)?;
         if &by_hash != last {
-            return Err(BridgeRuntimeError::InvalidObservation);
+            return Err(ObservationError::InvalidObservation);
         }
     }
     Ok(blocks)
@@ -194,30 +290,25 @@ pub(crate) struct StableFinalizedWindow {
 }
 
 impl StableFinalizedWindow {
-    pub(crate) fn block(&self, block_id: u64) -> Result<&Block, BridgeRuntimeError> {
+    pub(crate) fn block(&self, block_id: u64) -> Result<&Block, ObservationError> {
         self.blocks
             .iter()
             .find(|block| block.header.block_id == block_id)
-            .ok_or(BridgeRuntimeError::Unavailable)
+            .ok_or(ObservationError::Unavailable)
     }
 
-    pub(crate) fn requested_end_block(&self) -> Result<&Block, BridgeRuntimeError> {
+    pub(crate) fn requested_end_block(&self) -> Result<&Block, ObservationError> {
         self.block(self.requested_end)
     }
 
-    pub(crate) fn requested_end_clock(&self) -> Result<ChainClock, BridgeRuntimeError> {
-        let block = self.requested_end_block()?;
-        Ok(ChainClock::new(
-            Hex32::from_bytes(block.header.hash.0),
-            block.header.block_id,
-            block.header.timestamp,
-        ))
+    pub(crate) fn requested_end_clock(&self) -> Result<ChainClock, ObservationError> {
+        Ok(block_clock(&self.requested_end_block()?.header))
     }
 
     pub(crate) async fn confirm_requested_end(
         &self,
         indexer: &dyn FinalizedIndexerApi,
-    ) -> Result<(), BridgeRuntimeError> {
+    ) -> Result<(), ObservationError> {
         self.confirm_block(indexer, self.requested_end).await
     }
 
@@ -225,11 +316,11 @@ impl StableFinalizedWindow {
         &self,
         indexer: &dyn FinalizedIndexerApi,
         block_id: u64,
-    ) -> Result<(), BridgeRuntimeError> {
+    ) -> Result<(), ObservationError> {
         let expected = self.block(block_id)?;
         let observed = read_finalized_block(indexer, block_id).await?;
         if &observed != expected {
-            return Err(BridgeRuntimeError::MovingTip);
+            return Err(ObservationError::MovingTip);
         }
         Ok(())
     }
@@ -237,44 +328,75 @@ impl StableFinalizedWindow {
     pub(crate) async fn confirm_pinned_snapshot(
         &self,
         indexer: &dyn FinalizedIndexerApi,
-    ) -> Result<(), BridgeRuntimeError> {
+    ) -> Result<(), ObservationError> {
         let finalized_after = indexer
             .last_finalized_block_id()
             .await?
-            .ok_or(BridgeRuntimeError::Unavailable)?;
+            .ok_or(ObservationError::Unavailable)?;
         if finalized_after < self.finalized_tip.header.block_id {
-            return Err(BridgeRuntimeError::MovingTip);
+            return Err(ObservationError::MovingTip);
         }
         self.confirm_block(indexer, self.finalized_tip.header.block_id)
             .await
     }
 }
 
-async fn read_stable_finalized_prefix(
+/// The clock a block header commits to.
+pub(crate) fn block_clock(header: &BlockHeader) -> ChainClock {
+    ChainClock::new(
+        Hex32::from_bytes(header.hash.0),
+        header.block_id,
+        header.timestamp,
+    )
+}
+
+/// Checks that the indexer's finalized genesis block is the descriptor's:
+/// an indexer of another chain (or of a chain recreated on the same channel)
+/// is refused before anything it says is used.
+pub(crate) async fn require_genesis(
     indexer: &dyn FinalizedIndexerApi,
+    expected_genesis_hash: Hex32,
+) -> Result<(), ObservationError> {
+    if expected_genesis_hash == Hex32::from_bytes([0; 32]) {
+        return Err(ObservationError::InvalidObservation);
+    }
+    let genesis = read_finalized_block(indexer, GENESIS_BLOCK_ID).await?;
+    if genesis.header.hash.0 != *expected_genesis_hash.as_bytes() {
+        return Err(ObservationError::InvalidObservation);
+    }
+    Ok(())
+}
+
+/// Reads the finalized prefix of `authorized_window` on the chain whose
+/// genesis block is `expected_genesis_hash`: the window itself when the
+/// indexer has finalized all of it (`true`), else the finalized part.
+pub(crate) async fn read_stable_finalized_prefix(
+    indexer: &dyn FinalizedIndexerApi,
+    expected_genesis_hash: Hex32,
     authorized_window: DiscoveryWindow,
-) -> Result<(StableFinalizedWindow, DiscoveryWindow, bool), BridgeRuntimeError> {
+) -> Result<(StableFinalizedWindow, DiscoveryWindow, bool), ObservationError> {
+    require_genesis(indexer, expected_genesis_hash).await?;
     let finalized_before = indexer
         .last_finalized_block_id()
         .await?
-        .ok_or(BridgeRuntimeError::Unavailable)?;
+        .ok_or(ObservationError::Unavailable)?;
     let start_height = authorized_window.start_height();
     if finalized_before < start_height {
-        return Err(BridgeRuntimeError::Unavailable);
+        return Err(ObservationError::Unavailable);
     }
     let authorized_end = start_height
         .checked_add(u64::from(authorized_window.max_blocks() - 1))
-        .ok_or(BridgeRuntimeError::InvalidObservation)?;
+        .ok_or(ObservationError::InvalidObservation)?;
     let prefix_end = authorized_end.min(finalized_before);
     let prefix_blocks = prefix_end
         .checked_sub(start_height)
         .and_then(|distance| distance.checked_add(1))
-        .ok_or(BridgeRuntimeError::InvalidObservation)?;
+        .ok_or(ObservationError::InvalidObservation)?;
     let scanned_window = DiscoveryWindow::new(
         start_height,
-        u32::try_from(prefix_blocks).map_err(|_| BridgeRuntimeError::Unavailable)?,
+        u32::try_from(prefix_blocks).map_err(|_| ObservationError::Unavailable)?,
     )
-    .map_err(|_| BridgeRuntimeError::InvalidObservation)?;
+    .map_err(|_| ObservationError::InvalidObservation)?;
     let stable = read_fixed_finalized_window(indexer, scanned_window).await?;
 
     Ok((stable, scanned_window, prefix_end == authorized_end))
@@ -293,7 +415,7 @@ const FINALIZED_CLOCK_SAMPLE_PAUSE: Duration = Duration::from_millis(200);
 /// runtime descriptor's exact genesis hash.
 ///
 /// The finalized tip must remain unchanged for the complete sample. This
-/// avoids authorizing from an internally stale bracket; the checked guest
+/// avoids authorizing from an internally stale bracket; the escrow program
 /// remains the definitive deadline enforcement. The tip may advance after
 /// return, so callers must not claim an atomic clock-and-send snapshot.
 ///
@@ -303,17 +425,18 @@ const FINALIZED_CLOCK_SAMPLE_PAUSE: Duration = Duration::from_millis(200);
 ///
 /// # Errors
 ///
-/// Returns a typed bridge error when the indexer is unavailable, the expected
-/// genesis or finalized block facts are invalid, or the finalized tip moved
-/// during every sample.
+/// Returns [`ObservationError::Unavailable`] when the indexer is unavailable,
+/// [`ObservationError::InvalidObservation`] for another genesis or invalid
+/// finalized block facts, and [`ObservationError::MovingTip`] when the
+/// finalized tip moved during every sample.
 pub async fn read_genesis_bound_finalized_clock(
     indexer: &dyn FinalizedIndexerApi,
     expected_genesis_hash: Hex32,
-) -> Result<ChainClock, BridgeRuntimeError> {
+) -> Result<ChainClock, ObservationError> {
     let mut attempt = 1;
     loop {
         match sample_genesis_bound_finalized_clock(indexer, expected_genesis_hash).await {
-            Err(BridgeRuntimeError::MovingTip) if attempt < FINALIZED_CLOCK_SAMPLE_ATTEMPTS => {
+            Err(ObservationError::MovingTip) if attempt < FINALIZED_CLOCK_SAMPLE_ATTEMPTS => {
                 attempt += 1;
                 tokio::time::sleep(FINALIZED_CLOCK_SAMPLE_PAUSE).await;
             }
@@ -326,79 +449,71 @@ pub async fn read_genesis_bound_finalized_clock(
 async fn sample_genesis_bound_finalized_clock(
     indexer: &dyn FinalizedIndexerApi,
     expected_genesis_hash: Hex32,
-) -> Result<ChainClock, BridgeRuntimeError> {
+) -> Result<ChainClock, ObservationError> {
     if expected_genesis_hash == Hex32::from_bytes([0; 32]) {
-        return Err(BridgeRuntimeError::InvalidObservation);
+        return Err(ObservationError::InvalidObservation);
     }
     let finalized_before = indexer
         .last_finalized_block_id()
         .await?
-        .ok_or(BridgeRuntimeError::Unavailable)?;
-    if finalized_before < nssa::GENESIS_BLOCK_ID {
-        return Err(BridgeRuntimeError::InvalidObservation);
+        .ok_or(ObservationError::Unavailable)?;
+    if finalized_before < GENESIS_BLOCK_ID {
+        return Err(ObservationError::InvalidObservation);
     }
 
-    let genesis_before = read_finalized_block(indexer, nssa::GENESIS_BLOCK_ID).await?;
+    let genesis_before = read_finalized_block(indexer, GENESIS_BLOCK_ID).await?;
     if genesis_before.header.hash.0 != *expected_genesis_hash.as_bytes() {
-        return Err(BridgeRuntimeError::InvalidObservation);
+        return Err(ObservationError::InvalidObservation);
     }
     let tip_before = read_finalized_block(indexer, finalized_before).await?;
     if tip_before.header.hash.0 == [0; 32] || tip_before.header.timestamp == 0 {
-        return Err(BridgeRuntimeError::InvalidObservation);
+        return Err(ObservationError::InvalidObservation);
     }
 
-    let genesis_after = read_finalized_block(indexer, nssa::GENESIS_BLOCK_ID).await?;
+    let genesis_after = read_finalized_block(indexer, GENESIS_BLOCK_ID).await?;
     let tip_after = read_finalized_block(indexer, finalized_before).await?;
     if genesis_after != genesis_before || tip_after != tip_before {
-        return Err(BridgeRuntimeError::MovingTip);
+        return Err(ObservationError::MovingTip);
     }
     let finalized_after = indexer
         .last_finalized_block_id()
         .await?
-        .ok_or(BridgeRuntimeError::Unavailable)?;
+        .ok_or(ObservationError::Unavailable)?;
     if finalized_after != finalized_before {
-        return Err(BridgeRuntimeError::MovingTip);
+        return Err(ObservationError::MovingTip);
     }
 
-    Ok(ChainClock::new(
-        Hex32::from_bytes(tip_before.header.hash.0),
-        tip_before.header.block_id,
-        tip_before.header.timestamp,
-    ))
+    Ok(block_clock(&tip_before.header))
 }
 
 pub(crate) async fn read_fixed_finalized_window(
     indexer: &dyn FinalizedIndexerApi,
-    window: lez_bridge_protocol::DiscoveryWindow,
-) -> Result<StableFinalizedWindow, BridgeRuntimeError> {
+    window: DiscoveryWindow,
+) -> Result<StableFinalizedWindow, ObservationError> {
     let finalized_tip = indexer
         .last_finalized_block_id()
         .await?
-        .ok_or(BridgeRuntimeError::Unavailable)?;
+        .ok_or(ObservationError::Unavailable)?;
     let requested_end = window
         .start_height()
         .checked_add(u64::from(window.max_blocks() - 1))
-        .ok_or(BridgeRuntimeError::InvalidObservation)?;
+        .ok_or(ObservationError::InvalidObservation)?;
     if requested_end > finalized_tip {
-        return Err(BridgeRuntimeError::Unavailable);
+        return Err(ObservationError::Unavailable);
     }
 
     let blocks = read_finalized_run(indexer, window.start_height(), requested_end, None).await?;
     let requested_end_block = blocks
         .last()
         .cloned()
-        .ok_or(BridgeRuntimeError::Unavailable)?;
+        .ok_or(ObservationError::Unavailable)?;
     let confirmed_end = read_finalized_block(indexer, requested_end).await?;
     if confirmed_end != requested_end_block {
-        return Err(BridgeRuntimeError::MovingTip);
+        return Err(ObservationError::MovingTip);
     }
 
     Ok(StableFinalizedWindow {
-        finalized_clock: ChainClock::new(
-            Hex32::from_bytes(requested_end_block.header.hash.0),
-            requested_end_block.header.block_id,
-            requested_end_block.header.timestamp,
-        ),
+        finalized_clock: block_clock(&requested_end_block.header),
         finalized_tip: requested_end_block,
         blocks,
         requested_end,
@@ -408,20 +523,20 @@ pub(crate) async fn read_fixed_finalized_window(
 pub(crate) async fn read_finalized_block(
     indexer: &dyn FinalizedIndexerApi,
     block_id: u64,
-) -> Result<Block, BridgeRuntimeError> {
+) -> Result<Block, ObservationError> {
     let by_id = indexer
         .block_by_id(block_id)
         .await?
-        .ok_or(BridgeRuntimeError::Unavailable)?;
+        .ok_or(ObservationError::Unavailable)?;
     if by_id.header.block_id != block_id || by_id.bedrock_status != BedrockStatus::Finalized {
-        return Err(BridgeRuntimeError::InvalidObservation);
+        return Err(ObservationError::InvalidObservation);
     }
     let by_hash = indexer
         .block_by_hash(by_id.header.hash.0)
         .await?
-        .ok_or(BridgeRuntimeError::Unavailable)?;
+        .ok_or(ObservationError::Unavailable)?;
     if by_hash != by_id {
-        return Err(BridgeRuntimeError::InvalidObservation);
+        return Err(ObservationError::InvalidObservation);
     }
     Ok(by_id)
 }
@@ -430,21 +545,21 @@ fn build_indexer_client(
     endpoint: &str,
     request_timeout: Duration,
     max_concurrent_requests: usize,
-) -> Result<SequencerClient, crate::RuntimeBoundaryError> {
-    SequencerClientBuilder::default()
+) -> Result<HttpClient, RuntimeBoundaryError> {
+    HttpClientBuilder::default()
         .max_request_size(MAX_INDEXER_REQUEST_BYTES)
         .max_response_size(MAX_INDEXER_RESPONSE_BYTES)
         .request_timeout(request_timeout)
         .max_concurrent_requests(max_concurrent_requests)
         .build(endpoint)
-        .map_err(|_| crate::RuntimeBoundaryError::InvalidNodeEndpoint)
+        .map_err(|_| RuntimeBoundaryError::InvalidNodeEndpoint)
 }
 
-/// Direct, bounded, no-retry client for the pinned official v0.2 indexer RPC.
+/// Direct, bounded, no-retry client of the LEZ v0.4.1 indexer RPC.
 #[derive(Clone)]
 pub struct OfficialIndexerRpc {
-    client: SequencerClient,
-    historical_account_client: SequencerClient,
+    client: HttpClient,
+    historical_account_client: HttpClient,
 }
 
 impl fmt::Debug for OfficialIndexerRpc {
@@ -461,7 +576,7 @@ impl OfficialIndexerRpc {
     /// # Errors
     ///
     /// Rejects non-loopback, non-HTTP, or otherwise invalid endpoint configuration.
-    pub fn connect_local(endpoint: &str) -> Result<Self, crate::RuntimeBoundaryError> {
+    pub fn connect_local(endpoint: &str) -> Result<Self, RuntimeBoundaryError> {
         validate_loopback_http_endpoint(endpoint)?;
         Self::connect(endpoint)
     }
@@ -471,12 +586,12 @@ impl OfficialIndexerRpc {
     /// # Errors
     ///
     /// Rejects every endpoint outside the pinned official-public origin allowlist.
-    pub fn connect_official_public(endpoint: &str) -> Result<Self, crate::RuntimeBoundaryError> {
+    pub fn connect_official_public(endpoint: &str) -> Result<Self, RuntimeBoundaryError> {
         crate::OfficialNodeRpc::validate_official_public_endpoint(endpoint)?;
         Self::connect(endpoint)
     }
 
-    fn connect(endpoint: &str) -> Result<Self, crate::RuntimeBoundaryError> {
+    fn connect(endpoint: &str) -> Result<Self, RuntimeBoundaryError> {
         let client = build_indexer_client(
             endpoint,
             INDEXER_REQUEST_TIMEOUT,
@@ -496,69 +611,541 @@ impl OfficialIndexerRpc {
 
 #[async_trait]
 impl FinalizedIndexerApi for OfficialIndexerRpc {
-    async fn last_finalized_block_id(&self) -> Result<Option<u64>, BridgeRuntimeError> {
+    async fn last_finalized_block_id(&self) -> Result<Option<u64>, ObservationError> {
         self.client
             .get_last_finalized_block_id()
             .await
-            .map_err(|_| BridgeRuntimeError::Unavailable)
+            .map_err(|_| ObservationError::Unavailable)
     }
 
-    async fn block_by_id(&self, block_id: u64) -> Result<Option<Block>, BridgeRuntimeError> {
+    async fn block_by_id(&self, block_id: u64) -> Result<Option<Block>, ObservationError> {
         self.client
             .get_block_by_id(block_id)
             .await
-            .map_err(|_| BridgeRuntimeError::Unavailable)
+            .map_err(|_| ObservationError::Unavailable)
     }
 
-    async fn block_by_hash(
-        &self,
-        block_hash: [u8; 32],
-    ) -> Result<Option<Block>, BridgeRuntimeError> {
+    async fn block_by_hash(&self, block_hash: [u8; 32]) -> Result<Option<Block>, ObservationError> {
         self.client
             .get_block_by_hash(IndexedHash(block_hash))
             .await
-            .map_err(|_| BridgeRuntimeError::Unavailable)
+            .map_err(|_| ObservationError::Unavailable)
     }
 
     async fn blocks_before(
         &self,
         before: u64,
         limit: u64,
-    ) -> Result<Option<Vec<Block>>, BridgeRuntimeError> {
+    ) -> Result<Option<Vec<Block>>, ObservationError> {
         self.client
             .get_blocks(Some(before), limit)
             .await
             .map(Some)
-            .map_err(|_| BridgeRuntimeError::Unavailable)
+            .map_err(|_| ObservationError::Unavailable)
     }
 
-    async fn account_at_block(
+    async fn account_view_at_block(
         &self,
-        account_id: [u8; 32],
+        actor: Actor,
         block_id: u64,
-    ) -> Result<HistoricalAccount, BridgeRuntimeError> {
+    ) -> Result<HistoricalAccount, ObservationError> {
         let account = self
             .historical_account_client
-            .get_account_at_block(IndexedAccountId { value: account_id }, block_id)
+            .get_account_view_at_block(indexed_actor(actor), block_id)
             .await
-            .map_err(|_| BridgeRuntimeError::Unavailable)?;
-        Ok(
-            if account.program_owner.0 == [0; 8]
-                && account.balance == 0
-                && account.data.0.is_empty()
-                && account.nonce == 0
-            {
-                HistoricalAccount::Absent
-            } else {
-                HistoricalAccount::Present(account)
-            },
-        )
+            .map_err(|_| ObservationError::Unavailable)?;
+        account.map_or(Ok(HistoricalAccount::Absent), |account| {
+            historical_view(actor, account).map(HistoricalAccount::Present)
+        })
     }
 }
 
-/// Fail-closed observer for one exact witnessed claim in one stable finalized window.
+fn indexed_account_id(account_id: AccountId) -> IndexedAccountId {
+    IndexedAccountId {
+        value: account_id.into_value(),
+    }
+}
+
+/// The indexer's selector of `actor`.
+#[must_use]
+pub fn indexed_actor(actor: Actor) -> IndexedActor {
+    IndexedActor {
+        account_id: indexed_account_id(actor.account_id),
+        program_account_id: indexed_account_id(actor.program_account_id),
+    }
+}
+
+/// The account a view of `actor` returned, refusing one that carries an
+/// actor state the view did not select.
+fn historical_view(actor: Actor, account: IndexedAccount) -> Result<Account, ObservationError> {
+    let mut actor_states = BTreeMap::new();
+    for (program, state) in account.data.actor_states {
+        let program = AccountId::new(program.value);
+        if program != actor.program_account_id {
+            return Err(ObservationError::InvalidObservation);
+        }
+        if !state.0.is_empty() {
+            actor_states.insert(program, ActorState::from(state.0));
+        }
+    }
+    Ok(Account {
+        nonce: Nonce(account.nonce),
+        data: lee::AccountData { actor_states },
+    })
+}
+
+const fn lee_key(key: &IndexedKeyState) -> SigningKeyState {
+    SigningKeyState {
+        key_type: match key.key_type {
+            indexer_service_protocol::KeyType::Schnorr => KeyType::Schnorr,
+        },
+        key_commitment: key.key_commitment,
+    }
+}
+
+const fn lee_actor(actor: &IndexedActor) -> Actor {
+    Actor::new(
+        AccountId::new(actor.account_id.value),
+        AccountId::new(actor.program_account_id.value),
+    )
+}
+
+/// Rebuilds the `lee` public transaction from the indexer's JSON shape.
+///
+/// The result is hashed again by every caller; an indexer that lists the
+/// same actor or nonce twice, or carries a proof on a public transaction,
+/// is refused here.
+///
+/// # Errors
+///
+/// Returns [`ObservationError::InvalidObservation`] for a shape no public
+/// transaction has.
+pub fn decode_indexed_public(
+    indexed: &IndexedPublicTransaction,
+) -> Result<PublicTransaction, ObservationError> {
+    let invalid = |_| ObservationError::InvalidObservation;
+    if indexed.witness_set.proof.is_some() {
+        return Err(ObservationError::InvalidObservation);
+    }
+    let message = &indexed.message;
+    let context = &message.public_context;
+    let actors = lee::actor_map(context.actors.iter().map(|declared| {
+        (
+            lee_actor(&declared.actor),
+            match declared.authority {
+                IndexedAuthority::None => Authority::None,
+                IndexedAuthority::Signer => Authority::Signer,
+            },
+        )
+    }))
+    .map_err(invalid)?;
+    let public_context = PublicExecutionContext {
+        actors,
+        authorized_accounts: context
+            .authorized_accounts
+            .iter()
+            .map(|account| AccountId::new(account.value))
+            .collect(),
+        promotions: context.promotions.iter().copied().collect(),
+        private_signers: context.private_signers.iter().map(lee_actor).collect(),
+    };
+    let nonces = lee::nonce_map(
+        message
+            .nonces
+            .iter()
+            .map(|(account, nonce)| (AccountId::new(account.value), Nonce(*nonce))),
+    )
+    .map_err(invalid)?;
+    let fee = message.fee.as_ref().map(|fee| {
+        FeeDeclaration::new(
+            AccountId::new(fee.payer.value),
+            fee.gas_limit,
+            fee.tip,
+            fee.max_fee,
+        )
+    });
+    let admission_evidence = message
+        .admission_evidence
+        .iter()
+        .map(|evidence| match evidence {
+            IndexedEvidence::Key(key) => PublicAccountEvidence::Key(lee_key(key)),
+            IndexedEvidence::Pda { program, seed } => PublicAccountEvidence::Pda {
+                program: AccountId::new(program.value),
+                seed: PdaSeed::new(seed.0),
+            },
+        })
+        .collect();
+    let lee_message = Message {
+        public_context,
+        execution: PublicExecution {
+            root: RootCall {
+                to: lee_actor(&message.root.to),
+                message: message.root.message.clone(),
+            },
+        },
+        nonces,
+        fee,
+        admission_evidence,
+    };
+    let entries = indexed
+        .witness_set
+        .entries
+        .iter()
+        .map(|entry| WitnessEntry {
+            auth_data: entry.auth_data.clone(),
+            next: lee_key(&entry.next),
+        })
+        .collect();
+    Ok(PublicTransaction::new(
+        lee_message,
+        WitnessSet::from_raw_parts(entries),
+    ))
+}
+
+/// One included public transaction of a finalized block, rebuilt and
+/// hashed again, with its receipt.
+#[derive(Clone, Debug)]
+pub(crate) struct IncludedTransaction {
+    pub(crate) transaction: PublicTransaction,
+    pub(crate) prepared: PreparedTransaction,
+    pub(crate) succeeded: bool,
+    pub(crate) header: BlockHeader,
+    pub(crate) index: u32,
+}
+
+impl IncludedTransaction {
+    /// The transaction at `index` of `block`, which the indexer lists under
+    /// `indexed.hash`.
+    ///
+    /// The rebuilt transaction must hash to the listed hash, and a user
+    /// transaction has a receipt at its own position.
+    pub(crate) fn read(
+        block: &Block,
+        index: usize,
+        indexed: &IndexedPublicTransaction,
+    ) -> Result<Self, ObservationError> {
+        let transaction = decode_indexed_public(indexed)?;
+        if transaction.hash() != indexed.hash.0 {
+            return Err(ObservationError::InvalidObservation);
+        }
+        let receipt: &IndexedReceipt = block
+            .body
+            .receipts
+            .get(index)
+            .ok_or(ObservationError::InvalidObservation)?;
+        let prepared = prepared_from_transaction(&transaction)
+            .map_err(|_| ObservationError::InvalidObservation)?;
+        Ok(Self {
+            transaction,
+            prepared,
+            succeeded: receipt.success,
+            header: block.header.clone(),
+            index: u32::try_from(index).map_err(|_| ObservationError::InvalidObservation)?,
+        })
+    }
+
+    pub(crate) fn transaction_id(&self) -> TransactionId {
+        self.prepared.transaction_id
+    }
+
+    pub(crate) fn position(&self) -> ChainPosition {
+        ChainPosition::new(
+            Hex32::from_bytes(self.header.hash.0),
+            self.header.block_id,
+            self.index,
+        )
+    }
+
+    pub(crate) fn containing_block(&self) -> FinalizedBlockIdentity {
+        FinalizedBlockIdentity::new(
+            self.header.block_id,
+            Hex32::from_bytes(self.header.hash.0),
+            self.header.timestamp,
+        )
+    }
+
+    /// The transaction facts of a found result, signed by `signers`.
+    pub(crate) fn facts(
+        &self,
+        signers: Vec<Hex32>,
+    ) -> Result<ObservedTransactionFacts, ObservationError> {
+        Ok(ObservedTransactionFacts::new(
+            self.prepared.transaction_id,
+            self.prepared.exact_bytes.clone(),
+            self.position(),
+            AccountIds::new(signers).map_err(|_| ObservationError::InvalidObservation)?,
+            true,
+            self.succeeded,
+        ))
+    }
+}
+
+/// Whether `transaction` of the indexer has the identity `id`; a privacy
+/// preserving transaction with the identity is refused.
+pub(crate) fn exact_public(
+    transaction: &IndexedTransaction,
+    id: TransactionId,
+) -> Result<Option<&IndexedPublicTransaction>, ObservationError> {
+    if transaction.hash().0 != *id.as_bytes() {
+        return Ok(None);
+    }
+    match transaction {
+        IndexedTransaction::Public(public) => Ok(Some(public)),
+        IndexedTransaction::PrivacyPreserving(_) => Err(ObservationError::InvalidObservation),
+    }
+}
+
+/// The escrow account of one swap as it was after a finalized block: the
+/// escrow program's state and the custody (the account's native balance).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct FinalizedEscrow {
+    pub(crate) state: Option<EscrowState>,
+    pub(crate) balance: u128,
+}
+
+/// Reads the escrow account of `address` after block `block_id`, one actor
+/// state at a time.
+pub(crate) async fn read_escrow_at_block(
+    indexer: &dyn FinalizedIndexerApi,
+    address: EscrowAddress,
+    block_id: u64,
+) -> Result<FinalizedEscrow, ObservationError> {
+    let state = match indexer
+        .account_view_at_block(address.actor(), block_id)
+        .await?
+    {
+        HistoricalAccount::Absent => None,
+        HistoricalAccount::Present(account) => {
+            let bytes = account.data.actor_state(address.program);
+            if bytes.is_empty() {
+                None
+            } else {
+                Some(
+                    borsh::from_slice::<EscrowState>(bytes)
+                        .map_err(|_| ObservationError::InvalidObservation)?,
+                )
+            }
+        }
+    };
+    let balance = native_balance_at_block(indexer, address.account(), block_id).await?;
+    Ok(FinalizedEscrow { state, balance })
+}
+
+/// The native balance of `account_id` after block `block_id`; 0 for an
+/// account that does not exist.
+pub(crate) async fn native_balance_at_block(
+    indexer: &dyn FinalizedIndexerApi,
+    account_id: AccountId,
+    block_id: u64,
+) -> Result<u128, ObservationError> {
+    match indexer
+        .account_view_at_block(Actor::native_balance(account_id), block_id)
+        .await?
+    {
+        HistoricalAccount::Absent => Ok(0),
+        HistoricalAccount::Present(account) => account
+            .data
+            .native_balance()
+            .map_err(|_| ObservationError::InvalidObservation),
+    }
+}
+
+pub(crate) fn account(value: Hex32) -> AccountId {
+    AccountId::new(*value.as_bytes())
+}
+
+pub(crate) fn hex(account_id: AccountId) -> Hex32 {
+    Hex32::from_bytes(account_id.into_value())
+}
+
+/// The native token program's id, under which the custody is read.
+pub(crate) const NATIVE_PROGRAM: Hex32 = Hex32::from_bytes([0; 32]);
+
+/// The escrow of witnessed terms under the runtime's escrow program.
+pub(crate) fn witnessed_address(
+    runtime: &RuntimeDescriptor,
+    terms: &WitnessedNativeEscrowTerms,
+) -> EscrowAddress {
+    EscrowAddress::new(
+        account(runtime.escrow_program_id),
+        *terms.swap_id().as_bytes(),
+    )
+}
+
+/// The escrow state witnessed terms leave on the escrow account in `status`.
+pub(crate) fn witnessed_state(
+    terms: &WitnessedNativeEscrowTerms,
+    status: EscrowStatus,
+) -> EscrowState {
+    let x_only = *terms.aggregate_x_only_public_key().as_bytes();
+    EscrowState {
+        version: ESCROW_STATE_VERSION,
+        swap_id: *terms.swap_id().as_bytes(),
+        terms_hash: *terms.terms_hash().as_bytes(),
+        claim_authority: ClaimAuthority::AggregateWitness {
+            x_only_public_key: x_only,
+            account_id: witnessed_account_id(&x_only),
+            fee_budget: WITNESSED_FEE_BUDGET,
+        },
+        depositor: account(terms.depositor_account_id()),
+        claimant: account(terms.claimant_account_id()),
+        amount: terms.amount().as_u128(),
+        refund_at: terms.refund_at_ms(),
+        status,
+    }
+}
+
+/// The finalized escrow's state facts and custody facts, after checking that
+/// the state is exactly the one `terms` leave in `status` and, for a funded
+/// escrow, that the custody holds at least the amount.
+pub(crate) fn witnessed_escrow_facts(
+    runtime: &RuntimeDescriptor,
+    terms: &WitnessedNativeEscrowTerms,
+    escrow: &FinalizedEscrow,
+    status: EscrowStatus,
+) -> Result<(WitnessedEscrowMetadataFacts, NativeCustodyFacts), ObservationError> {
+    if escrow.state.as_ref() != Some(&witnessed_state(terms, status))
+        || (status == EscrowStatus::Funded && escrow.balance < terms.amount().as_u128())
+    {
+        return Err(ObservationError::InvalidObservation);
+    }
+    let escrow_account = hex(witnessed_address(runtime, terms).account());
+    Ok((
+        WitnessedEscrowMetadataFacts::from_witnessed_native_terms(
+            escrow_account,
+            runtime.escrow_program_id,
+            escrow_account,
+            terms,
+            state_facts(status)?,
+        ),
+        NativeCustodyFacts::new(escrow_account, NATIVE_PROGRAM, escrow.balance),
+    ))
+}
+
+fn state_facts(status: EscrowStatus) -> Result<StateFacts, ObservationError> {
+    match status {
+        EscrowStatus::Empty => Ok(StateFacts::Empty),
+        EscrowStatus::Funded => Ok(StateFacts::Funded),
+        EscrowStatus::Claimed => Ok(StateFacts::Claimed),
+        EscrowStatus::Refunded => Ok(StateFacts::Refunded),
+        EscrowStatus::XmrClaimAuthorized => Err(ObservationError::InvalidObservation),
+    }
+}
+
+/// Checks the role, signer and runtime of a witnessed request: the observer
+/// is one of the two parties and its signer is that party's account.
+fn validate_witnessed_party(
+    runtime: &RuntimeDescriptor,
+    request_runtime: &RuntimeDescriptor,
+    context_role: lez_bridge_protocol::Participant,
+    terms: &WitnessedNativeEscrowTerms,
+) -> Result<(), ObservationError> {
+    if request_runtime != runtime || context_role != runtime.sidecar_role {
+        return Err(ObservationError::Planner);
+    }
+    let expected_signer = if runtime.sidecar_role == terms.depositor() {
+        terms.depositor_account_id()
+    } else if runtime.sidecar_role == terms.claimant() {
+        terms.claimant_account_id()
+    } else {
+        return Err(ObservationError::Planner);
+    };
+    if runtime.signer_account_id != expected_signer {
+        return Err(ObservationError::Planner);
+    }
+    validate_aggregate_authority(terms)
+}
+
+/// The aggregate account the terms name must be the account of their key.
+fn validate_aggregate_authority(
+    terms: &WitnessedNativeEscrowTerms,
+) -> Result<(), ObservationError> {
+    let x_only = *terms.aggregate_x_only_public_key().as_bytes();
+    lee::PublicKey::try_new(x_only).map_err(|_| ObservationError::InvalidObservation)?;
+    if hex(witnessed_account_id(&x_only)) != terms.aggregate_authority_account_id() {
+        return Err(ObservationError::InvalidObservation);
+    }
+    Ok(())
+}
+
+/// The escrow message a transaction carries to `address`'s actor, if any.
+pub(crate) fn escrow_message_to(
+    transaction: &PublicTransaction,
+    address: EscrowAddress,
+) -> Option<EscrowMessage> {
+    let root = &transaction.message().execution.root;
+    (root.to == address.actor())
+        .then(|| borsh::from_slice(&root.message).ok())
+        .flatten()
+}
+
+/// The one nonce `message` names, if it names exactly one signer.
+pub(crate) fn sole_nonce(message: &Message) -> Option<u128> {
+    let mut nonces = message.nonces.values();
+    match (nonces.next(), nonces.next()) {
+        (Some(nonce), None) => Some(nonce.0),
+        _ => None,
+    }
+}
+
+/// Whether an included transaction is the role-signed `expected` message
+/// (built at the transaction's own nonce) signed by `signer` in `zone`.
+pub(crate) fn is_role_signed(
+    included: &IncludedTransaction,
+    signer: AccountId,
+    zone: &[u8; 32],
+    expected: impl FnOnce(u128) -> Message,
+) -> bool {
+    let Some(nonce) = sole_nonce(included.transaction.message()) else {
+        return false;
+    };
+    included.transaction.message() == &expected(nonce)
+        && decode_prepared_for_signer(&included.prepared, signer, zone).is_ok()
+}
+
+/// How the transactions of a window answer one target.
+pub(crate) enum Scan {
+    Found(IncludedTransaction),
+    Reverted(IncludedTransaction),
+    None,
+}
+
+/// Collects the matches of a target and resolves them.
+///
+/// A succeeded match is the answer; two are ambiguous. Reverted matches
+/// count only when nothing succeeded: a role-signed step may have been
+/// planned again after a revert, and the later, succeeded transaction
+/// answers the target. The last reverted match is reported.
+#[derive(Default)]
+pub(crate) struct Matches {
+    succeeded: Option<IncludedTransaction>,
+    reverted: Option<IncludedTransaction>,
+}
+
+impl Matches {
+    pub(crate) fn add(&mut self, included: IncludedTransaction) -> Result<(), ObservationError> {
+        if included.succeeded {
+            if self.succeeded.replace(included).is_some() {
+                return Err(ObservationError::AmbiguousDiscovery);
+            }
+        } else {
+            self.reverted = Some(included);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn resolve(self) -> Scan {
+        match (self.succeeded, self.reverted) {
+            (Some(found), _) => Scan::Found(found),
+            (None, Some(reverted)) => Scan::Reverted(reverted),
+            (None, None) => Scan::None,
+        }
+    }
+}
+
+/// Fail-closed observer of one exact witnessed claim in one stable finalized window.
 pub struct FinalizedWitnessedClaimObserver {
-    runtime: lez_bridge_protocol::RuntimeDescriptor,
+    runtime: RuntimeDescriptor,
     indexer: Arc<dyn FinalizedIndexerApi>,
 }
 
@@ -573,26 +1160,21 @@ impl fmt::Debug for FinalizedWitnessedClaimObserver {
 
 impl FinalizedWitnessedClaimObserver {
     /// Binds one immutable actor/runtime identity to one read-only indexer source.
-    pub fn new(
-        runtime: lez_bridge_protocol::RuntimeDescriptor,
-        indexer: Arc<dyn FinalizedIndexerApi>,
-    ) -> Self {
+    pub fn new(runtime: RuntimeDescriptor, indexer: Arc<dyn FinalizedIndexerApi>) -> Self {
         Self { runtime, indexer }
     }
 
-    /// Preserves the original found-only finalized observer contract.
-    ///
-    /// Definitive absence from [`Self::classify`] maps to the legacy
-    /// `Unavailable` error rather than changing this established response shape.
+    /// The found-only contract: the claim, or an error.
     ///
     /// # Errors
     ///
-    /// Returns every classifier failure and maps definitive absence to
-    /// [`BridgeRuntimeError::Unavailable`].
+    /// Returns every classifier failure, [`ObservationError::Reverted`] for
+    /// an included claim that reverted, and [`ObservationError::Unavailable`]
+    /// for a claim not (yet) found.
     pub async fn observe(
         &self,
         request: &ObserveFinalizedWitnessedClaimRequest,
-    ) -> Result<ObserveFinalizedWitnessedClaimResult, BridgeRuntimeError> {
+    ) -> Result<ObserveFinalizedWitnessedClaimResult, ObservationError> {
         let classified = self.classify(request).await?;
         match classified.outcome {
             FinalizedWitnessedClaimScanOutcome::PresentExact { claim } => {
@@ -602,70 +1184,84 @@ impl FinalizedWitnessedClaimObserver {
                     *claim,
                 ))
             }
+            FinalizedWitnessedClaimScanOutcome::Reverted { .. } => Err(ObservationError::Reverted),
             FinalizedWitnessedClaimScanOutcome::NotFound
             | FinalizedWitnessedClaimScanOutcome::Uncertain {} => {
-                Err(BridgeRuntimeError::Unavailable)
+                Err(ObservationError::Unavailable)
             }
         }
     }
 
-    /// Classifies the exact transaction in the stable finalized prefix of an authorized window.
+    /// Classifies the claim in the stable finalized prefix of an authorized window.
+    ///
+    /// The claim is the aggregate-signed transcript of the request, checked
+    /// in the descriptor's zone. Found needs a succeeded receipt and the
+    /// escrow left Claimed; a reverted claim is reported as Reverted (its
+    /// account's only nonce is spent). A strict-prefix miss is `Uncertain`,
+    /// never absence. This method performs no submission.
     ///
     /// # Errors
     ///
-    /// Fails closed on role/runtime/message/terms drift, unavailable finality, missing
-    /// blocks, by-ID/by-hash disagreement, noncanonical transactions, duplicates,
-    /// or movement of the pinned finalized prefix. A strict-prefix miss is
-    /// `Uncertain`, never definitive absence. This method performs no submission.
+    /// Fails closed on role/runtime/transcript/terms drift, an indexer of
+    /// another genesis, unavailable finality, by-id/by-hash disagreement,
+    /// rebuilt transactions that do not hash to their identity, duplicates,
+    /// a post-state other than Claimed, or movement of the pinned prefix.
     pub async fn classify(
         &self,
         request: &ObserveFinalizedWitnessedClaimRequest,
-    ) -> Result<ClassifyFinalizedWitnessedClaimResult, BridgeRuntimeError> {
-        self.validate_request(request)?;
-        let (stable, scanned_window, window_complete) =
-            read_stable_finalized_prefix(self.indexer.as_ref(), request.window).await?;
-
-        let mut found = None;
+    ) -> Result<ClassifyFinalizedWitnessedClaimResult, ObservationError> {
+        let expected = self.validate_request(request)?;
+        let (stable, scanned_window, window_complete) = read_stable_finalized_prefix(
+            self.indexer.as_ref(),
+            self.runtime.genesis_block_hash,
+            request.window,
+        )
+        .await?;
+        let address = witnessed_address(&self.runtime, &request.terms);
+        let mut matches = Matches::default();
         for block in &stable.blocks {
-            for (transaction_index, transaction) in block.body.transactions.iter().enumerate() {
-                let public = match request.target {
+            for (index, transaction) in block.body.transactions.iter().enumerate() {
+                match request.target {
                     FinalizedWitnessedClaimObservationTarget::Exact {
                         claim_transaction_id,
                     } => {
-                        if transaction.hash().0 != *claim_transaction_id.as_bytes() {
-                            continue;
+                        if let Some(public) = exact_public(transaction, claim_transaction_id)? {
+                            let included = IncludedTransaction::read(block, index, public)?;
+                            if included.transaction.message() != &expected {
+                                return Err(ObservationError::InvalidObservation);
+                            }
+                            matches.add(included)?;
                         }
-                        let IndexedTransaction::Public(public) = transaction else {
-                            return Err(BridgeRuntimeError::InvalidObservation);
-                        };
-                        public
                     }
                     FinalizedWitnessedClaimObservationTarget::DiscoverByTerms => {
                         let IndexedTransaction::Public(public) = transaction else {
                             continue;
                         };
-                        if !self.matches_discovery_terms(request, public)? {
+                        let included = IncludedTransaction::read(block, index, public)?;
+                        if !matches!(
+                            escrow_message_to(&included.transaction, address),
+                            Some(EscrowMessage::ClaimNativeWitnessed { .. })
+                        ) {
                             continue;
                         }
-                        public
+                        if included.transaction.message() == &expected {
+                            matches.add(included)?;
+                        } else if included.succeeded {
+                            return Err(ObservationError::ConflictingDiscovery);
+                        }
+                        // A reverted claim of other bytes changed nothing.
                     }
-                };
-                if found
-                    .replace((block.header.clone(), transaction_index, public.clone()))
-                    .is_some()
-                {
-                    return Err(BridgeRuntimeError::AmbiguousDiscovery);
                 }
             }
         }
 
-        let claim = if let Some((containing_header, transaction_index, public)) = found {
-            Some(
-                self.validate_claim(request, &containing_header, transaction_index, &public)
-                    .await?,
-            )
-        } else {
-            None
+        let outcome = match matches.resolve() {
+            Scan::Found(included) => Some(Ok(self.validate_claim(request, &included).await?)),
+            Scan::Reverted(included) => {
+                self.validate_transcript(request, &included)?;
+                Some(Err((included.transaction_id(), included.position())))
+            }
+            Scan::None => None,
         };
 
         stable
@@ -675,310 +1271,172 @@ impl FinalizedWitnessedClaimObserver {
             stable.finalized_clock.block_hash,
             stable.finalized_clock.height,
         );
-        Ok(if let Some(claim) = claim {
-            ClassifyFinalizedWitnessedClaimResult::present_exact(
-                request.context.clone(),
+        let context = request.context.clone();
+        Ok(match outcome {
+            Some(Ok(claim)) => ClassifyFinalizedWitnessedClaimResult::present_exact(
+                context,
                 finalized_tip,
                 scanned_window,
                 claim,
-            )
-        } else if window_complete {
-            ClassifyFinalizedWitnessedClaimResult::not_found(
-                request.context.clone(),
+            ),
+            Some(Err((transaction_id, position))) => {
+                ClassifyFinalizedWitnessedClaimResult::reverted(
+                    context,
+                    finalized_tip,
+                    scanned_window,
+                    transaction_id,
+                    position,
+                )
+            }
+            None if window_complete => ClassifyFinalizedWitnessedClaimResult::not_found(
+                context,
                 finalized_tip,
                 scanned_window,
-            )
-        } else {
-            ClassifyFinalizedWitnessedClaimResult::uncertain(
-                request.context.clone(),
+            ),
+            None => ClassifyFinalizedWitnessedClaimResult::uncertain(
+                context,
                 finalized_tip,
                 scanned_window,
-            )
+            ),
         })
     }
 
+    /// Checks the request and returns the exact claim message it names.
     fn validate_request(
         &self,
         request: &ObserveFinalizedWitnessedClaimRequest,
-    ) -> Result<(), BridgeRuntimeError> {
-        if request.runtime != self.runtime
-            || request.context.sidecar_role != self.runtime.sidecar_role
+    ) -> Result<Message, ObservationError> {
+        validate_witnessed_party(
+            &self.runtime,
+            &request.runtime,
+            request.context.sidecar_role,
+            &request.terms,
+        )?;
+        let message: Message = borsh::from_slice(request.claim.exact_message_bytes.as_slice())
+            .map_err(|_| ObservationError::InvalidObservation)?;
+        let x_only = *request.terms.aggregate_x_only_public_key().as_bytes();
+        let expected = witnessed_address(&self.runtime, &request.terms).aggregate_ending(
+            &EscrowMessage::ClaimNativeWitnessed {
+                swap_id: *request.terms.swap_id().as_bytes(),
+            },
+            &x_only,
+            account(request.terms.claimant_account_id()),
+        );
+        if message.to_bytes() != request.claim.exact_message_bytes.as_slice()
+            || message != expected
+            || aggregate_signed_digest(&message, &descriptor_zone(&self.runtime), &x_only)
+                != *request.claim.message_hash.as_bytes()
         {
-            return Err(BridgeRuntimeError::Planner);
+            return Err(ObservationError::InvalidObservation);
         }
-        let expected_signer = if self.runtime.sidecar_role == request.terms.depositor() {
-            request.terms.depositor_account_id()
-        } else if self.runtime.sidecar_role == request.terms.claimant() {
-            request.terms.claimant_account_id()
-        } else {
-            return Err(BridgeRuntimeError::Planner);
-        };
-        if self.runtime.signer_account_id != expected_signer {
-            return Err(BridgeRuntimeError::Planner);
-        }
-        let authority_key =
-            PublicKey::try_new(*request.terms.aggregate_x_only_public_key().as_bytes())
-                .map_err(|_| BridgeRuntimeError::InvalidObservation)?;
-        if AccountId::from(&authority_key).into_value()
-            != *request.terms.aggregate_authority_account_id().as_bytes()
-        {
-            return Err(BridgeRuntimeError::InvalidObservation);
-        }
-        let message = Message::try_from_slice(request.claim.exact_message_bytes.as_slice())
-            .map_err(|_| BridgeRuntimeError::InvalidObservation)?;
-        if to_vec(&message).map_err(|_| BridgeRuntimeError::InvalidObservation)?
-            != request.claim.exact_message_bytes.as_slice()
-            || message.hash() != *request.claim.message_hash.as_bytes()
-        {
-            return Err(BridgeRuntimeError::InvalidObservation);
-        }
-        self.validate_message(request, &message)
+        Ok(message)
     }
 
-    fn matches_discovery_terms(
+    /// Checks that the included claim is the transcript, completed by the
+    /// aggregate key in the descriptor's zone, and returns the signature.
+    fn validate_transcript(
         &self,
         request: &ObserveFinalizedWitnessedClaimRequest,
-        indexed: &IndexedPublicTransaction,
-    ) -> Result<bool, BridgeRuntimeError> {
-        let escrow_program = program_id_from_hex(self.runtime.escrow_program_id);
-        if indexed.message.program_id.0 != escrow_program {
-            return Ok(false);
-        }
-        let swap_id = request.terms.swap_id();
-        let expected_accounts = [
-            compute_metadata_pda(&escrow_program, swap_id.as_bytes()).into_value(),
-            compute_custody_pda(&escrow_program, swap_id.as_bytes()).into_value(),
-            *request.terms.claimant_account_id().as_bytes(),
-            *request.terms.aggregate_authority_account_id().as_bytes(),
-        ];
-        if indexed.message.account_ids.len() != expected_accounts.len()
-            || !indexed
-                .message
-                .account_ids
-                .iter()
-                .zip(expected_accounts)
-                .all(|(observed, expected)| observed.value == expected)
+        included: &IncludedTransaction,
+    ) -> Result<[u8; 64], ObservationError> {
+        let x_only = *request.terms.aggregate_x_only_public_key().as_bytes();
+        let zone = descriptor_zone(&self.runtime);
+        decode_prepared_for_signer(&included.prepared, witnessed_account_id(&x_only), &zone)
+            .map_err(|_| ObservationError::InvalidObservation)?;
+        let [entry] = included.transaction.witness_set().entries() else {
+            return Err(ObservationError::InvalidObservation);
+        };
+        let signature: [u8; 64] = entry
+            .auth_data
+            .get(33..97)
+            .and_then(|bytes| bytes.try_into().ok())
+            .ok_or(ObservationError::InvalidObservation)?;
+        if included.transaction.witness_set() != &aggregate_witness(&x_only, &signature)
+            || included.transaction.message().to_bytes()
+                != request.claim.exact_message_bytes.as_slice()
         {
-            return Ok(false);
+            return Err(ObservationError::InvalidObservation);
         }
-        let instruction = risc0_zkvm::serde::from_slice::<ZecEscrowInstruction, u32>(
-            &indexed.message.instruction_data,
-        )
-        .map_err(|_| BridgeRuntimeError::ConflictingDiscovery)?;
-        match instruction {
-            ZecEscrowInstruction::ClaimNativeWitnessed { swap_id: observed }
-                if observed == *swap_id.as_bytes() =>
-            {
-                Ok(true)
-            }
-            _ => Err(BridgeRuntimeError::ConflictingDiscovery),
-        }
+        Ok(signature)
     }
 
     async fn validate_claim(
         &self,
         request: &ObserveFinalizedWitnessedClaimRequest,
-        block: &BlockHeader,
-        transaction_index: usize,
-        indexed: &IndexedPublicTransaction,
-    ) -> Result<FinalizedWitnessedClaimFacts, BridgeRuntimeError> {
-        let expected_transaction_id = match request.target {
-            FinalizedWitnessedClaimObservationTarget::Exact {
-                claim_transaction_id,
-            } => Some(claim_transaction_id),
-            FinalizedWitnessedClaimObservationTarget::DiscoverByTerms => None,
-        };
-        let transcript_error = if expected_transaction_id.is_some() {
-            BridgeRuntimeError::InvalidObservation
-        } else {
-            BridgeRuntimeError::ConflictingDiscovery
-        };
-        if expected_transaction_id.is_some_and(|expected| indexed.hash.0 != *expected.as_bytes())
-            || indexed.witness_set.proof.is_some()
-            || indexed.witness_set.signatures_and_public_keys.len() != 1
-        {
-            return Err(BridgeRuntimeError::InvalidObservation);
-        }
-        let public = decode_indexed_public(indexed)?;
-        if public.hash() != indexed.hash.0 {
-            return Err(BridgeRuntimeError::InvalidObservation);
-        }
-        LeeTransaction::Public(public.clone())
-            .transaction_stateless_check()
-            .map_err(|_| BridgeRuntimeError::InvalidObservation)?;
-        let exact_message =
-            to_vec(public.message()).map_err(|_| BridgeRuntimeError::InvalidObservation)?;
-        if exact_message != request.claim.exact_message_bytes.as_slice()
-            || public.message().hash() != *request.claim.message_hash.as_bytes()
-        {
-            return Err(transcript_error);
-        }
-        self.validate_message(request, public.message())
-            .map_err(|_| transcript_error)?;
-        let [(signature, key)] = public.witness_set().signatures_and_public_keys() else {
-            return Err(BridgeRuntimeError::InvalidObservation);
-        };
-        if key.value() != request.terms.aggregate_x_only_public_key().as_bytes()
-            || AccountId::from(key).into_value()
-                != *request.terms.aggregate_authority_account_id().as_bytes()
-            || !signature.is_valid_for(request.claim.message_hash.as_bytes(), key)
-        {
-            return Err(transcript_error);
-        }
-        let prepared = prepared_from_transaction(&public)?;
-        if expected_transaction_id.is_some_and(|expected| prepared.transaction_id != expected) {
-            return Err(BridgeRuntimeError::InvalidObservation);
-        }
-        let ordered_account_ids = AccountIds::new(
-            public
-                .message()
-                .account_ids
-                .iter()
-                .map(|account| Hex32::from_bytes(account.into_value()))
-                .collect(),
-        )
-        .map_err(|_| BridgeRuntimeError::InvalidObservation)?;
-        let transaction = ObservedTransactionFacts::new(
-            prepared.transaction_id,
-            prepared.exact_bytes,
-            ChainPosition::new(
-                Hex32::from_bytes(block.hash.0),
-                block.block_id,
-                u32::try_from(transaction_index)
-                    .map_err(|_| BridgeRuntimeError::InvalidObservation)?,
-            ),
-            AccountIds::new(vec![request.terms.aggregate_authority_account_id()])
-                .map_err(|_| BridgeRuntimeError::InvalidObservation)?,
-            true,
-        );
-        let (metadata, custody) = self
-            .validate_terminal_state(request, block.block_id)
-            .await?;
+        included: &IncludedTransaction,
+    ) -> Result<FinalizedWitnessedClaimFacts, ObservationError> {
+        let signature = self.validate_transcript(request, included)?;
+        let terms = &request.terms;
+        let address = witnessed_address(&self.runtime, terms);
+        let escrow =
+            read_escrow_at_block(self.indexer.as_ref(), address, included.header.block_id).await?;
+        let (metadata, custody) =
+            witnessed_escrow_facts(&self.runtime, terms, &escrow, EscrowStatus::Claimed)?;
+        let escrow_account = hex(address.account());
+        let ordered_account_ids = AccountIds::new(vec![
+            escrow_account,
+            escrow_account,
+            terms.claimant_account_id(),
+            terms.aggregate_authority_account_id(),
+        ])
+        .map_err(|_| ObservationError::InvalidObservation)?;
         Ok(FinalizedWitnessedClaimFacts::new(
-            transaction,
+            included.facts(vec![terms.aggregate_authority_account_id()])?,
             WitnessedClaimInstructionFacts::new(
                 self.runtime.escrow_program_id,
                 ordered_account_ids,
-                request.terms.swap_id(),
-                request.terms.claimant_account_id(),
-                request.terms.aggregate_authority_account_id(),
+                terms.swap_id(),
+                terms.claimant_account_id(),
+                terms.aggregate_authority_account_id(),
                 request.claim.clone(),
             ),
-            AggregateBip340Signature::from_bytes(signature.value),
-            FinalizedBlockIdentity::new(
-                block.block_id,
-                Hex32::from_bytes(block.hash.0),
-                block.timestamp,
-            ),
+            AggregateBip340Signature::from_bytes(signature),
+            included.containing_block(),
             metadata,
             custody,
         ))
     }
-
-    async fn validate_terminal_state(
-        &self,
-        request: &ObserveFinalizedWitnessedClaimRequest,
-        block_id: u64,
-    ) -> Result<(WitnessedEscrowMetadataFacts, NativeCustodyFacts), BridgeRuntimeError> {
-        let escrow_program = program_id_from_hex(self.runtime.escrow_program_id);
-        let transfer_program =
-            program_id_from_hex(request.terms.authenticated_transfer_program_id());
-        let swap_id = request.terms.swap_id();
-        let metadata_id = compute_metadata_pda(&escrow_program, swap_id.as_bytes());
-        let custody_id = compute_custody_pda(&escrow_program, swap_id.as_bytes());
-        let metadata_account = self
-            .indexer
-            .account_at_block(metadata_id.into_value(), block_id)
-            .await?
-            .require_present()?;
-        let custody_account = self
-            .indexer
-            .account_at_block(custody_id.into_value(), block_id)
-            .await?
-            .require_present()?;
-        let metadata = EscrowMetadata::try_from_slice(metadata_account.data.0.as_ref())
-            .map_err(|_| BridgeRuntimeError::InvalidObservation)?;
-        let ClaimAuthority::AggregateWitness {
-            x_only_public_key,
-            account_id,
-        } = metadata.claim_authority
-        else {
-            return Err(BridgeRuntimeError::InvalidObservation);
-        };
-        if metadata_account.program_owner.0 != escrow_program
-            || metadata.version != 2
-            || metadata.swap_id != *swap_id.as_bytes()
-            || metadata.terms_hash != *request.terms.terms_hash().as_bytes()
-            || x_only_public_key != *request.terms.aggregate_x_only_public_key().as_bytes()
-            || account_id.into_value() != *request.terms.aggregate_authority_account_id().as_bytes()
-            || metadata.depositor.into_value() != *request.terms.depositor_account_id().as_bytes()
-            || metadata.depositor_asset != metadata.depositor
-            || metadata.claimant.into_value() != *request.terms.claimant_account_id().as_bytes()
-            || metadata.claimant_asset != metadata.claimant
-            || metadata.custody != custody_id
-            || metadata.asset_program != transfer_program
-            || metadata.custody_program != transfer_program
-            || metadata.asset_definition != [0; 32]
-            || metadata.amount != request.terms.amount().as_u128()
-            || metadata.refund_at != request.terms.refund_at_ms()
-            || metadata.status != EscrowStatus::Claimed
-            || custody_account.program_owner.0 != transfer_program
-        {
-            return Err(BridgeRuntimeError::InvalidObservation);
-        }
-        let metadata_id = Hex32::from_bytes(metadata_id.into_value());
-        let custody_id = Hex32::from_bytes(custody_id.into_value());
-        Ok((
-            WitnessedEscrowMetadataFacts::from_witnessed_native_terms(
-                metadata_id,
-                self.runtime.escrow_program_id,
-                custody_id,
-                &request.terms,
-                EscrowState::Claimed,
-            ),
-            NativeCustodyFacts::new(
-                custody_id,
-                program_id_to_hex(custody_account.program_owner.0),
-                custody_account.balance,
-            ),
-        ))
-    }
-
-    fn validate_message(
-        &self,
-        request: &ObserveFinalizedWitnessedClaimRequest,
-        message: &Message,
-    ) -> Result<(), BridgeRuntimeError> {
-        let escrow_program = program_id_from_hex(self.runtime.escrow_program_id);
-        let swap_id = request.terms.swap_id();
-        let expected_accounts = [
-            compute_metadata_pda(&escrow_program, swap_id.as_bytes()),
-            compute_custody_pda(&escrow_program, swap_id.as_bytes()),
-            AccountId::new(*request.terms.claimant_account_id().as_bytes()),
-            AccountId::new(*request.terms.aggregate_authority_account_id().as_bytes()),
-        ];
-        let instruction =
-            risc0_zkvm::serde::from_slice::<ZecEscrowInstruction, u32>(&message.instruction_data)
-                .map_err(|_| BridgeRuntimeError::InvalidObservation)?;
-        let exact_instruction = matches!(
-            instruction,
-            ZecEscrowInstruction::ClaimNativeWitnessed { swap_id: observed }
-                if observed == *swap_id.as_bytes()
-        );
-        if message.program_id != escrow_program
-            || message.account_ids != expected_accounts
-            || message.nonces.len() != 1
-            || !exact_instruction
-        {
-            return Err(BridgeRuntimeError::InvalidObservation);
-        }
-        Ok(())
-    }
 }
 
-/// Fail-closed observer for one exact witnessed initialization in finalized ancestry.
+/// The `InitializeNativeWitnessed` message of `terms` at `nonce`.
+pub(crate) fn witnessed_initialization(
+    runtime: &RuntimeDescriptor,
+    terms: &WitnessedNativeEscrowTerms,
+    nonce: u128,
+) -> Message {
+    let depositor = account(terms.depositor_account_id());
+    witnessed_address(runtime, terms).initialize(
+        &EscrowMessage::InitializeNativeWitnessed {
+            swap_id: *terms.swap_id().as_bytes(),
+            terms_hash: *terms.terms_hash().as_bytes(),
+            aggregate_x_only_public_key: *terms.aggregate_x_only_public_key().as_bytes(),
+            depositor,
+            claimant: account(terms.claimant_account_id()),
+            amount: terms.amount().as_u128(),
+            refund_at: terms.refund_at_ms(),
+            claim_fee_budget: WITNESSED_FEE_BUDGET,
+        },
+        depositor,
+        nonce,
+    )
+}
+
+/// The `FundNative` message of witnessed `terms` at `nonce`.
+pub(crate) fn witnessed_funding(
+    runtime: &RuntimeDescriptor,
+    terms: &WitnessedNativeEscrowTerms,
+    nonce: u128,
+) -> Message {
+    witnessed_address(runtime, terms).fund(
+        account(terms.depositor_account_id()),
+        nonce,
+        &[*terms.aggregate_x_only_public_key().as_bytes()],
+    )
+}
+
+/// Fail-closed observer of one exact witnessed initialization in finalized ancestry.
 pub struct FinalizedWitnessedInitializationObserver {
-    runtime: lez_bridge_protocol::RuntimeDescriptor,
+    runtime: RuntimeDescriptor,
     indexer: Arc<dyn FinalizedIndexerApi>,
 }
 
@@ -993,78 +1451,101 @@ impl fmt::Debug for FinalizedWitnessedInitializationObserver {
 
 impl FinalizedWitnessedInitializationObserver {
     /// Binds one immutable depositor/runtime identity to one read-only finalized source.
-    pub fn new(
-        runtime: lez_bridge_protocol::RuntimeDescriptor,
-        indexer: Arc<dyn FinalizedIndexerApi>,
-    ) -> Self {
+    pub fn new(runtime: RuntimeDescriptor, indexer: Arc<dyn FinalizedIndexerApi>) -> Self {
         Self { runtime, indexer }
     }
 
     /// Classifies the caller-owned exact initialization in stable finalized ancestry.
     ///
-    /// A finalized miss is deliberately `Uncertain`: the pinned v0.2 current
-    /// lookup cannot distinguish pending presence from absence. The composed
-    /// runtime performs that exact current lookup as an additional conflict and
-    /// malformed-fact check before returning this result.
+    /// Found needs a succeeded receipt and the escrow left Empty; an
+    /// included, reverted initialization is reported as Reverted. A miss is
+    /// deliberately `Uncertain`: the composed runtime also performs the
+    /// exact current lookup before treating the initialization as absent.
     ///
     /// # Errors
     ///
-    /// Fails closed on actor/runtime drift, incomplete or moving finalized
-    /// history, exact-byte substitution, signer/instruction/account drift,
-    /// conflicting same-swap initialization, or invalid historical Empty state.
+    /// Fails closed on actor/runtime drift, an indexer of another genesis,
+    /// incomplete or moving finalized history, exact-byte substitution,
+    /// signer/message drift, a conflicting succeeded initialization of the
+    /// same swap, or a post-state other than Empty.
     pub async fn classify(
         &self,
         request: &ClassifyFinalizedWitnessedInitializationRequest,
-    ) -> Result<ClassifyFinalizedWitnessedInitializationResult, BridgeRuntimeError> {
+    ) -> Result<ClassifyFinalizedWitnessedInitializationResult, ObservationError> {
         self.validate_request(request)?;
-        let (stable, scanned_window, _window_complete) =
-            read_stable_finalized_prefix(self.indexer.as_ref(), request.window).await?;
-        let mut found = None;
+        let (stable, scanned_window, _window_complete) = read_stable_finalized_prefix(
+            self.indexer.as_ref(),
+            self.runtime.genesis_block_hash,
+            request.window,
+        )
+        .await?;
+        let address = witnessed_address(&self.runtime, &request.terms);
+        let mut matches = Matches::default();
         for block in &stable.blocks {
-            if block.header.block_id > stable.requested_end {
-                continue;
-            }
-            for (transaction_index, transaction) in block.body.transactions.iter().enumerate() {
-                if transaction.hash().0 == *request.initialization.transaction_id.as_bytes() {
-                    let IndexedTransaction::Public(public) = transaction else {
-                        return Err(BridgeRuntimeError::InvalidObservation);
-                    };
-                    let facts = self
-                        .validate_initialization(request, &block.header, transaction_index, public)
-                        .await?;
-                    if found.replace(facts).is_some() {
-                        return Err(BridgeRuntimeError::AmbiguousDiscovery);
-                    }
-                } else if let IndexedTransaction::Public(public) = transaction
-                    && self.matches_same_swap_initialization(request, public)
+            for (index, transaction) in block.body.transactions.iter().enumerate() {
+                if let Some(public) =
+                    exact_public(transaction, request.initialization.transaction_id)?
                 {
-                    return Err(BridgeRuntimeError::ConflictingDiscovery);
+                    let included = IncludedTransaction::read(block, index, public)?;
+                    if included.prepared != request.initialization {
+                        return Err(ObservationError::InvalidObservation);
+                    }
+                    matches.add(included)?;
+                } else if let IndexedTransaction::Public(public) = transaction {
+                    let included = IncludedTransaction::read(block, index, public)?;
+                    if included.succeeded
+                        && matches!(
+                            escrow_message_to(&included.transaction, address),
+                            Some(EscrowMessage::InitializeNativeWitnessed { .. })
+                        )
+                    {
+                        return Err(ObservationError::ConflictingDiscovery);
+                    }
                 }
             }
         }
+        let outcome = match matches.resolve() {
+            Scan::Found(included) => {
+                Some(Ok(self.validate_initialization(request, &included).await?))
+            }
+            Scan::Reverted(included) => {
+                self.validate_signed(request, &included)?;
+                Some(Err((included.transaction_id(), included.position())))
+            }
+            Scan::None => None,
+        };
         stable
             .confirm_pinned_snapshot(self.indexer.as_ref())
             .await?;
-        Ok(if let Some(initialization) = found {
-            ClassifyFinalizedWitnessedInitializationResult::found(
-                request.context.clone(),
+        let context = request.context.clone();
+        Ok(match outcome {
+            Some(Ok(initialization)) => ClassifyFinalizedWitnessedInitializationResult::found(
+                context,
                 stable.finalized_clock,
                 scanned_window,
                 initialization,
-            )
-        } else {
-            ClassifyFinalizedWitnessedInitializationResult::uncertain(
-                request.context.clone(),
+            ),
+            Some(Err((transaction_id, position))) => {
+                ClassifyFinalizedWitnessedInitializationResult::reverted(
+                    context,
+                    stable.finalized_clock,
+                    scanned_window,
+                    transaction_id,
+                    position,
+                )
+            }
+            None => ClassifyFinalizedWitnessedInitializationResult::uncertain(
+                context,
                 stable.finalized_clock,
                 scanned_window,
-            )
+            ),
         })
     }
 
     fn validate_request(
         &self,
         request: &ClassifyFinalizedWitnessedInitializationRequest,
-    ) -> Result<(), BridgeRuntimeError> {
+    ) -> Result<(), ObservationError> {
         if request.runtime != self.runtime
             || request.context.sidecar_role != self.runtime.sidecar_role
             || self.runtime.sidecar_role != request.terms.depositor()
@@ -1072,232 +1553,67 @@ impl FinalizedWitnessedInitializationObserver {
             || request.initialization.transaction_id == request.funding_transaction_id
             || request.initialization.exact_bytes.as_slice().is_empty()
         {
-            return Err(BridgeRuntimeError::Planner);
+            return Err(ObservationError::Planner);
         }
-        let authority_key =
-            PublicKey::try_new(*request.terms.aggregate_x_only_public_key().as_bytes())
-                .map_err(|_| BridgeRuntimeError::InvalidObservation)?;
-        if AccountId::from(&authority_key).into_value()
-            != *request.terms.aggregate_authority_account_id().as_bytes()
-        {
-            return Err(BridgeRuntimeError::InvalidObservation);
-        }
-        Ok(())
+        validate_aggregate_authority(&request.terms)
     }
 
-    fn matches_same_swap_initialization(
+    /// The included initialization is the expected message, signed by the
+    /// depositor in the descriptor's zone.
+    fn validate_signed(
         &self,
         request: &ClassifyFinalizedWitnessedInitializationRequest,
-        indexed: &IndexedPublicTransaction,
-    ) -> bool {
-        if indexed.message.program_id.0 != program_id_from_hex(self.runtime.escrow_program_id) {
-            return false;
+        included: &IncludedTransaction,
+    ) -> Result<(), ObservationError> {
+        if !is_role_signed(
+            included,
+            account(request.terms.depositor_account_id()),
+            &descriptor_zone(&self.runtime),
+            |nonce| witnessed_initialization(&self.runtime, &request.terms, nonce),
+        ) {
+            return Err(ObservationError::InvalidObservation);
         }
-        let Ok(instruction) = risc0_zkvm::serde::from_slice::<ZecEscrowInstruction, u32>(
-            &indexed.message.instruction_data,
-        ) else {
-            return false;
-        };
-        matches!(
-            instruction,
-            ZecEscrowInstruction::InitializeNativeWitnessed { swap_id, .. }
-                if swap_id == *request.terms.swap_id().as_bytes()
-        )
+        Ok(())
     }
 
     async fn validate_initialization(
         &self,
         request: &ClassifyFinalizedWitnessedInitializationRequest,
-        block: &BlockHeader,
-        transaction_index: usize,
-        indexed: &IndexedPublicTransaction,
-    ) -> Result<FinalizedWitnessedInitializationFacts, BridgeRuntimeError> {
-        if indexed.hash.0 != *request.initialization.transaction_id.as_bytes()
-            || indexed.witness_set.proof.is_some()
-            || indexed.witness_set.signatures_and_public_keys.len() != 1
-        {
-            return Err(BridgeRuntimeError::InvalidObservation);
-        }
-        let public = decode_indexed_public(indexed)?;
-        if public.hash() != indexed.hash.0 {
-            return Err(BridgeRuntimeError::InvalidObservation);
-        }
-        LeeTransaction::Public(public.clone())
-            .transaction_stateless_check()
-            .map_err(|_| BridgeRuntimeError::InvalidObservation)?;
-        self.validate_initialization_message(request, public.message())?;
-        let [(signature, key)] = public.witness_set().signatures_and_public_keys() else {
-            return Err(BridgeRuntimeError::InvalidObservation);
-        };
-        if AccountId::from(key).into_value() != *request.terms.depositor_account_id().as_bytes()
-            || !signature.is_valid_for(&public.message().hash(), key)
-        {
-            return Err(BridgeRuntimeError::InvalidObservation);
-        }
-        let prepared = prepared_from_transaction(&public)?;
-        if prepared != request.initialization {
-            return Err(BridgeRuntimeError::InvalidObservation);
-        }
-        let ordered_account_ids = AccountIds::new(
-            public
-                .message()
-                .account_ids
-                .iter()
-                .map(|account| Hex32::from_bytes(account.into_value()))
-                .collect(),
-        )
-        .map_err(|_| BridgeRuntimeError::InvalidObservation)?;
-        let transaction = ObservedTransactionFacts::new(
-            prepared.transaction_id,
-            prepared.exact_bytes,
-            ChainPosition::new(
-                Hex32::from_bytes(block.hash.0),
-                block.block_id,
-                u32::try_from(transaction_index)
-                    .map_err(|_| BridgeRuntimeError::InvalidObservation)?,
-            ),
-            AccountIds::new(vec![request.terms.depositor_account_id()])
-                .map_err(|_| BridgeRuntimeError::InvalidObservation)?,
-            true,
-        );
-        let (metadata, custody) = self.validate_empty_state(request, block.block_id).await?;
+        included: &IncludedTransaction,
+    ) -> Result<FinalizedWitnessedInitializationFacts, ObservationError> {
+        self.validate_signed(request, included)?;
+        let terms = &request.terms;
+        let address = witnessed_address(&self.runtime, terms);
+        let escrow =
+            read_escrow_at_block(self.indexer.as_ref(), address, included.header.block_id).await?;
+        let (metadata, custody) =
+            witnessed_escrow_facts(&self.runtime, terms, &escrow, EscrowStatus::Empty)?;
+        let escrow_account = hex(address.account());
+        let ordered_account_ids = AccountIds::new(vec![
+            escrow_account,
+            escrow_account,
+            terms.depositor_account_id(),
+            terms.claimant_account_id(),
+            terms.aggregate_authority_account_id(),
+        ])
+        .map_err(|_| ObservationError::InvalidObservation)?;
         Ok(FinalizedWitnessedInitializationFacts::new(
-            transaction,
+            included.facts(vec![terms.depositor_account_id()])?,
             WitnessedNativeInitializeInstructionFacts::new(
                 self.runtime.escrow_program_id,
                 ordered_account_ids,
-                request.terms.clone(),
+                terms.clone(),
             ),
-            FinalizedBlockIdentity::new(
-                block.block_id,
-                Hex32::from_bytes(block.hash.0),
-                block.timestamp,
-            ),
+            included.containing_block(),
             metadata,
             custody,
         ))
     }
-
-    fn validate_initialization_message(
-        &self,
-        request: &ClassifyFinalizedWitnessedInitializationRequest,
-        message: &Message,
-    ) -> Result<(), BridgeRuntimeError> {
-        let escrow_program = program_id_from_hex(self.runtime.escrow_program_id);
-        let swap_id = request.terms.swap_id();
-        let expected_accounts = [
-            compute_metadata_pda(&escrow_program, swap_id.as_bytes()),
-            compute_custody_pda(&escrow_program, swap_id.as_bytes()),
-            AccountId::new(*request.terms.depositor_account_id().as_bytes()),
-            AccountId::new(*request.terms.claimant_account_id().as_bytes()),
-            AccountId::new(*request.terms.aggregate_authority_account_id().as_bytes()),
-        ];
-        let instruction =
-            risc0_zkvm::serde::from_slice::<ZecEscrowInstruction, u32>(&message.instruction_data)
-                .map_err(|_| BridgeRuntimeError::InvalidObservation)?;
-        let exact_instruction = matches!(
-            instruction,
-            ZecEscrowInstruction::InitializeNativeWitnessed {
-                swap_id: observed_swap_id,
-                terms_hash,
-                aggregate_x_only_public_key,
-                amount,
-                refund_at,
-                authenticated_transfer_program,
-            } if observed_swap_id == *swap_id.as_bytes()
-                && terms_hash == *request.terms.terms_hash().as_bytes()
-                && aggregate_x_only_public_key
-                    == *request.terms.aggregate_x_only_public_key().as_bytes()
-                && amount == request.terms.amount().as_u128()
-                && refund_at == request.terms.refund_at_ms()
-                && authenticated_transfer_program
-                    == program_id_from_hex(
-                        request.terms.authenticated_transfer_program_id(),
-                    )
-        );
-        if message.program_id != escrow_program
-            || message.account_ids != expected_accounts
-            || message.nonces.len() != 1
-            || !exact_instruction
-        {
-            return Err(BridgeRuntimeError::InvalidObservation);
-        }
-        Ok(())
-    }
-
-    async fn validate_empty_state(
-        &self,
-        request: &ClassifyFinalizedWitnessedInitializationRequest,
-        block_id: u64,
-    ) -> Result<(WitnessedEscrowMetadataFacts, NativeCustodyFacts), BridgeRuntimeError> {
-        let escrow_program = program_id_from_hex(self.runtime.escrow_program_id);
-        let transfer_program =
-            program_id_from_hex(request.terms.authenticated_transfer_program_id());
-        let swap_id = request.terms.swap_id();
-        let metadata_id = compute_metadata_pda(&escrow_program, swap_id.as_bytes());
-        let custody_id = compute_custody_pda(&escrow_program, swap_id.as_bytes());
-        let metadata_account = self
-            .indexer
-            .account_at_block(metadata_id.into_value(), block_id)
-            .await?
-            .require_present()?;
-        let custody_account = self
-            .indexer
-            .account_at_block(custody_id.into_value(), block_id)
-            .await?
-            .require_present()?;
-        let metadata = EscrowMetadata::try_from_slice(metadata_account.data.0.as_ref())
-            .map_err(|_| BridgeRuntimeError::InvalidObservation)?;
-        let ClaimAuthority::AggregateWitness {
-            x_only_public_key,
-            account_id,
-        } = metadata.claim_authority
-        else {
-            return Err(BridgeRuntimeError::InvalidObservation);
-        };
-        if metadata_account.program_owner.0 != escrow_program
-            || metadata.version != 2
-            || metadata.swap_id != *swap_id.as_bytes()
-            || metadata.terms_hash != *request.terms.terms_hash().as_bytes()
-            || x_only_public_key != *request.terms.aggregate_x_only_public_key().as_bytes()
-            || account_id.into_value() != *request.terms.aggregate_authority_account_id().as_bytes()
-            || metadata.depositor.into_value() != *request.terms.depositor_account_id().as_bytes()
-            || metadata.depositor_asset != metadata.depositor
-            || metadata.claimant.into_value() != *request.terms.claimant_account_id().as_bytes()
-            || metadata.claimant_asset != metadata.claimant
-            || metadata.custody != custody_id
-            || metadata.asset_program != transfer_program
-            || metadata.custody_program != transfer_program
-            || metadata.asset_definition != [0; 32]
-            || metadata.amount != request.terms.amount().as_u128()
-            || metadata.refund_at != request.terms.refund_at_ms()
-            || metadata.status != EscrowStatus::Empty
-            || custody_account.program_owner.0 != transfer_program
-        {
-            return Err(BridgeRuntimeError::InvalidObservation);
-        }
-        let metadata_id = Hex32::from_bytes(metadata_id.into_value());
-        let custody_id = Hex32::from_bytes(custody_id.into_value());
-        Ok((
-            WitnessedEscrowMetadataFacts::from_witnessed_native_terms(
-                metadata_id,
-                self.runtime.escrow_program_id,
-                custody_id,
-                &request.terms,
-                EscrowState::Empty,
-            ),
-            NativeCustodyFacts::new(
-                custody_id,
-                program_id_to_hex(custody_account.program_owner.0),
-                custody_account.balance,
-            ),
-        ))
-    }
 }
 
-/// Fail-closed observer for one witnessed funding effect in one stable finalized window.
+/// Fail-closed observer of one witnessed funding in one stable finalized window.
 pub struct FinalizedWitnessedFundingObserver {
-    runtime: lez_bridge_protocol::RuntimeDescriptor,
+    runtime: RuntimeDescriptor,
     indexer: Arc<dyn FinalizedIndexerApi>,
 }
 
@@ -1312,26 +1628,21 @@ impl fmt::Debug for FinalizedWitnessedFundingObserver {
 
 impl FinalizedWitnessedFundingObserver {
     /// Binds one immutable actor/runtime identity to one read-only indexer source.
-    pub fn new(
-        runtime: lez_bridge_protocol::RuntimeDescriptor,
-        indexer: Arc<dyn FinalizedIndexerApi>,
-    ) -> Self {
+    pub fn new(runtime: RuntimeDescriptor, indexer: Arc<dyn FinalizedIndexerApi>) -> Self {
         Self { runtime, indexer }
     }
 
-    /// Preserves the original found-only finalized funding observer contract.
-    ///
-    /// Affirmative absence from [`Self::classify`] maps to the legacy
-    /// `Unavailable` error rather than changing the established response shape.
+    /// The found-only contract: the funding, or an error.
     ///
     /// # Errors
     ///
-    /// Returns every classifier failure and maps affirmative absence to
-    /// [`BridgeRuntimeError::Unavailable`].
+    /// Returns every classifier failure, [`ObservationError::Reverted`] for
+    /// an included funding that reverted, and
+    /// [`ObservationError::Unavailable`] for a funding not (yet) found.
     pub async fn observe(
         &self,
         request: &ObserveFinalizedWitnessedFundingRequest,
-    ) -> Result<ObserveFinalizedWitnessedFundingResult, BridgeRuntimeError> {
+    ) -> Result<ObserveFinalizedWitnessedFundingResult, ObservationError> {
         let classified = self.classify(request).await?;
         match classified.outcome {
             FinalizedWitnessedFundingScanOutcome::Found { funding } => {
@@ -1344,397 +1655,159 @@ impl FinalizedWitnessedFundingObserver {
                     *funding,
                 ))
             }
+            FinalizedWitnessedFundingScanOutcome::Reverted { .. } => {
+                Err(ObservationError::Reverted)
+            }
             FinalizedWitnessedFundingScanOutcome::Absent {}
             | FinalizedWitnessedFundingScanOutcome::Uncertain {} => {
-                Err(BridgeRuntimeError::Unavailable)
+                Err(ObservationError::Unavailable)
             }
         }
     }
 
-    /// Classifies one exact or terms-discovered funding effect in a finalized window.
+    /// Classifies one exact or terms-discovered funding in a finalized window.
+    ///
+    /// Found needs a succeeded receipt and, after its block, the escrow
+    /// Funded with the constant fee budget and a custody of at least the
+    /// amount. A reverted funding by the depositor is reported as Reverted;
+    /// a reverted transaction of anyone else changed nothing and is skipped.
     ///
     /// # Errors
     ///
-    /// Fails closed on actor/runtime drift, incomplete finality, contradictory block
-    /// lookups, noncanonical funding transactions, ambiguous discovery, invalid
-    /// historical funded state, or movement of the finalized tip. This method never
-    /// submits a transaction.
+    /// Fails closed on actor/runtime drift, an indexer of another genesis,
+    /// incomplete finality, contradictory block lookups, transactions that do
+    /// not hash to their identity, ambiguous or conflicting discovery, an
+    /// invalid funded state, or movement of the finalized tip. This method
+    /// never submits a transaction.
     pub async fn classify(
         &self,
         request: &ObserveFinalizedWitnessedFundingRequest,
-    ) -> Result<ClassifyFinalizedWitnessedFundingResult, BridgeRuntimeError> {
-        self.validate_request(request)?;
-        let (stable, scanned_window, window_complete) =
-            read_stable_finalized_prefix(self.indexer.as_ref(), request.window).await?;
-
-        let mut found = None;
+    ) -> Result<ClassifyFinalizedWitnessedFundingResult, ObservationError> {
+        validate_witnessed_party(
+            &self.runtime,
+            &request.runtime,
+            request.context.sidecar_role,
+            &request.terms,
+        )?;
+        let (stable, scanned_window, window_complete) = read_stable_finalized_prefix(
+            self.indexer.as_ref(),
+            self.runtime.genesis_block_hash,
+            request.window,
+        )
+        .await?;
+        let address = witnessed_address(&self.runtime, &request.terms);
+        let depositor = account(request.terms.depositor_account_id());
+        let zone = descriptor_zone(&self.runtime);
+        let is_expected = |included: &IncludedTransaction| {
+            is_role_signed(included, depositor, &zone, |nonce| {
+                witnessed_funding(&self.runtime, &request.terms, nonce)
+            })
+        };
+        let mut matches = Matches::default();
         for block in &stable.blocks {
-            if block.header.block_id > stable.requested_end {
-                continue;
-            }
-            for (transaction_index, transaction) in block.body.transactions.iter().enumerate() {
-                let public = match request.target {
+            for (index, transaction) in block.body.transactions.iter().enumerate() {
+                match request.target {
                     FinalizedWitnessedFundingObservationTarget::Exact {
                         funding_transaction_id,
                     } => {
-                        if transaction.hash().0 != *funding_transaction_id.as_bytes() {
-                            continue;
+                        if let Some(public) = exact_public(transaction, funding_transaction_id)? {
+                            let included = IncludedTransaction::read(block, index, public)?;
+                            if !is_expected(&included) {
+                                return Err(ObservationError::InvalidObservation);
+                            }
+                            matches.add(included)?;
                         }
-                        let IndexedTransaction::Public(public) = transaction else {
-                            return Err(BridgeRuntimeError::InvalidObservation);
-                        };
-                        public
                     }
                     FinalizedWitnessedFundingObservationTarget::DiscoverByTerms => {
                         let IndexedTransaction::Public(public) = transaction else {
                             continue;
                         };
-                        if !self.matches_discovery_terms(request, public)? {
+                        let included = IncludedTransaction::read(block, index, public)?;
+                        if !matches!(
+                            escrow_message_to(&included.transaction, address),
+                            Some(EscrowMessage::FundNative { .. })
+                        ) {
                             continue;
                         }
-                        public
+                        if is_expected(&included) {
+                            matches.add(included)?;
+                        } else if included.succeeded {
+                            return Err(ObservationError::ConflictingDiscovery);
+                        }
                     }
-                };
-                if found
-                    .replace((block.header.clone(), transaction_index, public.clone()))
-                    .is_some()
-                {
-                    return Err(BridgeRuntimeError::AmbiguousDiscovery);
                 }
             }
         }
 
-        let funding = if let Some((containing_header, transaction_index, public)) = found {
-            Some(
-                self.validate_funding(request, &containing_header, transaction_index, &public)
-                    .await?,
-            )
-        } else {
-            None
+        let outcome = match matches.resolve() {
+            Scan::Found(included) => Some(Ok(self.validate_funding(request, &included).await?)),
+            Scan::Reverted(included) => Some(Err((included.transaction_id(), included.position()))),
+            Scan::None => None,
         };
 
         stable
             .confirm_pinned_snapshot(self.indexer.as_ref())
             .await?;
-
-        Ok(if let Some(funding) = funding {
-            ClassifyFinalizedWitnessedFundingResult::found(
-                request.context.clone(),
+        let context = request.context.clone();
+        Ok(match outcome {
+            Some(Ok(funding)) => ClassifyFinalizedWitnessedFundingResult::found(
+                context,
                 stable.finalized_clock,
                 scanned_window,
                 funding,
-            )
-        } else if window_complete {
-            ClassifyFinalizedWitnessedFundingResult::absent(
-                request.context.clone(),
+            ),
+            Some(Err((transaction_id, position))) => {
+                ClassifyFinalizedWitnessedFundingResult::reverted(
+                    context,
+                    stable.finalized_clock,
+                    scanned_window,
+                    transaction_id,
+                    position,
+                )
+            }
+            None if window_complete => ClassifyFinalizedWitnessedFundingResult::absent(
+                context,
                 stable.finalized_clock,
                 scanned_window,
-            )
-        } else {
-            ClassifyFinalizedWitnessedFundingResult::uncertain(
-                request.context.clone(),
+            ),
+            None => ClassifyFinalizedWitnessedFundingResult::uncertain(
+                context,
                 stable.finalized_clock,
                 scanned_window,
-            )
+            ),
         })
-    }
-
-    fn validate_request(
-        &self,
-        request: &ObserveFinalizedWitnessedFundingRequest,
-    ) -> Result<(), BridgeRuntimeError> {
-        if request.runtime != self.runtime
-            || request.context.sidecar_role != self.runtime.sidecar_role
-        {
-            return Err(BridgeRuntimeError::Planner);
-        }
-        let expected_signer = if self.runtime.sidecar_role == request.terms.depositor() {
-            request.terms.depositor_account_id()
-        } else if self.runtime.sidecar_role == request.terms.claimant() {
-            request.terms.claimant_account_id()
-        } else {
-            return Err(BridgeRuntimeError::Planner);
-        };
-        if self.runtime.signer_account_id != expected_signer {
-            return Err(BridgeRuntimeError::Planner);
-        }
-        let authority_key =
-            PublicKey::try_new(*request.terms.aggregate_x_only_public_key().as_bytes())
-                .map_err(|_| BridgeRuntimeError::InvalidObservation)?;
-        if AccountId::from(&authority_key).into_value()
-            != *request.terms.aggregate_authority_account_id().as_bytes()
-        {
-            return Err(BridgeRuntimeError::InvalidObservation);
-        }
-        Ok(())
-    }
-
-    fn matches_discovery_terms(
-        &self,
-        request: &ObserveFinalizedWitnessedFundingRequest,
-        indexed: &IndexedPublicTransaction,
-    ) -> Result<bool, BridgeRuntimeError> {
-        let escrow_program = program_id_from_hex(self.runtime.escrow_program_id);
-        if indexed.message.program_id.0 != escrow_program {
-            return Ok(false);
-        }
-        let Ok(instruction) = risc0_zkvm::serde::from_slice::<ZecEscrowInstruction, u32>(
-            &indexed.message.instruction_data,
-        ) else {
-            return Ok(false);
-        };
-        let ZecEscrowInstruction::FundNative { swap_id } = instruction else {
-            return Ok(false);
-        };
-        if swap_id != *request.terms.swap_id().as_bytes() {
-            return Ok(false);
-        }
-        let expected_accounts = self.expected_accounts(request);
-        if indexed.message.account_ids.len() != expected_accounts.len()
-            || !indexed
-                .message
-                .account_ids
-                .iter()
-                .zip(expected_accounts)
-                .all(|(observed, expected)| observed.value == expected.into_value())
-        {
-            return Err(BridgeRuntimeError::ConflictingDiscovery);
-        }
-        Ok(true)
     }
 
     async fn validate_funding(
         &self,
         request: &ObserveFinalizedWitnessedFundingRequest,
-        block: &BlockHeader,
-        transaction_index: usize,
-        indexed: &IndexedPublicTransaction,
-    ) -> Result<FinalizedWitnessedFundingFacts, BridgeRuntimeError> {
-        let expected_transaction_id = match request.target {
-            FinalizedWitnessedFundingObservationTarget::Exact {
-                funding_transaction_id,
-            } => Some(funding_transaction_id),
-            FinalizedWitnessedFundingObservationTarget::DiscoverByTerms => None,
-        };
-        let terms_error = if expected_transaction_id.is_some() {
-            BridgeRuntimeError::InvalidObservation
-        } else {
-            BridgeRuntimeError::ConflictingDiscovery
-        };
-        if expected_transaction_id.is_some_and(|expected| indexed.hash.0 != *expected.as_bytes())
-            || indexed.witness_set.proof.is_some()
-            || indexed.witness_set.signatures_and_public_keys.len() != 1
-        {
-            return Err(BridgeRuntimeError::InvalidObservation);
-        }
-        let public = decode_indexed_public(indexed)?;
-        if public.hash() != indexed.hash.0 {
-            return Err(BridgeRuntimeError::InvalidObservation);
-        }
-        LeeTransaction::Public(public.clone())
-            .transaction_stateless_check()
-            .map_err(|_| BridgeRuntimeError::InvalidObservation)?;
-        self.validate_message(request, public.message())
-            .map_err(|_| terms_error)?;
-        let [(signature, key)] = public.witness_set().signatures_and_public_keys() else {
-            return Err(BridgeRuntimeError::InvalidObservation);
-        };
-        if AccountId::from(key).into_value() != *request.terms.depositor_account_id().as_bytes()
-            || !signature.is_valid_for(&public.message().hash(), key)
-        {
-            return Err(terms_error);
-        }
-        let prepared = prepared_from_transaction(&public)?;
-        if expected_transaction_id.is_some_and(|expected| prepared.transaction_id != expected) {
-            return Err(BridgeRuntimeError::InvalidObservation);
-        }
-        let ordered_account_ids = AccountIds::new(
-            public
-                .message()
-                .account_ids
-                .iter()
-                .map(|account| Hex32::from_bytes(account.into_value()))
-                .collect(),
-        )
-        .map_err(|_| BridgeRuntimeError::InvalidObservation)?;
-        let transaction = ObservedTransactionFacts::new(
-            prepared.transaction_id,
-            prepared.exact_bytes,
-            ChainPosition::new(
-                Hex32::from_bytes(block.hash.0),
-                block.block_id,
-                u32::try_from(transaction_index)
-                    .map_err(|_| BridgeRuntimeError::InvalidObservation)?,
-            ),
-            AccountIds::new(vec![request.terms.depositor_account_id()])
-                .map_err(|_| BridgeRuntimeError::InvalidObservation)?,
-            true,
-        );
-        let (metadata, custody) = self.validate_funded_state(request, block.block_id).await?;
+        included: &IncludedTransaction,
+    ) -> Result<FinalizedWitnessedFundingFacts, ObservationError> {
+        let terms = &request.terms;
+        let address = witnessed_address(&self.runtime, terms);
+        let escrow =
+            read_escrow_at_block(self.indexer.as_ref(), address, included.header.block_id).await?;
+        let (metadata, custody) =
+            witnessed_escrow_facts(&self.runtime, terms, &escrow, EscrowStatus::Funded)?;
+        let escrow_account = hex(address.account());
+        let ordered_account_ids = AccountIds::new(vec![
+            escrow_account,
+            escrow_account,
+            terms.depositor_account_id(),
+        ])
+        .map_err(|_| ObservationError::InvalidObservation)?;
         Ok(FinalizedWitnessedFundingFacts::new(
-            transaction,
+            included.facts(vec![terms.depositor_account_id()])?,
             NativeFundInstructionFacts::new(
                 self.runtime.escrow_program_id,
                 ordered_account_ids,
-                request.terms.swap_id(),
+                terms.swap_id(),
             ),
-            FinalizedBlockIdentity::new(
-                block.block_id,
-                Hex32::from_bytes(block.hash.0),
-                block.timestamp,
-            ),
+            included.containing_block(),
             metadata,
             custody,
         ))
     }
-
-    async fn validate_funded_state(
-        &self,
-        request: &ObserveFinalizedWitnessedFundingRequest,
-        block_id: u64,
-    ) -> Result<(WitnessedEscrowMetadataFacts, NativeCustodyFacts), BridgeRuntimeError> {
-        let escrow_program = program_id_from_hex(self.runtime.escrow_program_id);
-        let transfer_program =
-            program_id_from_hex(request.terms.authenticated_transfer_program_id());
-        let swap_id = request.terms.swap_id();
-        let metadata_id = compute_metadata_pda(&escrow_program, swap_id.as_bytes());
-        let custody_id = compute_custody_pda(&escrow_program, swap_id.as_bytes());
-        let metadata_account = self
-            .indexer
-            .account_at_block(metadata_id.into_value(), block_id)
-            .await?
-            .require_present()?;
-        let custody_account = self
-            .indexer
-            .account_at_block(custody_id.into_value(), block_id)
-            .await?
-            .require_present()?;
-        let metadata = EscrowMetadata::try_from_slice(metadata_account.data.0.as_ref())
-            .map_err(|_| BridgeRuntimeError::InvalidObservation)?;
-        let ClaimAuthority::AggregateWitness {
-            x_only_public_key,
-            account_id,
-        } = metadata.claim_authority
-        else {
-            return Err(BridgeRuntimeError::InvalidObservation);
-        };
-        if metadata_account.program_owner.0 != escrow_program
-            || metadata.version != 2
-            || metadata.swap_id != *swap_id.as_bytes()
-            || metadata.terms_hash != *request.terms.terms_hash().as_bytes()
-            || x_only_public_key != *request.terms.aggregate_x_only_public_key().as_bytes()
-            || account_id.into_value() != *request.terms.aggregate_authority_account_id().as_bytes()
-            || metadata.depositor.into_value() != *request.terms.depositor_account_id().as_bytes()
-            || metadata.depositor_asset != metadata.depositor
-            || metadata.claimant.into_value() != *request.terms.claimant_account_id().as_bytes()
-            || metadata.claimant_asset != metadata.claimant
-            || metadata.custody != custody_id
-            || metadata.asset_program != transfer_program
-            || metadata.custody_program != transfer_program
-            || metadata.asset_definition != [0; 32]
-            || metadata.amount != request.terms.amount().as_u128()
-            || metadata.refund_at != request.terms.refund_at_ms()
-            || metadata.status != EscrowStatus::Funded
-            || custody_account.program_owner.0 != transfer_program
-            || custody_account.balance < request.terms.amount().as_u128()
-        {
-            return Err(BridgeRuntimeError::InvalidObservation);
-        }
-        let metadata_id = Hex32::from_bytes(metadata_id.into_value());
-        let custody_id = Hex32::from_bytes(custody_id.into_value());
-        Ok((
-            WitnessedEscrowMetadataFacts::from_witnessed_native_terms(
-                metadata_id,
-                self.runtime.escrow_program_id,
-                custody_id,
-                &request.terms,
-                EscrowState::Funded,
-            ),
-            NativeCustodyFacts::new(
-                custody_id,
-                program_id_to_hex(custody_account.program_owner.0),
-                custody_account.balance,
-            ),
-        ))
-    }
-
-    fn validate_message(
-        &self,
-        request: &ObserveFinalizedWitnessedFundingRequest,
-        message: &Message,
-    ) -> Result<(), BridgeRuntimeError> {
-        let expected_instruction = risc0_zkvm::serde::to_vec(&ZecEscrowInstruction::FundNative {
-            swap_id: *request.terms.swap_id().as_bytes(),
-        })
-        .map_err(|_| BridgeRuntimeError::InvalidObservation)?;
-        let instruction =
-            risc0_zkvm::serde::from_slice::<ZecEscrowInstruction, u32>(&message.instruction_data)
-                .map_err(|_| BridgeRuntimeError::InvalidObservation)?;
-        let exact_instruction = matches!(
-            instruction,
-            ZecEscrowInstruction::FundNative { swap_id }
-                if swap_id == *request.terms.swap_id().as_bytes()
-        );
-        if message.program_id != program_id_from_hex(self.runtime.escrow_program_id)
-            || message.account_ids != self.expected_accounts(request)
-            || message.nonces.len() != 1
-            || message.instruction_data != expected_instruction
-            || !exact_instruction
-        {
-            return Err(BridgeRuntimeError::InvalidObservation);
-        }
-        Ok(())
-    }
-
-    fn expected_accounts(
-        &self,
-        request: &ObserveFinalizedWitnessedFundingRequest,
-    ) -> [AccountId; 3] {
-        let escrow_program = program_id_from_hex(self.runtime.escrow_program_id);
-        let swap_id = request.terms.swap_id();
-        [
-            compute_metadata_pda(&escrow_program, swap_id.as_bytes()),
-            compute_custody_pda(&escrow_program, swap_id.as_bytes()),
-            AccountId::new(*request.terms.depositor_account_id().as_bytes()),
-        ]
-    }
-}
-
-pub(crate) fn decode_indexed_public(
-    indexed: &IndexedPublicTransaction,
-) -> Result<PublicTransaction, BridgeRuntimeError> {
-    let message = Message::new_preserialized(
-        indexed.message.program_id.0,
-        indexed
-            .message
-            .account_ids
-            .iter()
-            .map(|account| AccountId::new(account.value))
-            .collect(),
-        indexed
-            .message
-            .nonces
-            .iter()
-            .copied()
-            .map(Into::into)
-            .collect(),
-        indexed.message.instruction_data.clone(),
-    );
-    let witnesses = indexed
-        .witness_set
-        .signatures_and_public_keys
-        .iter()
-        .map(|(signature, key)| {
-            Ok((
-                Signature { value: signature.0 },
-                PublicKey::try_new(key.0).map_err(|_| BridgeRuntimeError::InvalidObservation)?,
-            ))
-        })
-        .collect::<Result<Vec<_>, BridgeRuntimeError>>()?;
-    Ok(PublicTransaction::new(
-        message,
-        WitnessSet::from_raw_parts(witnesses),
-    ))
 }
 
 #[cfg(test)]
@@ -1748,6 +1821,10 @@ mod tests {
     use tokio::sync::Notify;
 
     use super::*;
+
+    fn actor(byte: u8) -> IndexedActor {
+        indexed_actor(Actor::native_balance(AccountId::new([byte; 32])))
+    }
 
     const SLOW_HISTORICAL_ACCOUNT_DELAY: Duration = Duration::from_secs(11);
     const SCALED_FAST_REQUEST_TIMEOUT: Duration = Duration::from_millis(100);
@@ -1783,7 +1860,7 @@ mod tests {
         let address = server.local_addr().expect("mock indexer address");
         let mut module = RpcModule::new(Arc::clone(&state));
         module
-            .register_async_method("getAccountAtBlock", |_params, state, _| async move {
+            .register_async_method("getAccountViewAtBlock", |_params, state, _| async move {
                 if (state.entered.fetch_add(1, Ordering::SeqCst) + 1)
                     % HISTORICAL_ACCOUNT_MAX_CONCURRENT_REQUESTS
                     == 0
@@ -1802,12 +1879,7 @@ mod tests {
                     .await
                     .expect("serialized reconstruction remains open");
                 tokio::time::sleep(SLOW_HISTORICAL_ACCOUNT_DELAY).await;
-                Ok::<_, ErrorObjectOwned>(IndexedAccount {
-                    program_owner: indexer_service_protocol::ProgramId([0; 8]),
-                    balance: 0,
-                    data: indexer_service_protocol::Data(Vec::new()),
-                    nonce: 0,
-                })
+                Ok::<_, ErrorObjectOwned>(None::<IndexedAccount>)
             })
             .expect("historical account method");
         let handle = server.start(module);
@@ -1817,9 +1889,9 @@ mod tests {
         let indexer = production.historical_account_client.clone();
         let read = tokio::spawn(async move {
             tokio::try_join!(
-                indexer.get_account_at_block(IndexedAccountId { value: [7; 32] }, 181),
-                indexer.get_account_at_block(IndexedAccountId { value: [8; 32] }, 181),
-                indexer.get_account_at_block(IndexedAccountId { value: [9; 32] }, 181),
+                indexer.get_account_view_at_block(actor(7), 181),
+                indexer.get_account_view_at_block(actor(8), 181),
+                indexer.get_account_view_at_block(actor(9), 181),
             )
         });
         state.all_entered.notified().await;
@@ -1835,9 +1907,7 @@ mod tests {
             .await
             .expect("historical account task")
             .expect("three slow historical accounts succeed concurrently");
-        assert_eq!(accounts.0.program_owner.0, [0; 8]);
-        assert_eq!(accounts.1.program_owner.0, [0; 8]);
-        assert_eq!(accounts.2.program_owner.0, [0; 8]);
+        assert_eq!(accounts, (None, None, None));
 
         let fast = build_indexer_client(
             &endpoint,
@@ -1847,9 +1917,9 @@ mod tests {
         .expect("scaled fast client");
         let fast_read = tokio::spawn(async move {
             tokio::try_join!(
-                fast.get_account_at_block(IndexedAccountId { value: [17; 32] }, 181),
-                fast.get_account_at_block(IndexedAccountId { value: [18; 32] }, 181),
-                fast.get_account_at_block(IndexedAccountId { value: [19; 32] }, 181),
+                fast.get_account_view_at_block(actor(17), 181),
+                fast.get_account_view_at_block(actor(18), 181),
+                fast.get_account_view_at_block(actor(19), 181),
             )
         });
         state.all_entered.notified().await;
@@ -1869,7 +1939,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::sync::Mutex;
 
-    use indexer_service_protocol::{BlockBody, Signature as IndexedSignature};
+    use indexer_service_protocol::BlockBody;
 
     fn run_block(block_id: u64) -> Block {
         let byte = |id: u64| u8::try_from(id % 251).expect("bounded") ^ 0x5a;
@@ -1883,10 +1953,10 @@ mod tests {
                 prev_block_hash: IndexedHash(prev),
                 hash: IndexedHash(hash),
                 timestamp: 1_850_000_000_000 + block_id,
-                signature: IndexedSignature([0x11; 64]),
             },
             body: BlockBody {
                 transactions: Vec::new(),
+                receipts: Vec::new(),
             },
             bedrock_status: BedrockStatus::Finalized,
         }
@@ -1933,12 +2003,12 @@ mod tests {
 
     #[async_trait]
     impl FinalizedIndexerApi for CountingIndexer {
-        async fn last_finalized_block_id(&self) -> Result<Option<u64>, BridgeRuntimeError> {
+        async fn last_finalized_block_id(&self) -> Result<Option<u64>, ObservationError> {
             self.count("getLastFinalizedBlockId");
             Ok(Some(self.finalized))
         }
 
-        async fn block_by_id(&self, block_id: u64) -> Result<Option<Block>, BridgeRuntimeError> {
+        async fn block_by_id(&self, block_id: u64) -> Result<Option<Block>, ObservationError> {
             self.count("getBlockById");
             Ok(self.blocks.lock().expect("blocks").get(&block_id).cloned())
         }
@@ -1946,7 +2016,7 @@ mod tests {
         async fn block_by_hash(
             &self,
             block_hash: [u8; 32],
-        ) -> Result<Option<Block>, BridgeRuntimeError> {
+        ) -> Result<Option<Block>, ObservationError> {
             self.count("getBlockByHash");
             Ok(self
                 .blocks
@@ -1957,12 +2027,12 @@ mod tests {
                 .cloned())
         }
 
-        async fn account_at_block(
+        async fn account_view_at_block(
             &self,
-            _account_id: [u8; 32],
+            _actor: Actor,
             _block_id: u64,
-        ) -> Result<HistoricalAccount, BridgeRuntimeError> {
-            Err(BridgeRuntimeError::Unavailable)
+        ) -> Result<HistoricalAccount, ObservationError> {
+            Err(ObservationError::Unavailable)
         }
 
         // The pinned indexer's getBlocks: `limit` blocks from `before - 1`
@@ -1971,7 +2041,7 @@ mod tests {
             &self,
             before: u64,
             limit: u64,
-        ) -> Result<Option<Vec<Block>>, BridgeRuntimeError> {
+        ) -> Result<Option<Vec<Block>>, ObservationError> {
             if !self.batch {
                 return Ok(None);
             }
@@ -2026,7 +2096,7 @@ mod tests {
         indexer.replace(forked);
         assert!(matches!(
             read_finalized_run(&indexer, 100, 199, None).await,
-            Err(BridgeRuntimeError::InvalidObservation)
+            Err(ObservationError::InvalidObservation)
         ));
 
         // A block the indexer has not finalized.
@@ -2036,14 +2106,14 @@ mod tests {
         indexer.replace(pending);
         assert!(matches!(
             read_finalized_run(&indexer, 100, 199, None).await,
-            Err(BridgeRuntimeError::InvalidObservation)
+            Err(ObservationError::InvalidObservation)
         ));
 
         // A run that does not continue from the block it must follow.
         let indexer = CountingIndexer::new(200, true);
         assert!(matches!(
             read_finalized_run(&indexer, 100, 120, Some(IndexedHash([0xee; 32]))).await,
-            Err(BridgeRuntimeError::InvalidObservation)
+            Err(ObservationError::InvalidObservation)
         ));
         let linked = read_finalized_run(&indexer, 100, 120, Some(run_block(99).header.hash))
             .await
@@ -2057,32 +2127,32 @@ mod tests {
         struct NoHashIndex(CountingIndexer);
         #[async_trait]
         impl FinalizedIndexerApi for NoHashIndex {
-            async fn last_finalized_block_id(&self) -> Result<Option<u64>, BridgeRuntimeError> {
+            async fn last_finalized_block_id(&self) -> Result<Option<u64>, ObservationError> {
                 self.0.last_finalized_block_id().await
             }
-            async fn block_by_id(&self, id: u64) -> Result<Option<Block>, BridgeRuntimeError> {
+            async fn block_by_id(&self, id: u64) -> Result<Option<Block>, ObservationError> {
                 self.0.block_by_id(id).await
             }
             async fn block_by_hash(
                 &self,
                 _hash: [u8; 32],
-            ) -> Result<Option<Block>, BridgeRuntimeError> {
+            ) -> Result<Option<Block>, ObservationError> {
                 let mut other = run_block(199);
                 other.header.timestamp += 1;
                 Ok(Some(other))
             }
-            async fn account_at_block(
+            async fn account_view_at_block(
                 &self,
-                account_id: [u8; 32],
+                actor: Actor,
                 block_id: u64,
-            ) -> Result<HistoricalAccount, BridgeRuntimeError> {
-                self.0.account_at_block(account_id, block_id).await
+            ) -> Result<HistoricalAccount, ObservationError> {
+                self.0.account_view_at_block(actor, block_id).await
             }
             async fn blocks_before(
                 &self,
                 before: u64,
                 limit: u64,
-            ) -> Result<Option<Vec<Block>>, BridgeRuntimeError> {
+            ) -> Result<Option<Vec<Block>>, ObservationError> {
                 self.0.blocks_before(before, limit).await
             }
         }
@@ -2094,7 +2164,7 @@ mod tests {
                 None
             )
             .await,
-            Err(BridgeRuntimeError::InvalidObservation)
+            Err(ObservationError::InvalidObservation)
         ));
     }
 
@@ -2106,7 +2176,7 @@ mod tests {
         let indexer = CountingIndexer::new(150, true);
         assert!(matches!(
             read_finalized_run(&indexer, 100, 199, None).await,
-            Err(BridgeRuntimeError::Unavailable)
+            Err(ObservationError::Unavailable)
         ));
     }
 
@@ -2194,21 +2264,21 @@ mod tests {
 
     #[async_trait]
     impl FinalizedIndexerApi for PerBlock {
-        async fn last_finalized_block_id(&self) -> Result<Option<u64>, BridgeRuntimeError> {
+        async fn last_finalized_block_id(&self) -> Result<Option<u64>, ObservationError> {
             self.0.last_finalized_block_id().await
         }
-        async fn block_by_id(&self, id: u64) -> Result<Option<Block>, BridgeRuntimeError> {
+        async fn block_by_id(&self, id: u64) -> Result<Option<Block>, ObservationError> {
             self.0.block_by_id(id).await
         }
-        async fn block_by_hash(&self, hash: [u8; 32]) -> Result<Option<Block>, BridgeRuntimeError> {
+        async fn block_by_hash(&self, hash: [u8; 32]) -> Result<Option<Block>, ObservationError> {
             self.0.block_by_hash(hash).await
         }
-        async fn account_at_block(
+        async fn account_view_at_block(
             &self,
-            account_id: [u8; 32],
+            actor: Actor,
             block_id: u64,
-        ) -> Result<HistoricalAccount, BridgeRuntimeError> {
-            self.0.account_at_block(account_id, block_id).await
+        ) -> Result<HistoricalAccount, ObservationError> {
+            self.0.account_view_at_block(actor, block_id).await
         }
     }
 
@@ -2254,5 +2324,39 @@ mod tests {
             );
         }
         handle.stop().expect("mock indexer stops");
+    }
+
+    // ---- views ----------------------------------------------------------------
+
+    #[test]
+    fn a_view_carrying_an_unselected_actor_state_is_refused() {
+        let escrow = AccountId::new([5; 32]);
+        let program = AccountId::new([6; 32]);
+        let state = |bytes: Vec<u8>| indexer_service_protocol::ActorState(bytes);
+        let mut account = IndexedAccount {
+            nonce: 3,
+            data: indexer_service_protocol::AccountData {
+                actor_states: [
+                    (indexed_account_id(program), state(vec![1, 2])),
+                    (
+                        indexed_account_id(AccountId::new([0; 32])),
+                        state(Vec::new()),
+                    ),
+                ]
+                .into_iter()
+                .collect(),
+            },
+        };
+        assert_eq!(
+            historical_view(Actor::new(escrow, program), account.clone()),
+            Err(ObservationError::InvalidObservation)
+        );
+        account
+            .data
+            .actor_states
+            .remove(&indexed_account_id(AccountId::new([0; 32])));
+        let view = historical_view(Actor::new(escrow, program), account).unwrap();
+        assert_eq!(view.nonce, Nonce(3));
+        assert_eq!(&**view.data.actor_state(program), [1, 2]);
     }
 }

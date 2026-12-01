@@ -5,6 +5,7 @@
     reason = "each test file uses the part of the fixtures it needs"
 )]
 
+pub mod fake_indexer;
 pub mod fake_sequencer;
 
 use std::{
@@ -316,4 +317,49 @@ pub fn xmr_terms(
         },
     )
     .expect("valid XMR terms")
+}
+
+/// The escrow state witnessed `terms` leave under [`PROGRAM`] in `status`.
+pub fn witnessed_state(
+    terms: &lez_bridge_protocol::WitnessedNativeEscrowTerms,
+    status: lez_escrow::EscrowStatus,
+) -> lez_escrow::EscrowState {
+    let x_only = *terms.aggregate_x_only_public_key().as_bytes();
+    lez_escrow::EscrowState {
+        version: lez_escrow::ESCROW_STATE_VERSION,
+        swap_id: *terms.swap_id().as_bytes(),
+        terms_hash: *terms.terms_hash().as_bytes(),
+        claim_authority: lez_escrow::ClaimAuthority::AggregateWitness {
+            x_only_public_key: x_only,
+            account_id: lez_escrow::witnessed_account_id(&x_only),
+            fee_budget: lez_escrow::WITNESSED_FEE_BUDGET,
+        },
+        depositor: AccountId::new(*terms.depositor_account_id().as_bytes()),
+        claimant: AccountId::new(*terms.claimant_account_id().as_bytes()),
+        amount: terms.amount().as_u128(),
+        refund_at: terms.refund_at_ms(),
+        status,
+    }
+}
+
+/// The aggregate-signed transaction of `message` in the fixtures' zone,
+/// signed by `key` (whose x-only key is `x_only`).
+pub fn aggregate_signed(
+    message: Message,
+    x_only: &[u8; 32],
+    key: &PrivateKey,
+) -> PublicTransaction {
+    aggregate_signed_in(message, x_only, key, &zone())
+}
+
+/// [`aggregate_signed`] in another `zone`.
+pub fn aggregate_signed_in(
+    message: Message,
+    x_only: &[u8; 32],
+    key: &PrivateKey,
+    zone: &[u8; 32],
+) -> PublicTransaction {
+    let digest = lez_sidecar::transactions::aggregate_signed_digest(&message, zone, x_only);
+    let witness = lez_sidecar::transactions::aggregate_witness(x_only, &bip340(key, &digest));
+    PublicTransaction::new(message, witness)
 }

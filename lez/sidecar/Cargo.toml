@@ -116,6 +116,18 @@ name = "durable_reservation"
 path = "tests/durable_reservation.rs"
 
 [[test]]
+name = "finalized_clock_observation"
+path = "tests/finalized_clock_observation.rs"
+
+[[test]]
+name = "finalized_witnessed_claim_observation"
+path = "tests/finalized_witnessed_claim_observation.rs"
+
+[[test]]
+name = "finalized_witnessed_funding_observation"
+path = "tests/finalized_witnessed_funding_observation.rs"
+
+[[test]]
 name = "native_prepare"
 path = "tests/native_prepare.rs"
 

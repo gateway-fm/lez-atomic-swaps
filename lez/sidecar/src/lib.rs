@@ -34,20 +34,17 @@ mod test_hooks;
 pub mod transactions;
 mod xmr_stage_a_future_messages;
 
-// STAGE-2 (observers): the finalized observers are not ported to LEZ v0.4.1
-// yet. Re-enable exactly these lines once they are:
-//
-// mod finalized_asset_observation;
-// mod finalized_claim_observation;
-// mod finalized_refund_observation;
-// mod finalized_xmr_observation;
-//
-// pub use finalized_claim_observation::{
-//     FinalizedIndexerApi, FinalizedWitnessedClaimObserver, FinalizedWitnessedFundingObserver,
-//     FinalizedWitnessedInitializationObserver, HistoricalAccount, OfficialIndexerRpc,
-//     read_genesis_bound_finalized_clock,
-// };
-// pub use finalized_refund_observation::FinalizedWitnessedRefundObserver;
+#[allow(
+    dead_code,
+    reason = "STAGE-3: the bridge runtime that reads the finalized windows' ends is not re-enabled yet"
+)]
+mod finalized_claim_observation;
+
+pub use finalized_claim_observation::{
+    FinalizedIndexerApi, FinalizedWitnessedClaimObserver, FinalizedWitnessedFundingObserver,
+    FinalizedWitnessedInitializationObserver, HistoricalAccount, ObservationError,
+    OfficialIndexerRpc, decode_indexed_public, indexed_actor, read_genesis_bound_finalized_clock,
+};
 
 // STAGE-3 (bridge runtime, server, m4): the bridge runtime, the bridge
 // server and the M4 composers are not ported to LEZ v0.4.1 yet. Re-enable

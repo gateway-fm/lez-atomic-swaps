@@ -4,13 +4,14 @@ use std::{
 };
 
 use async_trait::async_trait;
-use indexer_service_protocol::{BedrockStatus, Block, BlockBody, BlockHeader, HashType, Signature};
+use indexer_service_protocol::{BedrockStatus, Block, BlockBody, BlockHeader, HashType};
+use lee::Actor;
 use lez_bridge_protocol::Hex32;
-use lez_v0_2_sidecar::{
-    BridgeRuntimeError, FinalizedIndexerApi, HistoricalAccount, read_genesis_bound_finalized_clock,
+use lez_sidecar::{
+    FinalizedIndexerApi, HistoricalAccount, ObservationError, read_genesis_bound_finalized_clock,
 };
 
-const GENESIS: u64 = nssa::GENESIS_BLOCK_ID;
+const GENESIS: u64 = lee::GENESIS_BLOCK_ID;
 const TIP: u64 = GENESIS + 2;
 
 #[derive(Debug)]
@@ -23,7 +24,7 @@ struct FixtureIndexer {
 
 #[async_trait]
 impl FinalizedIndexerApi for FixtureIndexer {
-    async fn last_finalized_block_id(&self) -> Result<Option<u64>, BridgeRuntimeError> {
+    async fn last_finalized_block_id(&self) -> Result<Option<u64>, ObservationError> {
         // Each complete sample reads the finalized tip twice: first and last.
         let read = self.tip_reads.fetch_add(1, Ordering::SeqCst);
         Ok(Some(if read % 2 == 1 && read / 2 < self.moving_samples {
@@ -33,14 +34,11 @@ impl FinalizedIndexerApi for FixtureIndexer {
         }))
     }
 
-    async fn block_by_id(&self, block_id: u64) -> Result<Option<Block>, BridgeRuntimeError> {
+    async fn block_by_id(&self, block_id: u64) -> Result<Option<Block>, ObservationError> {
         Ok(self.blocks.get(&block_id).cloned())
     }
 
-    async fn block_by_hash(
-        &self,
-        block_hash: [u8; 32],
-    ) -> Result<Option<Block>, BridgeRuntimeError> {
+    async fn block_by_hash(&self, block_hash: [u8; 32]) -> Result<Option<Block>, ObservationError> {
         Ok(self
             .blocks
             .values()
@@ -48,12 +46,12 @@ impl FinalizedIndexerApi for FixtureIndexer {
             .cloned())
     }
 
-    async fn account_at_block(
+    async fn account_view_at_block(
         &self,
-        _account_id: [u8; 32],
+        _actor: Actor,
         _block_id: u64,
-    ) -> Result<HistoricalAccount, BridgeRuntimeError> {
-        Err(BridgeRuntimeError::Unavailable)
+    ) -> Result<HistoricalAccount, ObservationError> {
+        Err(ObservationError::Unavailable)
     }
 }
 
@@ -64,10 +62,10 @@ fn block(block_id: u64, hash_byte: u8, timestamp: u64) -> Block {
             prev_block_hash: HashType([hash_byte.saturating_sub(1); 32]),
             hash: HashType([hash_byte; 32]),
             timestamp,
-            signature: Signature([hash_byte; 64]),
         },
         body: BlockBody {
             transactions: Vec::new(),
+            receipts: Vec::new(),
         },
         bedrock_status: BedrockStatus::Finalized,
     }
@@ -107,7 +105,7 @@ async fn rejects_wrong_genesis_without_resampling() {
     let wrong_genesis =
         read_genesis_bound_finalized_clock(&fixture, Hex32::from_bytes([99; 32])).await;
 
-    assert_eq!(wrong_genesis, Err(BridgeRuntimeError::InvalidObservation));
+    assert_eq!(wrong_genesis, Err(ObservationError::InvalidObservation));
     assert_eq!(fixture.tip_reads.load(Ordering::SeqCst), 1);
 }
 
@@ -130,6 +128,6 @@ async fn rejects_tip_that_moves_during_every_sample() {
 
     let moving = read_genesis_bound_finalized_clock(&fixture, Hex32::from_bytes([41; 32])).await;
 
-    assert_eq!(moving, Err(BridgeRuntimeError::MovingTip));
+    assert_eq!(moving, Err(ObservationError::MovingTip));
     assert_eq!(fixture.tip_reads.load(Ordering::SeqCst), 10);
 }
