@@ -1,346 +1,131 @@
-#![cfg(any(target_os = "linux", target_os = "macos"))]
 //! #174: the BTC actor's completed witnessed claim (the Taker's revealing
 //! claim when it sells BTC, the Maker's follow-up claim when the Taker sells
 //! LEZ) is decided on the chain again whenever its actor asks for the same
 //! bytes under the same request id: looked up, and sent once more when it is
 //! not included. A journaled answer replayed instead would strand a claim
 //! that never reached the sequencer.
+//!
+//! On LEZ v0.4.1 the claim is aggregate-signed at the aggregate account's
+//! only nonce: it is sent only once the finalized escrow allows it, and a
+//! reverted claim is terminal.
 
-use std::{
-    fs,
-    net::{Ipv4Addr, SocketAddr},
-    os::unix::fs::PermissionsExt as _,
-    path::{Path, PathBuf},
-    sync::{
-        Arc,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
-    },
-    time::Duration,
-};
+#![cfg(any(target_os = "linux", target_os = "macos"))]
 
-use async_trait::async_trait;
-use borsh::BorshDeserialize as _;
-use common::{HashType, transaction::LeeTransaction};
-use indexer_service_protocol::Block;
-use jsonrpsee::{RpcModule, server::ServerBuilder, types::ErrorObjectOwned};
-use lez_bridge_client::{BridgeClient, BridgeClientConfig, BridgeClientError, SidecarCapability};
+mod support;
+
+use std::{fs, os::unix::fs::PermissionsExt as _, path::Path, sync::Arc};
+
+use lee::Account;
+use lez_bridge_client::BridgeClientError;
 use lez_bridge_protocol::{
-    AggregateBip340Signature, CompleteWitnessedClaimRequest, ErrorCode, Hex32, MessageContext,
-    Participant, PrepareWitnessedClaimRequest, RequestId, RunId, RuntimeCompatibility,
-    RuntimeDescriptor, SubmissionOutcome, SubmitTransactionRequest, TransactionId,
-    WitnessedNativeEscrowTerms, WitnessedNativeEscrowTermsInput,
+    AggregateBip340Signature, CompleteWitnessedClaimRequest, ErrorCode, Participant,
+    PrepareWitnessedClaimRequest, SubmissionOutcome, SubmitTransactionRequest, TransactionId,
+    WitnessedNativeEscrowTerms,
 };
-use lez_v0_2_sidecar::{
-    BridgeRuntime, BridgeRuntimeError, BridgeServerCapability, BridgeServerConfig,
-    FinalizedIndexerApi, HistoricalAccount, NativeEscrowPlanner, NativePrepareError, NonceSource,
-    OfficialNodeRpc, start_bridge_server,
+use lez_escrow::{EscrowStatus, WITNESSED_FEE_BUDGET, witnessed_account_id};
+use lez_sidecar::transactions::{AGGREGATE_WINDOW_MARGIN_MS, EscrowAddress};
+use support::{
+    PROGRAM, aggregate_key, bip340,
+    bridge::{self, Sidecar},
+    context,
+    fake_indexer::FakeIndexer,
+    fake_sequencer::FakeSequencer,
+    private_directory, witnessed_state, witnessed_terms,
 };
-use nssa::{AccountId, PrivateKey, PublicKey, Signature, public_transaction::Message};
 
-const BRIDGE_CAPABILITY: &str = "m5-witnessed-claim-capability-000001";
-const RUN_ID: &str = "v02-bridge-witnessed-claim-run-0001";
-const ESCROW_PROGRAM: [u32; 8] = [0x1020_3040; 8];
-const TRANSFER_PROGRAM: [u32; 8] = [0x5060_7080; 8];
-static TEST_DIRECTORY_SEQUENCE: AtomicUsize = AtomicUsize::new(0);
+/// The Taker deposits; the Maker (secret `[161; 32]`) claims.
+const DEPOSITOR: u8 = 153;
+const CLAIMANT: u8 = 161;
+const AGGREGATE: u8 = 163;
+/// The indexer's last finalized block.
+const FINALIZED: u64 = 3;
 
-#[derive(Debug)]
-struct TestDirectory(PathBuf);
-
-impl TestDirectory {
-    fn secure() -> Self {
-        let sequence = TEST_DIRECTORY_SEQUENCE.fetch_add(1, Ordering::SeqCst);
-        let path = std::env::temp_dir().join(format!(
-            "lez-v02-bridge-witnessed-claim-{}-{sequence}",
-            std::process::id()
-        ));
-        fs::create_dir(&path).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
-        Self(path)
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for TestDirectory {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-/// The aggregate authority's account nonce, read once at preparation.
-#[derive(Debug)]
-struct AuthorityNonce;
-
-#[async_trait]
-impl NonceSource for AuthorityNonce {
-    async fn account_nonce(&self, _account_id: AccountId) -> Result<u128, NativePrepareError> {
-        Ok(0)
-    }
-}
-
-#[derive(Debug)]
-struct UnusedIndexer;
-
-#[async_trait]
-impl FinalizedIndexerApi for UnusedIndexer {
-    async fn last_finalized_block_id(&self) -> Result<Option<u64>, BridgeRuntimeError> {
-        Err(BridgeRuntimeError::Unavailable)
-    }
-
-    async fn block_by_id(&self, _block_id: u64) -> Result<Option<Block>, BridgeRuntimeError> {
-        Err(BridgeRuntimeError::Unavailable)
-    }
-
-    async fn block_by_hash(
-        &self,
-        _block_hash: [u8; 32],
-    ) -> Result<Option<Block>, BridgeRuntimeError> {
-        Err(BridgeRuntimeError::Unavailable)
-    }
-
-    async fn account_at_block(
-        &self,
-        _account_id: [u8; 32],
-        _block_id: u64,
-    ) -> Result<HistoricalAccount, BridgeRuntimeError> {
-        Err(BridgeRuntimeError::Unavailable)
-    }
-}
-
-fn account(byte: u8) -> (AccountId, PrivateKey, PublicKey) {
-    let key = PrivateKey::try_new([byte; 32]).unwrap();
-    let public = PublicKey::new_from_private_key(&key);
-    (AccountId::from(&public), key, public)
-}
-
-const fn h(byte: u8) -> Hex32 {
-    Hex32::from_bytes([byte; 32])
-}
-
-fn program_hex(program_id: [u32; 8]) -> Hex32 {
-    let mut bytes = [0_u8; 32];
-    for (chunk, word) in bytes.chunks_exact_mut(4).zip(program_id) {
-        chunk.copy_from_slice(&word.to_le_bytes());
-    }
-    Hex32::from_bytes(bytes)
-}
-
-fn runtime(signer: AccountId) -> RuntimeDescriptor {
-    RuntimeDescriptor::new(
-        Participant::Maker,
-        RuntimeCompatibility::LeeV0_2_0,
-        h(1),
-        h(2),
-        h(3),
-        program_hex(ESCROW_PROGRAM),
-        Hex32::from_bytes(signer.into_value()),
+fn terms() -> WitnessedNativeEscrowTerms {
+    witnessed_terms(
+        Participant::Taker,
+        DEPOSITOR,
+        CLAIMANT,
+        aggregate_key(AGGREGATE).0,
     )
 }
 
-fn run_id() -> RunId {
-    RunId::new(RUN_ID).unwrap()
+fn escrow_account() -> lee::AccountId {
+    EscrowAddress::new(PROGRAM, *terms().swap_id().as_bytes()).account()
 }
 
-fn context(request_id: &str) -> MessageContext {
-    MessageContext::new(
-        run_id(),
-        RequestId::new(request_id).unwrap(),
-        Participant::Maker,
-    )
+fn aggregate_account() -> lee::AccountId {
+    witnessed_account_id(&aggregate_key(AGGREGATE).0)
 }
 
-fn client(endpoint: &str, descriptor: RuntimeDescriptor) -> BridgeClient {
-    BridgeClient::connect(BridgeClientConfig::new(
-        endpoint,
-        SidecarCapability::new(BRIDGE_CAPABILITY).unwrap(),
-        run_id(),
-        descriptor,
-        Duration::from_secs(2),
-    ))
-    .unwrap()
-}
-
-/// The sequencer a claim submission meets: its exact-inclusion lookups can
-/// fail (`unavailable_lookups` more of them) or be held until released, and
-/// its sends are counted and can fail after they were received.
-#[derive(Debug, Default)]
-struct Node {
-    unavailable_lookups: AtomicUsize,
-    lookups: AtomicUsize,
-    hold_next_lookup: AtomicBool,
-    lookup_held: tokio::sync::Notify,
-    release_lookup: tokio::sync::Notify,
-    failing_sends: AtomicBool,
-    sends: AtomicUsize,
-    /// What the lookup finds: the transaction the node holds under the
-    /// requested hash (included after a send) or another one (a definite
-    /// refusal: the sidecar reads a different transaction there).
-    included: std::sync::Mutex<Option<LeeTransaction>>,
-    included_on_send: AtomicBool,
-}
-
-impl Node {
-    fn lookups(&self) -> usize {
-        self.lookups.load(Ordering::SeqCst)
-    }
-
-    fn sends(&self) -> usize {
-        self.sends.load(Ordering::SeqCst)
-    }
-}
-
-fn node_failure() -> ErrorObjectOwned {
-    ErrorObjectOwned::owned(-32_000, "node failure", None::<()>)
-}
-
-async fn start_node(node: Arc<Node>) -> (String, jsonrpsee::server::ServerHandle) {
-    let server = ServerBuilder::default().build("127.0.0.1:0").await.unwrap();
-    let address = server.local_addr().unwrap();
-    let mut rpc = RpcModule::from_arc(node);
-    rpc.register_method("checkHealth", |_, _, _| Ok::<_, ErrorObjectOwned>(()))
-        .unwrap();
-    rpc.register_method("getChannelId", |_, _, _| {
-        Ok::<_, ErrorObjectOwned>(hex::encode([2_u8; 32]))
-    })
-    .unwrap();
-    rpc.register_async_method("getTransaction", |_, node, _| async move {
-        node.lookups.fetch_add(1, Ordering::SeqCst);
-        if node.hold_next_lookup.swap(false, Ordering::SeqCst) {
-            node.lookup_held.notify_one();
-            node.release_lookup.notified().await;
-        }
-        if node
-            .unavailable_lookups
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
-                left.checked_sub(1)
-            })
-            .is_ok()
-        {
-            return Err(node_failure());
-        }
-        let found = node
-            .included
-            .lock()
-            .unwrap()
-            .clone()
-            .map(|transaction| (transaction, 1_u64));
-        Ok::<Option<(LeeTransaction, u64)>, ErrorObjectOwned>(found)
-    })
-    .unwrap();
-    rpc.register_method("sendTransaction", |params, node, _| {
-        let transaction: LeeTransaction = params.one()?;
-        node.sends.fetch_add(1, Ordering::SeqCst);
-        if node.failing_sends.load(Ordering::SeqCst) {
-            return Err(node_failure());
-        }
-        let hash = transaction.hash();
-        if node.included_on_send.load(Ordering::SeqCst) {
-            *node.included.lock().unwrap() = Some(transaction);
-        }
-        Ok::<HashType, ErrorObjectOwned>(hash)
-    })
-    .unwrap();
-    let handle = server.start(rpc);
-    (format!("http://{address}"), handle)
-}
-
-/// The Maker (claimant) sidecar on the state in `directory` (a fresh one,
-/// or one a stopped sidecar left).
-async fn start_claim_sidecar(
-    directory: &Path,
-    node_endpoint: &str,
-) -> (lez_v0_2_sidecar::BridgeServerHandle, RuntimeDescriptor) {
-    let (claimant, signer_key, _) = account(161);
-    let descriptor = runtime(claimant);
-    let planner = Arc::new(
-        NativeEscrowPlanner::new_durable(
-            Participant::Maker,
-            signer_key,
-            ESCROW_PROGRAM,
-            TRANSFER_PROGRAM,
-            descriptor.clone(),
-            Arc::new(AuthorityNonce),
-            directory,
-        )
-        .unwrap(),
+/// The finalized facts that allow the claim: the escrow Funded with the
+/// amount, the aggregate account at nonce 0 holding its fee budget.
+fn finalized_funded_escrow() -> Arc<FakeIndexer> {
+    let indexer = Arc::new(FakeIndexer::new(FINALIZED));
+    let terms = terms();
+    indexer.set_escrow(
+        1,
+        escrow_account(),
+        PROGRAM,
+        Some(&witnessed_state(&terms, EscrowStatus::Funded)),
+        terms.amount().as_u128(),
     );
-    let runtime = Arc::new(BridgeRuntime::new(
-        descriptor.clone(),
-        planner,
-        Arc::new(OfficialNodeRpc::connect(node_endpoint).unwrap()),
-        Arc::new(UnusedIndexer),
-    ));
-    let server = start_bridge_server(
-        BridgeServerConfig::new(
-            run_id(),
-            BridgeServerCapability::new(BRIDGE_CAPABILITY).unwrap(),
-            directory.join("bridge-idempotency.json"),
-            SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
-        ),
-        runtime,
-    )
-    .await
-    .unwrap();
-    (server, descriptor)
+    indexer.set_account(
+        1,
+        aggregate_account(),
+        Some(Account::funded(WITNESSED_FEE_BUDGET)),
+    );
+    indexer
 }
 
-fn prepare_request(descriptor: &RuntimeDescriptor) -> PrepareWitnessedClaimRequest {
-    let (claimant, _, _) = account(161);
-    let (authority, _, authority_key) = account(163);
-    let terms = WitnessedNativeEscrowTerms::new(WitnessedNativeEscrowTermsInput {
-        swap_id: h(4),
-        terms_hash: h(5),
-        depositor: Participant::Taker,
-        depositor_account_id: h(53),
-        claimant: Participant::Maker,
-        claimant_account_id: Hex32::from_bytes(claimant.into_value()),
-        aggregate_authority_account_id: Hex32::from_bytes(authority.into_value()),
-        aggregate_x_only_public_key: Hex32::from_bytes(*authority_key.value()),
-        amount: 75,
-        refund_at_ms: 1_850_000_000_123,
-        authenticated_transfer_program_id: program_hex(TRANSFER_PROGRAM),
-    })
-    .unwrap();
+async fn start(sequencer: &FakeSequencer, indexer: Arc<FakeIndexer>, state: &Path) -> Sidecar {
+    bridge::start(Participant::Maker, CLAIMANT, sequencer, indexer, state).await
+}
+
+fn prepare_request(sidecar: &Sidecar) -> PrepareWitnessedClaimRequest {
     PrepareWitnessedClaimRequest::new(
-        context("v02-bridge-witnessed-claim-prepare-0001"),
-        descriptor.clone(),
-        terms,
+        context(
+            bridge::RUN,
+            "bridge-witnessed-claim-prepare-0001",
+            Participant::Maker,
+        ),
+        sidecar.descriptor.clone(),
+        terms(),
         TransactionId::from_bytes([54; 32]),
     )
 }
 
-/// Prepares the claim and completes it with the aggregate authority's
-/// signature, as every drive of the actor does before it observes or sends;
-/// returns the actor's exact submission, whose request id never changes.
-async fn complete_claim(
-    endpoint: &str,
-    descriptor: &RuntimeDescriptor,
-) -> SubmitTransactionRequest {
-    complete_claim_with(endpoint, descriptor, None).await.0
+/// Prepares the claim and completes it with the aggregate key's signature
+/// over the value the transcript names, as every drive of the actor does
+/// before it observes or sends; returns the actor's exact submission, whose
+/// request id never changes.
+async fn complete_claim(sidecar: &Sidecar) -> SubmitTransactionRequest {
+    complete_claim_with(sidecar, None).await.0
 }
 
 /// As [`complete_claim`], with the signature of an earlier completion when
-/// one is given (the actor derives the same signature on every drive), and
-/// returning the signature used.
+/// one is given (the actor keeps the signature it derived; a BIP-340
+/// signature is randomized), returning the signature used.
 async fn complete_claim_with(
-    endpoint: &str,
-    descriptor: &RuntimeDescriptor,
+    sidecar: &Sidecar,
     earlier_signature: Option<[u8; 64]>,
 ) -> (SubmitTransactionRequest, [u8; 64]) {
-    let (_, authority_private_key, _) = account(163);
-    let prepared = client(endpoint, descriptor.clone())
-        .prepare_witnessed_claim(prepare_request(descriptor))
+    let (_, aggregate_secret) = aggregate_key(AGGREGATE);
+    let prepared = sidecar
+        .client()
+        .prepare_witnessed_claim(prepare_request(sidecar))
         .await
         .unwrap();
-    let message = Message::try_from_slice(prepared.claim.exact_message_bytes.as_slice()).unwrap();
     let signature = earlier_signature
-        .unwrap_or_else(|| Signature::new(&authority_private_key, &message.hash()).value);
-    let completed = client(endpoint, descriptor.clone())
+        .unwrap_or_else(|| bip340(&aggregate_secret, prepared.claim.message_hash.as_bytes()));
+    let completed = sidecar
+        .client()
         .complete_witnessed_claim(CompleteWitnessedClaimRequest::new(
-            context("v02-bridge-witnessed-claim-complete-0001"),
-            descriptor.clone(),
+            context(
+                bridge::RUN,
+                "bridge-witnessed-claim-complete-0001",
+                Participant::Maker,
+            ),
+            sidecar.descriptor.clone(),
             prepared.claim,
             AggregateBip340Signature::from_bytes(signature),
         ))
@@ -348,8 +133,12 @@ async fn complete_claim_with(
         .unwrap();
     (
         SubmitTransactionRequest::new(
-            context("v02-bridge-witnessed-claim-submit-0001"),
-            descriptor.clone(),
+            context(
+                bridge::RUN,
+                "bridge-witnessed-claim-submit-0001",
+                Participant::Maker,
+            ),
+            sidecar.descriptor.clone(),
             completed.claim,
         ),
         signature,
@@ -366,36 +155,33 @@ fn assert_remote_code<T: std::fmt::Debug>(
     assert_eq!(error.code(), expected);
 }
 
-/// Failure before the send: the exact-inclusion lookup fails, nothing is
-/// sent, and the same request id is looked up and sent on the next call.
+/// Failure before the send: the lookup by hash fails, nothing is sent, and
+/// the same request id is looked up and sent on the next call.
 #[tokio::test]
 async fn a_witnessed_claim_refused_before_its_send_is_sent_under_the_same_request_id() {
-    let node = Arc::new(Node::default());
-    let (node_endpoint, node_handle) = start_node(Arc::clone(&node)).await;
-    let root = TestDirectory::secure();
-    let (server, descriptor) = start_claim_sidecar(root.path(), &node_endpoint).await;
-    let submission = complete_claim(server.endpoint(), &descriptor).await;
+    let sequencer = bridge::sequencer().await;
+    let state = private_directory();
+    let sidecar = start(&sequencer, finalized_funded_escrow(), state.path()).await;
+    let submission = complete_claim(&sidecar).await;
 
-    node.unavailable_lookups.store(1, Ordering::SeqCst);
+    sequencer.fail_next("getTransaction", 1);
     assert_remote_code(
-        client(server.endpoint(), descriptor.clone())
+        sidecar
+            .client()
             .submit_transaction(submission.clone())
             .await,
         ErrorCode::Unavailable,
     );
-    assert_eq!(node.sends(), 0);
+    assert_eq!(sequencer.calls("sendTransaction"), 0);
 
-    let accepted = client(server.endpoint(), descriptor)
+    let accepted = sidecar
+        .client()
         .submit_transaction(submission)
         .await
         .unwrap();
     assert_eq!(accepted.outcome, SubmissionOutcome::Accepted);
-    assert_eq!(node.lookups(), 2);
-    assert_eq!(node.sends(), 1);
-
-    server.stop().await.unwrap();
-    node_handle.stop().unwrap();
-    node_handle.stopped().await;
+    assert_eq!(sequencer.calls("sendTransaction"), 1);
+    sidecar.stop().await;
 }
 
 /// Ambiguous outcome after the send: the send reached the node and failed,
@@ -404,50 +190,53 @@ async fn a_witnessed_claim_refused_before_its_send_is_sent_under_the_same_reques
 /// well, until the claim is included and answered as already known.
 #[tokio::test]
 async fn a_witnessed_claim_with_an_unknown_outcome_is_decided_on_the_chain_again() {
-    let node = Arc::new(Node::default());
-    let (node_endpoint, node_handle) = start_node(Arc::clone(&node)).await;
-    let root = TestDirectory::secure();
-    let (server, descriptor) = start_claim_sidecar(root.path(), &node_endpoint).await;
-    let submission = complete_claim(server.endpoint(), &descriptor).await;
+    let sequencer = bridge::sequencer().await;
+    let state = private_directory();
+    let sidecar = start(&sequencer, finalized_funded_escrow(), state.path()).await;
+    let submission = complete_claim(&sidecar).await;
 
-    node.failing_sends.store(true, Ordering::SeqCst);
+    sequencer.fail_sends(Some((-32_603, "node failure")));
     assert_remote_code(
-        client(server.endpoint(), descriptor.clone())
+        sidecar
+            .client()
             .submit_transaction(submission.clone())
             .await,
         ErrorCode::UnknownSubmissionOutcome,
     );
-    assert_eq!(node.sends(), 1);
+    assert_eq!(sequencer.calls("sendTransaction"), 1);
 
-    node.failing_sends.store(false, Ordering::SeqCst);
-    let accepted = client(server.endpoint(), descriptor.clone())
+    sequencer.fail_sends(None);
+    let accepted = sidecar
+        .client()
         .submit_transaction(submission.clone())
         .await
         .unwrap();
     assert_eq!(accepted.outcome, SubmissionOutcome::Accepted);
-    assert_eq!(node.lookups(), 2);
-    assert_eq!(node.sends(), 2, "the unknown outcome is not replayed");
+    assert_eq!(
+        sequencer.calls("sendTransaction"),
+        2,
+        "the unknown outcome is not replayed"
+    );
 
     // The actor asks again only while its own journal holds no acceptance
     // (the reply was lost): the sequencer dropped the claim, so it goes out
     // once more; included, it is already known and never sent again.
-    node.included_on_send.store(true, Ordering::SeqCst);
-    let again = client(server.endpoint(), descriptor.clone())
+    sequencer.chain().include_on_send = Some(true);
+    let again = sidecar
+        .client()
         .submit_transaction(submission.clone())
         .await
         .unwrap();
     assert_eq!(again.outcome, SubmissionOutcome::Accepted);
-    assert_eq!(node.sends(), 3);
-    let known = client(server.endpoint(), descriptor)
+    assert_eq!(sequencer.calls("sendTransaction"), 3);
+    let known = sidecar
+        .client()
         .submit_transaction(submission)
         .await
         .unwrap();
     assert_eq!(known.outcome, SubmissionOutcome::AlreadyKnown);
-    assert_eq!(node.sends(), 3);
-
-    server.stop().await.unwrap();
-    node_handle.stop().unwrap();
-    node_handle.stopped().await;
+    assert_eq!(sequencer.calls("sendTransaction"), 3);
+    sidecar.stop().await;
 }
 
 fn copy_state_directory(from: &Path, to: &Path) {
@@ -469,41 +258,169 @@ fn copy_state_directory(from: &Path, to: &Path) {
 /// (an exact replay) and its same submission is looked up and sent.
 #[tokio::test]
 async fn a_witnessed_claim_in_flight_at_a_kill_is_decided_again_after_the_restart() {
-    let node = Arc::new(Node::default());
-    let (node_endpoint, node_handle) = start_node(Arc::clone(&node)).await;
-    let root = TestDirectory::secure();
-    let (server, descriptor) = start_claim_sidecar(root.path(), &node_endpoint).await;
-    let (submission, signature) = complete_claim_with(server.endpoint(), &descriptor, None).await;
+    let sequencer = bridge::sequencer().await;
+    let state = private_directory();
+    let sidecar = start(&sequencer, finalized_funded_escrow(), state.path()).await;
+    let (submission, signature) = complete_claim_with(&sidecar, None).await;
 
-    node.hold_next_lookup.store(true, Ordering::SeqCst);
+    sequencer.lookup_hold.hold_next();
     let held = tokio::spawn({
-        let client = client(server.endpoint(), descriptor.clone());
+        let client = sidecar.client();
         let submission = submission.clone();
         async move { client.submit_transaction(submission).await }
     });
-    node.lookup_held.notified().await;
-    let killed = TestDirectory::secure();
-    copy_state_directory(root.path(), killed.path());
-    assert_eq!(node.sends(), 0);
+    sequencer.lookup_hold.held().await;
+    let killed = private_directory();
+    copy_state_directory(state.path(), killed.path());
+    assert_eq!(sequencer.calls("sendTransaction"), 0);
 
-    let (restarted, descriptor) = start_claim_sidecar(killed.path(), &node_endpoint).await;
+    let restarted = start(&sequencer, finalized_funded_escrow(), killed.path()).await;
     assert_eq!(
-        complete_claim_with(restarted.endpoint(), &descriptor, Some(signature))
-            .await
-            .0,
+        complete_claim_with(&restarted, Some(signature)).await.0,
         submission
     );
-    let accepted = client(restarted.endpoint(), descriptor)
+    let accepted = restarted
+        .client()
         .submit_transaction(submission)
         .await
         .unwrap();
     assert_eq!(accepted.outcome, SubmissionOutcome::Accepted);
-    assert_eq!(node.lookups(), 2);
-    assert_eq!(node.sends(), 1);
+    assert_eq!(sequencer.calls("sendTransaction"), 1);
 
-    restarted.stop().await.unwrap();
+    restarted.stop().await;
     held.abort();
-    node.release_lookup.notify_one();
-    drop(server);
-    node_handle.stop().unwrap();
+    sequencer.lookup_hold.release();
+}
+
+// A reverted claim burned the aggregate account's only nonce: its bytes are
+// terminal. The submission answers `reverted` with its block and never sends
+// them again.
+#[tokio::test]
+async fn a_reverted_witnessed_claim_is_answered_reverted_and_never_sent_again() {
+    let sequencer = bridge::sequencer().await;
+    let state = private_directory();
+    let sidecar = start(&sequencer, finalized_funded_escrow(), state.path()).await;
+    let submission = complete_claim(&sidecar).await;
+    sequencer.chain().include_on_send = Some(false);
+    let accepted = sidecar
+        .client()
+        .submit_transaction(submission.clone())
+        .await
+        .unwrap();
+    assert_eq!(accepted.outcome, SubmissionOutcome::Accepted);
+    let block_id = sequencer.chain().head;
+    for _ in 0..2 {
+        let reverted = sidecar
+            .client()
+            .submit_transaction(submission.clone())
+            .await
+            .unwrap();
+        assert_eq!(reverted.outcome, SubmissionOutcome::Reverted { block_id });
+    }
+    assert_eq!(sequencer.calls("sendTransaction"), 1);
+    sidecar.stop().await;
+}
+
+// The claim is never sent speculatively: while the finalized escrow is not
+// Funded with the amount (the indexer has not finalized the funding yet), it
+// is refused as unavailable and nothing is sent; once the funding is
+// finalized, the same request id goes out.
+#[tokio::test]
+async fn a_witnessed_claim_waits_for_the_finalized_funding() {
+    let sequencer = bridge::sequencer().await;
+    let state = private_directory();
+    let indexer = Arc::new(FakeIndexer::new(FINALIZED));
+    indexer.set_account(
+        1,
+        aggregate_account(),
+        Some(Account::funded(WITNESSED_FEE_BUDGET)),
+    );
+    let sidecar = start(&sequencer, Arc::clone(&indexer), state.path()).await;
+    let submission = complete_claim(&sidecar).await;
+    let terms = terms();
+
+    // No escrow state, an escrow still Empty, then Funded without the amount.
+    for (block, status, balance) in [
+        (None, EscrowStatus::Empty, 0),
+        (Some(1), EscrowStatus::Empty, 0),
+        (Some(2), EscrowStatus::Funded, terms.amount().as_u128() - 1),
+    ] {
+        if let Some(block) = block {
+            indexer.set_escrow(
+                block,
+                escrow_account(),
+                PROGRAM,
+                Some(&witnessed_state(&terms, status)),
+                balance,
+            );
+        }
+        assert_remote_code(
+            sidecar
+                .client()
+                .submit_transaction(submission.clone())
+                .await,
+            ErrorCode::Unavailable,
+        );
+    }
+    assert_eq!(sequencer.calls("sendTransaction"), 0);
+
+    indexer.set_escrow(
+        3,
+        escrow_account(),
+        PROGRAM,
+        Some(&witnessed_state(&terms, EscrowStatus::Funded)),
+        terms.amount().as_u128(),
+    );
+    let accepted = sidecar
+        .client()
+        .submit_transaction(submission)
+        .await
+        .unwrap();
+    assert_eq!(accepted.outcome, SubmissionOutcome::Accepted);
+    assert_eq!(sequencer.calls("sendTransaction"), 1);
+    sidecar.stop().await;
+}
+
+// A claim that could only revert is refused by name and never sent: the
+// aggregate account's nonce 0 is already spent.
+#[tokio::test]
+async fn a_witnessed_claim_whose_aggregate_nonce_is_spent_is_never_sent() {
+    let sequencer = bridge::sequencer().await;
+    let state = private_directory();
+    let indexer = finalized_funded_escrow();
+    let sidecar = start(&sequencer, Arc::clone(&indexer), state.path()).await;
+    let submission = complete_claim(&sidecar).await;
+    let mut spent = Account::funded(WITNESSED_FEE_BUDGET);
+    spent.nonce.0 = 1;
+    indexer.set_account(2, aggregate_account(), Some(spent));
+    assert_remote_code(
+        sidecar.client().submit_transaction(submission).await,
+        ErrorCode::InvalidTransaction,
+    );
+    assert_eq!(sequencer.calls("sendTransaction"), 0);
+    sidecar.stop().await;
+}
+
+// A claim sent within the margin before the refund time could be included
+// after it and revert: refused by name and never sent.
+#[tokio::test]
+async fn a_witnessed_claim_within_the_window_margin_is_never_sent() {
+    let sequencer = bridge::sequencer().await;
+    let state = private_directory();
+    let sidecar = start(&sequencer, finalized_funded_escrow(), state.path()).await;
+    let submission = complete_claim(&sidecar).await;
+    {
+        let mut chain = sequencer.chain();
+        let head = chain.head;
+        chain.timestamps.insert(
+            head,
+            terms().refund_at_ms() - AGGREGATE_WINDOW_MARGIN_MS + 1,
+        );
+    }
+    assert_remote_code(
+        sidecar.client().submit_transaction(submission).await,
+        ErrorCode::InvalidTransaction,
+    );
+    assert_eq!(sequencer.calls("sendTransaction"), 0);
+    sidecar.stop().await;
 }

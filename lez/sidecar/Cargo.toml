@@ -144,6 +144,10 @@ name = "actor_identity_provisioner"
 path = "tests/actor_identity_provisioner.rs"
 
 [[test]]
+name = "bridge_asset_v2_routes"
+path = "tests/bridge_asset_v2_routes.rs"
+
+[[test]]
 name = "bridge_chain_identity"
 path = "tests/bridge_chain_identity.rs"
 
@@ -160,8 +164,16 @@ name = "bridge_revealing_claim_supersede"
 path = "tests/bridge_revealing_claim_supersede.rs"
 
 [[test]]
+name = "bridge_witnessed_claim_resend"
+path = "tests/bridge_witnessed_claim_resend.rs"
+
+[[test]]
 name = "bridge_xmr_fund_classification"
 path = "tests/bridge_xmr_fund_classification.rs"
+
+[[test]]
+name = "current_clock_observation"
+path = "tests/current_clock_observation.rs"
 
 [[test]]
 name = "durable_reservation"

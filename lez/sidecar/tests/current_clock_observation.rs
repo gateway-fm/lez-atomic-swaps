@@ -1,3 +1,10 @@
+//! The current clock (the sequencer's head block between unchanged height
+//! reads) and the finalized clock (the indexer's, bound to the runtime's
+//! genesis) through the bridge runtime and its authenticated server. Neither
+//! reads the other's source, and neither submits anything.
+
+mod support;
+
 use std::{
     net::{Ipv4Addr, SocketAddr},
     sync::{
@@ -8,30 +15,34 @@ use std::{
 };
 
 use async_trait::async_trait;
-use common::{
-    HashType,
-    block::{BedrockStatus, Block, BlockBody, BlockHeader},
-};
 use indexer_service_protocol::{
     BedrockStatus as IndexedBedrockStatus, Block as IndexedBlock, BlockBody as IndexedBlockBody,
-    BlockHeader as IndexedBlockHeader, HashType as IndexedHashType, Signature as IndexedSignature,
+    BlockHeader as IndexedBlockHeader, HashType as IndexedHashType,
 };
 use jsonrpsee::{RpcModule, server::ServerBuilder, types::ErrorObjectOwned};
+use lee::{Account, Actor};
+use lee_core::program::{PROGRAM_LOADER_ACCOUNT_ID, ProgramHeader};
 use lez_bridge_client::{BridgeClient, BridgeClientConfig, SidecarCapability};
 use lez_bridge_protocol::{
     ChainClock, Hex32, MessageContext, ObserveCurrentClockRequest, ObserveFinalizedClockRequest,
-    Participant, RequestId, RunId, RuntimeCompatibility, RuntimeDescriptor,
+    Participant, RequestId, RunId, RuntimeDescriptor,
 };
-use lez_v0_2_sidecar::{
+use lez_sidecar::{
     BridgeRuntime, BridgeRuntimeError, BridgeServerCapability, BridgeServerConfig,
-    FinalizedIndexerApi, HistoricalAccount, NativeEscrowPlanner, NativePrepareError, NonceSource,
-    OfficialNodeRpc, program_id_to_hex, start_bridge_server,
+    FinalizedIndexerApi, HistoricalAccount, NativeEscrowPlanner, ObservationError, OfficialNodeRpc,
+    PINNED_ESCROW_IMAGE_ID,
+    sequencer_client::{BedrockStatus, BlockHeader, SequencerBlock, TransactionHash},
+    start_bridge_server,
+    transactions::genesis_zone,
 };
-use nssa::{AccountId, PrivateKey, PublicKey, Signature};
+use program_loader_core::LoaderActorState as _;
+use support::{ChainNonces, PROGRAM, account_of, runtime, secret};
 
 const CAPABILITY: &str = "current-clock-capability-00000001";
 const CURRENT_HEIGHT: u64 = 71;
 const CURRENT_TIMESTAMP_MS: u64 = 1_850_000_000_071;
+const SIGNER: u8 = 6;
+const GENESIS_BLOCK_ID: u64 = lee::GENESIS_BLOCK_ID;
 
 #[derive(Clone, Copy, Debug)]
 enum NodeBehavior {
@@ -44,6 +55,7 @@ enum NodeBehavior {
     SameHeightReplacement,
     ZeroTimestamp,
     ZeroHash,
+    /// Another chain: its genesis block (and so its zone) is another one.
     WrongGenesis,
 }
 
@@ -55,6 +67,16 @@ struct NodeState {
     submission_calls: AtomicUsize,
 }
 
+impl NodeState {
+    fn genesis_hash(&self) -> [u8; 32] {
+        if matches!(self.behavior, NodeBehavior::WrongGenesis) {
+            [9; 32]
+        } else {
+            [3; 32]
+        }
+    }
+}
+
 #[derive(Debug)]
 struct NeverIndexer {
     calls: AtomicUsize,
@@ -62,44 +84,31 @@ struct NeverIndexer {
 
 #[async_trait]
 impl FinalizedIndexerApi for NeverIndexer {
-    async fn last_finalized_block_id(&self) -> Result<Option<u64>, BridgeRuntimeError> {
+    async fn last_finalized_block_id(&self) -> Result<Option<u64>, ObservationError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
-        Err(BridgeRuntimeError::InvalidObservation)
+        Err(ObservationError::InvalidObservation)
     }
 
-    async fn block_by_id(
-        &self,
-        _block_id: u64,
-    ) -> Result<Option<IndexedBlock>, BridgeRuntimeError> {
+    async fn block_by_id(&self, _block_id: u64) -> Result<Option<IndexedBlock>, ObservationError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
-        Err(BridgeRuntimeError::InvalidObservation)
+        Err(ObservationError::InvalidObservation)
     }
 
     async fn block_by_hash(
         &self,
         _block_hash: [u8; 32],
-    ) -> Result<Option<IndexedBlock>, BridgeRuntimeError> {
+    ) -> Result<Option<IndexedBlock>, ObservationError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
-        Err(BridgeRuntimeError::InvalidObservation)
+        Err(ObservationError::InvalidObservation)
     }
 
-    async fn account_at_block(
+    async fn account_view_at_block(
         &self,
-        _account_id: [u8; 32],
+        _actor: Actor,
         _block_id: u64,
-    ) -> Result<HistoricalAccount, BridgeRuntimeError> {
+    ) -> Result<HistoricalAccount, ObservationError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
-        Err(BridgeRuntimeError::InvalidObservation)
-    }
-}
-
-#[derive(Debug)]
-struct FixedNonce;
-
-#[async_trait]
-impl NonceSource for FixedNonce {
-    async fn account_nonce(&self, _account_id: AccountId) -> Result<u128, NativePrepareError> {
-        Ok(0)
+        Err(ObservationError::InvalidObservation)
     }
 }
 
@@ -107,35 +116,39 @@ fn h(byte: u8) -> Hex32 {
     Hex32::from_bytes([byte; 32])
 }
 
-fn block(block_id: u64, hash: [u8; 32], timestamp: u64) -> Block {
-    Block {
+fn block(block_id: u64, hash: [u8; 32], timestamp: u64) -> SequencerBlock {
+    SequencerBlock {
         header: BlockHeader {
             block_id,
-            prev_block_hash: HashType([u8::try_from(block_id.saturating_sub(1)).unwrap(); 32]),
-            hash: HashType(hash),
+            prev_block_hash: [u8::try_from(block_id.saturating_sub(1)).unwrap(); 32],
+            hash,
             timestamp,
-            signature: Signature { value: [1; 64] },
         },
-        body: BlockBody {
-            transactions: Vec::new(),
-        },
+        transactions: Vec::new(),
+        receipts: Vec::new(),
         bedrock_status: BedrockStatus::Pending,
     }
 }
 
-fn runtime(private_key: &PrivateKey) -> RuntimeDescriptor {
-    let signer = AccountId::from(&PublicKey::new_from_private_key(private_key));
-    RuntimeDescriptor::new(
-        Participant::Maker,
-        RuntimeCompatibility::LeeV0_2_0,
-        h(1),
-        h(2),
-        h(3),
-        program_id_to_hex([4; 8]),
-        Hex32::from_bytes(signer.into_value()),
+fn descriptor() -> RuntimeDescriptor {
+    runtime(Participant::Maker, account_of(SIGNER), PROGRAM)
+}
+
+/// The pinned, immutable escrow program's header account.
+fn escrow_program_header() -> Account {
+    Account::default().with_actor_state(
+        PROGRAM_LOADER_ACCOUNT_ID,
+        ProgramHeader {
+            image_id: PINNED_ESCROW_IMAGE_ID,
+            program_first_segment: lee::AccountId::new([0xE6; 32]),
+            immutable: true,
+        }
+        .to_loader_actor_state()
+        .into(),
     )
 }
 
+#[allow(clippy::too_many_lines, reason = "one registration per RPC method")]
 async fn node(
     behavior: NodeBehavior,
 ) -> (
@@ -160,6 +173,18 @@ async fn node(
             Ok::<_, ErrorObjectOwned>(hex::encode([2_u8; 32]))
         })
         .unwrap();
+    // The zone of the chain the node serves: its channel and its genesis.
+    module
+        .register_method("getZoneId", |_, state, _| {
+            Ok::<_, ErrorObjectOwned>(hex::encode(genesis_zone(&[2; 32], &state.genesis_hash())))
+        })
+        .unwrap();
+    module
+        .register_method("getAccountView", |params, _, _| {
+            let actor: Actor = params.one()?;
+            Ok::<_, ErrorObjectOwned>((actor.account_id == PROGRAM).then(escrow_program_header))
+        })
+        .unwrap();
     module
         .register_method("getLastBlockId", |_, state, _| {
             let read = state.last_block_reads.fetch_add(1, Ordering::SeqCst);
@@ -174,13 +199,8 @@ async fn node(
     module
         .register_method("getBlock", |params, state, _| {
             let block_id: u64 = params.one()?;
-            let observed = if block_id == nssa::GENESIS_BLOCK_ID {
-                let hash = if matches!(state.behavior, NodeBehavior::WrongGenesis) {
-                    [9; 32]
-                } else {
-                    [3; 32]
-                };
-                block(nssa::GENESIS_BLOCK_ID, hash, 1_800_000_000_001)
+            let observed = if block_id == GENESIS_BLOCK_ID {
+                block(GENESIS_BLOCK_ID, state.genesis_hash(), 1_800_000_000_001)
             } else {
                 let read = state.current_block_reads.fetch_add(1, Ordering::SeqCst);
                 let hash = if matches!(state.behavior, NodeBehavior::ZeroHash) {
@@ -205,27 +225,25 @@ async fn node(
     module
         .register_method("sendTransaction", |_, state, _| {
             state.submission_calls.fetch_add(1, Ordering::SeqCst);
-            Ok::<_, ErrorObjectOwned>(HashType([0; 32]))
+            Ok::<_, ErrorObjectOwned>(TransactionHash([0; 32]))
         })
         .unwrap();
     let handle = server.start(module);
-    let node = OfficialNodeRpc::connect(&format!("http://{address}")).unwrap();
+    let node = OfficialNodeRpc::connect(&format!("http://{address}/")).unwrap();
     (state, node, handle)
 }
 
 fn bridge_runtime<I: FinalizedIndexerApi + 'static>(
     descriptor: RuntimeDescriptor,
-    private_key: PrivateKey,
     node: OfficialNodeRpc,
     indexer: Arc<I>,
 ) -> BridgeRuntime {
     let planner = NativeEscrowPlanner::new(
         Participant::Maker,
-        private_key,
-        [4; 8],
-        [5; 8],
+        secret(SIGNER),
+        PROGRAM,
         descriptor.clone(),
-        Arc::new(FixedNonce),
+        Arc::new(ChainNonces::new(0, &[])),
     )
     .unwrap();
     BridgeRuntime::new(descriptor, Arc::new(planner), Arc::new(node), indexer)
@@ -244,8 +262,7 @@ fn request(run_id: &RunId, descriptor: &RuntimeDescriptor) -> ObserveCurrentCloc
 
 #[tokio::test]
 async fn authenticated_current_clock_is_repeatable_current_and_never_submits() {
-    let private_key = PrivateKey::try_new([6; 32]).unwrap();
-    let descriptor = runtime(&private_key);
+    let descriptor = descriptor();
     let run_id = RunId::new("current-clock-run-0000000000000000000000000001").unwrap();
     let (node_state, node, node_handle) = node(NodeBehavior::Stable).await;
     let indexer = Arc::new(NeverIndexer {
@@ -253,7 +270,6 @@ async fn authenticated_current_clock_is_repeatable_current_and_never_submits() {
     });
     let runtime = Arc::new(bridge_runtime(
         descriptor.clone(),
-        private_key,
         node,
         Arc::clone(&indexer),
     ));
@@ -303,14 +319,13 @@ async fn authenticated_current_clock_is_repeatable_current_and_never_submits() {
 
 #[tokio::test]
 async fn current_clock_reads_a_fresh_bracket_after_the_tip_moved_once() {
-    let private_key = PrivateKey::try_new([6; 32]).unwrap();
-    let descriptor = runtime(&private_key);
+    let descriptor = descriptor();
     let run_id = RunId::new("current-clock-run-0000000000000000000000000001").unwrap();
     let (node_state, node, node_handle) = node(NodeBehavior::HeightMovesOnce).await;
     let indexer = Arc::new(NeverIndexer {
         calls: AtomicUsize::new(0),
     });
-    let runtime = bridge_runtime(descriptor.clone(), private_key, node, Arc::clone(&indexer));
+    let runtime = bridge_runtime(descriptor.clone(), node, Arc::clone(&indexer));
 
     let observed = runtime
         .observe_current_clock(&request(&run_id, &descriptor))
@@ -349,21 +364,21 @@ async fn current_clock_rejects_movement_replacement_zero_time_and_identity_drift
             BridgeRuntimeError::InvalidObservation,
         ),
     ] {
-        let private_key = PrivateKey::try_new([6; 32]).unwrap();
-        let descriptor = runtime(&private_key);
+        let descriptor = descriptor();
         let run_id = RunId::new("current-clock-run-0000000000000000000000000001").unwrap();
         let (node_state, node, node_handle) = node(behavior).await;
         let indexer = Arc::new(NeverIndexer {
             calls: AtomicUsize::new(0),
         });
-        let runtime = bridge_runtime(descriptor.clone(), private_key, node, Arc::clone(&indexer));
+        let runtime = bridge_runtime(descriptor.clone(), node, Arc::clone(&indexer));
 
         assert_eq!(
             runtime
                 .observe_current_clock(&request(&run_id, &descriptor))
                 .await
                 .unwrap_err(),
-            expected
+            expected,
+            "{behavior:?}"
         );
         assert_eq!(node_state.submission_calls.load(Ordering::SeqCst), 0);
         assert_eq!(indexer.calls.load(Ordering::SeqCst), 0);
@@ -384,7 +399,7 @@ impl AdvancingFinalizedIndexer {
     }
 
     fn indexed_block(block_id: u64) -> IndexedBlock {
-        let hash_byte = if block_id == nssa::GENESIS_BLOCK_ID {
+        let hash_byte = if block_id == GENESIS_BLOCK_ID {
             3_u8
         } else {
             u8::try_from(block_id).unwrap()
@@ -395,10 +410,10 @@ impl AdvancingFinalizedIndexer {
                 prev_block_hash: IndexedHashType([hash_byte.saturating_sub(1); 32]),
                 hash: IndexedHashType([hash_byte; 32]),
                 timestamp: 1_850_000_000_000 + block_id,
-                signature: IndexedSignature([hash_byte; 64]),
             },
             body: IndexedBlockBody {
                 transactions: Vec::new(),
+                receipts: Vec::new(),
             },
             bedrock_status: IndexedBedrockStatus::Finalized,
         }
@@ -407,12 +422,12 @@ impl AdvancingFinalizedIndexer {
 
 #[async_trait]
 impl FinalizedIndexerApi for AdvancingFinalizedIndexer {
-    async fn last_finalized_block_id(&self) -> Result<Option<u64>, BridgeRuntimeError> {
+    async fn last_finalized_block_id(&self) -> Result<Option<u64>, ObservationError> {
         let read = self.last_finalized_reads.fetch_add(1, Ordering::SeqCst);
         Ok(Some(Self::tip_for_read(read)))
     }
 
-    async fn block_by_id(&self, block_id: u64) -> Result<Option<IndexedBlock>, BridgeRuntimeError> {
+    async fn block_by_id(&self, block_id: u64) -> Result<Option<IndexedBlock>, ObservationError> {
         self.block_reads.fetch_add(1, Ordering::SeqCst);
         Ok(Some(Self::indexed_block(block_id)))
     }
@@ -420,22 +435,22 @@ impl FinalizedIndexerApi for AdvancingFinalizedIndexer {
     async fn block_by_hash(
         &self,
         block_hash: [u8; 32],
-    ) -> Result<Option<IndexedBlock>, BridgeRuntimeError> {
+    ) -> Result<Option<IndexedBlock>, ObservationError> {
         self.block_reads.fetch_add(1, Ordering::SeqCst);
         let block_id = if block_hash == [3; 32] {
-            nssa::GENESIS_BLOCK_ID
+            GENESIS_BLOCK_ID
         } else {
             u64::from(block_hash[0])
         };
         Ok(Some(Self::indexed_block(block_id)))
     }
 
-    async fn account_at_block(
+    async fn account_view_at_block(
         &self,
-        _account_id: [u8; 32],
+        _actor: Actor,
         _block_id: u64,
-    ) -> Result<HistoricalAccount, BridgeRuntimeError> {
-        Err(BridgeRuntimeError::InvalidObservation)
+    ) -> Result<HistoricalAccount, ObservationError> {
+        Err(ObservationError::InvalidObservation)
     }
 }
 
@@ -456,8 +471,7 @@ fn finalized_request(
 
 #[tokio::test]
 async fn authenticated_finalized_clock_advances_independently_of_fixed_effect_windows() {
-    let private_key = PrivateKey::try_new([6; 32]).unwrap();
-    let descriptor = runtime(&private_key);
+    let descriptor = descriptor();
     let run_id = RunId::new("finalized-clock-run-00000000000000000000000001").unwrap();
     let (node_state, node, node_handle) = node(NodeBehavior::Stable).await;
     let indexer = Arc::new(AdvancingFinalizedIndexer {
@@ -466,7 +480,6 @@ async fn authenticated_finalized_clock_advances_independently_of_fixed_effect_wi
     });
     let runtime = Arc::new(bridge_runtime(
         descriptor.clone(),
-        private_key,
         node,
         Arc::clone(&indexer),
     ));
