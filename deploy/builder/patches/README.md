@@ -7,64 +7,18 @@ edited); `from-scratch.sh` applies these to a scratch copy before the module's
 own flake builds its `.lgx` (`build_logos_module`). A patch named `0001-lez-*`
 applies to logos-execution-zone, the others to the module itself.
 
-Pins (`deploy/scripts/from-scratch.sh`): logos-execution-zone v0.2.4 at
-`9edf4a622fe9`, lez-indexer-module `5033da442a7f` (1.1.1),
-logos-execution-zone-module `acf0cd501b26` (lez_core 0.4.1). blockchain_module
-0.2.4 is the released lgx, unpatched.
+Pins (`deploy/scripts/from-scratch.sh`): logos-execution-zone v0.4.1 at
+`347821138182`, logos-execution-zone-module `0fd841766ad6` (lez_core 0.8.0).
+blockchain_module 0.4.0 is the released lgx, unpatched, pinned by its sha256.
 
-## lez-v0.2.4 (the sequencer, github.com/logos-blockchain/logos-execution-zone)
-
-`from-scratch.sh` applies these to its own LEZ checkout (`lez-source`, at
-`47eba256`) before `build:lez-services` builds `sequencer_service`; the
-build reruns when the set changes (`source-patches.stamp`).
-
-- `0001-lez-v0.2.4-sequencer-bound-wal.patch` — `lez/storage`, the
-  sequencer's store: `max_total_wal_size` = 256 MiB. Every block writes the
-  whole LEE state (~7 MB) to `cf_lee_state`, which flushes every ~10 s, but
-  the few small writes to `cf_block` and `cf_meta` stay in their memtables
-  and keep every write-ahead log file since alive. RocksDB's default bound
-  (0: four times all memtable budgets, 12.5 GiB with 16 buffers per family)
-  let a devnet chain's directory reach 13 GB of `.log` files against ~30 MB
-  of tables. Past the bound RocksDB flushes the families holding the oldest
-  log and drops it. Nothing else changes.
-
-## lez-indexer-module (github.com/logos-blockchain/lez-indexer-module)
-
-Why: the module answers queries only as Logos calls, and it has no historical
-account read; the swap Nodes, their sidecars and the explorer read the indexer
-as `indexer_service` JSON-RPC (`getAccountAtBlock` among it).
-
-- `0001-lez-v0.2.4-indexer-breakpoint-interval.patch` — upstream
-  logos-execution-zone, `lez/storage`: a state snapshot every 10 blocks
-  instead of every 100 (`BREAKPOINT_INTERVAL`, used only by the indexer's
-  store). A historical read (`getAccountAtBlock`) replays every transaction
-  since the last snapshot, ~0.3 s each: 10–18 s late in a 100-block window,
-  past the ~30 s attempts of the swap actors that make these reads
-  (`actor_timeout`). Snapshot ids are block / interval, so an index written
-  with the other interval must be rebuilt (a fresh chain, or
-  `scripts/repair-indexer.sh`). Upstream: make it configurable. Their
-  `indexer_core` test `accept_block_snapshots_state_at_breakpoint_interval`
-  is written for 100 and fails with this value; the storage tests follow
-  the constant.
-- `0001-lez-v0.2.4-indexer-bound-wal.patch` — upstream
-  logos-execution-zone, `lez/storage`, the indexer's store: the sequencer
-  store's 256 MiB `max_total_wal_size` (`lez-v0.2.4/0001`, above; the two
-  builds patch separate copies of the source). Only `cf_breakpoint` fills
-  memtables, so the other families kept every write-ahead log file alive up
-  to RocksDB's default bound (~28 GiB for its eight families): the indexer's
-  directory grew ~0.4 GB per 10 minutes.
-- `0001-lez-v0.2.4-indexer-ffi-rpc-serve.patch` — upstream
-  logos-execution-zone, `lez/indexer/ffi` and `lez/indexer/service`:
-  `indexer_rpc_serve(indexer, port)` serves `indexer_service`'s own JSON-RPC
-  implementation over the indexer core the FFI already runs
-  (`IndexerService::from_core`, no second ingestion; the finalized-block
-  subscription is refused). No method is reimplemented. Serving again
-  (an indexer restarted with `stop_indexer`/`start_indexer`) replaces the
-  previous server.
-- `0002-lez-indexer-module-rpc.patch` — the module: `serve_rpc(port)` over
-  that call (version `1.1.1-rpc.4`). The module's flake still names LEZ
-  v0.2.2; the build supplies the patched v0.2.4 source in its place
-  (`--override-input logos-execution-zone`), as it does for lez_core.
+The LEZ v0.4.1 sequencer and indexer (`build:lez-services`) are built from the
+tag unpatched. The v0.2.4 devnet carried three storage patches there: a 256 MiB
+bound on the write-ahead logs of the sequencer's and the indexer's stores, and
+a state breakpoint every 10 blocks instead of 100 in the indexer's. They are
+not carried for v0.4.1; the measurements on a v0.4.1 devnet that decided it
+are in `deploy/README.md` ("Store growth and historical reads"). The indexer
+runs as upstream's `indexer_service`, not as a Logos module: no
+lez-indexer-module release targets LEZ v0.4.x, so its patches are gone too.
 
 ## logos-execution-zone-module (github.com/logos-blockchain/logos-execution-zone-module)
 
@@ -120,11 +74,6 @@ inside Basecamp and serves that role's signer socket) is not an upstream patch.
 
 | patch | lines | applies to | upstream state |
 |---|---|---|---|
-| lez-v0.2.4/0001 sequencer-bound-wal | 40 | logos-execution-zone `47eba256` | not yet offered |
-| lez-indexer-module/0001 indexer-bound-wal | 28 | logos-execution-zone `9edf4a622fe9` | not yet offered |
-| lez-indexer-module/0001 breakpoint-interval | 13 | logos-execution-zone `9edf4a622fe9` | not offered (upstream: make the interval configurable) |
-| lez-indexer-module/0001 ffi-rpc-serve | 177 | logos-execution-zone `9edf4a622fe9` | not yet offered |
-| lez-indexer-module/0002 | 52 | lez-indexer-module `5033da442a7f` | not yet offered |
 | logos-execution-zone-module/0001 wallet-ffi-sign | 120 | logos-execution-zone `9edf4a622fe9` | not yet offered (related: logos-execution-zone-module#73, message signing) |
 | logos-execution-zone-module/0001 darwin-metal-toolchain | 35 | logos-execution-zone `9edf4a622fe9` | not yet offered |
 | logos-execution-zone-module/0002 | 111 | logos-execution-zone-module `acf0cd501b26` | not yet offered |

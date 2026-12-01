@@ -5,10 +5,11 @@
 # no identity and no Docker socket unless the single step that needs one (the
 # reproducible Risc0 guest build) mounts it for that run.
 #
-# It also carries the pinned prover toolchain (rzup, cargo-risczero and r0vm
-# at the risc0 tag, the Logos rapidsnark libraries) so no run builds it:
-# upstream ships no arm64 assets and building cargo-risczero alone takes about
-# 1.5 hours. Nothing in that layer depends on this repository, so the image is
+# It also carries the pinned prover toolchain (rzup, cargo-risczero, r0vm and
+# RISC Zero's guest Rust toolchain at the versions LEZ v0.4.1 builds with, the
+# Logos rapidsnark libraries) so no run builds it: RISC Zero ships no arm64
+# Linux binaries, and building them from source takes hours. Nothing in that
+# layer depends on this repository, so the image is
 # published once per pin change (`.github/workflows/builder-image.yml`) and
 # `scripts/from-scratch.sh` pulls it by the digest in `image.lock`, or builds
 # it here when the registry is unreachable or `LEZ_BUILDER_IMAGE=local`.
@@ -40,30 +41,37 @@ RUN install -m 0755 -d /etc/apt/keyrings \
 
 # Toolchains are system-wide so the image runs as any uid; the caller mounts a
 # cache volume as CARGO_HOME for registries and another as CARGO_TARGET_DIR.
+# 1.96.0 builds this repository's own crates, 1.98.1 is LEZ v0.4.1's
+# (its rust-toolchain.toml: the sequencer, the indexer and everything that
+# depends on its crates), 1.100.0 is logos-blockchain 0.4.0's (the Bedrock
+# node and its genesis tool).
 ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH="/opt/cargo/bin:${PATH}"
 RUN curl -fsSL https://sh.rustup.rs -o /tmp/rustup.sh \
     && sh /tmp/rustup.sh -y --no-modify-path --default-toolchain 1.96.0 --profile minimal \
-    && rustup toolchain install 1.94.0 --profile minimal \
+    && rustup toolchain install 1.98.1 1.100.0 --profile minimal \
     && rustup component add clippy rustfmt --toolchain 1.96.0 \
     && rm -f /tmp/rustup.sh \
     && chmod -R a+rwX /opt/rustup /opt/cargo
 
 # ---- the pinned prover toolchain -------------------------------------------
-# The same pins as scripts/from-scratch.sh (RISC0_TAG, RAPIDSNARK_URL and its
-# digest) and scripts/verify-lez-v02-provisional.sh (rzup, cargo-risczero).
-# from-scratch.sh seeds provision/data/tools-arm and rapidsnark-arm from
-# /opt/lez-tools, and every version is checked again where it is used.
+# The same pins as scripts/from-scratch.sh (RISC0_TAG, RISC0_RUST_VERSION,
+# RAPIDSNARK_URL and its digest): the versions LEZ v0.4.1 builds with
+# (lez/docker/risc0-base.Dockerfile there). from-scratch.sh seeds
+# provision/data/tools-arm and rapidsnark-arm from /opt/lez-tools, and every
+# version is checked again where it is used.
 # The image is built for linux/arm64 and linux/amd64 (builder-image.yml); the
 # build platform picks the rapidsnark release and the GCC include directory.
-ARG RISC0_TAG=v3.0.5
-ARG RZUP_VERSION=0.5.1
+ARG RISC0_TAG=v3.1.0
+ARG RZUP_VERSION=0.6.0
+ARG RISC0_RUST_VERSION=1.94.1
 ARG RAPIDSNARK_RELEASE=https://github.com/logos-blockchain/logos-blockchain-rust-rapidsnark/releases/download/rapidsnark-pic-v0.0.8
 ARG RAPIDSNARK_ARM64_LIB_SHA256=43553a6ae796621c63837829fb8b35c46cd8f0ffdb1d88f3761eb10ddbe59657
 ARG RAPIDSNARK_AMD64_LIB_SHA256=d4133227f845ff5bfa3672eb5b9c018a6a086bfa164b176bdaf76949c7d1f423
 ARG TARGETARCH
 ENV LEZ_TOOLS=/opt/lez-tools \
     RAPIDSNARK_LIB_DIR=/opt/lez-tools/rapidsnark \
-    BINDGEN_EXTRA_CLANG_ARGS=-I/opt/lez-tools/gcc-include
+    BINDGEN_EXTRA_CLANG_ARGS=-I/opt/lez-tools/gcc-include \
+    RISC0_HOME=/opt/lez-tools/risc0
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN arch="${TARGETARCH:-$(dpkg --print-architecture)}" \
     && case "$arch" in \
@@ -79,36 +87,43 @@ RUN arch="${TARGETARCH:-$(dpkg --print-architecture)}" \
     && find "$tmp/r" -name '*.a' -exec cp {} "$LEZ_TOOLS/rapidsnark/" \; \
     && echo "$RAPIDSNARK_LIB_SHA256  $LEZ_TOOLS/rapidsnark/librapidsnark.a" | sha256sum -c --strict --quiet \
     && rm -rf "$tmp"
-# RISC Zero's recursion circuit archive. risc0-circuit-recursion's build.rs
-# (feature `prove`: r0vm, cargo-risczero) downloads it from RISC Zero's bucket,
-# which stopped serving it on 2026-11-23, unless RECURSION_SRC_PATH names a
-# copy with the SHA-256 it pins. The same bytes come from this project's
-# build-inputs-1 release, checked here; every later build in the image, and
-# every `docker run` of it, finds them through RECURSION_SRC_PATH. The same
-# pin as scripts/from-scratch.sh (RISC0_RECURSION_ZKR_URL and _SHA256).
-ARG RISC0_RECURSION_ZKR_URL=https://github.com/gateway-fm/lez-atomic-swaps/releases/download/build-inputs-1/risc0-recursion-zkr-744b999f0a35b3c86753311c7efb2a0054be21727095cf105af6ee7d3f4d8849.zip
-ARG RISC0_RECURSION_ZKR_SHA256=744b999f0a35b3c86753311c7efb2a0054be21727095cf105af6ee7d3f4d8849
-ENV RECURSION_SRC_PATH=/opt/lez-tools/risc0-recursion-zkr.zip
-RUN curl -fsSL --retry 3 "$RISC0_RECURSION_ZKR_URL" -o "$RECURSION_SRC_PATH" \
-    && echo "$RISC0_RECURSION_ZKR_SHA256  $RECURSION_SRC_PATH" | sha256sum -c --strict --quiet \
-    && chmod 0444 "$RECURSION_SRC_PATH"
-# rzup and cargo-risczero from crates.io, r0vm from the risc0 tag (no arm64
-# release assets exist); the registries used for the installs are dropped.
-RUN cargo +1.96.0 install rzup --version "$RZUP_VERSION" --locked --root "$LEZ_TOOLS" \
-    && git clone --quiet --depth 1 --branch "$RISC0_TAG" https://github.com/risc0/risc0.git /tmp/risc0 \
-    && cargo +1.96.0 install --path /tmp/risc0/risc0/r0vm --locked --root "$LEZ_TOOLS" \
-    && rm -rf /tmp/risc0 \
-    && cargo +1.96.0 install cargo-risczero --version "${RISC0_TAG#v}" --locked --bin cargo-risczero --root "$LEZ_TOOLS" \
-    && rm -rf /opt/cargo/registry /opt/cargo/git "$LEZ_TOOLS/.crates.toml" "$LEZ_TOOLS/.crates2.json" \
+# rzup from crates.io; r0vm, cargo-risczero and RISC Zero's guest Rust
+# toolchain as RISC Zero's own release binaries where it publishes them
+# (linux/amd64: `rzup install`), built from source where it does not
+# (linux/arm64: r0vm from the risc0 tag, cargo-risczero from crates.io, the
+# guest toolchain with `rzup build` from risc0/rust, as LEZ's own image does).
+# The guest toolchain stays in RISC0_HOME, where cargo-risczero looks for it;
+# r0vm and cargo-risczero are also in /opt/lez-tools/bin. The registries used
+# for the installs are dropped. RZUP_GITHUB_TOKEN (a build secret, never an
+# image layer) lifts GitHub's anonymous rate limit for `rzup install`.
+RUN --mount=type=secret,id=RZUP_GITHUB_TOKEN \
+    cargo +1.98.1 install rzup --version "$RZUP_VERSION" --locked --root "$LEZ_TOOLS" \
+    && if [[ -s /run/secrets/RZUP_GITHUB_TOKEN ]]; then GITHUB_TOKEN="$(cat /run/secrets/RZUP_GITHUB_TOKEN)"; export GITHUB_TOKEN; fi \
+    && if [[ "$(dpkg --print-architecture)" == amd64 ]]; then \
+         "$LEZ_TOOLS/bin/rzup" install rust "$RISC0_RUST_VERSION" \
+         && "$LEZ_TOOLS/bin/rzup" install r0vm "${RISC0_TAG#v}" \
+         && "$LEZ_TOOLS/bin/rzup" install cargo-risczero "${RISC0_TAG#v}" \
+         && install -m 0755 "$RISC0_HOME"/extensions/v"${RISC0_TAG#v}"-cargo-risczero-*/{r0vm,cargo-risczero} "$LEZ_TOOLS/bin/"; \
+       else \
+         git clone --quiet --depth 1 --branch "$RISC0_TAG" https://github.com/risc0/risc0.git /tmp/risc0 \
+         && cargo +1.98.1 install --path /tmp/risc0/risc0/r0vm --locked --root "$LEZ_TOOLS" \
+         && cargo +1.98.1 install cargo-risczero --version "${RISC0_TAG#v}" --locked --bin cargo-risczero --root "$LEZ_TOOLS" \
+         && git clone --quiet --depth 1 --branch "risc0-$RISC0_RUST_VERSION" https://github.com/risc0/rust.git /tmp/risc0-rust \
+         && "$LEZ_TOOLS/bin/rzup" build --path /tmp/risc0-rust rust \
+         && rm -rf /tmp/risc0 /tmp/risc0-rust; \
+       fi \
+    && rm -rf /opt/cargo/registry /opt/cargo/git "$LEZ_TOOLS/.crates.toml" "$LEZ_TOOLS/.crates2.json" "$RISC0_HOME/tmp" \
     && chmod -R a+rX "$LEZ_TOOLS" \
     && [[ "$("$LEZ_TOOLS/bin/rzup" --version)" == "rzup $RZUP_VERSION" ]] \
     && [[ "$("$LEZ_TOOLS/bin/r0vm" --version)" == "risc0-r0vm ${RISC0_TAG#v}" ]] \
-    && [[ "$("$LEZ_TOOLS/bin/cargo-risczero" risczero --version)" == "cargo-risczero ${RISC0_TAG#v}" ]]
+    && [[ "$("$LEZ_TOOLS/bin/cargo-risczero" risczero --version)" == "cargo-risczero ${RISC0_TAG#v}" ]] \
+    && "$RISC0_HOME"/toolchains/v"$RISC0_RUST_VERSION"-rust-*/bin/rustc --version | grep -qF "$RISC0_RUST_VERSION"
 
-# LEZ v0.2.4's wallet crate, which the escrow deployer and the sidecar build,
-# links libpcsclite (keycard). Last, so the toolchain layer above stays cached.
+# LEZ v0.4.1's wallet crate, which the sequencer service and everything that
+# depends on the wallet build, links libpcsclite (keycard); its storage crate
+# builds RocksDB with libclang. Last, so the toolchain layer above stays cached.
 # hadolint ignore=DL3008
-RUN apt-get update && apt-get install -y --no-install-recommends libpcsclite-dev \
+RUN apt-get update && apt-get install -y --no-install-recommends libpcsclite-dev libclang-dev ninja-build \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /workspace
