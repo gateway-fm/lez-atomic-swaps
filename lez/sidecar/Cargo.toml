@@ -104,6 +104,10 @@ name = "lez-xmr-stage-a-plan"
 path = "src/bin/lez-xmr-stage-a-plan.rs"
 
 [[bin]]
+name = "lez-xmr-tag13-export"
+path = "src/bin/lez-xmr-tag13-export.rs"
+
+[[bin]]
 name = "lez-xmr-tag17"
 path = "src/bin/lez-xmr-tag17.rs"
 

@@ -6,10 +6,6 @@
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod actor_identity;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-#[allow(
-    dead_code,
-    reason = "STAGE-3: the Tag-13 handoff that uses the fixed-file store is not re-enabled yet"
-)]
 mod durable_reservation;
 pub mod heartbeat;
 pub mod message_signer;
@@ -49,6 +45,15 @@ pub use m4_stage_a_composer::{
     ActualLocalM4StageAConfig, M4_STAGE_A_DEPLOYMENT_RESIDUAL, M4StageAComposeReceipt,
     M4StageAParameters, compose_m4_stage_a_actual_local, plan_m4_stage_a_unsigned_wire,
 };
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod m4_tag13_handoff;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub use m4_tag13_handoff::{
+    M4_TAG13_MAKER_RUNTIME_FILE, M4_TAG13_RECEIPT_FILE, M4_TAG13_TAKER_RUNTIME_FILE,
+    M4_TAG13_TERMS_FILE, M4Tag13BridgeInputs, M4Tag13Expectation, M4Tag13HandoffError,
+    M4Tag13HandoffReceipt, export_m4_tag13_handoff, m4_tag13_state_present,
+    verify_m4_tag13_bridge_handoff,
+};
 
 mod bridge_runtime;
 mod bridge_server;
@@ -58,20 +63,6 @@ pub use bridge_server::{
     BridgeServerCapability, BridgeServerCapabilityError, BridgeServerConfig, BridgeServerError,
     BridgeServerHandle, start_bridge_server,
 };
-
-// STAGE-3 (m4): the Tag-13 handoff is not ported to LEZ v0.4.1 yet. Re-enable
-// exactly these lines once they are:
-//
-// #[cfg(any(target_os = "linux", target_os = "macos"))]
-// mod m4_tag13_handoff;
-//
-// #[cfg(any(target_os = "linux", target_os = "macos"))]
-// pub use m4_tag13_handoff::{
-//     M4_TAG13_MAKER_RUNTIME_FILE, M4_TAG13_RECEIPT_FILE, M4_TAG13_TAKER_RUNTIME_FILE,
-//     M4_TAG13_TERMS_FILE, M4Tag13BridgeInputs, M4Tag13Expectation, M4Tag13HandoffError,
-//     M4Tag13HandoffReceipt, export_m4_tag13_handoff, m4_tag13_state_present,
-//     verify_m4_tag13_bridge_handoff,
-// };
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use durable_reservation::{

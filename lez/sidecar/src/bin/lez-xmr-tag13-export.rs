@@ -3,7 +3,7 @@
 use anyhow::{Context as _, Result, ensure};
 use clap::Parser;
 use lez_bridge_protocol::{Hex32, RunId};
-use lez_v0_2_sidecar::{M4Tag13Expectation, export_m4_tag13_handoff};
+use lez_sidecar::{M4Tag13Expectation, export_m4_tag13_handoff};
 use std::path::PathBuf;
 
 /// Verify finalized tag-13 state and export both role runtimes, terms, and receipt.
@@ -25,9 +25,11 @@ struct Arguments {
     /// Expected lowercase SHA-256 of the canonical Stage-B activation wire.
     #[arg(long)]
     stage_b_activation_wire_sha256: String,
-    /// Expected deployed authenticated-transfer program ID.
+    /// Expected lowercase-hex account id of the escrow program deployment
+    /// the run uses; the evidence's finalized snapshot must have checked its
+    /// pinned immutable header.
     #[arg(long)]
-    authenticated_transfer_program_id: String,
+    escrow_program_id: String,
 }
 
 fn main() {
@@ -38,12 +40,11 @@ fn main() {
 }
 
 fn execute(arguments: Arguments) -> Result<()> {
-    let authenticated_transfer_program_id =
-        Hex32::from_hex(&arguments.authenticated_transfer_program_id)
-            .context("invalid authenticated-transfer program ID")?;
+    let escrow_program_id =
+        Hex32::from_hex(&arguments.escrow_program_id).context("invalid escrow program ID")?;
     ensure!(
-        authenticated_transfer_program_id != Hex32::from_bytes([0; 32]),
-        "authenticated-transfer program ID must be nonzero"
+        escrow_program_id != Hex32::from_bytes([0; 32]),
+        "escrow program ID must be nonzero"
     );
     let expected = M4Tag13Expectation::new(
         RunId::new(arguments.run_id).context("invalid run ID")?,
@@ -51,7 +52,7 @@ fn execute(arguments: Arguments) -> Result<()> {
             .context("invalid Stage-A agreement wire SHA-256")?,
         Hex32::from_hex(&arguments.stage_b_activation_wire_sha256)
             .context("invalid Stage-B activation wire SHA-256")?,
-        authenticated_transfer_program_id,
+        escrow_program_id,
     );
     export_m4_tag13_handoff(
         &arguments.state_directory,

@@ -1,12 +1,19 @@
 //! Typed, effect-free handoff from finalized M4 tag-13 state to role sidecars.
+//!
+//! On LEZ v0.4.1 an escrow program is identified by its account id: the
+//! evidence must name the deployment the caller expects, and its finalized
+//! nonce snapshot must have found the pinned immutable escrow header on that
+//! account. The committed claim, refund and punishment values are recomputed
+//! in the zone of the evidence's LEZ runtime.
 
 use crate::{
-    CHECKED_M4_ESCROW_PROGRAM_ID_HEX, DurableReservationError, StateDirectoryLease,
-    StateDirectoryLeaseError,
+    DurableReservationError, M4StageAFinalizedNonces, M4StageAFutureMessageInput,
+    StateDirectoryLease, StateDirectoryLeaseError, descriptor_zone,
     durable_reservation::{DurableReservationStore, ReservationKind},
     native_prepare::validate_prepared_native_xmr_escrow_v3_public,
-    program_id_from_hex,
+    plan_m4_stage_a_future_messages,
 };
+use lee::AccountId;
 use lez_bridge_protocol::{
     ChainClock, DiscoveryWindow, Hex32, MessageContext, Participant,
     PrepareNativeXmrEscrowV3Request, PrepareNativeXmrEscrowV3Result, RequestId, RunId,
@@ -19,8 +26,12 @@ use std::{ffi::OsStr, path::Path};
 
 const EVIDENCE_FILE: &str = "m4-xmr-stage-a-tag13-evidence.v2.json";
 const RESERVATION_FILE: &str = "xmr-native-escrow-reservation.v3.json";
-const EVIDENCE_SCHEMA: &str = "lez_v02_m4_xmr_stage_a_tag13_poc_v2";
-const RECEIPT_SCHEMA: &str = "lez_v02_m4_tag13_handoff_v1";
+/// Version 3: the LEZ v0.4.1 runtime, the escrow program account the
+/// finalized snapshot checked, zone-bound claim and refund values.
+const EVIDENCE_SCHEMA: &str = "lez_v02_m4_xmr_stage_a_tag13_poc_v3";
+/// Version 2: the receipt binds the escrow program account in place of the
+/// authenticated-transfer program, which LEZ v0.4.1 does not have.
+const RECEIPT_SCHEMA: &str = "lez_v02_m4_tag13_handoff_v2";
 const MAX_EVIDENCE_BYTES: u64 = 256 * 1024;
 const MAX_RESERVATION_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_ARTIFACT_BYTES: u64 = 256 * 1024;
@@ -42,23 +53,25 @@ pub struct M4Tag13Expectation {
     run_id: RunId,
     stage_a: Hex32,
     stage_b: Hex32,
-    authenticated_transfer_program_id: Hex32,
+    escrow_program_id: Hex32,
 }
 
 impl M4Tag13Expectation {
     /// Constructs immutable identities supplied by the run orchestrator.
+    /// `escrow_program_id` is the account id of the escrow program
+    /// deployment the run uses.
     #[must_use]
     pub const fn new(
         run_id: RunId,
         stage_a: Hex32,
         stage_b: Hex32,
-        authenticated_transfer_program_id: Hex32,
+        escrow_program_id: Hex32,
     ) -> Self {
         Self {
             run_id,
             stage_a,
             stage_b,
-            authenticated_transfer_program_id,
+            escrow_program_id,
         }
     }
 }
@@ -71,7 +84,7 @@ pub struct M4Tag13HandoffReceipt {
     run_id: RunId,
     stage_a_agreement_wire_sha256: Hex32,
     stage_b_activation_wire_sha256: Hex32,
-    authenticated_transfer_program_id: Hex32,
+    escrow_program_id: Hex32,
     state_device: u64,
     state_inode: u64,
     evidence_file: String,
@@ -170,6 +183,7 @@ struct AccountNonce {
 struct Snapshot {
     finalized_clock: ChainClock,
     genesis_block_hash: Hex32,
+    escrow_program_id: Hex32,
     maker_owner: AccountNonce,
     taker_owner: AccountNonce,
     claim_authority: AccountNonce,
@@ -273,7 +287,7 @@ pub fn export_m4_tag13_handoff(
         run_id: expected.run_id.clone(),
         stage_a_agreement_wire_sha256: expected.stage_a,
         stage_b_activation_wire_sha256: expected.stage_b,
-        authenticated_transfer_program_id: expected.authenticated_transfer_program_id,
+        escrow_program_id: expected.escrow_program_id,
         state_device: verified.state_device,
         state_inode: verified.state_inode,
         evidence_file: EVIDENCE_FILE.to_owned(),
@@ -319,7 +333,7 @@ pub fn verify_m4_tag13_bridge_handoff(
     receipt_path: impl AsRef<Path>,
     runtime_path: impl AsRef<Path>,
     expected_run_id: &RunId,
-    expected_authenticated_transfer_program_id: Hex32,
+    expected_escrow_program_id: Hex32,
 ) -> Result<M4Tag13BridgeInputs, M4Tag13HandoffError> {
     if !m4_tag13_state_present(lease)? {
         return Err(M4Tag13HandoffError::ReceiptPresenceMismatch);
@@ -340,8 +354,7 @@ pub fn verify_m4_tag13_bridge_handoff(
     let receipt: M4Tag13HandoffReceipt =
         serde_json::from_slice(&receipt_bytes).map_err(|_| M4Tag13HandoffError::UnsafeState)?;
     validate_receipt_shape(&receipt)?;
-    if &receipt.run_id != expected_run_id
-        || receipt.authenticated_transfer_program_id != expected_authenticated_transfer_program_id
+    if &receipt.run_id != expected_run_id || receipt.escrow_program_id != expected_escrow_program_id
     {
         return Err(M4Tag13HandoffError::BindingMismatch);
     }
@@ -349,7 +362,7 @@ pub fn verify_m4_tag13_bridge_handoff(
         receipt.run_id.clone(),
         receipt.stage_a_agreement_wire_sha256,
         receipt.stage_b_activation_wire_sha256,
-        receipt.authenticated_transfer_program_id,
+        receipt.escrow_program_id,
     );
     let verified = verify_state_under_lease(lease, &expected)?;
     if receipt.state_device != verified.state_device
@@ -439,7 +452,7 @@ fn verify_state_under_lease(
         .map_err(map_state)?
         .ok_or(M4Tag13HandoffError::MissingReservation)?;
     validate_evidence(&evidence, expected)?;
-    validate_reservation(&evidence, expected, &request, &result)?;
+    validate_reservation(&evidence, &request, &result)?;
     let maker_runtime = maker_runtime(&evidence)?;
     let (state_device, state_inode) = store.identity();
     Ok(VerifiedState {
@@ -520,7 +533,7 @@ fn validate_receipt_shape(receipt: &M4Tag13HandoffReceipt) -> Result<(), M4Tag13
         || receipt.taker_runtime_file != M4_TAG13_TAKER_RUNTIME_FILE
         || receipt.maker_runtime_file != M4_TAG13_MAKER_RUNTIME_FILE
         || receipt.terms_file != M4_TAG13_TERMS_FILE
-        || receipt.authenticated_transfer_program_id == Hex32::from_bytes([0; 32])
+        || receipt.escrow_program_id == Hex32::from_bytes([0; 32])
         || receipt.rpc_used
         || receipt.submission_performed
     {
@@ -541,25 +554,26 @@ fn validate_evidence(
     let snapshot = &evidence.finalized_nonce_snapshot;
     let initialization = &evidence.initialization;
     let funding = &evidence.funding;
-    let checked = Hex32::from_hex(CHECKED_M4_ESCROW_PROGRAM_ID_HEX)
-        .map_err(|_| M4Tag13HandoffError::BindingMismatch)?;
+    let zero = Hex32::from_bytes([0; 32]);
     if evidence.schema != EVIDENCE_SCHEMA
         || evidence.role != Participant::Taker
         || evidence.run_id != expected.run_id
         || evidence.stage_a_agreement_wire_sha256 != expected.stage_a
         || evidence.stage_b_activation_wire_sha256 != expected.stage_b
         || evidence.runtime.sidecar_role != Participant::Taker
-        || evidence.runtime.compatibility != RuntimeCompatibility::LeeV0_2_0
+        || evidence.runtime.compatibility != RuntimeCompatibility::LeeV0_4_1
         || evidence.runtime.chain_id != evidence.runtime.channel_id
-        || evidence.runtime.chain_id == Hex32::from_bytes([0; 32])
-        || evidence.runtime.genesis_block_hash == Hex32::from_bytes([0; 32])
-        || evidence.runtime.escrow_program_id != checked
+        || evidence.runtime.chain_id == zero
+        || evidence.runtime.genesis_block_hash == zero
+        || evidence.runtime.escrow_program_id == zero
+        || evidence.runtime.escrow_program_id != expected.escrow_program_id
         || evidence.runtime.escrow_program_id != terms.escrow_program_id
         || evidence.runtime.signer_account_id != terms.depositor_account_id
-        || terms.authenticated_transfer_program_id != expected.authenticated_transfer_program_id
+        || terms.authenticated_transfer_program_id != zero
         || terms.depositor != Participant::Taker
         || terms.claimant != Participant::Maker
         || snapshot.genesis_block_hash != evidence.runtime.genesis_block_hash
+        || snapshot.escrow_program_id != evidence.runtime.escrow_program_id
         || snapshot.taker_owner.account_id != evidence.runtime.signer_account_id
         || snapshot.taker_owner.presence != Presence::Present
         || snapshot.maker_owner.account_id != terms.claimant_account_id
@@ -612,6 +626,43 @@ fn validate_evidence(
     {
         return Err(M4Tag13HandoffError::BindingMismatch);
     }
+    validate_committed_messages(evidence)
+}
+
+/// The terms' claim, refund and punishment values must be the ones the
+/// Stage-A plan derives from the terms and the finalized snapshot, in the
+/// zone of the evidence's LEZ runtime: a claim or refund committed in another
+/// zone could never be included on this chain.
+fn validate_committed_messages(evidence: &Evidence) -> Result<(), M4Tag13HandoffError> {
+    let terms = evidence.terms.to_input();
+    let snapshot = &evidence.finalized_nonce_snapshot;
+    let account = |value: Hex32| AccountId::new(*value.as_bytes());
+    let plan = plan_m4_stage_a_future_messages(M4StageAFutureMessageInput::new(
+        descriptor_zone(&evidence.runtime),
+        account(evidence.runtime.escrow_program_id),
+        *terms.swap_id.as_bytes(),
+        account(terms.claimant_account_id),
+        account(terms.depositor_account_id),
+        *terms.claim_aggregate_x_only_public_key.as_bytes(),
+        *terms.refund_aggregate_x_only_public_key.as_bytes(),
+        M4StageAFinalizedNonces::new(
+            snapshot.maker_owner.nonce,
+            snapshot.taker_owner.nonce,
+            snapshot.claim_authority.nonce,
+            snapshot.refund_authority.nonce,
+        ),
+    ))
+    .map_err(|_| M4Tag13HandoffError::BindingMismatch)?;
+    if *terms.claim_message_hash.as_bytes() != plan.claim_hash()
+        || *terms.refund_message_hash.as_bytes() != plan.refund_hash()
+        || *terms.punish_message_hash.as_bytes() != plan.punish_hash()
+        || Hex32::from_bytes(plan.claim_authority().into_value())
+            != terms.claim_authority_account_id
+        || Hex32::from_bytes(plan.refund_authority().into_value())
+            != terms.refund_authority_account_id
+    {
+        return Err(M4Tag13HandoffError::BindingMismatch);
+    }
     Ok(())
 }
 
@@ -642,7 +693,6 @@ fn effect_final(effect: &Effect) -> bool {
 
 fn validate_reservation(
     evidence: &Evidence,
-    expected: &M4Tag13Expectation,
     request: &PrepareNativeXmrEscrowV3Request,
     result: &PrepareNativeXmrEscrowV3Result,
 ) -> Result<(), M4Tag13HandoffError> {
@@ -660,13 +710,13 @@ fn validate_reservation(
     }
     validate_prepared_native_xmr_escrow_v3_public(
         &evidence.runtime,
-        program_id_from_hex(expected.authenticated_transfer_program_id),
         request,
         result,
         Some(evidence.finalized_nonce_snapshot.taker_owner.nonce),
     )
     .map_err(|_| M4Tag13HandoffError::InvalidReservation)
 }
+
 #[cfg(test)]
 mod tests {
     #![allow(
@@ -679,16 +729,24 @@ mod tests {
         verify_m4_tag13_bridge_handoff,
     };
     use crate::{
-        CHECKED_M4_ESCROW_PROGRAM_ID, NativeEscrowPlanner, NativePrepareError, NonceSource,
-        StateDirectoryLease, compute_custody_pda, compute_metadata_pda, program_id_to_hex,
+        M4StageAFinalizedNonces, M4StageAFutureMessageInput, NativeEscrowPlanner,
+        NativePrepareError, NonceSource, StateDirectoryLease, plan_m4_stage_a_future_messages,
+        transactions::{EscrowAddress, genesis_zone},
     };
     use async_trait::async_trait;
+    use lee::{
+        AccountId, PrivateKey, PublicKey,
+        signature::{PublicAccountSecret, key_state, public_account_id},
+    };
+    use lee_core::{
+        account::Nonce,
+        signing_key::{KeyType, SigningKeyState},
+    };
     use lez_bridge_protocol::{
         DiscoveryWindow, Hex32, MessageContext, Participant, PrepareNativeXmrEscrowV3Request,
         PrepareNativeXmrEscrowV3Result, RequestId, RunId, RuntimeCompatibility, RuntimeDescriptor,
         XmrNativeEscrowTermsV3, XmrNativeEscrowTermsV3Input,
     };
-    use nssa::{AccountId, PrivateKey, PublicKey};
     use serde_json::{Value, json};
     use std::{
         fs,
@@ -697,10 +755,15 @@ mod tests {
         sync::Arc,
     };
     use tempfile::TempDir;
+    use zeroize::Zeroizing;
 
-    const TRANSFER_PROGRAM: [u32; 8] = [0x5060_7080; 8];
+    const PROGRAM: AccountId = AccountId::new([0xE5; 32]);
     const SWAP_ID: [u8; 32] = [51; 32];
+    const TAKER: u8 = 21;
+    const MAKER: u8 = 22;
+    const MAKER_NONCE: u128 = 3;
 
+    /// The Taker's chain view: its nonce and the key it holds there.
     #[derive(Debug)]
     struct FixedNonce(u128);
 
@@ -708,6 +771,22 @@ mod tests {
     impl NonceSource for FixedNonce {
         async fn account_nonce(&self, _: AccountId) -> Result<u128, NativePrepareError> {
             Ok(self.0)
+        }
+
+        async fn account_signing_state(
+            &self,
+            _: AccountId,
+        ) -> Result<(u128, Option<SigningKeyState>), NativePrepareError> {
+            Ok((
+                self.0,
+                (self.0 != 0).then(|| {
+                    key_state(
+                        &PublicAccountSecret::new([TAKER; 32]),
+                        KeyType::Schnorr,
+                        Nonce(self.0),
+                    )
+                }),
+            ))
         }
     }
 
@@ -724,10 +803,21 @@ mod tests {
         Hex32::from_bytes([byte; 32])
     }
 
-    fn actor(byte: u8) -> (AccountId, PrivateKey, PublicKey) {
-        let key = PrivateKey::try_new([byte; 32]).expect("key");
-        let public = PublicKey::new_from_private_key(&key);
-        (AccountId::from(&public), key, public)
+    fn hex32(account: AccountId) -> Hex32 {
+        Hex32::from_bytes(account.into_value())
+    }
+
+    fn account(byte: u8) -> AccountId {
+        public_account_id(&PublicAccountSecret::new([byte; 32]))
+    }
+
+    fn aggregate_key(byte: u8) -> [u8; 32] {
+        *PublicKey::new_from_private_key(&PrivateKey::try_new([byte; 32]).expect("key")).value()
+    }
+
+    /// The zone of the fixture runtime: channel `h(40)`, genesis `h(42)`.
+    fn zone() -> [u8; 32] {
+        genesis_zone(&[40; 32], &[42; 32])
     }
 
     fn private_dir() -> TempDir {
@@ -737,34 +827,37 @@ mod tests {
         directory
     }
 
-    fn make_terms(
-        taker: AccountId,
-        maker: AccountId,
-        claim_authority: AccountId,
-        claim_key: &PublicKey,
-        refund_authority: AccountId,
-        refund_key: &PublicKey,
-        amount: u128,
-    ) -> XmrNativeEscrowTermsV3 {
+    /// XMR terms whose committed values are planned in `zone`, with the
+    /// punishment at the Maker's finalized nonce.
+    fn make_terms(amount: u128, zone: [u8; 32]) -> XmrNativeEscrowTermsV3 {
+        let (claim_key, refund_key) = (aggregate_key(23), aggregate_key(24));
+        let plan = plan_m4_stage_a_future_messages(M4StageAFutureMessageInput::new(
+            zone,
+            PROGRAM,
+            SWAP_ID,
+            account(MAKER),
+            account(TAKER),
+            claim_key,
+            refund_key,
+            M4StageAFinalizedNonces::new(MAKER_NONCE, 7, 0, 0),
+        ))
+        .expect("a Stage-A plan");
+        let escrow = EscrowAddress::new(PROGRAM, SWAP_ID).account();
         XmrNativeEscrowTermsV3::new(XmrNativeEscrowTermsV3Input {
-            swap_id: h(51),
+            swap_id: Hex32::from_bytes(SWAP_ID),
             activation_commitment: h(2),
-            escrow_program_id: program_id_to_hex(CHECKED_M4_ESCROW_PROGRAM_ID),
-            authenticated_transfer_program_id: program_id_to_hex(TRANSFER_PROGRAM),
-            metadata_account_id: Hex32::from_bytes(
-                compute_metadata_pda(&CHECKED_M4_ESCROW_PROGRAM_ID, &SWAP_ID).into_value(),
-            ),
-            custody_account_id: Hex32::from_bytes(
-                compute_custody_pda(&CHECKED_M4_ESCROW_PROGRAM_ID, &SWAP_ID).into_value(),
-            ),
+            escrow_program_id: hex32(PROGRAM),
+            authenticated_transfer_program_id: h(0),
+            metadata_account_id: hex32(escrow),
+            custody_account_id: hex32(escrow),
             depositor: Participant::Taker,
-            depositor_account_id: Hex32::from_bytes(taker.into_value()),
+            depositor_account_id: hex32(account(TAKER)),
             claimant: Participant::Maker,
-            claimant_account_id: Hex32::from_bytes(maker.into_value()),
-            claim_aggregate_x_only_public_key: Hex32::from_bytes(*claim_key.value()),
-            claim_authority_account_id: Hex32::from_bytes(claim_authority.into_value()),
-            refund_aggregate_x_only_public_key: Hex32::from_bytes(*refund_key.value()),
-            refund_authority_account_id: Hex32::from_bytes(refund_authority.into_value()),
+            claimant_account_id: hex32(account(MAKER)),
+            claim_aggregate_x_only_public_key: Hex32::from_bytes(claim_key),
+            claim_authority_account_id: hex32(plan.claim_authority()),
+            refund_aggregate_x_only_public_key: Hex32::from_bytes(refund_key),
+            refund_authority_account_id: hex32(plan.refund_authority()),
             maker_dleq_transcript_commitment: h(13),
             taker_dleq_transcript_commitment: h(14),
             claim_partial_context_binding: h(15),
@@ -772,9 +865,9 @@ mod tests {
             amount,
             refund_at_ms: 20_000,
             punish_at_ms: 30_000,
-            claim_message_hash: h(17),
-            refund_message_hash: h(18),
-            punish_message_hash: h(19),
+            claim_message_hash: Hex32::from_bytes(plan.claim_hash()),
+            refund_message_hash: Hex32::from_bytes(plan.refund_hash()),
+            punish_message_hash: Hex32::from_bytes(plan.punish_hash()),
         })
         .expect("valid terms")
     }
@@ -791,33 +884,42 @@ mod tests {
         );
     }
 
+    fn planner(runtime: &RuntimeDescriptor, nonce: u128) -> NativeEscrowPlanner {
+        NativeEscrowPlanner::new(
+            Participant::Taker,
+            Zeroizing::new([TAKER; 32]),
+            PROGRAM,
+            runtime.clone(),
+            Arc::new(FixedNonce(nonce)),
+        )
+        .expect("planner")
+    }
+
+    async fn build_fixture(initial_nonce: u128, signed_wrong_message: bool) -> Fixture {
+        build_fixture_in(initial_nonce, signed_wrong_message, zone()).await
+    }
+
     #[allow(
         clippy::too_many_lines,
         reason = "one fixture visibly assembles the complete strict tag-13 evidence schema"
     )]
-    async fn build_fixture(initial_nonce: u128, signed_wrong_message: bool) -> Fixture {
-        let (taker, taker_key, _) = actor(21);
-        let (maker, _, _) = actor(22);
-        let (claim_authority, _, claim_key) = actor(23);
-        let (refund_authority, _, refund_key) = actor(24);
+    async fn build_fixture_in(
+        initial_nonce: u128,
+        signed_wrong_message: bool,
+        terms_zone: [u8; 32],
+    ) -> Fixture {
+        let taker = account(TAKER);
+        let maker = account(MAKER);
         let runtime = RuntimeDescriptor::new(
             Participant::Taker,
-            RuntimeCompatibility::LeeV0_2_0,
+            RuntimeCompatibility::LeeV0_4_1,
             h(40),
             h(40),
             h(42),
-            program_id_to_hex(CHECKED_M4_ESCROW_PROGRAM_ID),
-            Hex32::from_bytes(taker.into_value()),
+            hex32(PROGRAM),
+            hex32(taker),
         );
-        let terms = make_terms(
-            taker,
-            maker,
-            claim_authority,
-            &claim_key,
-            refund_authority,
-            &refund_key,
-            75,
-        );
+        let terms = make_terms(75, terms_zone);
         let run = RunId::new("m4-tag13-handoff-test").expect("run");
         let request_id = RequestId::new("m4-tag13-prepare-test").expect("request");
         let request = PrepareNativeXmrEscrowV3Request::new(
@@ -825,46 +927,20 @@ mod tests {
             runtime.clone(),
             terms,
         );
-        let planner = NativeEscrowPlanner::new(
-            Participant::Taker,
-            taker_key.clone(),
-            CHECKED_M4_ESCROW_PROGRAM_ID,
-            TRANSFER_PROGRAM,
-            runtime.clone(),
-            Arc::new(FixedNonce(initial_nonce)),
-        )
-        .expect("planner");
-        let mut prepared = planner
+        let mut prepared = planner(&runtime, initial_nonce)
             .prepare_native_xmr_escrow_v3(&request)
             .await
             .expect("prepare");
         if signed_wrong_message {
-            let alternate_terms = make_terms(
-                taker,
-                maker,
-                claim_authority,
-                &claim_key,
-                refund_authority,
-                &refund_key,
-                76,
-            );
             let alternate_request = PrepareNativeXmrEscrowV3Request::new(
                 request.context.clone(),
                 runtime.clone(),
-                alternate_terms,
+                make_terms(76, terms_zone),
             );
-            let alternate = NativeEscrowPlanner::new(
-                Participant::Taker,
-                taker_key,
-                CHECKED_M4_ESCROW_PROGRAM_ID,
-                TRANSFER_PROGRAM,
-                runtime.clone(),
-                Arc::new(FixedNonce(initial_nonce)),
-            )
-            .expect("alternate planner")
-            .prepare_native_xmr_escrow_v3(&alternate_request)
-            .await
-            .expect("alternate prepare");
+            let alternate = planner(&runtime, initial_nonce)
+                .prepare_native_xmr_escrow_v3(&alternate_request)
+                .await
+                .expect("alternate prepare");
             prepared = PrepareNativeXmrEscrowV3Result::new(
                 request.context.clone(),
                 request.terms,
@@ -872,6 +948,8 @@ mod tests {
                 alternate.funding,
             );
         }
+        let claim_authority = terms.to_input().claim_authority_account_id;
+        let refund_authority = terms.to_input().refund_authority_account_id;
 
         let state = private_dir();
         let output = private_dir();
@@ -885,16 +963,17 @@ mod tests {
             }),
         );
         let evidence = json!({
-            "schema":"lez_v02_m4_xmr_stage_a_tag13_poc_v2","role":"taker",
+            "schema":"lez_v02_m4_xmr_stage_a_tag13_poc_v3","role":"taker",
             "run_id":run,"prepare_request_id":request_id,"runtime":runtime,"terms":terms,
             "stage_a_agreement_wire_sha256":h(31),"stage_b_activation_wire_sha256":h(32),
             "finalized_nonce_snapshot":{
                 "finalized_clock":{"block_hash":h(60),"height":19,"timestamp_ms":7_000},
                 "genesis_block_hash":h(42),
-                "maker_owner":{"account_id":Hex32::from_bytes(maker.into_value()),"nonce":3,"presence":"present"},
-                "taker_owner":{"account_id":Hex32::from_bytes(taker.into_value()),"nonce":7,"presence":"present"},
-                "claim_authority":{"account_id":Hex32::from_bytes(claim_authority.into_value()),"nonce":0,"presence":"absent_default_nonce"},
-                "refund_authority":{"account_id":Hex32::from_bytes(refund_authority.into_value()),"nonce":0,"presence":"absent_default_nonce"},
+                "escrow_program_id":hex32(PROGRAM),
+                "maker_owner":{"account_id":hex32(maker),"nonce":MAKER_NONCE,"presence":"present"},
+                "taker_owner":{"account_id":hex32(taker),"nonce":7,"presence":"present"},
+                "claim_authority":{"account_id":claim_authority,"nonce":0,"presence":"absent_default_nonce"},
+                "refund_authority":{"account_id":refund_authority,"nonce":0,"presence":"absent_default_nonce"},
                 "bracket":"fixed_finalized_anchor_genesis_and_tip_reread_by_id_and_hash_latest_tip_monotonic"
             },
             "maker_xmr_funding_cutoff_ms":10_000,
@@ -927,13 +1006,8 @@ mod tests {
         Fixture {
             state,
             output,
-            expected: M4Tag13Expectation::new(
-                RunId::new("m4-tag13-handoff-test").expect("run"),
-                h(31),
-                h(32),
-                program_id_to_hex(TRANSFER_PROGRAM),
-            ),
-            run: RunId::new("m4-tag13-handoff-test").expect("run"),
+            expected: M4Tag13Expectation::new(run.clone(), h(31), h(32), hex32(PROGRAM)),
+            run,
             runtime,
             terms,
         }
@@ -944,6 +1018,14 @@ mod tests {
             serde_json::from_slice(&fs::read(path).expect("read JSON")).expect("parse JSON");
         mutate(&mut value);
         write_value(path, &value);
+    }
+
+    fn export(fixture: &Fixture) -> Result<super::M4Tag13HandoffReceipt, M4Tag13HandoffError> {
+        export_m4_tag13_handoff(
+            fixture.state.path(),
+            fixture.output.path(),
+            &fixture.expected,
+        )
     }
 
     #[test]
@@ -957,7 +1039,7 @@ mod tests {
                 output.path().join(M4_TAG13_RECEIPT_FILE),
                 output.path().join(M4_TAG13_TAKER_RUNTIME_FILE),
                 &RunId::new("m4-tag13-handoff-test").expect("run"),
-                program_id_to_hex(TRANSFER_PROGRAM),
+                hex32(PROGRAM),
             )
             .expect_err("receipt cannot introduce absent tag-13 state"),
             M4Tag13HandoffError::ReceiptPresenceMismatch
@@ -967,19 +1049,22 @@ mod tests {
     #[tokio::test]
     async fn exact_state_exports_both_roles_and_bridge_revalidates_every_artifact() {
         let fixture = build_fixture(7, false).await;
-        export_m4_tag13_handoff(
-            fixture.state.path(),
-            fixture.output.path(),
-            &fixture.expected,
-        )
-        .expect("export");
+        let receipt = export(&fixture).expect("export");
+        let receipt_json = serde_json::to_value(&receipt).expect("receipt JSON");
+        assert_eq!(receipt_json["schema"], "lez_v02_m4_tag13_handoff_v2");
+        assert_eq!(receipt_json["escrow_program_id"], json!(hex32(PROGRAM)));
+        assert!(
+            receipt_json
+                .get("authenticated_transfer_program_id")
+                .is_none()
+        );
         let lease = StateDirectoryLease::acquire(fixture.state.path()).expect("lease");
         let verified = verify_m4_tag13_bridge_handoff(
             &lease,
             fixture.output.path().join(M4_TAG13_RECEIPT_FILE),
             fixture.output.path().join(M4_TAG13_TAKER_RUNTIME_FILE),
             &fixture.run,
-            program_id_to_hex(TRANSFER_PROGRAM),
+            hex32(PROGRAM),
         )
         .expect("bridge verification");
         assert_eq!(verified.runtime(), &fixture.runtime);
@@ -993,18 +1078,89 @@ mod tests {
             maker.signer_account_id,
             fixture.terms.to_input().claimant_account_id
         );
+        assert_eq!(maker.escrow_program_id, hex32(PROGRAM));
+        // A bridge configured for another escrow deployment refuses it.
+        assert_eq!(
+            verify_m4_tag13_bridge_handoff(
+                &lease,
+                fixture.output.path().join(M4_TAG13_RECEIPT_FILE),
+                fixture.output.path().join(M4_TAG13_TAKER_RUNTIME_FILE),
+                &fixture.run,
+                h(0xE6),
+            )
+            .expect_err("another escrow program"),
+            M4Tag13HandoffError::BindingMismatch
+        );
+    }
+
+    #[tokio::test]
+    async fn the_evidence_must_name_the_expected_escrow_program_checked_at_the_snapshot() {
+        // The run expects another deployment of the escrow program.
+        let mut fixture = build_fixture(7, false).await;
+        fixture.expected = M4Tag13Expectation::new(fixture.run.clone(), h(31), h(32), h(0xE6));
+        assert_eq!(
+            export(&fixture).expect_err("another expected program"),
+            M4Tag13HandoffError::BindingMismatch
+        );
+
+        // The finalized snapshot checked the header of another program account.
+        let fixture = build_fixture(7, false).await;
+        mutate_json(&fixture.state.path().join(EVIDENCE_FILE), |value| {
+            value["finalized_nonce_snapshot"]["escrow_program_id"] = json!(h(0xE6));
+        });
+        assert_eq!(
+            export(&fixture).expect_err("snapshot of another program"),
+            M4Tag13HandoffError::BindingMismatch
+        );
+
+        // Evidence of the snapshot schema before the program check.
+        let fixture = build_fixture(7, false).await;
+        mutate_json(&fixture.state.path().join(EVIDENCE_FILE), |value| {
+            value["finalized_nonce_snapshot"]
+                .as_object_mut()
+                .expect("snapshot")
+                .remove("escrow_program_id");
+            value["schema"] = json!("lez_v02_m4_xmr_stage_a_tag13_poc_v2");
+        });
+        assert!(export(&fixture).is_err());
+    }
+
+    #[tokio::test]
+    async fn committed_values_planned_in_another_zone_fail_closed() {
+        // The reservation and every other binding are consistent; only the
+        // claim, refund and punishment values were planned for another chain.
+        let fixture = build_fixture_in(7, false, genesis_zone(&[40; 32], &[43; 32])).await;
+        assert_eq!(
+            export(&fixture).expect_err("another zone"),
+            M4Tag13HandoffError::BindingMismatch
+        );
+        // The punishment must be planned at the snapshot's Maker nonce.
+        let fixture = build_fixture(7, false).await;
+        mutate_json(&fixture.state.path().join(EVIDENCE_FILE), |value| {
+            value["finalized_nonce_snapshot"]["maker_owner"]["nonce"] = json!(4);
+        });
+        assert_eq!(
+            export(&fixture).expect_err("another Maker nonce"),
+            M4Tag13HandoffError::BindingMismatch
+        );
+    }
+
+    #[tokio::test]
+    async fn a_reverted_initialization_or_funding_is_not_finalized_tag13_state() {
+        for effect in ["initialization", "funding"] {
+            let fixture = build_fixture(7, false).await;
+            mutate_json(&fixture.state.path().join(EVIDENCE_FILE), |value| {
+                value[effect]["submission_outcome"] = json!({"reverted": {"block_id": 20}});
+            });
+            assert!(export(&fixture).is_err(), "{effect}");
+        }
     }
 
     #[tokio::test]
     async fn signed_wrong_nonce_and_signed_wrong_message_fail_the_shared_planner_predicate() {
         for fixture in [build_fixture(8, false).await, build_fixture(7, true).await] {
             assert_eq!(
-                export_m4_tag13_handoff(
-                    fixture.state.path(),
-                    fixture.output.path(),
-                    &fixture.expected,
-                )
-                .expect_err("invalid signed reservation"),
+                export(&fixture).expect_err("invalid signed reservation"),
                 M4Tag13HandoffError::InvalidReservation
             );
         }
@@ -1016,27 +1172,19 @@ mod tests {
         mutate_json(&fixture.state.path().join(EVIDENCE_FILE), |value| {
             value["role"] = json!("maker");
         });
-        assert!(
-            export_m4_tag13_handoff(
-                fixture.state.path(),
-                fixture.output.path(),
-                &fixture.expected,
-            )
-            .is_err()
-        );
+        assert!(export(&fixture).is_err());
 
         let fixture = build_fixture(7, false).await;
         mutate_json(&fixture.state.path().join(EVIDENCE_FILE), |value| {
             value["runtime"]["signer_account_id"] = json!(h(99));
         });
-        assert!(
-            export_m4_tag13_handoff(
-                fixture.state.path(),
-                fixture.output.path(),
-                &fixture.expected,
-            )
-            .is_err()
-        );
+        assert!(export(&fixture).is_err());
+
+        let fixture = build_fixture(7, false).await;
+        mutate_json(&fixture.state.path().join(EVIDENCE_FILE), |value| {
+            value["runtime"]["compatibility"] = json!("lee_v0_2_0");
+        });
+        assert!(export(&fixture).is_err());
 
         let fixture = build_fixture(7, false).await;
         write_private(
@@ -1046,14 +1194,7 @@ mod tests {
                 .join("xmr-native-escrow-reservation.v3.json"),
             b"{",
         );
-        assert!(
-            export_m4_tag13_handoff(
-                fixture.state.path(),
-                fixture.output.path(),
-                &fixture.expected,
-            )
-            .is_err()
-        );
+        assert!(export(&fixture).is_err());
     }
 
     #[tokio::test]
@@ -1061,12 +1202,7 @@ mod tests {
         let fixture = build_fixture(7, false).await;
         let lease = StateDirectoryLease::acquire(fixture.state.path()).expect("first lease");
         assert_eq!(
-            export_m4_tag13_handoff(
-                fixture.state.path(),
-                fixture.output.path(),
-                &fixture.expected,
-            )
-            .expect_err("concurrent export"),
+            export(&fixture).expect_err("concurrent export"),
             M4Tag13HandoffError::StateInUse
         );
         drop(lease);
@@ -1120,12 +1256,7 @@ mod tests {
             let fixture = build_fixture(7, false).await;
             write_private(&fixture.output.path().join(name), b"occupied");
             assert_eq!(
-                export_m4_tag13_handoff(
-                    fixture.state.path(),
-                    fixture.output.path(),
-                    &fixture.expected,
-                )
-                .expect_err("nonempty output"),
+                export(&fixture).expect_err("nonempty output"),
                 M4Tag13HandoffError::OutputCollision
             );
             assert!(!fixture.output.path().join(M4_TAG13_RECEIPT_FILE).exists());
@@ -1141,98 +1272,51 @@ mod tests {
 
     #[tokio::test]
     async fn receipt_artifact_and_post_export_state_mutations_are_detected() {
+        let verify = |fixture: &Fixture, runtime_path: &Path| {
+            let lease = StateDirectoryLease::acquire(fixture.state.path()).expect("lease");
+            verify_m4_tag13_bridge_handoff(
+                &lease,
+                fixture.output.path().join(M4_TAG13_RECEIPT_FILE),
+                runtime_path,
+                &fixture.run,
+                hex32(PROGRAM),
+            )
+        };
+
         let fixture = build_fixture(7, false).await;
-        export_m4_tag13_handoff(
-            fixture.state.path(),
-            fixture.output.path(),
-            &fixture.expected,
-        )
-        .expect("export");
+        export(&fixture).expect("export");
         mutate_json(
             &fixture.output.path().join(M4_TAG13_RECEIPT_FILE),
             |value| value["state_inode"] = json!(1),
         );
-        let lease = StateDirectoryLease::acquire(fixture.state.path()).expect("lease");
-        assert!(
-            verify_m4_tag13_bridge_handoff(
-                &lease,
-                fixture.output.path().join(M4_TAG13_RECEIPT_FILE),
-                fixture.output.path().join(M4_TAG13_TAKER_RUNTIME_FILE),
-                &fixture.run,
-                program_id_to_hex(TRANSFER_PROGRAM),
-            )
-            .is_err()
-        );
-        drop(lease);
+        let runtime_path = fixture.output.path().join(M4_TAG13_TAKER_RUNTIME_FILE);
+        assert!(verify(&fixture, &runtime_path).is_err());
 
         let fixture = build_fixture(7, false).await;
-        export_m4_tag13_handoff(
-            fixture.state.path(),
-            fixture.output.path(),
-            &fixture.expected,
-        )
-        .expect("export");
+        export(&fixture).expect("export");
         mutate_json(&fixture.output.path().join(M4_TAG13_TERMS_FILE), |value| {
             value["amount"] = json!("76");
         });
-        let lease = StateDirectoryLease::acquire(fixture.state.path()).expect("lease");
+        let runtime_path = fixture.output.path().join(M4_TAG13_TAKER_RUNTIME_FILE);
         assert!(
-            verify_m4_tag13_bridge_handoff(
-                &lease,
-                fixture.output.path().join(M4_TAG13_RECEIPT_FILE),
-                fixture.output.path().join(M4_TAG13_TAKER_RUNTIME_FILE),
-                &fixture.run,
-                program_id_to_hex(TRANSFER_PROGRAM),
-            )
-            .is_err(),
+            verify(&fixture, &runtime_path).is_err(),
             "otherwise-valid cross-swap terms must not satisfy the receipt"
         );
-        drop(lease);
 
         let fixture = build_fixture(7, false).await;
-        export_m4_tag13_handoff(
-            fixture.state.path(),
-            fixture.output.path(),
-            &fixture.expected,
-        )
-        .expect("export");
+        export(&fixture).expect("export");
         let runtime_path = fixture.output.path().join(M4_TAG13_TAKER_RUNTIME_FILE);
         let mut runtime = fs::read(&runtime_path).expect("runtime");
         runtime.push(b' ');
         write_private(&runtime_path, &runtime);
-        let lease = StateDirectoryLease::acquire(fixture.state.path()).expect("lease");
-        assert!(
-            verify_m4_tag13_bridge_handoff(
-                &lease,
-                fixture.output.path().join(M4_TAG13_RECEIPT_FILE),
-                &runtime_path,
-                &fixture.run,
-                program_id_to_hex(TRANSFER_PROGRAM),
-            )
-            .is_err()
-        );
-        drop(lease);
+        assert!(verify(&fixture, &runtime_path).is_err());
 
         let fixture = build_fixture(7, false).await;
-        export_m4_tag13_handoff(
-            fixture.state.path(),
-            fixture.output.path(),
-            &fixture.expected,
-        )
-        .expect("export");
+        export(&fixture).expect("export");
         mutate_json(&fixture.state.path().join(EVIDENCE_FILE), |value| {
             value["maker_xmr_funding_cutoff_ms"] = json!(9_500);
         });
-        let lease = StateDirectoryLease::acquire(fixture.state.path()).expect("lease");
-        assert!(
-            verify_m4_tag13_bridge_handoff(
-                &lease,
-                fixture.output.path().join(M4_TAG13_RECEIPT_FILE),
-                fixture.output.path().join(M4_TAG13_TAKER_RUNTIME_FILE),
-                &fixture.run,
-                program_id_to_hex(TRANSFER_PROGRAM),
-            )
-            .is_err()
-        );
+        let runtime_path = fixture.output.path().join(M4_TAG13_TAKER_RUNTIME_FILE);
+        assert!(verify(&fixture, &runtime_path).is_err());
     }
 }
