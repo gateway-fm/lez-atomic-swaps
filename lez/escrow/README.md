@@ -45,6 +45,14 @@ A build host without the builder image (arm64) embeds a guest built elsewhere:
 `LEZ_ESCROW_PREBUILT_GUEST_ELF=/path/to/lez_escrow.bin`. The build refuses a
 file whose image id is not the pinned one.
 
+`scripts/verify-lez-escrow.sh` is the gate CI runs (the `lez-escrow` job of
+`ci.yml`): formatting, tests, Clippy and rustdoc of the four crates with
+`--locked`, the guest built in the builder image and checked against
+`binary_sha256` and `image_id` of `methods/guest/deployment-manifest.toml`,
+the locked LEZ sources, and each crate's `deny.toml`. It installs the RISC
+Zero tools it needs into its own directory (`LEZ_ESCROW_TOOL_DIR`); the
+script's header lists its other settings.
+
 ## Deploying
 
 ```sh
