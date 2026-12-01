@@ -6,5 +6,5 @@
 !lez_maker_node.lgx
 !build-source.txt
 !sidecar-source.txt
-!lez-v02-escrow-claim-probe
-!lez-v02-custody-credit-probe
+!lez-escrow-claim-probe
+!lez-custody-credit-probe

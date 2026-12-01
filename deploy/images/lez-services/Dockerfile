@@ -2,11 +2,11 @@ FROM cgr.dev/chainguard/glibc-dynamic:latest@sha256:5bb932663cff4fb276186720e035
 
 LABEL org.logos-co.atomic-swaps.purpose="local-lez-v0.4-services"
 LABEL org.opencontainers.image.source="https://github.com/logos-blockchain/logos-execution-zone"
-LABEL org.opencontainers.image.version="v0.4.0"
-LABEL org.opencontainers.image.revision="a255b42c0fc80d1cb219454a3a1f5ec3b5d92115"
+LABEL org.opencontainers.image.version="v0.4.1"
+LABEL org.opencontainers.image.revision="347821138182b9daf09b5a8472ef003d959f51b2"
 LABEL org.opencontainers.image.licenses="MIT OR Apache-2.0"
 
-# The LEZ v0.4.0 sequencer and indexer, upstream's sequencer_service and
+# The LEZ v0.4.1 sequencer and indexer, upstream's sequencer_service and
 # indexer_service built from the pinned tag (scripts/from-scratch.sh
 # build:lez-services); compose.yaml runs each as its own service. r0vm is the
 # prover LEZ's own images carry beside them.

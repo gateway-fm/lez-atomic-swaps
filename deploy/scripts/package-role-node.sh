@@ -29,7 +29,7 @@ case "$role" in
   taker) bins=(lez-taker-node lez-taker-cli lez-taker-chat-gateway lez-taker-registry-init lez-btc-taker-actor lez-zec-taker-actor) ;;
   *) echo "role must be maker or taker" >&2; exit 64 ;;
 esac
-bins+=(lez-v02-bridge-poc lez-v02-xmr-stage-a-plan lez-runtime-healthcheck)
+bins+=(lez-bridge-sidecar lez-xmr-stage-a-plan lez-runtime-healthcheck)
 context="images/$role-node"
 launcher="../modules/lez-role-node/node-entrypoint.sh"
 volume="${LEZ_NIX_VOLUME:-lez-build-nix}"
@@ -37,7 +37,7 @@ for b in "${bins[@]}"; do
   [[ -x "$context/$b" ]] || { echo "$context/$b is not staged (from-scratch.sh --only rust, --only stage)" >&2; exit 66; }
 done
 [[ -f "$plugin" ]] || { echo "no plugin package $plugin (from-scratch.sh --only build:role-node-modules)" >&2; exit 66; }
-# The sidecar must come from the same compat/lez-v0_2-sidecar tree the Node
+# The sidecar must come from the same lez/sidecar tree the Node
 # binaries were built beside (from-scratch.sh writes both stamps); a binary
 # left over from an older checkout is refused here.
 [[ "$(cat "$context/sidecar-tree.txt" 2>/dev/null)" == "$(cat "$context/sidecar-expected.txt" 2>/dev/null)" ]] || {

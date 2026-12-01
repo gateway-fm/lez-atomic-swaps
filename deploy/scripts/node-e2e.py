@@ -207,7 +207,7 @@ def release_env(deploy_root: pathlib.Path) -> dict:
     path = deploy_root / "release.env"
     if not (path.is_file() and (deploy_root / "compose.yaml").is_file()):
         return {}
-    keys = ("LEZ_IMAGE_PREFIX", "LEZ_IMAGE_TAG", "LEZ_ESCROW_PROGRAM_ID", "LEZ_RELEASE_COMMIT")
+    keys = ("LEZ_IMAGE_PREFIX", "LEZ_IMAGE_TAG", "LEZ_ESCROW_IMAGE_ID", "LEZ_RELEASE_COMMIT")
     found: dict = {}
     for line in path.read_text().splitlines():
         key, sep, value = line.partition("=")
@@ -6866,8 +6866,8 @@ ZEC_MAKER_AGREEMENT_SUFFIX = "/shared/agreement-v2.borsh"
 ZEC_MAKER_OWNER_KEY = "/run-lez-identity/maker/lez-signer.key"
 ZEC_PROBE_SIGNER = "/tmp/zec-probe-lez-signer.key"
 # The test-only probe the devnet Maker image carries beside its package
-# (compat/lez-v0_2-sidecar/src/bin/lez-v02-escrow-claim-probe.rs).
-ZEC_ESCROW_CLAIM_PROBE = "/usr/local/bin/lez-v02-escrow-claim-probe"
+# (lez/sidecar/src/bin/lez-escrow-claim-probe.rs).
+ZEC_ESCROW_CLAIM_PROBE = "/usr/local/bin/lez-escrow-claim-probe"
 # zec-swap-sdk lez_derivation.rs derive_lez_swap_id_v1: the escrow's on-chain
 # swap id is SHA-256 of this domain and the application swap id.
 LEZ_SWAP_ID_V1_DOMAIN = b"logos.gateway.lez-swap-id.v1\0"
@@ -8240,7 +8240,7 @@ def xmr_hook(role: str, name: str, value: str | None) -> None:
 # What each hook needs built in, and a text only that build's executable holds:
 # the hook file's name, which code built without the feature never reads.
 XMR_TEST_HOOK_BUILDS = {"taker": ("/usr/local/bin/lez-taker-node", "clock-offset-ms"),
-                        "maker": ("/usr/local/bin/lez-v02-bridge-poc", "punish-nonce-thefts")}
+                        "maker": ("/usr/local/bin/lez-bridge-sidecar", "punish-nonce-thefts")}
 
 
 def xmr_require_test_hooks(role: str, text: str | None = None) -> None:
@@ -9368,7 +9368,7 @@ def scenario_mixed_three_pair(stamp: str) -> dict:
 #    time, its LEZ back: the Maker loses both legs.
 # Each swap must complete on both Nodes with the LEZ lot paid to the Maker.
 ZEC_MAKER_STATE = "/var/lib/lez/maker"
-ZEC_SIDECAR_PROGRAM = "/usr/local/bin/lez-v02-bridge-poc"
+ZEC_SIDECAR_PROGRAM = "/usr/local/bin/lez-bridge-sidecar"
 ZEC_CLAIM_HOLDS = (("claim preparation held", "hold-claim-preparations"),
                    ("claim submission in flight", "hold-claim-submissions"))
 TEST_HOOK_SCRIPT = ('set -eu; mkdir -p "$1"; chmod 0700 "$1"; '
@@ -9995,15 +9995,15 @@ def scenario_zec_activate_after_expiry(stamp: str) -> dict:
 # LEZ lets anyone raise the balance of any initialised account, so a third
 # party can send LEZ to the custody account of a funded swap whenever it
 # likes. The *-custody-credit scenarios run a pair's own scenario unchanged
-# while the test-only probe (compat/lez-v0_2-sidecar/src/bin/
-# lez-v02-custody-credit-probe.rs, carried by the devnet Maker image) waits in
+# while the test-only probe (lez/sidecar/src/bin/
+# lez-custody-credit-probe.rs, carried by the devnet Maker image) waits in
 # the Maker's container for the swap's escrow to be funded and then credits
 # its custody from the heartbeat's recipient account (heartbeat-echo-02: funded
 # at genesis, only ever paid to, held by neither party). The swap must still
 # settle, and the ending's recipient gets the lot and the credit: the claimant
 # on a claim, the depositor on a refund. assert_lez_settled allows exactly that
 # surplus, to exactly that party, while a credit is recorded.
-CUSTODY_CREDIT_PROBE = "/usr/local/bin/lez-v02-custody-credit-probe"
+CUSTODY_CREDIT_PROBE = "/usr/local/bin/lez-custody-credit-probe"
 CUSTODY_CREDIT_UNITS = 1
 CUSTODY_CREDIT_WALLET = "heartbeat-echo-02"
 # Where the probe's key is written inside the Maker's container (owner-only,
@@ -10013,18 +10013,12 @@ CUSTODY_CREDIT: dict = {}  # the running credit: depositor role, units, thread, 
 
 
 def escrow_program_id() -> str:
-    """The pinned escrow program the stack deployed: LEZ_ESCROW_PROGRAM_ID as
-    start.sh exports it or a bundle's release.env names it (taken at import),
-    else, in a checkout, the provisional verifier's pin, as start.sh reads it."""
-    pinned = os.environ.get("LEZ_ESCROW_PROGRAM_ID", "") or RELEASE_ENV.get("LEZ_ESCROW_PROGRAM_ID", "")
-    verifier = DEPLOY_ROOT.parent / "scripts" / "verify-lez-v02-provisional.sh"
-    if not pinned and not RELEASE_BUNDLE and verifier.is_file():
-        found = re.search(r'^\s*expected_image_id="([0-9a-f]{64})"', verifier.read_text(), re.MULTILINE)
-        pinned = found.group(1) if found else ""
-    if not re.fullmatch(r"[0-9a-f]{64}", pinned):
-        where = "release.env" if RELEASE_BUNDLE else "scripts/verify-lez-v02-provisional.sh"
-        raise Failure(f"no pinned escrow program id (LEZ_ESCROW_PROGRAM_ID or {where})")
-    return pinned
+    """The escrow program the stack deployed, by its program account id (64
+    hex): the market manifest's, as the Nodes take it. On LEZ v0.4.1 a program
+    is addressed by its header account, which differs per chain and per payer,
+    so there is no pin to fall back to; the pinned image id is checked by the
+    bootstrap (lez-escrow-deployer verify)."""
+    return xmr_escrow_program_id()
 
 
 def custody_credit_key() -> bytes:

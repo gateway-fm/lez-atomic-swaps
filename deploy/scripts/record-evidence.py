@@ -190,7 +190,7 @@ def provenance(commit):
                               '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}')
         if pathlib.Path(working_dir).resolve() != DEPLOY.resolve():
             raise RuntimeError(f'{role}: running stack belongs to another checkout ({working_dir})')
-        paths = [f'lez-{role}-node', f'lez-btc-{role}-actor', 'lez-v02-bridge-poc']
+        paths = [f'lez-{role}-node', f'lez-btc-{role}-actor', 'lez-bridge-sidecar']
         for binary in paths:
             actual = command('docker', 'exec', node, 'sha256sum', '/usr/local/bin/'+binary).split()[0]
             # Images strip debug symbols, so compare the running executable

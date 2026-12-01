@@ -10,18 +10,17 @@
 # lez_<role>_node) get
 # each dependency once, as `{"name": n, "version": <requirement>}`, so an
 # installer cannot substitute the default catalog's other packages of the
-# same name (lez_core 0.4.3 and 0.5.1, lez_indexer_module 1.1.2 and 1.2.1,
-# chat_module 0.2.2 and 0.3.0, ...). Each dependency of ours must be in the
+# same name (lez_core 0.8.0, chat_module 0.2.2 and 0.3.0, ...). Each dependency of ours must be in the
 # set; the requirement is the version of that package in the set:
-#   - exact (`0.4.1-sign.4`) for our own packages, which ship as one set at one
+#   - exact (`0.8.0-sign.1`) for our own packages, which ship as one set at one
 #     version (AGENTS.md) and are tested only together, and for every package
-#     whose version is a pre-release: the patched upstream modules (lez_core,
-#     lez_indexer_module) and the Chat module our catalog publishes
+#     whose version is a pre-release: the patched upstream module (lez_core)
+#     and the Chat module our catalog publishes
 #     (package-chat-module.sh, chat_module 0.2.2-delivery.1), and zebrad_module,
 #     built from an unreleased commit that kept 0.2.0. A pre-release
 #     sorts below the official release it is cut from, so a range on it takes
-#     that release instead (`~0.4.1-sign.4` also takes lez_core 0.4.1 to
-#     0.4.3);
+#     that release instead (`~0.8.0-sign.1` also takes lez_core 0.8.0 and
+#     its patch releases);
 #   - `~<version>` for a Logos module at a release version (blockchain_module,
 #     delivery_module, and chat_module when the set carries the release, as
 #     the images' set does): a patch release of theirs may stand in.
@@ -29,7 +28,7 @@
 # next to a pinned entry of the same name pulls in the newest release as
 # well, so no name is listed twice and none bare. A package that already
 # carries pinned entries (both forms included) is pinned again from its
-# names. The other packages (lez_core, lez_indexer_module, blockchain_module,
+# names. The other packages (lez_core, blockchain_module,
 # chat_module, delivery_module) are written unchanged. For the same reason a
 # name that two packages of the set require with a version must be required
 # the same way by both, or one plan would hold two versions of it: the desks'

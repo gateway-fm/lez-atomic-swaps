@@ -12,7 +12,7 @@
 # role Node with the pairs from-scratch.sh builds (pair-zec, pair-xmr), its
 # CLI, Chat gateway, actors, the Maker's Logos price worker and its Monero
 # effect tools, the health probe, and the LEZ v0.2 sidecar and the Monero
-# Stage-A planner (compat/lez-v0_2-sidecar, toolchain 1.96.0). Each is stripped with
+# Stage-A planner (lez/sidecar, toolchain 1.96.0). Each is stripped with
 # the macOS strip and signed again ad hoc (stripping invalidates the linker's
 # signature, and Apple silicon runs no unsigned code). The launcher is
 # modules/lez-role-node/node-entrypoint.sh. bin/payload.json names every
@@ -37,7 +37,7 @@ case "$role" in
   taker) bins=(lez-taker-node lez-taker-cli lez-taker-chat-gateway lez-taker-registry-init lez-btc-taker-actor lez-zec-taker-actor) ;;
   *) echo "role must be maker or taker" >&2; exit 64 ;;
 esac
-bins+=(lez-v02-bridge-poc lez-v02-xmr-stage-a-plan lez-runtime-healthcheck)
+bins+=(lez-bridge-sidecar lez-xmr-stage-a-plan lez-runtime-healthcheck)
 variant=darwin-arm64
 launcher="../modules/lez-role-node/node-entrypoint.sh"
 
@@ -69,13 +69,13 @@ jobs="${LEZ_CARGO_JOBS:-6}"
   -p lez-maker-node -p lez-taker-node -p lez-logos-price-c-api -p lez-runtime-healthcheck -p btc-reference-actor -p zec-reference-actor \
   -p xmr-reference-actor)
 (cd "$repo" && LEZ_RELEASE_BUILD=1 CARGO_TARGET_DIR="$target/sidecar" nice -n 10 cargo +1.96.0 build --release --locked -j "$jobs" \
-  --manifest-path compat/lez-v0_2-sidecar/Cargo.toml --bin lez-v02-bridge-poc --bin lez-v02-xmr-stage-a-plan)
+  --manifest-path lez/sidecar/Cargo.toml --bin lez-bridge-sidecar --bin lez-xmr-stage-a-plan)
 
 source_commit="$(git -C "$repo" rev-parse HEAD)"
 git -C "$repo" diff --quiet HEAD || source_commit="$source_commit-dirty"
-sidecar_tree="$(git -C "$repo" rev-parse HEAD:compat/lez-v0_2-sidecar)"
-git -C "$repo" diff --quiet HEAD -- compat/lez-v0_2-sidecar || \
-  sidecar_tree="$sidecar_tree-dirty-$(git -C "$repo" diff HEAD -- compat/lez-v0_2-sidecar | shasum -a 256 | cut -c1-12)"
+sidecar_tree="$(git -C "$repo" rev-parse HEAD:lez/sidecar)"
+git -C "$repo" diff --quiet HEAD -- lez/sidecar || \
+  sidecar_tree="$sidecar_tree-dirty-$(git -C "$repo" diff HEAD -- lez/sidecar | shasum -a 256 | cut -c1-12)"
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/lez-role-pkg.XXXXXX")"
 trap 'rm -rf "$work"' EXIT

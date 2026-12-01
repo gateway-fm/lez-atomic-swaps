@@ -829,7 +829,7 @@ build_bedrock_tools() {
   builder_run -e CARGO_INCREMENTAL=0 -e HOME=/cache/target/home -- \
     "src=/provision/logos-blockchain-src/$LOGOS_BLOCKCHAIN_TAG; mkdir -p /cache/target/home
     [[ -d \$src/.git ]] || git clone --quiet --depth 1 --branch $LOGOS_BLOCKCHAIN_TAG https://github.com/logos-blockchain/logos-blockchain.git \$src
-    cd \$src; [[ \$(git rev-parse HEAD) == $LOGOS_BLOCKCHAIN_COMMIT ]] || { echo 'logos-blockchain $LOGOS_BLOCKCHAIN_TAG is not $LOGOS_BLOCKCHAIN_COMMIT' >&2; exit 1; }
+    cd \$src; [[ \$(git -c safe.directory=\$src rev-parse HEAD) == $LOGOS_BLOCKCHAIN_COMMIT ]] || { echo 'logos-blockchain $LOGOS_BLOCKCHAIN_TAG is not $LOGOS_BLOCKCHAIN_COMMIT' >&2; exit 1; }
     CARGO_TARGET_DIR=/cache/target/logos-blockchain-$LOGOS_BLOCKCHAIN_TAG cargo +$LOGOS_BLOCKCHAIN_RUST build --locked --release \
       -p logos-blockchain-tools --bin logos-blockchain-tools-genesis 2>&1 | tail -2
     mkdir -p /provision/bedrock-tools
