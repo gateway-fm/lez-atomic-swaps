@@ -25,9 +25,14 @@ changes it as follows; the rows themselves are kept as the record.
   LOGOS-014, LOGOS-016 and LOGOS-017: LEZ v0.4.1 has transaction receipts
   (`getTransactionReceipt` on the sequencer and the indexer) and includes a
   transaction whose action fails, charged its whole gas limit; account reads
-  at a block are still unauthenticated. TOOLCHAIN-002 was recorded for the
-  RISC Zero 3.0.x graph; LEZ v0.4.1 pins RISC Zero 3.1.0, whose graph has not
-  been re-checked for it.
+  at a block are still unauthenticated.
+- **Closed:** TOOLCHAIN-002. LEZ v0.4.1 pins RISC Zero 3.1.0, whose
+  `risc0-circuit-recursion` 4.1.0 takes the recursion circuits from the
+  `risc0-circuit-recursion-zkrs` crate and has no build script that downloads
+  them, and LEZ v0.4.1's flake fetches no archive. The build-inputs-1 copy and
+  its pins are removed from `from-scratch.sh`, `build-darwin-packages.sh` and
+  the CI hardening policy, which still fails any build that fetches from
+  RISC Zero's bucket.
 - **Carried over unchanged in kind:** LOGOS-004 (no independently verifiable
   finality proof), LOGOS-008 and LOGOS-018 (upstream key types and wallet
   storage), TOOLCHAIN-001 (the guest builder image is the same

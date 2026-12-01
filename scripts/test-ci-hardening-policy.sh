@@ -677,27 +677,9 @@ for graph in program methods guest deployer; do
     || fail "$escrow_verifier does not check the accepted advisories of the ${graph} graph"
 done
 
-# RISC Zero's recursion circuit archive comes from this project's
-# build-inputs-1 release, always checked against the SHA-256 the crate and
-# LEZ's flake pin; RISC Zero's bucket is never fetched from.
-readonly zkr_sha256='744b999f0a35b3c86753311c7efb2a0054be21727095cf105af6ee7d3f4d8849'
-readonly zkr_url="https://github.com/gateway-fm/lez-atomic-swaps/releases/download/build-inputs-1/risc0-recursion-zkr-${zkr_sha256}.zip"
 readonly builder_dockerfile="deploy/builder/Dockerfile"
-require_fixed "readonly RISC0_RECURSION_ZKR_SHA256=${zkr_sha256}" deploy/scripts/from-scratch.sh
-require_fixed "readonly RISC0_RECURSION_ZKR_URL=${zkr_url}" deploy/scripts/from-scratch.sh
-require_fixed 'nix-store --check-validity \$zkr 2>/dev/null || nix store prefetch-file --name $RISC0_RECURSION_ZKR_SHA256.zip \\' deploy/scripts/from-scratch.sh
-require_fixed '--expected-hash sha256:$RISC0_RECURSION_ZKR_SHA256 $RISC0_RECURSION_ZKR_URL' deploy/scripts/from-scratch.sh
-require_fixed '--expected-hash "sha256:$zkr_sha256" "$(pin RISC0_RECURSION_ZKR_URL)"' deploy/scripts/build-darwin-packages.sh
-require_fixed 'zkr_sha256="$(pin RISC0_RECURSION_ZKR_SHA256)"' deploy/scripts/build-darwin-packages.sh
 [[ "$(rg -c '^FROM ' "$builder_dockerfile")" == 1 ]] && rg -q '^FROM ubuntu:24\.04@sha256:[0-9a-f]{64}$' "$builder_dockerfile" \
   || fail "$builder_dockerfile must pin its one base image by digest (the layer cache is keyed on it)"
-require_fixed "ARG RISC0_RECURSION_ZKR_URL=${zkr_url}" "$builder_dockerfile"
-require_fixed "ARG RISC0_RECURSION_ZKR_SHA256=${zkr_sha256}" "$builder_dockerfile"
-require_fixed 'ENV RECURSION_SRC_PATH=/opt/lez-tools/risc0-recursion-zkr.zip' "$builder_dockerfile"
-require_fixed 'echo "$RISC0_RECURSION_ZKR_SHA256  $RECURSION_SRC_PATH" | sha256sum -c --strict --quiet' "$builder_dockerfile"
-# the archive is in place before the first Cargo build of the image
-[[ "$(rg -n 'ENV RECURSION_SRC_PATH=' "$builder_dockerfile" | cut -d: -f1)" -lt "$(rg -n 'cargo \+1\.96\.0 install' "$builder_dockerfile" | head -1 | cut -d: -f1)" ]] \
-  || fail "$builder_dockerfile must set RECURSION_SRC_PATH before it builds r0vm and cargo-risczero"
 ! rg -n 'risc0-artifacts\.s3' .github scripts deploy --glob '!scripts/test-ci-hardening-policy.sh' \
   || fail "a build fetches from RISC Zero's bucket; take the build-inputs-1 copy by SHA-256"
 
