@@ -23,7 +23,7 @@ use lez_sidecar::{
 };
 use support::{
     ChainNonces, PROGRAM, account_of, aggregate_key, context,
-    fake_indexer::{FakeIndexer, ReplacedBlock, empty_block},
+    fake_indexer::{FakeIndexer, ReplacedBlock, empty_block, indexed_public},
     h, hex32, runtime, secret, signed, witnessed_state, witnessed_terms,
 };
 
@@ -855,8 +855,18 @@ async fn nonterminal_refund_snapshots_accept_verified_descendants_and_keep_pinne
 }
 
 #[tokio::test]
-async fn unowned_refund_and_cross_role_request_fail_before_projection() {
+async fn nonce_mutation_unowned_refund_and_cross_role_request_fail_before_projection() {
     let fixture = fixture().await;
+    // The indexer lists the owned refund's identity over a mutated nonce.
+    let mutated = fixture.funded_indexer();
+    let mut listing = indexed_public(&fixture.refund);
+    listing.message.nonces[0].1 += 1;
+    mutated.include_indexed(REFUND_BLOCK, listing, true);
+    assert_eq!(
+        fixture.refused(mutated).await,
+        ObservationError::InvalidObservation
+    );
+
     let indexer = fixture.indexer();
     let mut unowned = fixture.request.clone();
     unowned.target = NativeRefundObservationTarget::Exact {
