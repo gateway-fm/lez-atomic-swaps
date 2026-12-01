@@ -532,7 +532,13 @@ impl XmrLezTermsV1 {
     }
 }
 
-/// Three distinct exact LEZ signature messages.
+/// Three distinct 32-byte values that name the swap's three LEZ endings.
+///
+/// `claim` and `refund` are the values the claim and refund aggregate keys
+/// sign: [`crate::lez_aggregate_signed_digest`] of the ending's exact message
+/// bytes and that aggregate key. `punish` is role-signed by the claimant at a
+/// planned nonce, so it holds [`crate::lez_public_message_hash`] of the
+/// planned message bytes, an identifier of them.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct XmrMessagesV1 {
     claim: [u8; 32],
@@ -2244,19 +2250,19 @@ impl XmrLezInitializePlanV1 {
         self.punish_at_ms
     }
 
-    /// Exact successful-claim message hash.
+    /// The 32 bytes the claim aggregate key signs for the claim.
     #[must_use]
     pub const fn claim_message_hash(&self) -> [u8; 32] {
         self.claim_message_hash
     }
 
-    /// Exact signed-refund message hash.
+    /// The 32 bytes the refund aggregate key signs for the refund.
     #[must_use]
     pub const fn refund_message_hash(&self) -> [u8; 32] {
         self.refund_message_hash
     }
 
-    /// Exact punishment message hash.
+    /// The plain message hash of the claimant's planned punishment.
     #[must_use]
     pub const fn punish_message_hash(&self) -> [u8; 32] {
         self.punish_message_hash

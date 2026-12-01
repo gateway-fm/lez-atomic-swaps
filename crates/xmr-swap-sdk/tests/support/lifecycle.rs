@@ -28,6 +28,7 @@ use lez_xmr_swap_sdk::{
     XmrAgreementV1, XmrLezInitializePlanV1, XmrLezLockCandidateV1, XmrLezLockStatusV1,
     XmrLezTermsV1, XmrMessagesV1, XmrMoneroTermsV1, XmrNamedProfileV1, XmrParticipantIdentityV1,
     XmrParticipantsV1, XmrRoleV1, XmrSessionTranscriptV1, XmrSwapDirectionV1, XmrWindowsV1,
+    lez_aggregate_signed_digest, lez_public_message_hash,
 };
 use rand_chacha::{
     ChaCha20Rng,
@@ -370,10 +371,13 @@ fn compose_stage_a(
             taker_proof.transcript_commitment(),
             terms.lez_amount,
         ),
+        // Stand-ins for the exact message bytes of the three endings. The
+        // aggregate keys sign the keyed digest of theirs; the punishment is
+        // named by its plain message hash.
         XmrMessagesV1::new(
-            derived(b"claim-message"),
-            derived(b"refund-message"),
-            derived(b"punish-message"),
+            lez_aggregate_signed_digest(&derived(b"claim-message"), &claim_key),
+            lez_aggregate_signed_digest(&derived(b"refund-message"), &refund_key),
+            lez_public_message_hash(&derived(b"punish-message")),
         ),
         XmrWindowsV1::new(at_ms(FUNDING_CUTOFF_S), at_ms(REFUND_S), at_ms(PUNISH_S)),
     );
