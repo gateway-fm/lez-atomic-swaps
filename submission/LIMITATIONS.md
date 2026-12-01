@@ -23,7 +23,9 @@ checkpoint; they do not widen the current claim.
 ## Environment and product boundary
 
 - The effect-bearing demonstration uses Bitcoin Core 31.1 **regtest** and LEZ
-  v0.2 on a **private local devnet**. It uses no public funds.
+  v0.2 on a **private local devnet**. It uses no public funds. The tree now
+  targets LEZ v0.4.1 on the same kind of private devnet; what has run there is
+  in [LEZ v0.4.1](#lez-v041).
 - It does not claim public-testnet/mainnet deployment, production custody,
   production signing, liquidity, operational monitoring, or mainnet readiness.
 - The current BTC mini-app route uses an owner-local demo controller with
@@ -38,8 +40,8 @@ checkpoint; they do not widen the current claim.
 
 ## Source and Gateway portability
 
-- Gateway's default `main` branch contains the complete Rust workspace,
-  compatibility packages, Basecamp source, tests, manifests, and build scripts
+- Gateway's default `main` branch contains the complete Rust workspace, the
+  LEZ escrow and sidecar (`lez/`), Basecamp source, tests, manifests, and build scripts
   at their conventional paths. A clean Gateway clone needs no source
   reconstruction or external source repository.
 - Historical checkpoint tags `m1-complete.1`, `m3-complete`, and
@@ -88,19 +90,115 @@ checkpoint; they do not widen the current claim.
   spends. Fee starvation, deep reorganization, and action at arbitrary deadline
   boundaries are not closed production claims.
 
+## LEZ v0.4.1
+
+The tree targets LEZ tag `v0.4.1`
+([ADR 0221](../docs/architecture/0221-one-escrow-actor-per-swap-with-its-custody.md)
+to [ADR 0226](../docs/architecture/0226-the-wallet-signs-a-transaction-message.md)).
+The milestone runs recorded above and in the evidence directory ran on LEZ
+v0.2.4. Each limit below is open unless it says otherwise.
+
+Where it runs:
+
+- Private devnet only. No public LEZ v0.4 network has been used, and no
+  transaction of this project has been sent to one; no account has been
+  funded there (on a public network a role's LEZ comes from a bridge deposit
+  the operator makes,
+  [ADR 0224](../docs/architecture/0224-devnet-accounts-are-funded-at-genesis.md)).
+- What has run on v0.4.1: the escrow's handler tests and its built guest
+  under LEZ's own state machine (`lez/escrow/methods/tests/escrow_engine.rs`);
+  the escrow's deployment to a v0.4.1 standalone sequencer on one host
+  ([`docs/lez-compute-units.md`](../docs/lez-compute-units.md)); the
+  sidecar's transaction builders and key-file signer against a v0.4.1
+  standalone sequencer (`lez/sidecar/tests/standalone_sequencer.rs`:
+  deployment and header check, a hashlock swap, a witnessed claim paid from
+  the aggregate budget, a refund, a reverted claim and a transaction of
+  another zone refused); the root workspace and Node crate tests; the
+  signer patch's FFI tests.
+- Not run yet on v0.4.1: the devnet regression (no scenario of the
+  `deploy/` stack, no swap between two Nodes), any run under Basecamp with
+  `lez_core` 0.8.0, and the XMR claim and punishment through
+  `lez-escrow-claim-probe` against a chain (unit tests only).
+
+Fees and reverted transactions:
+
+- Every LEZ transaction pays a fee, and its payer must sign it. Escrow
+  messages declare a gas limit of 100,000 (`ESCROW_GAS_LIMIT`) and a price
+  ceiling of 64 per unit, eight times the minimum base fee of 8.
+- A transaction whose action fails is included, charged its whole gas limit
+  and advances its signers' nonces (on v0.2 it was never included). A
+  reverted claim on the v0.4.1 standalone sequencer cost 806,384 units at
+  base fee 8. The sidecar reports such a transaction as reverted and never
+  sends its bytes again.
+- A reverted role-signed ZEC or BTC step fails closed: the operator re-plans
+  it. The Nodes do not re-plan it by themselves.
+- The aggregate-signed endings (the BTC witnessed claim, the XMR claim and
+  refund) are signed before either chain locks, by the aggregate account
+  alone at nonce 0. A revert burns nonce 0, and that ending cannot be signed
+  again; clients therefore never submit one speculatively, only after the
+  finalized state and the block time admit it
+  ([ADR 0223](../docs/architecture/0223-aggregate-signed-escrow-transactions-pay-their-own-fee.md)).
+- Funding moves a fee budget of 6,531,072 units from the depositor to each
+  aggregate account. What the one transaction does not use stays on that
+  account and is lost: no key signs for it again.
+- If base fees stay above eight times the minimum for a whole claim window,
+  an aggregate-signed claim cannot be included; the swap then ends by its
+  refunds. No base fee has been observed on a loaded network.
+
+The escrow:
+
+- Native LEZ only. LEZ v0.4.1 has no token program, so no LEZ token can be
+  swapped, and the token escrows of earlier releases are gone
+  ([ADR 0225](../docs/architecture/0225-all-three-pairs-move-to-lez-v0-4-together.md)).
+- One account per swap holds the escrow's state and, as its native balance,
+  the custody. The program pays out exactly the amount it recorded at
+  funding; a third party's credit to an escrow account blocks nothing and
+  stays on that account for good (TM-0032).
+- The program is identified by its address, the account of its loader
+  header, and is deployed per chain by its deployer. A counterparty accepts
+  an address only if its header carries the pinned image id
+  (`lez/escrow/methods/guest/deployment-manifest.toml`, `c9f70441…a27d`) and
+  is immutable. No deployment exists outside a devnet.
+- Every signature is bound to the chain's zone (the hash of its channel id
+  and genesis block hash), so a signature made for one chain authorises
+  nothing on another (TM-0040). The aggregate-signed digests of the BTC and
+  XMR pairs are therefore chain-specific.
+
+Dependencies:
+
+- RISC Zero 3.1.0 follows LEZ v0.4.1. The exemptions for the yanked 3.0.x
+  releases are gone (#184).
+- Advisory exemptions that remain, each with its reason in the named
+  `deny.toml`: RUSTSEC-2025-0055 in all four escrow graphs
+  (`lez/escrow/{program,methods,methods/guest,deployer}`); RUSTSEC-2023-0071
+  and RUSTSEC-2026-0387 in the escrow methods and deployer; in the sidecar
+  (`lez/sidecar/deny.toml`) RUSTSEC-2023-0071, RUSTSEC-2025-0055,
+  RUSTSEC-2026-0387 and RUSTSEC-2026-0620, with the dev-only license
+  exception for `hex_lit`; in the root workspace (`deny.toml`)
+  RUSTSEC-2026-0387 (a dev-dependency) and RUSTSEC-2026-0620; RUSTSEC-2026-0620
+  also in `lez/xmr-release-service/deny.toml` and `fuzz/deny.toml`.
+
 ## Every pair: the role's LEZ signer
 
-This applies to BTC, ZEC and XMR alike (TM-0037).
+This applies to BTC, ZEC and XMR alike (TM-0037,
+[ADR 0226](../docs/architecture/0226-the-wallet-signs-a-transaction-message.md)).
 
-- The role's LEZ key signs through `lez_core` 0.4.1-sign.4, Gateway's
-  patched build of the LEZ Core module, which signs any 32-byte hash for the
-  role's account on request (`sign_public_message_hash`). `lez_swap_node`
-  serves that call on an owner-only Unix socket to the role's sidecars. The
-  sidecar checks every witness against the transaction it planned, but any
-  process of the same user that reaches the socket can obtain a signature
-  over any hash, including that of a LEZ transaction transferring the
-  account's funds. There is no typed transaction preview, purpose, approval,
-  rate limit or audit record. Tracked in #197.
+- The role's LEZ key signs through `lez_core` 0.8.0-sign.1, Gateway's
+  patched build of the LEZ Core module. It signs a LEZ public transaction
+  message, not a hash: it refuses bytes that are not exactly a public
+  message and any message whose only signer is not the held account, takes
+  the nonce from the message, derives the current and the next key and
+  computes the signed value itself, in the zone of the chain it is
+  connected to (`sign_public_transaction_message`). `lez_swap_node` serves
+  that call on an owner-only Unix socket to the role's sidecars, which check
+  every witness entry against the message they planned.
+- What stays open of #197: the wallet does not know which transactions the
+  role means to make. Any process of the same user that reaches the socket
+  can have it sign a well-formed transaction of the role's account, a
+  transfer of the account's balance included. There is no typed preview,
+  purpose, approval, rate limit or audit record, and the same user can read
+  the role's key file. The patch is carried until `lez_core` has a call that
+  takes a transaction message.
 
 ## M2 boundary
 
@@ -130,11 +228,11 @@ Scope:
   `monerod` synchronized at the Stagenet tip as both roles' daemon, and one
   operator on one host ([Stagenet guide](../docs/monero-stagenet-guide.md#the-node-driven-run-of-2026-11-26-on-the-self-hosted-node),
   [evidence](../docs/evidence/stagenet-0.4.0-2026-11-26/)).
-  No Monero testnet or mainnet swap has run; the LEZ testnet waits for the
-  LEZ 0.4 port (#107). LEZ v0.2.4 pins RISC Zero 3.0, which is yanked
-  (GHSA-g6qg-9j8p-7j87); its `cargo-deny` exemption is an accepted risk on
-  devnet-only software (#184), and no public-network release is made while it
-  stands.
+  No Monero testnet or mainnet swap has run. M4 ran on LEZ v0.2.4, which
+  pinned the yanked RISC Zero 3.0 (GHSA-g6qg-9j8p-7j87) under a `cargo-deny`
+  exemption (#184); since the port to LEZ v0.4.1 the pin is RISC Zero 3.1.0
+  and that exemption is gone ([LEZ v0.4.1](#lez-v041)). No public LEZ v0.4
+  network has been used.
 - One direction, the Taker sells LEZ. Native LEZ only, no tokens (F7).
 - One operator ran both parties on one host for every recorded run.
 - No third-party review of the construction (DLEQ and adaptor composition);
@@ -162,13 +260,12 @@ Protocol, by design ([ADR 0217](../docs/architecture/0217-xmr-taker-sells-lez-de
 
 The escrow (TM-0032):
 
-- The custody-credit fix holds only for escrows under ImageID `ca66e0dc…`.
-  An escrow made under the program of v0.3.4 (`c22d61fc…`) can still be
-  locked for good by a stranger's credit to its custody.
-- A token escrow whose custody ATA a stranger creates in the same block as
-  its `InitializeToken` is refused by the sidecar's initialization
-  observation, which requires the ATA to be absent at that block. (Token
-  escrows are BTC and ZEC; XMR is native only.)
+- On LEZ v0.2.4 the custody-credit fix held only for escrows under the fixed
+  program; an escrow made under the program of v0.3.4
+  (`c22d61fc…`) could be locked for good by a stranger's credit to its
+  custody. The escrow of LEZ v0.4.1 never reads its balance and pays out
+  exactly the recorded amount, so a credit blocks nothing; it stays on the
+  escrow account ([LEZ v0.4.1](#lez-v041)).
 
 The Maker Node:
 
@@ -265,8 +362,8 @@ The sidecar:
   dropped ends that swap `expired` at C, nothing locked. A definite refusal
   is still replayed, except for tags 16 and 17. On the BTC path the sidecar's
   answer to its witnessed refund changed, but the BTC actor never asks again
-  after an unknown outcome, so its behaviour did not; its witnessed escrow,
-  claim and token effects keep one attempt in the sidecar as well (its own
+  after an unknown outcome, so its behaviour did not; its witnessed escrow
+  and claim effects keep one attempt in the sidecar as well (its own
   journal sends each once; a lost one falls back to observation and
   recovery), and so does the reference clock transaction. Since version
   0.5.0 the completed witnessed claim is the exception: the sidecar decides
@@ -421,7 +518,9 @@ Evidence:
   repository's test price module.
 - Private devnet only: Bitcoin Core regtest, Zebra regtest, Monero regtest
   and LEZ v0.2.4. M5 adds no public-network run of any pair. The RISC Zero
-  3.0 exemption of the M4 boundary stands.
+  3.0 exemption of the M4 boundary applied to that run; it is gone since
+  the port to LEZ v0.4.1, on which the full regression has not run yet
+  ([LEZ v0.4.1](#lez-v041)).
 
 The daemon and its installation:
 
@@ -575,7 +674,7 @@ observing, and the desk's row carries no Refund while it waits.
   sidecar's own) and bytes that do not match it stay a definite refusal.
 - On the BTC path the sidecar's answer to the witnessed refund changed, but
   the BTC actor never asks again after an unknown outcome, so its behaviour
-  did not; its witnessed escrow and token effects keep one attempt in the
+  did not; its witnessed escrow effects keep one attempt in the
   sidecar (its own journal sends each once; a lost one falls back to
   observation and recovery). So does the reference clock transaction.
 - The BTC actor's exact LEZ claim is the exception since version 0.5.0
@@ -585,6 +684,12 @@ observing, and the desk's row carries no Refund while it waits.
   absent, under the same request id, and the sidecar decides the completed
   witnessed claim's submission on the chain again. Its limits are in the
   [M5 boundary](#m5-boundary).
+- The rules above were run on LEZ v0.2.4, where a transaction was either
+  included and applied or absent. On LEZ v0.4.1 a third outcome exists, an
+  included transaction that reverted; the sidecar classifies it by its
+  receipt and treats it as final for its bytes, so "absent" means not
+  included at all ([LEZ v0.4.1](#lez-v041)). The devnet scenarios that kill
+  a sidecar mid-submission have not run on v0.4.1 yet.
 
 ## M6 boundary
 
