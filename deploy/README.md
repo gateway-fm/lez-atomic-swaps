@@ -570,19 +570,19 @@ Bitcoin and LEZ networks — chain lifecycle is not the swap's job:
 * **Bitcoin**: the standing `bitcoin-core` regtest chain (`txindex`,
   `txospenderindex`), continuously mined by `btc-miner`. Swap transactions are
   native chain transactions, visible in the Bitcoin explorer.
-* **LEZ**: the standing chain of the `network` Basecamp (LEZ node and indexer) and the
-  `sequencer` (genesis allocations
-  of 2 000 000 LEZ to each role's signer and settlement wallet, `gen-config.sh`, which
-  writes them to `runtime/runtime.env` as `LEZ_WALLET_{MAKER,TAKER}_ALLOCATION` for the
-  market bootstrap's vault claims, the one place the number lives: a
-  ZEC corridor's 50 000-LEZ lot leaves the depositor for good on a completed swap,
-  so a whole matrix fits on one chain; `LEZ_BOOTSTRAP_DEFER_CLAIM=<wallet>` on
-  `up.sh --fresh-lez` leaves one wallet's allocation in its vault, which is how
-  the depositor-balance refusal is shown, and `scripts/bootstrap-market.sh`
-  run again claims it), whose genesis
-  funds four persistent wallets (Munich, Basel, Zurich, Limmat). Balances
-  accumulate across swaps; the UI's wallet ledger shows true opening → closing
-  values, not per-run genesis allocations.
+* **LEZ**: the standing chain of the `network` Basecamp (the Bedrock node), the
+  `indexer` and the `sequencer`, whose genesis funds every account the stack
+  settles with by the initial key its identity names (`supply_account`,
+  `gen-config.sh`): the four persistent wallets (Munich, Basel, Zurich,
+  Limmat), the heartbeat's two accounts, the escrow deployment's payer
+  (`escrow-deployer-01`) and the wallets of regression lanes 3 to 9 whose
+  identities exist, 10^12 units each (`LEZ_WALLET_{MAKER,TAKER}_ALLOCATION`,
+  `LEZ_HEARTBEAT_ALLOCATION` and `LEZ_DEPLOYER_ALLOCATION` in
+  `runtime/runtime.env`). There is no vault and no claim: an identity minted
+  after the chain was made holds nothing on it until `up.sh --fresh-lez`
+  makes a chain whose genesis names it. Balances accumulate across swaps; the
+  UI's wallet ledger shows true opening → closing values, not per-run
+  genesis allocations.
 * **Finality heartbeat** (`heartbeat` service, `lez-wallet-heartbeat` from the
   lez-wallet-module image: its transfers go through the LEZ wallet as the Logos
   lez_core module): the pinned Bedrock's finalized height freezes while the
@@ -591,17 +591,20 @@ Bitcoin and LEZ networks — chain lifecycle is not the swap's job:
   the heartbeat from genesis froze after 36–56 minutes (controls without it
   after 17–30) while every heartbeat transfer kept being included in about
   two seconds, so a steady trickle does not prevent the freeze; it names it
-  within two minutes. It sends one authenticated transfer of one LEZ unit from
+  within two minutes. It sends one native transfer of one LEZ unit from
   `heartbeat-pulse-01` to `heartbeat-echo-02` (two identities minted beside the
-  wallets, funded 100 000 each in the genesis, claimed by the market bootstrap;
-  never a role's or a wallet's account) every `LEZ_HEARTBEAT_SECONDS` (default
+  wallets and funded in the genesis; never a role's or a wallet's account),
+  signed by `lez_core` for the zone the sequencer serves (`getZoneId`), every
+  `LEZ_HEARTBEAT_SECONDS` (default
   20; `0` in `runtime/runtime.env` disables it, `gen-config.sh` writes it), with
-  one log line per tick (`heartbeat: tick n tx … tip T finalized F (flat s)`).
+  one log line per tick (`heartbeat: tick n tx … tip T finalized F (flat s)`);
+  `runtime/heartbeat/status.json` records the last transaction's receipt and
+  whether the previous tick's transaction is final at the indexer.
   When the finalized height is flat for `LEZ_HEARTBEAT_STALL_SECONDS` (default
   60) while the tip advances it prints `heartbeat: STALL …` (again every five
   minutes while it lasts, once when it clears) and writes
   `runtime/heartbeat/status.json` with `stalled: true`, which the runners read
-  instead of waiting out a vault sweep on a dead chain.
+  instead of waiting on a dead chain.
   Both Nodes apply the same rule to their own reads of the indexer and the
   sequencer with the same threshold (`LEZ_NODE_FINALITY_STALL_SECONDS`, which
   `gen-config.sh` sets to `LEZ_HEARTBEAT_STALL_SECONDS`): `maker_health` and
@@ -611,20 +614,26 @@ Bitcoin and LEZ networks — chain lifecycle is not the swap's job:
   checks it by stopping the sequencer).
 
 Both carry `org.logos-co.atomic-swaps.{run,scope,component}` labels
-(`market-btc-0001` / `market-lez-0001`). The one-time bootstrap — escrow
-program deployment and the four wallet vault claims — is idempotent:
+(`market-btc-0001` / `market-lez-0001`). The one-time bootstrap is idempotent:
 
 ```sh
-./scripts/from-scratch.sh --only stack    # runs it inside one throwaway builder container
+./scripts/bootstrap-market.sh    # from deploy/, once the LEZ services are healthy (up.sh runs it)
 ```
 
-The bootstrap runs `scripts/market-bootstrap.sh` in one throwaway container on
-the stack's network with the escrow deployer and the vault-claim tool: the
-`lez-builder:local` image (pulled by the digest in `builder/image.lock`, or
-built locally; see `builder/README.md`) with the tools from `provision/data`
-on a developer host (`from-scratch.sh`), or the published `lez-wallet-module` image
-(compose profile `tools`, `start.sh`); the vault claims go through the LEZ wallet
-module (`lez-wallet-vault-claim`) either way. Both tools accept only literal-loopback URLs, so the
+It runs `scripts/market-bootstrap.sh` in one throwaway container of the tools
+image (`lez-wallet-module`) on the stack's network. It checks that the genesis
+funded every wallet, then `lez-escrow-deployer deploy` deploys the escrow
+program through LEZ's program loader as an immutable program paid by
+`escrow-deployer-01` (its address, the header account, is derived from the
+payer and the image id, so a second run sends nothing), and
+`lez-escrow-deployer verify` checks that the header carries the pinned image id
+(`lez/escrow/methods/guest/deployment-manifest.toml`) and is immutable. It
+records `bootstrap/deployment.json` (the deployer's report with the chain's
+zone, channel and genesis block hash), `bootstrap/verification.json` and the
+manifest the Nodes read, `market-bootstrap.env`: the program account id (hex
+and base58), the image id, the zone, the channel id and the genesis block
+hash. A record made on another chain is retired and the deployment made
+again. The deployer accepts only a literal-loopback sequencer, so the
 container forwards `127.0.0.1:3040/8779` to `sequencer`/`indexer` for the run.
 
 Chains are never torn down between swaps. Wallet identities and the bootstrap
@@ -1124,10 +1133,10 @@ the repository's TEST fixture (`tests/fixtures/logos_price_fixture.c`: 5 LEZ uni
 | `sequencer` | `images/lez-services` | `sequencer_service` from the pinned `logos-execution-zone` v0.4.1 (`start` out of its home, `runtime/sequencer`: store and channel signing key), JSON-RPC on `:3040`; creates the channel with the genesis in `runtime/config/sequencer_config.json` on a new chain; runs as the host user |
 | `zebra` | `images/zebra-module` | the ZEC pair's chain: Zebra 7.1.0 on Regtest, every upgrade through NU7 at height 1, in one headless Basecamp (the `basecamp-ui` image) hosting `zebrad_module` (logos-zebrad-module at its pinned commit, built by `from-scratch.sh --only build:zebrad-module` and checked against its sha256). Its Zcash Node desk configures the module from `runtime/zebra/zebrad-module.json` (`gen-config.sh`: the Maker's minted Zcash key as the miner address, the JSON-RPC on `:18232`, published on loopback) and starts it. The JSON-RPC requires Zebra's cookie, written owner-only to `/var/lib/zebra/regtest/.cookie` in its volume and new at every start: the container runs as the Nodes' uid 4713, both Nodes mount the volume read-only and their Zcash actors, the route health and the test payer read the cookie there (`LEZ_ZEBRA_COOKIE_FILE`); the harness reads it with `docker exec` and keeps it in memory. Each block is saved as it is accepted, so a stop or a kill loses none. The desk's Restart node stops and starts the node; its Reset chain deletes the Regtest chain and starts a new one (`node-e2e.py` presses it for a worn chain) |
 | `lez-explorer` (profile `explorers`) | `images/lez-explorer` | zero-dependency Node proxy + UI over the indexer RPC (`getBlocks/…/getAccount`); search resolves every exported swap's transaction hashes (`runtime/evidence/`) |
-| `maker-node` | `images/maker-node` | the Maker's own Basecamp (the `basecamp-ui` image) on VNC `127.0.0.1:5901` with the Maker's Node package `lez_maker_node` installed in its user modules directory (`/var/lez/basecamp-maker-user/modules/lez_maker_node`; built by `scripts/package-role-node.sh`): the canonical Node, CLI, `lez-btc-maker-actor`, `lez-zec-maker-actor`, the LEZ v0.2 role sidecar program (spawned per swap), the health probe and the launcher `node-entrypoint.sh`, stripped; `/usr/local/bin/<tool>` link into the package. Nothing of the Node is copied into the image on its own. Its LEZ Maker desk opens at start, hosts the Maker's LEZ signer (`lez_core`), asks the package for its launcher (`LEZ_MAKER_NODE_LAUNCHER=package`) and has `lez_swap_node` launch and supervise the Node from it; the UI tests drive the same desk (`ui-tests/`, mounted). The launcher forwards loopback 18443/3040/8779 to Core, sequencer and indexer because the actor, wallet client and sidecars accept only literal-loopback endpoints. The image owns its state directories (a new named volume takes the image directory's owner and mode), so no init container runs |
+| `maker-node` | `images/maker-node` | the Maker's own Basecamp (the `basecamp-ui` image) on VNC `127.0.0.1:5901` with the Maker's Node package `lez_maker_node` installed in its user modules directory (`/var/lez/basecamp-maker-user/modules/lez_maker_node`; built by `scripts/package-role-node.sh`): the canonical Node, CLI, `lez-btc-maker-actor`, `lez-zec-maker-actor`, the LEZ role sidecar program `lez-bridge-sidecar` (spawned per swap), the health probe and the launcher `node-entrypoint.sh`, stripped; `/usr/local/bin/<tool>` link into the package. Nothing of the Node is copied into the image on its own. Its LEZ Maker desk opens at start, hosts the Maker's LEZ signer (`lez_core`), asks the package for its launcher (`LEZ_MAKER_NODE_LAUNCHER=package`) and has `lez_swap_node` launch and supervise the Node from it; the UI tests drive the same desk (`ui-tests/`, mounted). The launcher forwards loopback 18443/3040/8779 to Core, sequencer and indexer because the actor, wallet client and sidecars accept only literal-loopback endpoints. The image owns its state directories (a new named volume takes the image directory's owner and mode), so no init container runs |
 | `taker-node` | `images/taker-node` | the Taker's own Basecamp on VNC `127.0.0.1:5902`, as `maker-node`, with the Taker's package `lez_taker_node`: canonical Node, CLI, registry initializer, `lez-btc-taker-actor`, `lez-zec-taker-actor` (supervised by the Node itself: activation, the LEZ lock, the observation of the Maker's legs; its schedule lives in `taker-actor-schedule.sqlite3` beside the registry), the role sidecar, the health probe and the launcher; same loopback forwarders as the Maker. Beside the package: `zec-local-poc-identity` (gen-config.sh derives zebra's miner address with it), the test-only payer `zec-local-poc-transfer` (cargo feature `test-payer`; the harness funds the Taker's Zcash key with it), in the devnet's image and the published one alike. No role package carries either |
 | `heartbeat` (profile `heartbeat`) | `images/lez-wallet-module` | the LEZ finality heartbeat (above); `up.sh` starts it when `LEZ_HEARTBEAT_SECONDS` is not `0` |
-| `tools` (profile `tools`) | `images/lez-wallet-module` | one-shot only (`docker compose --profile tools run --rm tools '…'`): the escrow deployer, the vault claims through the LEZ wallet module (`lez-wallet-vault-claim`) and the identity tool for `start.sh`'s bootstrap; runs as the host user with the market root mounted, never as a service |
+| `tools` (profile `tools`) | `images/lez-wallet-module` | one-shot only (`docker compose --profile tools run --rm tools '…'`): `lez-escrow-deployer` for the market bootstrap and `lez-genesis-identity`, which mints the identities; runs as the host user with the market root mounted, never as a service |
 | `basecamp-ui` (build only, `scale: 0`) | `images/basecamp-ui` | the base image of every Basecamp in the stack (`maker-node`, `taker-node`, `network`, `zebra`, through their `basecamp` build context); runs no container. Portable Basecamp 0.2.0-RC3 **inspector twin** + the release packages installed (desks, runtime modules) + qt-mcp; Xvfb/fluxbox/x11vnc |
 
 Each desk reaches its own Node over the Node's owner socket inside the same
