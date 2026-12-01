@@ -1,4 +1,4 @@
-//! Bounded SDK-side client of the LEZ sidecar (LEZ v0.4.0).
+//! Bounded SDK-side client of the LEZ sidecar (LEZ v0.4.1).
 //!
 //! The sidecar is the only process that links LEZ; this crate has no LEZ
 //! dependency and checks what the sidecar returns against the request and
@@ -85,7 +85,7 @@ use lez_bridge_protocol::{
     WitnessedAssetPreparedEffectV2, WitnessedAssetRefundObservationV2,
     WitnessedEscrowMetadataFacts, WitnessedFundingObservation, WitnessedInitializationObservation,
     WitnessedLezAssetTermsV2, WitnessedNativeEscrowTerms, XmrNativeEffectV3,
-    XmrNativeEscrowTermsV3,
+    XmrNativeEscrowTermsV3, lez_aggregate_signed_digest,
 };
 pub use lez_bridge_protocol::{
     MAX_NATIVE_ESCROW_REPLANS, MAX_RPC_BODY_BYTES, METHOD_CLASSIFY_FINALIZED_NATIVE_XMR_EFFECT_V3,
@@ -116,7 +116,7 @@ use secp256k1::{
     Message as SecpMessage, Secp256k1, XOnlyPublicKey, schnorr::Signature as SchnorrSignature,
 };
 use serde::{Serialize, de::DeserializeOwned};
-use sha2::{Digest as _, Sha256};
+
 use thiserror::Error;
 use url::{Host, Url};
 use zeroize::Zeroize;
@@ -124,9 +124,7 @@ use zeroize::Zeroize;
 /// Longest request timeout accepted in client configuration.
 pub const MAX_REQUEST_TIMEOUT: Duration = Duration::from_mins(2);
 const MAX_EXACT_TRANSACTION_BYTES: usize = 2_000_000;
-const OFFICIAL_PUBLIC_MESSAGE_HASH_PREFIX: &[u8; 32] =
-    b"/LEE/v0.3/Message/Public/\x00\x00\x00\x00\x00\x00\x00";
-/// The native token program id of LEZ v0.4.0: the program under which an
+/// The native token program id of LEZ v0.4.1: the program under which an
 /// account's native balance is held, and the only asset program of an escrow.
 const NATIVE_TOKEN_PROGRAM_ID: Hex32 = Hex32::from_bytes([0; 32]);
 const MIN_CAPABILITY_BYTES: usize = 32;
@@ -1261,6 +1259,7 @@ impl BridgeClient {
     ) -> Result<PrepareWitnessedAssetClaimV2Result, BridgeClientError> {
         let operation = BridgeOperation::PrepareWitnessedAssetClaimV2;
         let context = request.context.clone();
+        let aggregate_key = request.terms.asset().native().aggregate_x_only_public_key();
         let expected_terms = request.terms.clone();
         self.validate_request_runtime(operation, &context, &request.runtime)?;
         validate_asset_operation_role(
@@ -1280,7 +1279,12 @@ impl BridgeClient {
             .await?;
         Self::validate_response_context(operation, &context, &result.context)?;
         validate_terms_echo(operation, &expected_terms, &result.terms)?;
-        validate_witnessed_preparation(operation, &result.claim)?;
+        validate_witnessed_preparation(
+            operation,
+            &result.claim,
+            &self.expected_runtime.zone(),
+            &aggregate_key,
+        )?;
         Ok(result)
     }
 
@@ -1296,6 +1300,7 @@ impl BridgeClient {
     ) -> Result<CompleteWitnessedAssetClaimV2Result, BridgeClientError> {
         let operation = BridgeOperation::CompleteWitnessedAssetClaimV2;
         let context = request.context.clone();
+        let aggregate_key = request.terms.asset().native().aggregate_x_only_public_key();
         let expected_terms = request.terms.clone();
         self.validate_request_runtime(operation, &context, &request.runtime)?;
         validate_asset_operation_role(
@@ -1304,7 +1309,12 @@ impl BridgeClient {
             &request.terms,
             AssetOperationRole::Claimant,
         )?;
-        validate_witnessed_preparation(operation, &request.claim)?;
+        validate_witnessed_preparation(
+            operation,
+            &request.claim,
+            &self.expected_runtime.zone(),
+            &aggregate_key,
+        )?;
         self.reserve_context(operation, &context)?;
         let result: CompleteWitnessedAssetClaimV2Result = self
             .request(
@@ -1332,6 +1342,7 @@ impl BridgeClient {
     ) -> Result<ObserveFinalizedWitnessedAssetClaimV2Result, BridgeClientError> {
         let operation = BridgeOperation::ObserveFinalizedWitnessedAssetClaimV2;
         let context = request.context.clone();
+        let aggregate_key = request.terms.asset().native().aggregate_x_only_public_key();
         let expected_terms = request.terms.clone();
         let expected_claim = request.claim.clone();
         let expected_transaction_id = match request.target {
@@ -1348,7 +1359,12 @@ impl BridgeClient {
             &request.terms,
             AssetOperationRole::EitherParticipant,
         )?;
-        validate_witnessed_preparation(operation, &request.claim)?;
+        validate_witnessed_preparation(
+            operation,
+            &request.claim,
+            &self.expected_runtime.zone(),
+            &aggregate_key,
+        )?;
         self.reserve_context(operation, &context)?;
         let result: ObserveFinalizedWitnessedAssetClaimV2Result = self
             .request(
@@ -1544,6 +1560,7 @@ impl BridgeClient {
     ) -> Result<ClassifyFinalizedWitnessedAssetClaimV2Result, BridgeClientError> {
         let operation = BridgeOperation::ClassifyFinalizedWitnessedAssetClaimV2;
         let context = request.context.clone();
+        let aggregate_key = request.terms.asset().native().aggregate_x_only_public_key();
         let expected_terms = request.terms.clone();
         let expected_claim = request.claim.clone();
         let expected_target = request.target.clone();
@@ -1555,7 +1572,12 @@ impl BridgeClient {
             &request.terms,
             AssetOperationRole::EitherParticipant,
         )?;
-        validate_witnessed_preparation(operation, &request.claim)?;
+        validate_witnessed_preparation(
+            operation,
+            &request.claim,
+            &self.expected_runtime.zone(),
+            &aggregate_key,
+        )?;
         validate_asset_target(operation, &request.target)?;
         self.reserve_context(operation, &context)?;
         let result: ClassifyFinalizedWitnessedAssetClaimV2Result = self
@@ -1865,13 +1887,19 @@ impl BridgeClient {
     ) -> Result<PrepareWitnessedClaimResult, BridgeClientError> {
         let operation = BridgeOperation::PrepareWitnessedClaim;
         let context = request.context.clone();
+        let aggregate_key = request.terms.aggregate_x_only_public_key();
         self.validate_request_runtime(operation, &context, &request.runtime)?;
         self.reserve_context(operation, &context)?;
         let result: PrepareWitnessedClaimResult = self
             .request(operation, METHOD_PREPARE_WITNESSED_CLAIM, request, &context)
             .await?;
         Self::validate_response_context(operation, &context, &result.context)?;
-        validate_witnessed_preparation(operation, &result.claim)?;
+        validate_witnessed_preparation(
+            operation,
+            &result.claim,
+            &self.expected_runtime.zone(),
+            &aggregate_key,
+        )?;
         Ok(result)
     }
 
@@ -1892,7 +1920,7 @@ impl BridgeClient {
         let operation = BridgeOperation::CompleteWitnessedClaim;
         let context = request.context.clone();
         self.validate_request_runtime(operation, &context, &request.runtime)?;
-        validate_witnessed_preparation(operation, &request.claim)?;
+        validate_witnessed_transcript_shape(operation, &request.claim)?;
         self.reserve_context(operation, &context)?;
         let result: CompleteWitnessedClaimResult = self
             .request(
@@ -1930,6 +1958,7 @@ impl BridgeClient {
     ) -> Result<FinalizedWitnessedClaimPresence, BridgeClientError> {
         let operation = BridgeOperation::ClassifyFinalizedWitnessedClaim;
         let context = request.context.clone();
+        let aggregate_key = request.terms.aggregate_x_only_public_key();
         let expected_transaction_id = match request.target {
             FinalizedWitnessedClaimObservationTarget::Exact {
                 claim_transaction_id,
@@ -1941,7 +1970,12 @@ impl BridgeClient {
         let expected_program = request.runtime.escrow_program_id;
         let expected_window = request.window;
         self.validate_request_runtime(operation, &context, &request.runtime)?;
-        validate_witnessed_preparation(operation, &request.claim)?;
+        validate_witnessed_preparation(
+            operation,
+            &request.claim,
+            &self.expected_runtime.zone(),
+            &aggregate_key,
+        )?;
         self.reserve_context(operation, &context)?;
         let result: ClassifyFinalizedWitnessedClaimResult = match self
             .request(
@@ -2021,6 +2055,7 @@ impl BridgeClient {
     ) -> Result<ObserveFinalizedWitnessedClaimResult, BridgeClientError> {
         let operation = BridgeOperation::ObserveFinalizedWitnessedClaim;
         let context = request.context.clone();
+        let aggregate_key = request.terms.aggregate_x_only_public_key();
         let expected_transaction_id = match request.target {
             FinalizedWitnessedClaimObservationTarget::Exact {
                 claim_transaction_id,
@@ -2035,7 +2070,12 @@ impl BridgeClient {
             .checked_add(u64::from(request.window.max_blocks() - 1))
             .ok_or(BridgeClientError::MalformedObservation { operation })?;
         self.validate_request_runtime(operation, &context, &request.runtime)?;
-        validate_witnessed_preparation(operation, &request.claim)?;
+        validate_witnessed_preparation(
+            operation,
+            &request.claim,
+            &self.expected_runtime.zone(),
+            &aggregate_key,
+        )?;
         self.reserve_context(operation, &context)?;
         let result: ObserveFinalizedWitnessedClaimResult = self
             .request(
@@ -2125,6 +2165,7 @@ impl BridgeClient {
     ) -> Result<PrepareNativeXmrClaimV3Result, BridgeClientError> {
         let operation = BridgeOperation::PrepareNativeXmrClaimV3;
         let context = request.context.clone();
+        let aggregate_key = request.terms.to_input().claim_aggregate_x_only_public_key;
         let expected_terms = request.terms;
         self.validate_request_runtime(operation, &context, &request.runtime)?;
         validate_xmr_request_binding(
@@ -2145,7 +2186,12 @@ impl BridgeClient {
             .await?;
         Self::validate_response_context(operation, &context, &result.context)?;
         validate_xmr_terms_echo(operation, &expected_terms, &result.terms)?;
-        validate_witnessed_preparation(operation, &result.claim)?;
+        validate_witnessed_preparation(
+            operation,
+            &result.claim,
+            &self.expected_runtime.zone(),
+            &aggregate_key,
+        )?;
         Ok(result)
     }
 
@@ -2161,6 +2207,7 @@ impl BridgeClient {
     ) -> Result<CompleteNativeXmrClaimV3Result, BridgeClientError> {
         let operation = BridgeOperation::CompleteNativeXmrClaimV3;
         let context = request.context.clone();
+        let aggregate_key = request.terms.to_input().claim_aggregate_x_only_public_key;
         let expected_terms = request.terms;
         self.validate_request_runtime(operation, &context, &request.runtime)?;
         validate_xmr_request_binding(
@@ -2170,7 +2217,12 @@ impl BridgeClient {
             &request.terms,
             XmrOperationRole::Maker,
         )?;
-        validate_witnessed_preparation(operation, &request.claim)?;
+        validate_witnessed_preparation(
+            operation,
+            &request.claim,
+            &self.expected_runtime.zone(),
+            &aggregate_key,
+        )?;
         self.reserve_context(operation, &context)?;
         let result: CompleteNativeXmrClaimV3Result = self
             .request(
@@ -2198,6 +2250,7 @@ impl BridgeClient {
     ) -> Result<PrepareNativeXmrRefundV3Result, BridgeClientError> {
         let operation = BridgeOperation::PrepareNativeXmrRefundV3;
         let context = request.context.clone();
+        let aggregate_key = request.terms.to_input().refund_aggregate_x_only_public_key;
         let expected_terms = request.terms;
         self.validate_request_runtime(operation, &context, &request.runtime)?;
         validate_xmr_request_binding(
@@ -2218,7 +2271,12 @@ impl BridgeClient {
             .await?;
         Self::validate_response_context(operation, &context, &result.context)?;
         validate_xmr_terms_echo(operation, &expected_terms, &result.terms)?;
-        validate_witnessed_preparation(operation, &result.refund)?;
+        validate_witnessed_preparation(
+            operation,
+            &result.refund,
+            &self.expected_runtime.zone(),
+            &aggregate_key,
+        )?;
         Ok(result)
     }
 
@@ -2234,6 +2292,7 @@ impl BridgeClient {
     ) -> Result<CompleteNativeXmrRefundV3Result, BridgeClientError> {
         let operation = BridgeOperation::CompleteNativeXmrRefundV3;
         let context = request.context.clone();
+        let aggregate_key = request.terms.to_input().refund_aggregate_x_only_public_key;
         let expected_terms = request.terms;
         self.validate_request_runtime(operation, &context, &request.runtime)?;
         validate_xmr_request_binding(
@@ -2243,7 +2302,12 @@ impl BridgeClient {
             &request.terms,
             XmrOperationRole::Taker,
         )?;
-        validate_witnessed_preparation(operation, &request.refund)?;
+        validate_witnessed_preparation(
+            operation,
+            &request.refund,
+            &self.expected_runtime.zone(),
+            &aggregate_key,
+        )?;
         self.reserve_context(operation, &context)?;
         let result: CompleteNativeXmrRefundV3Result = self
             .request(
@@ -3384,30 +3448,54 @@ fn validate_prepared(
 fn validate_witnessed_preparation(
     operation: BridgeOperation,
     claim: &PreparedWitnessedClaim,
+    zone: &[u8; 32],
+    aggregate_x_only_key: &Hex32,
 ) -> Result<(), BridgeClientError> {
-    validate_prepared_witnessed_claim(claim)
+    validate_prepared_witnessed_claim(claim, zone, aggregate_x_only_key.as_bytes())
         .map_err(|_| BridgeClientError::MalformedPreparedTransaction { operation })
 }
 
-/// Validates a persisted unsigned witnessed-claim artifact without transport.
+/// The check of a transcript sent back for completion without its terms:
+/// the sidecar holds the reservation it completes and checks the signature
+/// against it; the actor checked the transcript against its agreement with
+/// [`validate_prepared_witnessed_claim`] when it was prepared.
+fn validate_witnessed_transcript_shape(
+    operation: BridgeOperation,
+    claim: &PreparedWitnessedClaim,
+) -> Result<(), BridgeClientError> {
+    if claim.exact_message_bytes.as_slice().is_empty() {
+        return Err(BridgeClientError::MalformedPreparedTransaction { operation });
+    }
+    Ok(())
+}
+
+/// Validates a persisted unsigned aggregate-signed transcript without
+/// transport.
 ///
-/// This is the same pure official-message hash and nonempty-byte check used by
-/// preparation, completion, and finalized observation. It lets a fresh actor
-/// reject a changed public artifact before opening a chain client without
-/// copying the pinned LEZ message-domain constant.
+/// The transcript's `message_hash` must be the value the aggregate key signs
+/// for its exact message bytes in `zone`
+/// ([`lez_bridge_protocol::lez_aggregate_signed_digest`]). The zone is the
+/// zone of the chain the agreement names: the runtime's
+/// [`RuntimeDescriptor::zone`], or the agreement terms' own channel id and
+/// genesis block hash ([`lez_bridge_protocol::lez_genesis_zone`]). This is
+/// the check used by preparation, completion, and finalized observation; it
+/// lets a fresh actor reject a changed public artifact, or one bound to
+/// another chain, before opening a chain client.
 ///
 /// # Errors
 ///
-/// Returns [`PreparedWitnessedClaimValidationError`] when the exact official
-/// message bytes are empty or do not hash to the retained message identity.
+/// Returns [`PreparedWitnessedClaimValidationError`] when the exact message
+/// bytes are empty or the retained value is not the one the aggregate key
+/// signs for them in `zone`.
 pub fn validate_prepared_witnessed_claim(
     claim: &PreparedWitnessedClaim,
+    zone: &[u8; 32],
+    aggregate_x_only_key: &[u8; 32],
 ) -> Result<(), PreparedWitnessedClaimValidationError> {
-    let mut hasher = Sha256::new();
-    hasher.update(OFFICIAL_PUBLIC_MESSAGE_HASH_PREFIX);
-    hasher.update(claim.exact_message_bytes.as_slice());
-    let computed: [u8; 32] = hasher.finalize().into();
-    if claim.message_hash.as_bytes() != &computed || claim.exact_message_bytes.as_slice().is_empty()
+    let bytes = claim.exact_message_bytes.as_slice();
+    if bytes.is_empty()
+        || claim.message_hash.as_bytes()
+            != &lez_aggregate_signed_digest(bytes, zone, aggregate_x_only_key)
     {
         Err(PreparedWitnessedClaimValidationError)
     } else {
@@ -3489,21 +3577,41 @@ mod tests {
     }
 
     #[test]
-    fn witnessed_preparation_hashes_the_exact_returned_message_bytes() {
+    fn witnessed_preparation_holds_the_value_the_aggregate_key_signs_in_the_zone() {
         let bytes = b"canonical-official-message";
-        let mut hasher = Sha256::new();
-        hasher.update(OFFICIAL_PUBLIC_MESSAGE_HASH_PREFIX);
-        hasher.update(bytes);
-        let message_hash = hasher.finalize().into();
+        let zone = lez_bridge_protocol::lez_genesis_zone(&[1; 32], &[2; 32]);
+        let key = [6; 32];
+        let signed = lez_aggregate_signed_digest(bytes, &zone, &key);
+        validate_prepared_witnessed_claim(&prepared_message(bytes, signed), &zone, &key).unwrap();
 
-        validate_prepared_witnessed_claim(&prepared_message(bytes, message_hash)).unwrap();
+        // The plain message hash, the value of another zone and the value of
+        // another key are all refused.
+        let plain = lez_bridge_protocol::lez_public_message_hash(bytes);
+        let other_zone = lez_bridge_protocol::lez_genesis_zone(&[1; 32], &[3; 32]);
+        for (message_hash, zone, key) in [
+            (plain, zone, key),
+            (signed, other_zone, key),
+            (signed, zone, [7; 32]),
+        ] {
+            assert_eq!(
+                validate_prepared_witnessed_claim(
+                    &prepared_message(bytes, message_hash),
+                    &zone,
+                    &key
+                ),
+                Err(PreparedWitnessedClaimValidationError)
+            );
+        }
     }
 
     #[test]
     fn witnessed_preparation_rejects_message_bytes_not_bound_by_returned_hash() {
-        let error =
-            validate_prepared_witnessed_claim(&prepared_message(b"mutated-message", [9; 32]))
-                .unwrap_err();
+        let error = validate_prepared_witnessed_claim(
+            &prepared_message(b"mutated-message", [9; 32]),
+            &[1; 32],
+            &[6; 32],
+        )
+        .unwrap_err();
 
         assert_eq!(error, PreparedWitnessedClaimValidationError);
     }
@@ -3531,7 +3639,7 @@ mod tests {
         let runtime = |role, signer_account_id| {
             RuntimeDescriptor::new(
                 role,
-                RuntimeCompatibility::LeeV0_4_0,
+                RuntimeCompatibility::LeeV0_4_1,
                 Hex32::from_bytes([10; 32]),
                 Hex32::from_bytes([11; 32]),
                 Hex32::from_bytes([12; 32]),

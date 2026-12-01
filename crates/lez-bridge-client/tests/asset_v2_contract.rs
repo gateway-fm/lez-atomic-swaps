@@ -42,10 +42,9 @@ use lez_bridge_protocol::{
     WitnessedAssetPreparedEffectV2, WitnessedAssetRefundFoundFactsV2,
     WitnessedAssetRefundInstructionFactsV2, WitnessedAssetRefundObservationV2,
     WitnessedEscrowMetadataFacts, WitnessedLezAssetTermsV2, WitnessedNativeEscrowTerms,
-    WitnessedNativeEscrowTermsInput,
+    WitnessedNativeEscrowTermsInput, lez_aggregate_signed_digest,
 };
 use serde_json::json;
-use sha2::{Digest as _, Sha256};
 use tower::ServiceBuilder;
 use tower_http::validate_request::ValidateRequestHeaderLayer;
 
@@ -55,7 +54,7 @@ const SLOW_DELAY: Duration = Duration::from_millis(300);
 const CLIENT_TIMEOUT: Duration = Duration::from_millis(50);
 /// The one escrow account of a swap: its state and its native balance.
 const ESCROW: u8 = 141;
-/// The native token program id of LEZ v0.4.0.
+/// The native token program id of LEZ v0.4.1.
 const NATIVE_TOKEN_PROGRAM_ID: Hex32 = Hex32::from_bytes([0; 32]);
 const METHODS: [&str; 10] = [
     METHOD_PREPARE_WITNESSED_ASSET_ESCROW_V2,
@@ -823,7 +822,7 @@ fn client(
 fn runtime(role: Participant) -> RuntimeDescriptor {
     RuntimeDescriptor::new(
         role,
-        RuntimeCompatibility::LeeV0_4_0,
+        RuntimeCompatibility::LeeV0_4_1,
         h(101),
         h(102),
         h(104),
@@ -1026,12 +1025,15 @@ fn finalized_native_initialization_facts() -> FinalizedWitnessedAssetInitializat
 
 fn claim_transcript() -> PreparedWitnessedClaim {
     let bytes = vec![121; 128];
-    let mut hasher = Sha256::new();
-    hasher.update(b"/LEE/v0.3/Message/Public/\x00\x00\x00\x00\x00\x00\x00");
-    hasher.update(&bytes);
+    // The value the terms' aggregate key signs in the runtime's zone.
+    let message_hash = lez_aggregate_signed_digest(
+        &bytes,
+        &runtime(Participant::Maker).zone(),
+        h(79).as_bytes(),
+    );
     PreparedWitnessedClaim::new(
         RequestId::new("asset-v2-claim-transcript").expect("request id"),
-        Hex32::from_bytes(hasher.finalize().into()),
+        Hex32::from_bytes(message_hash),
         ExactMessageBytes::new(bytes).expect("message bytes"),
     )
 }

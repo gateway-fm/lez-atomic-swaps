@@ -33,10 +33,10 @@ use lez_bridge_protocol::{
     SubmitNativeXmrClaimAuthorizationV3Result, SubmitTransactionResult, TransactionId,
     VerifyCurrentProfileClockRequest, VerifyCurrentProfileClockResult, XmrClaimPartialV3,
     XmrNativeEffectV3, XmrNativeEscrowTermsV3, XmrNativeEscrowTermsV3Input,
+    lez_aggregate_signed_digest,
 };
 use serde::Serialize;
 use serde_json::Value;
-use sha2::{Digest as _, Sha256};
 use tower::ServiceBuilder;
 use tower_http::validate_request::ValidateRequestHeaderLayer;
 
@@ -44,7 +44,7 @@ const CAPABILITY: &str = "xmr-v3-capability-000000000000000001";
 const TEST_RUN: &str = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
 const SLOW_DELAY: Duration = Duration::from_millis(300);
 const CLIENT_TIMEOUT: Duration = Duration::from_millis(50);
-/// The native token program id of LEZ v0.4.0: the asset program of every escrow.
+/// The native token program id of LEZ v0.4.1: the asset program of every escrow.
 const NATIVE_TOKEN_PROGRAM_ID: Hex32 = h(0);
 /// The one escrow account of the swap: it carries the state and the balance.
 const ESCROW_ACCOUNT_ID: Hex32 = h(5);
@@ -1097,7 +1097,7 @@ fn release_client(
 fn runtime(role: Participant) -> RuntimeDescriptor {
     RuntimeDescriptor::new(
         role,
-        RuntimeCompatibility::LeeV0_4_0,
+        RuntimeCompatibility::LeeV0_4_1,
         h(40),
         h(41),
         h(42),
@@ -1156,26 +1156,29 @@ fn refund_transcript() -> PreparedWitnessedClaim {
 }
 
 fn transcript(suffix: &str, bytes: Vec<u8>) -> PreparedWitnessedClaim {
+    let key = if suffix == "claim" { h(9) } else { h(11) };
     PreparedWitnessedClaim::new(
         RequestId::new(format!("xmr-v3-{suffix}-transcript")).expect("request id"),
-        official_message_hash(&bytes),
+        signed_digest(&bytes, key),
         ExactMessageBytes::new(bytes).expect("message bytes"),
     )
 }
 
 fn claim_message_hash() -> Hex32 {
-    official_message_hash(&[0xc1; 128])
+    signed_digest(&[0xc1; 128], h(9))
 }
 
 fn refund_message_hash() -> Hex32 {
-    official_message_hash(&[0xd1; 128])
+    signed_digest(&[0xd1; 128], h(11))
 }
 
-fn official_message_hash(bytes: &[u8]) -> Hex32 {
-    let mut hasher = Sha256::new();
-    hasher.update(b"/LEE/v0.3/Message/Public/\x00\x00\x00\x00\x00\x00\x00");
-    hasher.update(bytes);
-    Hex32::from_bytes(hasher.finalize().into())
+/// The value an aggregate key signs for `bytes` in the runtime's zone.
+fn signed_digest(bytes: &[u8], aggregate_key: Hex32) -> Hex32 {
+    Hex32::from_bytes(lez_aggregate_signed_digest(
+        bytes,
+        &runtime(Participant::Maker).zone(),
+        aggregate_key.as_bytes(),
+    ))
 }
 
 fn tx(byte: u8) -> PreparedTransaction {

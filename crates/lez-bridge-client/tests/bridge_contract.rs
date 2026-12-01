@@ -53,10 +53,10 @@ use lez_bridge_protocol::{
     WitnessedFundingObservation, WitnessedInitializationFoundFacts,
     WitnessedInitializationObservation, WitnessedNativeEscrowTerms,
     WitnessedNativeEscrowTermsInput, WitnessedNativeInitializeInstructionFacts,
+    lez_aggregate_signed_digest,
 };
 use secp256k1::{Keypair, Message, Secp256k1, SecretKey};
 use serde_json::json;
-use sha2::{Digest as _, Sha256};
 use tower::ServiceBuilder;
 use tower_http::validate_request::ValidateRequestHeaderLayer;
 
@@ -64,7 +64,7 @@ const MAKER_CAPABILITY: &str = "maker-capability-00000000000000000001";
 const TAKER_CAPABILITY: &str = "taker-capability-00000000000000000001";
 const TEST_RUN: &str = "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr";
 const MAX_TRANSACTION_BYTES: usize = 2_000_000;
-/// The native token program id of LEZ v0.4.0: the asset program of every escrow.
+/// The native token program id of LEZ v0.4.1: the asset program of every escrow.
 const NATIVE_TOKEN_PROGRAM_ID: Hex32 = Hex32::from_bytes([0; 32]);
 // Keep a wide scheduling margin so a loaded CI runner dispatches the request
 // before the client deadline while the handler still cannot complete in time.
@@ -170,7 +170,7 @@ enum Behavior {
 
 /// What a mock reports for the escrow account `escrow`: the account of the
 /// escrow state, the custody account that state names, and the account the
-/// custody facts are read from. On LEZ v0.4.0 the three are one account.
+/// custody facts are read from. On LEZ v0.4.1 the three are one account.
 fn escrow_ids(behavior: Behavior, escrow: u8) -> (Hex32, Hex32, Hex32) {
     let escrow_id = hex32(escrow);
     let other = hex32(escrow + 1);
@@ -634,14 +634,17 @@ fn register_escrow_and_claim_methods(module: &mut RpcModule<Fixture>) {
             let request: PrepareWitnessedClaimRequest = params.one()?;
             fixture.record(METHOD_PREPARE_WITNESSED_CLAIM);
             let exact_message_bytes = ExactMessageBytes::new(vec![55; 64]).unwrap();
-            let mut hasher = Sha256::new();
-            hasher.update(b"/LEE/v0.3/Message/Public/\0\0\0\0\0\0\0");
-            hasher.update(exact_message_bytes.as_slice());
+            // The value the aggregate key signs in the runtime's zone.
+            let message_hash = lez_aggregate_signed_digest(
+                exact_message_bytes.as_slice(),
+                &request.runtime.zone(),
+                request.terms.aggregate_x_only_public_key().as_bytes(),
+            );
             Ok::<_, ErrorObjectOwned>(PrepareWitnessedClaimResult::new(
                 response_context(&request.context, fixture.behavior),
                 PreparedWitnessedClaim::new(
                     request.context.request_id,
-                    Hex32::from_bytes(hasher.finalize().into()),
+                    Hex32::from_bytes(message_hash),
                     exact_message_bytes,
                 ),
             ))
@@ -1548,7 +1551,7 @@ fn clock(byte: u8) -> ChainClock {
 fn runtime(role: Participant, byte: u8) -> RuntimeDescriptor {
     RuntimeDescriptor::new(
         role,
-        RuntimeCompatibility::LeeV0_4_0,
+        RuntimeCompatibility::LeeV0_4_1,
         hex32(byte),
         hex32(byte + 1),
         hex32(byte + 2),
