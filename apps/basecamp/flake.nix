@@ -42,8 +42,8 @@
       };
       makerFor = system: packageFor system "maker";
       takerFor = system: packageFor system "taker";
-      # The LEZ Network desk: hosts the LEZ network node and/or indexer in a
-      # Basecamp (deploy: the bedrock and indexer services).
+      # The LEZ Network desk: hosts the LEZ network's Bedrock node in a
+      # Basecamp (deploy: the network service).
       networkFor = system: packageFor system "network";
       # The Zcash Node desk: hosts a Zcash node (zebrad_module) in a Basecamp
       # (deploy: the zebra service, the devnet's shared Regtest chain).

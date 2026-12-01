@@ -4,21 +4,17 @@
   "version": "0.5.0",
   "type": "ui_qml",
   "category": "blockchain",
-  "description": "Hosts the LEZ network node and the LEZ indexer in this Basecamp.",
+  "description": "Hosts the LEZ network's Bedrock node in this Basecamp.",
   "interface": "universal",
   "main": "lez_network_plugin",
   "view": "qml/Main.qml",
   "icon": "icons/network.svg",
   "dependencies": [
-    "blockchain_module",
-    "lez_indexer_module"
+    "blockchain_module"
   ],
   "dependency_overrides": {
     "blockchain_module": {
       "file": "deps/blockchain_module.lidl"
-    },
-    "lez_indexer_module": {
-      "file": "deps/lez_indexer_module.lidl"
     }
   },
   "codegen": {

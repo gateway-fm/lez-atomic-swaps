@@ -1,10 +1,8 @@
 import QtQuick
 import QtQuick.Controls
 
-// The LEZ network desk: shows what this Basecamp hosts (the LEZ network node,
-// the LEZ indexer) as its backend reports it, and rebuilds the indexer's
-// database from the node on Re-index while the node keeps running
-// (deploy/scripts/repair-indexer.sh presses it).
+// The LEZ network desk: shows what this Basecamp hosts (the LEZ network's
+// Bedrock node) as its backend reports it.
 Item {
     id: root
 
@@ -26,17 +24,6 @@ Item {
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
             text: root.status
-        }
-
-        Button {
-            objectName: "reindexButton"
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: "Re-index"
-            enabled: !!root.backend
-            onClicked: {
-                root.status = "re-indexing"
-                logos.watch(root.backend.reindex(), function(value) { root.status = String(value) })
-            }
         }
     }
 }
