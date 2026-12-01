@@ -1,395 +1,339 @@
-use std::sync::Arc;
+mod support;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-use std::{fs, os::unix::fs::PermissionsExt as _};
+use std::{collections::BTreeMap, sync::Arc};
 
-use async_trait::async_trait;
-use borsh::BorshDeserialize as _;
+use lee::{AccountId, FeeDeclaration, public_transaction::Message};
+use lee_core::account::Nonce;
 use lez_bridge_protocol::{
-    AggregateBip340Signature, CompleteNativeXmrClaimV3Request, ExactTransactionBytes, Hex32,
-    MessageContext, Participant, PrepareNativeXmrClaimV3Request, PreparedTransaction, RequestId,
-    RunId, RuntimeCompatibility, RuntimeDescriptor, TransactionId, XmrNativeEscrowTermsV3,
-    XmrNativeEscrowTermsV3Input,
+    AggregateBip340Signature, CompleteNativeXmrClaimV3Request, Hex32, Participant,
+    PrepareNativeXmrClaimV3Request,
 };
-use lez_v0_2_sidecar::{
+use lez_escrow::{
+    ESCROW_GAS_LIMIT, Message as EscrowMessage, WITNESSED_FEE_BUDGET, max_fee_for,
+    witnessed_account_id, witnessed_key_state,
+};
+use lez_sidecar::{
     M4StageAFinalizedNonces, M4StageAFutureMessageInput, M4StageAFutureMessagePlanError,
-    NativeEscrowPlanner, NativePrepareError, NonceSource, ZecEscrowInstruction,
-    compute_custody_pda, compute_metadata_pda, decode_official_public_transaction,
-    plan_m4_stage_a_future_messages, program_id_to_hex,
+    NativeEscrowPlanner, NativePrepareError, decode_prepared_for_signer,
+    plan_m4_stage_a_future_messages,
+    transactions::{EscrowAddress, escrow_message_of},
 };
-use nssa::{AccountId, PrivateKey, PublicKey, Signature, program::Program};
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-use tempfile::TempDir;
+use sha2::{Digest as _, Sha256};
+use support::{
+    ChainNonces, PROGRAM, XMR_SWAP, account_of, aggregate_key, bip340, context, private_directory,
+    runtime, secret, xmr_terms,
+};
 
-const PROGRAM: [u32; 8] = [0x1020_3040; 8];
-const TRANSFER_PROGRAM: [u32; 8] = [0x5060_7080; 8];
-const SWAP_ID: [u8; 32] = [0x51; 32];
+const MAKER: u8 = 11;
+const TAKER: u8 = 12;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-fn private_directory() -> TempDir {
-    let directory = TempDir::new().expect("temporary directory");
-    fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700))
-        .expect("owner-only directory");
-    directory
+fn input(nonces: M4StageAFinalizedNonces) -> M4StageAFutureMessageInput {
+    M4StageAFutureMessageInput::new(
+        PROGRAM,
+        XMR_SWAP,
+        account_of(MAKER),
+        account_of(TAKER),
+        aggregate_key(13).0,
+        aggregate_key(14).0,
+        nonces,
+    )
 }
 
-fn identity(byte: u8) -> (AccountId, PublicKey) {
-    let private = PrivateKey::try_new([byte; 32]).expect("valid fixture scalar");
-    let public = PublicKey::new_from_private_key(&private);
-    (AccountId::from(&public), public)
+fn sha256(parts: &[&[u8]]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    for part in parts {
+        hasher.update(part);
+    }
+    hasher.finalize().into()
+}
+
+/// The 32-byte domain `text` padded with zero bytes.
+fn domain(text: &[u8]) -> [u8; 32] {
+    let mut domain = [0_u8; 32];
+    domain[..text.len()].copy_from_slice(text);
+    domain
 }
 
 #[test]
-fn exact_future_messages_bind_generated_accounts_signers_and_planned_nonce_order() {
-    let (maker, _) = identity(11);
-    let (taker, _) = identity(12);
-    let (claim_authority, claim_key) = identity(13);
-    let (refund_authority, refund_key) = identity(14);
-
-    let plan = plan_m4_stage_a_future_messages(M4StageAFutureMessageInput::new(
-        PROGRAM,
-        SWAP_ID,
-        maker,
-        taker,
-        *claim_key.value(),
-        *refund_key.value(),
-        M4StageAFinalizedNonces::new(1, 1, 1, 1),
-    ))
-    .expect("exact Stage-A future-message plan");
-
+fn exact_future_messages_bind_signers_planned_nonces_and_committed_values() {
+    let (maker, taker) = (account_of(MAKER), account_of(TAKER));
+    let (claim_key, refund_key) = (aggregate_key(13).0, aggregate_key(14).0);
+    let plan = plan_m4_stage_a_future_messages(input(M4StageAFinalizedNonces::new(5, 1, 0, 0)))
+        .expect("exact Stage-A future-message plan");
+    let claim_authority = witnessed_account_id(&claim_key);
+    let refund_authority = witnessed_account_id(&refund_key);
     assert_eq!(plan.claim_authority(), claim_authority);
     assert_eq!(plan.refund_authority(), refund_authority);
-    assert_eq!(plan.nonces().maker_owner_finalized(), 1);
+    assert_eq!(plan.nonces().maker_owner_finalized(), 5);
     assert_eq!(plan.nonces().taker_owner_finalized(), 1);
     assert_eq!(plan.nonces().initialize(), 1);
     assert_eq!(plan.nonces().fund(), 2);
     assert_eq!(plan.nonces().authorize(), 3);
-    assert_eq!(plan.nonces().claim(), 1);
-    assert_eq!(plan.nonces().refund(), 1);
-    assert_eq!(plan.nonces().punish(), 1);
+    // An aggregate account signs once, at nonce 0.
+    assert_eq!(plan.nonces().claim(), 0);
+    assert_eq!(plan.nonces().refund(), 0);
+    assert_eq!(plan.nonces().punish(), 5);
 
-    let metadata = compute_metadata_pda(&PROGRAM, &SWAP_ID);
-    let custody = compute_custody_pda(&PROGRAM, &SWAP_ID);
-    assert_eq!(
-        plan.claim_message().account_ids,
-        [metadata, custody, maker, claim_authority]
-    );
-    assert_eq!(plan.claim_message().nonces, [1_u128.into()]);
-    assert_eq!(
-        plan.refund_message().account_ids,
-        [metadata, custody, taker, refund_authority]
-    );
-    assert_eq!(plan.refund_message().nonces, [1_u128.into()]);
-    assert_eq!(
-        plan.punish_message().account_ids,
-        [metadata, custody, maker]
-    );
-    assert_eq!(plan.punish_message().nonces, [1_u128.into()]);
-
-    for (message, expected) in [
+    let address = EscrowAddress::new(PROGRAM, XMR_SWAP);
+    for (message, signer, nonce, max_fee) in [
         (
             plan.claim_message(),
-            ZecEscrowInstruction::ClaimNativeXmr { swap_id: SWAP_ID },
+            claim_authority,
+            0,
+            WITNESSED_FEE_BUDGET,
         ),
         (
             plan.refund_message(),
-            ZecEscrowInstruction::RefundNativeXmr { swap_id: SWAP_ID },
+            refund_authority,
+            0,
+            WITNESSED_FEE_BUDGET,
         ),
         (
             plan.punish_message(),
-            ZecEscrowInstruction::PunishNativeXmr { swap_id: SWAP_ID },
+            maker,
+            5,
+            max_fee_for(ESCROW_GAS_LIMIT),
         ),
     ] {
+        // One signer, who is the fee payer.
+        assert_eq!(message.nonces, BTreeMap::from([(signer, Nonce(nonce))]));
         assert_eq!(
-            message.instruction_data,
-            Program::serialize_instruction(expected)
-                .expect("checked generated instruction encoding")
+            message.fee,
+            Some(FeeDeclaration::new(signer, ESCROW_GAS_LIMIT, 0, max_fee))
+        );
+        assert_eq!(message.execution.root.to, address.actor());
+    }
+    let escrow_message = |message: &Message| {
+        escrow_message_of(
+            &lee::PublicTransaction::new(
+                message.clone(),
+                lee::public_transaction::WitnessSet::from_raw_parts(Vec::new()),
+            ),
+            PROGRAM,
+        )
+    };
+    assert_eq!(
+        escrow_message(plan.claim_message()),
+        Some(EscrowMessage::ClaimNativeXmr { swap_id: XMR_SWAP })
+    );
+    assert_eq!(
+        escrow_message(plan.refund_message()),
+        Some(EscrowMessage::RefundNativeXmr { swap_id: XMR_SWAP })
+    );
+    assert_eq!(
+        escrow_message(plan.punish_message()),
+        Some(EscrowMessage::PunishNativeXmr { swap_id: XMR_SWAP })
+    );
+    assert_eq!(
+        plan.claim_message(),
+        &address.aggregate_ending(
+            &EscrowMessage::ClaimNativeXmr { swap_id: XMR_SWAP },
+            &claim_key,
+            maker
+        )
+    );
+    assert_eq!(
+        plan.refund_message(),
+        &address.aggregate_ending(
+            &EscrowMessage::RefundNativeXmr { swap_id: XMR_SWAP },
+            &refund_key,
+            taker
+        )
+    );
+    assert_eq!(plan.punish_message(), &address.punish_xmr(maker, 5));
+
+    // Known answers, from the domains of LEZ v0.4.0 and from lee itself.
+    let prefix = domain(b"/LEE/v0.3/Message/Public/");
+    let keyed_prefix = domain(b"/LEE/v0.3/KeyedMessage/Public/");
+    let key_domain = b"/LEE/v0.3/KeyCommitment/Schnorr/";
+    for (message, key, committed) in [
+        (plan.claim_message(), claim_key, plan.claim_hash()),
+        (plan.refund_message(), refund_key, plan.refund_hash()),
+    ] {
+        // SHA256(KEYED_PREFIX || SHA256(PREFIX || bytes) || 0x00 || SHA256(KEY_DOMAIN || x_only)).
+        let plain = sha256(&[&prefix, &message.to_bytes()]);
+        let expected = sha256(&[&keyed_prefix, &plain, &[0], &sha256(&[key_domain, &key])]);
+        assert_eq!(committed, expected);
+        // lee computes the same value for the key the account rotates to.
+        assert_eq!(
+            committed,
+            message.message_with_keys(&[witnessed_key_state(&key)])
         );
     }
-
-    assert_eq!(plan.claim_hash(), plan.claim_message().hash());
-    assert_eq!(plan.refund_hash(), plan.refund_message().hash());
-    assert_eq!(plan.punish_hash(), plan.punish_message().hash());
+    // The punishment commits the plain hash of its planned bytes.
+    assert_eq!(
+        plan.punish_hash(),
+        sha256(&[&prefix, &plan.punish_message().to_bytes()])
+    );
     assert_ne!(plan.claim_hash(), plan.refund_hash());
     assert_ne!(plan.claim_hash(), plan.punish_hash());
     assert_ne!(plan.refund_hash(), plan.punish_hash());
 
-    let claim_round_trip = nssa::public_transaction::Message::try_from_slice(
-        &borsh::to_vec(plan.claim_message()).expect("official message bytes"),
-    )
-    .expect("canonical official message");
-    assert_eq!(claim_round_trip, *plan.claim_message());
-}
-fn full_identity(byte: u8) -> (AccountId, PrivateKey, PublicKey) {
-    let private = PrivateKey::try_new([byte; 32]).expect("valid fixture scalar");
-    let public = PublicKey::new_from_private_key(&private);
-    (AccountId::from(&public), private, public)
-}
-
-const fn h(byte: u8) -> Hex32 {
-    Hex32::from_bytes([byte; 32])
-}
-
-#[derive(Debug)]
-struct ExactAuthorityNonce {
-    authority: AccountId,
-    nonce: u128,
-}
-
-#[async_trait]
-impl NonceSource for ExactAuthorityNonce {
-    async fn account_nonce(&self, account_id: AccountId) -> Result<u128, NativePrepareError> {
-        if account_id != self.authority {
-            return Err(NativePrepareError::NonceUnavailable);
-        }
-        Ok(self.nonce)
-    }
+    let round_trip: Message = borsh::from_slice(&plan.claim_message().to_bytes()).unwrap();
+    assert_eq!(&round_trip, plan.claim_message());
+    // The claim and the refund do not depend on any owner's nonce.
+    let later =
+        plan_m4_stage_a_future_messages(input(M4StageAFinalizedNonces::new(9, 7, 0, 0))).unwrap();
+    assert_eq!(later.claim_hash(), plan.claim_hash());
+    assert_eq!(later.refund_hash(), plan.refund_hash());
+    assert_ne!(later.punish_hash(), plan.punish_hash());
 }
 
 #[tokio::test]
-#[allow(
-    clippy::too_many_lines,
-    reason = "one tag-15 journey binds planning, durable completion, and ownership drift to the same exact bytes"
-)]
-async fn existing_tag15_prepare_and_complete_accept_the_planned_claim_hash_and_message() {
-    let (maker, maker_private, _) = full_identity(21);
-    let (taker, _, _) = full_identity(22);
-    let (claim_authority, claim_private, claim_public) = full_identity(23);
-    let (refund_authority, _, refund_public) = full_identity(24);
-    let plan = plan_m4_stage_a_future_messages(M4StageAFutureMessageInput::new(
-        PROGRAM,
-        SWAP_ID,
-        maker,
-        taker,
-        *claim_public.value(),
-        *refund_public.value(),
-        M4StageAFinalizedNonces::new(1, 1, 1, 1),
-    ))
-    .expect("exact future-message plan");
-
-    let terms = XmrNativeEscrowTermsV3::new(XmrNativeEscrowTermsV3Input {
-        swap_id: Hex32::from_bytes(SWAP_ID),
-        activation_commitment: h(2),
-        escrow_program_id: program_id_to_hex(PROGRAM),
-        authenticated_transfer_program_id: program_id_to_hex(TRANSFER_PROGRAM),
-        metadata_account_id: Hex32::from_bytes(
-            compute_metadata_pda(&PROGRAM, &SWAP_ID).into_value(),
-        ),
-        custody_account_id: Hex32::from_bytes(compute_custody_pda(&PROGRAM, &SWAP_ID).into_value()),
-        depositor: Participant::Taker,
-        depositor_account_id: Hex32::from_bytes(taker.into_value()),
-        claimant: Participant::Maker,
-        claimant_account_id: Hex32::from_bytes(maker.into_value()),
-        claim_aggregate_x_only_public_key: Hex32::from_bytes(*claim_public.value()),
-        claim_authority_account_id: Hex32::from_bytes(claim_authority.into_value()),
-        refund_aggregate_x_only_public_key: Hex32::from_bytes(*refund_public.value()),
-        refund_authority_account_id: Hex32::from_bytes(refund_authority.into_value()),
-        maker_dleq_transcript_commitment: h(13),
-        taker_dleq_transcript_commitment: h(14),
-        claim_partial_context_binding: h(15),
-        claim_partial_commitment: h(16),
-        amount: 75,
-        refund_at_ms: 10_000,
-        punish_at_ms: 20_000,
-        claim_message_hash: Hex32::from_bytes(plan.claim_hash()),
-        refund_message_hash: Hex32::from_bytes(plan.refund_hash()),
-        punish_message_hash: Hex32::from_bytes(plan.punish_hash()),
-    })
-    .expect("Stage-A hashes form exact v3 terms");
-    let runtime = RuntimeDescriptor::new(
-        Participant::Maker,
-        RuntimeCompatibility::LeeV0_2_0,
-        h(40),
-        h(41),
-        h(42),
-        program_id_to_hex(PROGRAM),
-        Hex32::from_bytes(maker.into_value()),
+async fn tag15_prepare_and_complete_accept_the_planned_claim_value_and_message() {
+    let (claim_key, claim_secret) = aggregate_key(13);
+    let refund_key = aggregate_key(14).0;
+    let plan =
+        plan_m4_stage_a_future_messages(input(M4StageAFinalizedNonces::new(5, 1, 0, 0))).unwrap();
+    let terms = xmr_terms(TAKER, MAKER, claim_key, refund_key, 5);
+    assert_eq!(
+        terms.to_input().claim_message_hash,
+        Hex32::from_bytes(plan.claim_hash())
     );
-    let nonce_source = Arc::new(ExactAuthorityNonce {
-        authority: claim_authority,
-        nonce: plan.nonces().claim(),
-    });
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    let state_directory = private_directory();
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let directory = private_directory();
+    let nonces = Arc::new(ChainNonces::new(0, &[]));
+    let maker_runtime = runtime(Participant::Maker, account_of(MAKER), PROGRAM);
     let planner = NativeEscrowPlanner::new_durable(
         Participant::Maker,
-        maker_private,
+        secret(MAKER),
         PROGRAM,
-        TRANSFER_PROGRAM,
-        runtime.clone(),
-        nonce_source,
-        state_directory.path(),
+        maker_runtime.clone(),
+        Arc::clone(&nonces),
+        directory.path(),
     )
-    .expect("Maker planner");
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    let planner = NativeEscrowPlanner::new(
-        Participant::Maker,
-        maker_private,
-        PROGRAM,
-        TRANSFER_PROGRAM,
-        runtime.clone(),
-        nonce_source,
-    )
-    .expect("Maker planner");
-    let prepare_request = PrepareNativeXmrClaimV3Request::new(
-        MessageContext::new(
-            RunId::new("m4-stage-a-future-message-run").expect("run id"),
-            RequestId::new("m4-stage-a-future-message-prepare").expect("request id"),
-            Participant::Maker,
-        ),
-        runtime.clone(),
+    .unwrap();
+    let request = PrepareNativeXmrClaimV3Request::new(
+        context("xmr-stage-a-run", "xmr-claim-prepare", Participant::Maker),
+        maker_runtime.clone(),
         terms,
     );
-    let prepared = planner
-        .prepare_native_xmr_claim_v3(&prepare_request)
-        .await
-        .expect("existing prepare builder accepts planned hash");
-    let prepared_message = nssa::public_transaction::Message::try_from_slice(
+    let prepared = planner.prepare_native_xmr_claim_v3(&request).await.unwrap();
+    assert_eq!(
         prepared.claim.exact_message_bytes.as_slice(),
-    )
-    .expect("canonical prepared message");
-    assert_eq!(&prepared_message, plan.claim_message());
-    assert_eq!(prepared_message.hash(), plan.claim_hash());
-    planner
-        .validate_prepared_native_xmr_claim_v3(&prepare_request, &prepared)
-        .expect("existing validator accepts exact plan");
+        plan.claim_message().to_bytes()
+    );
+    assert_eq!(
+        prepared.claim.message_hash,
+        Hex32::from_bytes(plan.claim_hash())
+    );
 
-    let aggregate_signature = Signature::new(&claim_private, &plan.claim_hash());
-    let complete_request = CompleteNativeXmrClaimV3Request::new(
-        MessageContext::new(
-            RunId::new("m4-stage-a-future-message-run").expect("run id"),
-            RequestId::new("m4-stage-a-future-message-complete").expect("request id"),
-            Participant::Maker,
-        ),
-        runtime,
+    let completion = CompleteNativeXmrClaimV3Request::new(
+        context("xmr-stage-a-run", "xmr-claim-complete", Participant::Maker),
+        maker_runtime.clone(),
         terms,
-        prepared.claim,
-        AggregateBip340Signature::from_bytes(aggregate_signature.value),
+        prepared.claim.clone(),
+        AggregateBip340Signature::from_bytes(bip340(&claim_secret, &plan.claim_hash())),
     )
-    .expect("exact completion request");
+    .unwrap();
     let completed = planner
-        .complete_native_xmr_claim_v3(&complete_request)
+        .complete_native_xmr_claim_v3(&completion)
         .await
-        .expect("existing complete builder accepts planned hash");
-    let transaction = decode_official_public_transaction(completed.claim.exact_bytes.as_slice())
-        .expect("canonical completed transaction");
+        .unwrap();
+    let transaction = decode_prepared_for_signer(&completed.claim, plan.claim_authority()).unwrap();
     assert_eq!(transaction.message(), plan.claim_message());
-    assert_eq!(transaction.message().hash(), plan.claim_hash());
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    {
-        planner
-            .validate_owned_submission(&completed.claim)
-            .await
-            .expect("exact completed durable tag-15 claim is generically submittable");
+    planner
+        .validate_owned_submission(&completed.claim)
+        .await
+        .unwrap();
+    assert!(planner.xmr_claim_submission(&completed.claim).await);
 
-        let mut transaction_id_drift = completed.claim.clone();
-        transaction_id_drift.transaction_id = TransactionId::from_bytes([0xa5; 32]);
-        assert_eq!(
-            planner
-                .validate_owned_submission(&transaction_id_drift)
-                .await
-                .expect_err("transaction-ID drift is not owned"),
-            NativePrepareError::InvalidTransactionBytes
-        );
-
-        let mut changed_bytes = completed.claim.exact_bytes.as_slice().to_vec();
-        let last = changed_bytes.len() - 1;
-        changed_bytes[last] ^= 1;
-        let bytes_drift = PreparedTransaction::new(
-            completed.claim.transaction_id,
-            ExactTransactionBytes::new(changed_bytes).expect("bounded drift fixture"),
-        );
-        assert_eq!(
-            planner
-                .validate_owned_submission(&bytes_drift)
-                .await
-                .expect_err("exact-byte drift is not owned"),
-            NativePrepareError::InvalidTransactionBytes
-        );
-
-        fs::remove_file(
-            state_directory
-                .path()
-                .join("xmr-native-claim-completion.v3.json"),
+    // Terms that commit another claim value than the one they define.
+    let mut input = terms.to_input();
+    input.claim_message_hash = Hex32::from_bytes([0x99; 32]);
+    let mismatched = PrepareNativeXmrClaimV3Request::new(
+        context("xmr-stage-a-run", "xmr-claim-prepare", Participant::Maker),
+        maker_runtime,
+        lez_bridge_protocol::XmrNativeEscrowTermsV3::new(input).unwrap(),
+    );
+    let fresh = private_directory();
+    assert_eq!(
+        NativeEscrowPlanner::new_durable(
+            Participant::Maker,
+            secret(MAKER),
+            PROGRAM,
+            runtime(Participant::Maker, account_of(MAKER), PROGRAM),
+            Arc::clone(&nonces),
+            fresh.path(),
         )
-        .expect("remove durable completion reservation");
-        assert_eq!(
-            planner
-                .validate_owned_submission(&completed.claim)
-                .await
-                .expect_err("in-memory completion without durable ownership is rejected"),
-            NativePrepareError::InvalidTransactionBytes
-        );
-    }
+        .unwrap()
+        .prepare_native_xmr_claim_v3(&mismatched)
+        .await
+        .unwrap_err(),
+        NativePrepareError::CommittedMessageMismatch
+    );
+    // A claim aggregate account whose nonce 0 is spent prepares nothing.
+    let spent = Arc::new(ChainNonces::new(0, &[]));
+    spent.set(plan.claim_authority(), 1);
+    let fresh = private_directory();
+    assert_eq!(
+        NativeEscrowPlanner::new_durable(
+            Participant::Maker,
+            secret(MAKER),
+            PROGRAM,
+            runtime(Participant::Maker, account_of(MAKER), PROGRAM),
+            spent,
+            fresh.path(),
+        )
+        .unwrap()
+        .prepare_native_xmr_claim_v3(&request)
+        .await
+        .unwrap_err(),
+        NativePrepareError::AggregateNonceSpent
+    );
 }
 
 #[test]
-fn aliases_invalid_keys_and_taker_predecessor_overflow_fail_closed() {
-    let (maker, maker_public) = identity(31);
-    let (taker, taker_public) = identity(32);
-    let (_, claim_public) = identity(33);
-    let (_, refund_public) = identity(34);
-
-    assert_eq!(
+fn aliases_invalid_keys_spent_aggregates_and_taker_predecessor_overflow_fail_closed() {
+    let nonces = M4StageAFinalizedNonces::new(1, 1, 0, 0);
+    let (maker, taker) = (account_of(MAKER), account_of(TAKER));
+    let (claim_key, refund_key) = (aggregate_key(13).0, aggregate_key(14).0);
+    let build = |program, swap, maker, taker, claim, refund| {
         plan_m4_stage_a_future_messages(M4StageAFutureMessageInput::new(
+            program, swap, maker, taker, claim, refund, nonces,
+        ))
+        .unwrap_err()
+    };
+    let zero = AccountId::new([0; 32]);
+    for error in [
+        build(zero, XMR_SWAP, maker, taker, claim_key, refund_key),
+        build(PROGRAM, [0; 32], maker, taker, claim_key, refund_key),
+        build(PROGRAM, XMR_SWAP, zero, taker, claim_key, refund_key),
+        build(PROGRAM, XMR_SWAP, maker, maker, claim_key, refund_key),
+        // One aggregate key for both endings.
+        build(PROGRAM, XMR_SWAP, maker, taker, claim_key, claim_key),
+        // Not a point on the curve.
+        build(PROGRAM, XMR_SWAP, maker, taker, [0xFF; 32], refund_key),
+        // An owner that is itself an aggregate account.
+        build(
             PROGRAM,
-            SWAP_ID,
-            maker,
-            maker,
-            *claim_public.value(),
-            *refund_public.value(),
-            M4StageAFinalizedNonces::new(1, 1, 1, 1),
-        )),
-        Err(M4StageAFutureMessagePlanError::InvalidIdentity)
-    );
-    assert_eq!(
-        plan_m4_stage_a_future_messages(M4StageAFutureMessageInput::new(
-            PROGRAM,
-            SWAP_ID,
-            AccountId::new([0; 32]),
+            XMR_SWAP,
+            witnessed_account_id(&claim_key),
             taker,
-            *claim_public.value(),
-            *refund_public.value(),
-            M4StageAFinalizedNonces::new(1, 1, 1, 1),
-        )),
-        Err(M4StageAFutureMessagePlanError::InvalidIdentity)
-    );
-    assert_eq!(
-        plan_m4_stage_a_future_messages(M4StageAFutureMessageInput::new(
-            PROGRAM,
-            SWAP_ID,
-            maker,
-            taker,
-            *maker_public.value(),
-            *refund_public.value(),
-            M4StageAFinalizedNonces::new(1, 1, 1, 1),
-        )),
-        Err(M4StageAFutureMessagePlanError::InvalidIdentity)
-    );
-    assert_eq!(
-        plan_m4_stage_a_future_messages(M4StageAFutureMessageInput::new(
-            PROGRAM,
-            SWAP_ID,
-            maker,
-            taker,
-            [0; 32],
-            *refund_public.value(),
-            M4StageAFinalizedNonces::new(1, 1, 1, 1),
-        )),
-        Err(M4StageAFutureMessagePlanError::InvalidIdentity)
-    );
-    assert_eq!(
-        plan_m4_stage_a_future_messages(M4StageAFutureMessageInput::new(
-            PROGRAM,
-            SWAP_ID,
-            maker,
-            taker,
-            *claim_public.value(),
-            *refund_public.value(),
-            M4StageAFinalizedNonces::new(1, u128::MAX - 1, 1, 1),
-        )),
-        Err(M4StageAFutureMessagePlanError::NonceOverflow)
-    );
-    assert_ne!(maker_public, taker_public);
+            claim_key,
+            refund_key,
+        ),
+    ] {
+        assert_eq!(error, M4StageAFutureMessagePlanError::InvalidIdentity);
+    }
+    for spent in [
+        M4StageAFinalizedNonces::new(1, 1, 1, 0),
+        M4StageAFinalizedNonces::new(1, 1, 0, 1),
+    ] {
+        assert_eq!(
+            plan_m4_stage_a_future_messages(input(spent)).unwrap_err(),
+            M4StageAFutureMessagePlanError::AggregateNonceSpent
+        );
+    }
+    for taker_nonce in [u128::MAX, u128::MAX - 1] {
+        assert_eq!(
+            plan_m4_stage_a_future_messages(input(M4StageAFinalizedNonces::new(
+                1,
+                taker_nonce,
+                0,
+                0
+            )))
+            .unwrap_err(),
+            M4StageAFutureMessagePlanError::NonceOverflow
+        );
+    }
 }

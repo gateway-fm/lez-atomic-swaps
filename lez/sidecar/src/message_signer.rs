@@ -1,14 +1,60 @@
-//! Who signs the sidecar's planned public transactions.
+//! Who signs the sidecar's planned public transactions (ADR 0226).
 //!
-//! The planner builds every message, chooses every nonce and records the exact
-//! bytes it will submit; a signer only turns one message into its witness. Two
-//! signers exist: the role's own key (`KeyFileSigner`, what every planner used
-//! before) and the LEZ wallet as a Logos module holding that key
-//! (`WalletModuleSigner`), reached over an owner-only unix socket. Either way
-//! the witness is `(Signature::new(key, message.hash()), public key)`, so the
-//! transaction bytes and the signature scheme are the official ones; the
-//! planner verifies every witness against the message and its bound account
-//! before it is used.
+//! The planner builds every message, chooses every nonce and fee and records
+//! the exact bytes it will submit; a signer only turns one message into its
+//! witness entry. On LEZ v0.4.0 an account's signing key rotates with every
+//! nonce and the signed value covers the key the account rotates to, so a
+//! signer is handed the whole message, not a hash: it recomputes the hash
+//! itself, requires that its account is the message's only signer, derives
+//! the key at the nonce the message names and the key at the next nonce, and
+//! returns `auth_data` and `next`.
+//!
+//! Two signers exist: the role's own account secret ([`KeyFileSigner`]) and
+//! the LEZ wallet as a Logos module holding that secret
+//! ([`WalletModuleSigner`]), reached over an owner-only unix socket.
+//!
+//! # Key file
+//!
+//! A key file holds one line: the 32-byte account secret
+//! (`lee::signature::PublicAccountSecret`) as 64 hex characters, optionally
+//! followed by one newline. The account id is
+//! `lee::signature::public_account_id(secret)`.
+//!
+//! # Wallet-module signer socket
+//!
+//! One request per connection on a unix stream socket; each side sends one
+//! JSON object on one line terminated by `\n`.
+//!
+//! Request:
+//!
+//! ```json
+//! {"account_id": "<64 hex>", "message": "<hex>"}
+//! ```
+//!
+//! - `account_id`: the 32 bytes of the account that must sign.
+//! - `message`: the borsh encoding of `lee::public_transaction::Message`
+//!   (`Message::to_bytes`), at most [`MAX_MESSAGE_BYTES`] bytes.
+//!
+//! The module must refuse unless it holds the secret of `account_id`, the
+//! bytes decode to a message with nothing trailing, and the message's
+//! `nonces` map has exactly one entry, for `account_id`. It then signs as
+//! `lee::signature::Signer::new(secret, nonce, Schnorr, Schnorr)` over
+//! `message.message_with_keys(&[signer.next()])`.
+//!
+//! Response, success:
+//!
+//! ```json
+//! {"auth_data": "<hex>", "next": "<66 hex>"}
+//! ```
+//!
+//! - `auth_data`: the witness entry's authentication data: at nonce 0 the
+//!   33-byte initial key state, then in every case the 64-byte BIP-340
+//!   signature and the 32-byte x-only public key (129 or 96 bytes).
+//! - `next`: the 33-byte borsh `SigningKeyState` the account rotates to
+//!   (one key-type byte, `00` for Schnorr, then the 32-byte key commitment).
+//!
+//! Response, refusal: `{"error": "<text>"}`. A response line is at most
+//! [`MAX_RESPONSE_BYTES`] bytes. Anything else is malformed.
 
 use std::{
     fmt,
@@ -18,9 +64,14 @@ use std::{
     time::Duration,
 };
 
-use nssa::{
-    AccountId, PrivateKey, PublicKey, Signature,
-    public_transaction::{Message, WitnessSet},
+use lee::{
+    AccountId,
+    public_transaction::{Message, WitnessEntry, WitnessSet},
+    signature::{PublicAccountSecret, Signer, authenticate, current_key, public_account_id},
+};
+use lee_core::{
+    account::Nonce,
+    signing_key::{KeyType, SigningKeyState},
 };
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
@@ -28,7 +79,14 @@ use zeroize::Zeroizing;
 /// How long one signing request may take end to end.
 const WALLET_SIGNER_TIMEOUT: Duration = Duration::from_secs(30);
 /// The largest response line a signer may send.
-const MAX_RESPONSE_BYTES: usize = 1024;
+pub const MAX_RESPONSE_BYTES: usize = 1024;
+/// The largest message a signer is asked to sign: twice the bound on a whole
+/// escrow transaction.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "the bound is a small constant"
+)]
+pub const MAX_MESSAGE_BYTES: usize = 2 * lez_escrow::ESCROW_TRANSACTION_BYTES_BOUND as usize;
 
 /// Why a signer produced no usable witness.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -39,6 +97,9 @@ pub enum MessageSignerError {
     Malformed,
     /// The signer refused (for example: it holds no key for the account).
     Refused,
+    /// The message is not one this signer signs: its account is not the
+    /// message's only signer.
+    NotSoleSigner,
 }
 
 impl fmt::Display for MessageSignerError {
@@ -47,18 +108,37 @@ impl fmt::Display for MessageSignerError {
             Self::Unavailable => "the LEZ signer is unavailable",
             Self::Malformed => "the LEZ signer answered with no valid witness",
             Self::Refused => "the LEZ signer refused to sign",
+            Self::NotSoleSigner => "the role account is not the message's only signer",
         })
     }
 }
 
 impl std::error::Error for MessageSignerError {}
 
+/// The nonce `message` names for `account_id`, if that account is its only
+/// signer.
+///
+/// # Errors
+///
+/// Returns [`MessageSignerError::NotSoleSigner`] otherwise.
+pub fn sole_signer_nonce(
+    message: &Message,
+    account_id: AccountId,
+) -> Result<Nonce, MessageSignerError> {
+    let mut nonces = message.nonces.iter();
+    match (nonces.next(), nonces.next()) {
+        (Some((signer, nonce)), None) if *signer == account_id => Ok(*nonce),
+        _ => Err(MessageSignerError::NotSoleSigner),
+    }
+}
+
 /// Turns one planned public-transaction message into its single witness.
 pub trait MessageSigner: Send + Sync + fmt::Debug {
     /// The account whose key signs.
     fn account_id(&self) -> AccountId;
 
-    /// The witness over exactly `message`.
+    /// The witness over exactly `message`, whose only signer must be
+    /// [`Self::account_id`].
     ///
     /// # Errors
     ///
@@ -66,25 +146,37 @@ pub trait MessageSigner: Send + Sync + fmt::Debug {
     fn witness(&self, message: &Message) -> Result<WitnessSet, MessageSignerError>;
 }
 
-/// The role's own key, held in zeroizing memory.
+/// The role's own account secret, held in zeroizing memory.
 pub struct KeyFileSigner {
-    key_bytes: Zeroizing<[u8; 32]>,
+    secret_bytes: Zeroizing<[u8; 32]>,
     account_id: AccountId,
 }
 
 impl KeyFileSigner {
-    /// Takes ownership of the key and keeps only its zeroizing bytes.
+    /// Keeps the 32-byte account secret.
     #[must_use]
-    #[allow(
-        clippy::needless_pass_by_value,
-        reason = "the signer takes ownership of the upstream key before retaining only zeroizing bytes"
-    )]
-    pub fn new(key: PrivateKey) -> Self {
-        let account_id = AccountId::from(&PublicKey::new_from_private_key(&key));
+    pub fn new(secret_bytes: Zeroizing<[u8; 32]>) -> Self {
+        let account_id = public_account_id(&PublicAccountSecret::new(*secret_bytes));
         Self {
-            key_bytes: Zeroizing::new(*key.value()),
+            secret_bytes,
             account_id,
         }
+    }
+
+    /// Parses a key file's content: 64 hex characters, with or without one
+    /// trailing newline.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MessageSignerError::Malformed`] for anything else.
+    pub fn from_key_file_content(content: &[u8]) -> Result<Self, MessageSignerError> {
+        let hex_text = content.strip_suffix(b"\n").unwrap_or(content);
+        let mut secret = Zeroizing::new([0_u8; 32]);
+        if hex_text.len() != 64 {
+            return Err(MessageSignerError::Malformed);
+        }
+        hex::decode_to_slice(hex_text, &mut *secret).map_err(|_| MessageSignerError::Malformed)?;
+        Ok(Self::new(secret))
     }
 }
 
@@ -92,7 +184,7 @@ impl fmt::Debug for KeyFileSigner {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("KeyFileSigner")
-            .field("key", &"[REDACTED]")
+            .field("secret", &"[REDACTED]")
             .field("account_id", &self.account_id)
             .finish_non_exhaustive()
     }
@@ -104,16 +196,15 @@ impl MessageSigner for KeyFileSigner {
     }
 
     fn witness(&self, message: &Message) -> Result<WitnessSet, MessageSignerError> {
-        let key =
-            PrivateKey::try_new(*self.key_bytes).map_err(|_| MessageSignerError::Malformed)?;
-        Ok(WitnessSet::for_message(message, &[&key]))
+        let nonce = sole_signer_nonce(message, self.account_id)?;
+        let secret = PublicAccountSecret::new(*self.secret_bytes);
+        let signer = Signer::new(&secret, nonce, KeyType::Schnorr, KeyType::Schnorr);
+        Ok(WitnessSet::sign(message, &[signer]))
     }
 }
 
-/// The LEZ wallet module (`lez-wallet-signer`) holding the role's key, over
-/// its owner-only unix socket. One request per connection: a JSON line
-/// `{"account_id", "message_hash"}` (64 hex each), answered by a JSON line
-/// `{"signature", "public_key"}` (128 and 64 hex) or `{"error"}`.
+/// The LEZ wallet module holding the role's account secret, over its
+/// owner-only unix socket. The module documentation defines the protocol.
 #[derive(Debug)]
 pub struct WalletModuleSigner {
     socket: PathBuf,
@@ -123,13 +214,14 @@ pub struct WalletModuleSigner {
 #[derive(Serialize)]
 struct SignRequest<'a> {
     account_id: &'a str,
-    message_hash: &'a str,
+    message: &'a str,
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct SignResponse {
-    signature: Option<String>,
-    public_key: Option<String>,
+    auth_data: Option<String>,
+    next: Option<String>,
     error: Option<String>,
 }
 
@@ -152,7 +244,7 @@ impl WalletModuleSigner {
         Ok(Self { socket, account_id })
     }
 
-    fn request(&self, message_hash: &[u8; 32]) -> Result<SignResponse, MessageSignerError> {
+    fn request(&self, message_bytes: &[u8]) -> Result<SignResponse, MessageSignerError> {
         let mut stream =
             UnixStream::connect(&self.socket).map_err(|_| MessageSignerError::Unavailable)?;
         stream
@@ -160,10 +252,10 @@ impl WalletModuleSigner {
             .and_then(|()| stream.set_write_timeout(Some(WALLET_SIGNER_TIMEOUT)))
             .map_err(|_| MessageSignerError::Unavailable)?;
         let account = hex::encode(self.account_id.value());
-        let hash = hex::encode(message_hash);
+        let message = hex::encode(message_bytes);
         let mut line = serde_json::to_vec(&SignRequest {
             account_id: &account,
-            message_hash: &hash,
+            message: &message,
         })
         .map_err(|_| MessageSignerError::Malformed)?;
         line.push(b'\n');
@@ -187,56 +279,100 @@ impl MessageSigner for WalletModuleSigner {
     }
 
     fn witness(&self, message: &Message) -> Result<WitnessSet, MessageSignerError> {
-        let response = self.request(&message.hash())?;
+        sole_signer_nonce(message, self.account_id)?;
+        let message_bytes = message.to_bytes();
+        if message_bytes.len() > MAX_MESSAGE_BYTES {
+            return Err(MessageSignerError::Malformed);
+        }
+        let response = self.request(&message_bytes)?;
         if response.error.is_some() {
             return Err(MessageSignerError::Refused);
         }
-        let mut signature = [0_u8; 64];
-        let mut public_key = [0_u8; 32];
-        hex::decode_to_slice(
-            response.signature.ok_or(MessageSignerError::Malformed)?,
-            &mut signature,
-        )
-        .map_err(|_| MessageSignerError::Malformed)?;
-        hex::decode_to_slice(
-            response.public_key.ok_or(MessageSignerError::Malformed)?,
-            &mut public_key,
-        )
-        .map_err(|_| MessageSignerError::Malformed)?;
-        let public_key =
-            PublicKey::try_new(public_key).map_err(|_| MessageSignerError::Malformed)?;
-        Ok(WitnessSet::from_raw_parts(vec![(
-            Signature { value: signature },
-            public_key,
-        )]))
+        let auth_data = hex::decode(response.auth_data.ok_or(MessageSignerError::Malformed)?)
+            .map_err(|_| MessageSignerError::Malformed)?;
+        let next: SigningKeyState = response
+            .next
+            .ok_or(MessageSignerError::Malformed)?
+            .parse()
+            .map_err(|_| MessageSignerError::Malformed)?;
+        Ok(WitnessSet::from_raw_parts(vec![WitnessEntry {
+            auth_data,
+            next,
+        }]))
     }
 }
 
-/// Whether `witness` is exactly one valid signature over `message` by `account`.
+/// Whether `witness` is exactly one entry that authenticates `account` as the
+/// only signer of `message`, as the sequencer will check it.
+///
+/// At nonce 0 the entry carries the account's initial key, which must give
+/// `account`; `stored_key`, when given, must be that key. At a later nonce
+/// the account's current key is the one its previous transaction rotated to,
+/// held on chain in the signature program's actor state
+/// (`(account, lee_core::signing_key::signature_program_id())`): it must be
+/// passed as `stored_key`, and the entry must authenticate against it.
+/// Without it nothing binds at a nonce above 0: the key an entry reveals
+/// proves nothing about the account.
 #[must_use]
-pub fn witness_binds(witness: &WitnessSet, message: &Message, account: AccountId) -> bool {
-    matches!(
-        witness.signatures_and_public_keys(),
-        [(_, public_key)] if AccountId::from(public_key) == account
-    ) && witness.is_valid_for(message)
+pub fn witness_binds(
+    witness: &WitnessSet,
+    message: &Message,
+    account: AccountId,
+    stored_key: Option<SigningKeyState>,
+) -> bool {
+    let Ok(nonce) = sole_signer_nonce(message, account) else {
+        return false;
+    };
+    let [entry] = witness.entries() else {
+        return false;
+    };
+    let signed = message.message_with_keys(&[entry.next]);
+    if nonce == Nonce(0) {
+        return current_key(None, account, &entry.auth_data).is_ok_and(|(initial, rest)| {
+            stored_key.is_none_or(|stored| stored == initial)
+                && authenticate(&initial, &signed, rest, &entry.next).is_ok()
+        });
+    }
+    stored_key
+        .is_some_and(|stored| authenticate(&stored, &signed, &entry.auth_data, &entry.next).is_ok())
 }
 
 #[cfg(test)]
 mod tests {
-    use std::{os::unix::net::UnixListener, thread};
+    use std::{collections::BTreeMap, os::unix::net::UnixListener, thread};
+
+    use lee::{Actor, Authority, signature::key_state};
 
     use super::*;
 
-    fn message(signer: AccountId) -> Message {
-        Message::try_new([7; 8], vec![signer], vec![3_u128.into()], vec![1_u32, 2, 3])
-            .expect("message")
+    fn secret(tag: u8) -> PublicAccountSecret {
+        PublicAccountSecret::new([tag; 32])
     }
 
-    /// A stand-in for lez-wallet-signer: answers one request per connection with
-    /// the given key, or with `answer` verbatim.
+    fn key_file_signer(tag: u8) -> KeyFileSigner {
+        KeyFileSigner::new(Zeroizing::new([tag; 32]))
+    }
+
+    fn message(signer: AccountId, nonce: u128) -> Message {
+        Message::new(
+            Actor::native_balance(signer),
+            vec![1, 2, 3],
+            [(Actor::native_balance(signer), Authority::Signer)],
+            BTreeMap::from([(signer, Nonce(nonce))]),
+            None,
+            Vec::new(),
+        )
+    }
+
+    fn stored(tag: u8, nonce: u128) -> Option<SigningKeyState> {
+        (nonce != 0).then(|| key_state(&secret(tag), KeyType::Schnorr, Nonce(nonce)))
+    }
+
+    /// A stand-in for the wallet module: answers one request per connection
+    /// by signing with `secret`, or with `answer` verbatim.
     fn serve(
         socket: &Path,
-        key: Option<PrivateKey>,
+        secret: Option<PublicAccountSecret>,
         answer: Option<&'static str>,
     ) -> thread::JoinHandle<String> {
         let listener = UnixListener::bind(socket).expect("bind");
@@ -247,16 +383,16 @@ mod tests {
             let reply = answer.map_or_else(
                 || {
                     let request: serde_json::Value = serde_json::from_str(&line).expect("json");
-                    let mut hash = [0_u8; 32];
-                    hex::decode_to_slice(
-                        request["message_hash"].as_str().expect("hash"),
-                        &mut hash,
-                    )
-                    .expect("hex");
-                    let key = key.expect("key");
+                    let bytes =
+                        hex::decode(request["message"].as_str().expect("message")).expect("hex");
+                    let message: Message = borsh::from_slice(&bytes).expect("message decodes");
+                    let secret = secret.expect("secret");
+                    let (_, nonce) = message.nonces.iter().next().expect("one signer");
+                    let signer = Signer::new(&secret, *nonce, KeyType::Schnorr, KeyType::Schnorr);
+                    let digest = message.message_with_keys(&[signer.next()]);
                     serde_json::json!({
-                        "signature": hex::encode(Signature::new(&key, &hash).value),
-                        "public_key": hex::encode(PublicKey::new_from_private_key(&key).value()),
+                        "auth_data": hex::encode(signer.auth_data(&digest)),
+                        "next": signer.next().to_string(),
                     })
                     .to_string()
                 },
@@ -270,49 +406,138 @@ mod tests {
     }
 
     #[test]
-    fn key_file_signer_witness_binds_its_account() {
-        let key = PrivateKey::try_new([5; 32]).expect("key");
-        let signer = KeyFileSigner::new(key);
-        let message = message(signer.account_id());
-        let witness = signer.witness(&message).expect("witness");
-        assert!(witness_binds(&witness, &message, signer.account_id()));
+    fn a_key_file_is_the_hex_of_the_account_secret() {
+        let content = format!("{}\n", "07".repeat(32));
+        let signer = KeyFileSigner::from_key_file_content(content.as_bytes()).expect("signer");
+        assert_eq!(signer.account_id(), public_account_id(&secret(7)));
         assert!(format!("{signer:?}").contains("[REDACTED]"));
+        for bad in ["07", &"zz".repeat(32), &format!("{}\n\n", "07".repeat(32))] {
+            assert_eq!(
+                KeyFileSigner::from_key_file_content(bad.as_bytes()).unwrap_err(),
+                MessageSignerError::Malformed
+            );
+        }
     }
 
     #[test]
-    fn wallet_module_signer_returns_the_wallet_witness_over_the_message_hash() {
-        let directory = tempfile::tempdir().expect("tempdir");
-        let socket = directory.path().join("signer.sock");
-        let key = PrivateKey::try_new([9; 32]).expect("key");
-        let account = AccountId::from(&PublicKey::new_from_private_key(&key));
-        let server = serve(&socket, Some(key), None);
-        let signer = WalletModuleSigner::new(&socket, account).expect("signer");
-        let message = message(account);
+    fn the_key_file_signer_signs_with_the_key_of_the_messages_nonce() {
+        let signer = key_file_signer(5);
+        let account = signer.account_id();
+        for nonce in [0, 1, 7] {
+            let message = message(account, nonce);
+            let witness = signer.witness(&message).expect("witness");
+            assert!(witness_binds(&witness, &message, account, stored(5, nonce)));
+            assert_eq!(
+                witness.entries()[0].next,
+                key_state(&secret(5), KeyType::Schnorr, Nonce(nonce + 1))
+            );
+            // The witness of one nonce does not bind the message of another.
+            assert!(!witness_binds(
+                &witness,
+                &self::message(account, nonce + 1),
+                account,
+                stored(5, nonce + 1)
+            ));
+        }
+    }
+
+    #[test]
+    fn above_nonce_zero_only_the_stored_key_binds() {
+        let signer = key_file_signer(5);
+        let account = signer.account_id();
+        let message = message(account, 3);
         let witness = signer.witness(&message).expect("witness");
-        assert!(witness_binds(&witness, &message, account));
-        let request: serde_json::Value =
-            serde_json::from_str(&server.join().expect("server")).expect("json");
-        assert_eq!(request["account_id"], hex::encode(account.value()));
-        assert_eq!(request["message_hash"], hex::encode(message.hash()));
+        assert!(witness_binds(&witness, &message, account, stored(5, 3)));
+        // Without the account's on-chain key nothing binds, however valid
+        // the signature is under the key the entry reveals.
+        assert!(!witness_binds(&witness, &message, account, None));
+        // A correctly signed entry is refused under another stored key: the
+        // key of another nonce, and the key of another account.
+        assert!(!witness_binds(&witness, &message, account, stored(5, 2)));
+        assert!(!witness_binds(&witness, &message, account, stored(6, 3)));
     }
 
     #[test]
-    fn a_witness_by_another_key_does_not_bind() {
-        let directory = tempfile::tempdir().expect("tempdir");
-        let socket = directory.path().join("signer.sock");
-        let expected = AccountId::from(&PublicKey::new_from_private_key(
-            &PrivateKey::try_new([9; 32]).expect("key"),
+    fn at_nonce_zero_a_stored_key_must_be_the_initial_key() {
+        let signer = key_file_signer(5);
+        let account = signer.account_id();
+        let message = message(account, 0);
+        let witness = signer.witness(&message).expect("witness");
+        assert!(witness_binds(&witness, &message, account, None));
+        assert!(witness_binds(
+            &witness,
+            &message,
+            account,
+            Some(key_state(&secret(5), KeyType::Schnorr, Nonce(0)))
         ));
-        let server = serve(
-            &socket,
-            Some(PrivateKey::try_new([4; 32]).expect("key")),
-            None,
+        assert!(!witness_binds(&witness, &message, account, stored(5, 1)));
+    }
+
+    #[test]
+    fn a_signer_refuses_a_message_it_is_not_the_only_signer_of() {
+        let signer = key_file_signer(5);
+        let other = public_account_id(&secret(6));
+        assert_eq!(
+            signer.witness(&message(other, 0)).unwrap_err(),
+            MessageSignerError::NotSoleSigner
         );
-        let signer = WalletModuleSigner::new(&socket, expected).expect("signer");
-        let message = message(expected);
-        let witness = signer.witness(&message).expect("witness");
-        server.join().expect("server");
-        assert!(!witness_binds(&witness, &message, expected));
+        let mut two = message(signer.account_id(), 0);
+        two.nonces.insert(other, Nonce(0));
+        assert_eq!(
+            signer.witness(&two).unwrap_err(),
+            MessageSignerError::NotSoleSigner
+        );
+    }
+
+    #[test]
+    fn the_wallet_module_signer_sends_the_message_bytes_and_returns_the_entry() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        for nonce in [0, 3] {
+            let socket = directory.path().join(format!("signer-{nonce}.sock"));
+            let account = public_account_id(&secret(9));
+            let server = serve(&socket, Some(secret(9)), None);
+            let signer = WalletModuleSigner::new(&socket, account).expect("signer");
+            let message = message(account, nonce);
+            let witness = signer.witness(&message).expect("witness");
+            assert!(witness_binds(&witness, &message, account, stored(9, nonce)));
+            assert_eq!(
+                witness.entries()[0].next,
+                key_state(&secret(9), KeyType::Schnorr, Nonce(nonce + 1))
+            );
+            assert_eq!(
+                witness.entries()[0].auth_data.len(),
+                if nonce == 0 { 129 } else { 96 }
+            );
+            let request: serde_json::Value =
+                serde_json::from_str(&server.join().expect("server")).expect("json");
+            assert_eq!(
+                request,
+                serde_json::json!({
+                    "account_id": hex::encode(account.value()),
+                    "message": hex::encode(message.to_bytes()),
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn a_witness_by_another_secret_does_not_bind() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let expected = public_account_id(&secret(9));
+        for nonce in [0, 2] {
+            let socket = directory.path().join(format!("signer-{nonce}.sock"));
+            let server = serve(&socket, Some(secret(4)), None);
+            let signer = WalletModuleSigner::new(&socket, expected).expect("signer");
+            let message = message(expected, nonce);
+            let witness = signer.witness(&message).expect("witness");
+            server.join().expect("server");
+            assert!(!witness_binds(
+                &witness,
+                &message,
+                expected,
+                stored(9, nonce)
+            ));
+        }
     }
 
     #[test]
@@ -327,14 +552,19 @@ mod tests {
             ),
             (
                 "garbage.sock",
-                r#"{"signature":"zz","public_key":"00"}"#,
+                r#"{"auth_data":"zz","next":"00"}"#,
+                MessageSignerError::Malformed,
+            ),
+            (
+                "hash-era.sock",
+                r#"{"signature":"00","public_key":"00"}"#,
                 MessageSignerError::Malformed,
             ),
         ] {
             let socket = directory.path().join(name);
             let server = serve(&socket, None, Some(answer));
             let signer = WalletModuleSigner::new(&socket, account).expect("signer");
-            assert_eq!(signer.witness(&message(account)).unwrap_err(), expected);
+            assert_eq!(signer.witness(&message(account, 0)).unwrap_err(), expected);
             server.join().expect("server");
         }
     }

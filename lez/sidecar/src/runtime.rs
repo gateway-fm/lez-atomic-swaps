@@ -1,13 +1,44 @@
+//! The runtime boundary: the one descriptor a sidecar serves, and the facts
+//! it reads from the LEZ v0.4.0 sequencer through
+//! [`crate::sequencer_client::SequencerApi`].
+//!
+//! # What is read, and from where
+//!
+//! - The head height: `getLastBlockId`.
+//! - The head clock (block hash, height, timestamp) and the genesis block
+//!   hash: `getBlock`. No other sequencer method carries a block's hash or
+//!   timestamp, and every validity window of the escrow is checked against
+//!   the including block's timestamp, so the block is read; its borsh layout
+//!   is mirrored in [`crate::sequencer_client::SequencerBlock`] and pinned by
+//!   a test there.
+//! - A transaction's inclusion and outcome: `getTransaction` and
+//!   `getTransactionReceipt` by hash, classified three ways
+//!   ([`TransactionInclusion`]): not found, included and applied, included
+//!   and reverted. A reverted transaction is terminal for its bytes.
+//! - Account state: `getAccount` and `getAccountView`.
+
 use std::{fmt, net::IpAddr, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use common::{HashType, block::Block, transaction::LeeTransaction};
+use lee::{Account, AccountId, Actor, PublicTransaction, SignedTransaction as _};
+use lee_core::{
+    program::{PROGRAM_LOADER_ACCOUNT_ID, ProgramHeader, ProgramId},
+    signing_key::{SigningKeyState, signature_program_id},
+};
 use lez_bridge_protocol::{
     ChainClock, Hex32, Participant, PreparedTransaction, RuntimeCompatibility, RuntimeDescriptor,
 };
-use nssa::{Account, AccountId, PublicTransaction};
-use sequencer_service_rpc::{RpcClient as _, SequencerClient, SequencerClientBuilder};
+use lez_escrow::EscrowState;
+use program_loader_core::LoaderActorState as _;
 use url::{Host, Url};
+
+use crate::{
+    sequencer_client::{
+        HttpSequencer, LeeTransaction, SendFailure, SequencerApi, SequencerBlock, SequencerError,
+        TransactionHash, TransactionInclusion,
+    },
+    transactions::EscrowAddress,
+};
 
 const MAX_EXACT_TRANSACTION_BYTES: usize = 2_000_000;
 const MAX_NODE_REQUEST_BYTES: u32 = 2_800_000;
@@ -21,77 +52,105 @@ const SAME_TIP_SAMPLE_ATTEMPTS: u32 = 5;
 /// Pause before a fresh same-tip sample.
 const SAME_TIP_SAMPLE_PAUSE: Duration = Duration::from_millis(25);
 const OFFICIAL_PUBLIC_NODE_ENDPOINT: &str = "https://testnet.lez.logos.co/";
+/// The first block of a LEZ v0.4.0 chain (`lee::GENESIS_BLOCK_ID`).
+const GENESIS_BLOCK_ID: u64 = lee::GENESIS_BLOCK_ID;
 
-/// Fail-closed errors at the official LEZ v0.2 runtime boundary.
+/// Fail-closed errors at the LEZ v0.4.0 runtime boundary.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum RuntimeBoundaryError {
-    /// The configured graph is not the separately locked LEZ v0.2 graph.
-    #[error("runtime compatibility is not pinned LEE v0.2.0")]
+    /// The configured graph is not the LEZ v0.4.0 graph.
+    #[error("runtime compatibility is not LEE v0.4.0")]
     WrongCompatibility,
     /// The configured descriptor and isolated process roles differ.
     #[error("runtime role does not match the isolated sidecar role")]
     WrongRole,
-    /// The descriptor does not identify the official isolated signer.
-    #[error("runtime signer does not match the isolated official signer")]
+    /// The descriptor does not identify the isolated signer.
+    #[error("runtime signer does not match the isolated signer")]
     WrongSigner,
     /// A required runtime identity is the impossible all-zero value.
     #[error("runtime descriptor contains an invalid zero identity")]
     InvalidRuntimeIdentity,
-    /// The official node endpoint does not match its selected route profile.
-    #[error("official node endpoint does not match the selected route profile")]
+    /// The node endpoint does not match its selected route profile.
+    #[error("node endpoint does not match the selected route profile")]
     InvalidNodeEndpoint,
-    /// The official sequencer health or channel RPC was unavailable.
-    #[error("official LEZ v0.2 node health is unavailable")]
+    /// A sequencer call produced no usable answer.
+    #[error("the LEZ v0.4.0 sequencer is unavailable")]
     NodeUnavailable,
-    /// The official sequencer returned a different configured channel.
-    #[error("official LEZ v0.2 node channel does not match the runtime descriptor")]
+    /// The sequencer returned a different configured channel.
+    #[error("the sequencer's channel does not match the runtime descriptor")]
     WrongChannel,
-    /// The official sequencer changed height while the account snapshot was read.
-    #[error("official LEZ v0.2 account snapshot was not from one sequencer tip")]
+    /// The sequencer changed height while a snapshot was read.
+    #[error("the account snapshot was not from one sequencer tip")]
     InconsistentSnapshot,
-    /// Exact bytes were not one canonical, signed official LEE public transaction.
-    #[error("bytes are not a canonical signed official LEE v0.2 public transaction")]
+    /// Exact bytes were not one canonical, well-formed LEE public transaction.
+    #[error("bytes are not a canonical well-formed LEE v0.4.0 public transaction")]
     InvalidOfficialTransaction,
     /// The sequencer returned a transaction identity other than the canonical prepared ID.
-    #[error("official sequencer returned a non-canonical transaction identity")]
+    #[error("the sequencer returned a non-canonical transaction identity")]
     WrongTransactionId,
     /// The canonical lookup returned different transaction bytes for the prepared ID.
-    #[error("official sequencer returned substituted transaction bytes")]
+    #[error("the sequencer returned substituted transaction bytes")]
     WrongIncludedTransaction,
+    /// The sequencer examined the transaction and refused it before its
+    /// mempool: this call did not admit the bytes.
+    #[error("the sequencer refused the transaction before its mempool")]
+    TransactionRefused,
+    /// The escrow program account carries no program header.
+    #[error("the escrow program account carries no program header")]
+    EscrowProgramAbsent,
+    /// The program loader's state on the account is not a program header.
+    #[error("the escrow program account does not carry a program header")]
+    EscrowProgramNotAHeader,
+    /// The deployed program's image id is not the pinned one.
+    #[error("the escrow program's image id is not the pinned image id")]
+    EscrowProgramImageMismatch,
+    /// The program header can still be updated: the code under the program's
+    /// account id is not fixed.
+    #[error("the escrow program is not immutable")]
+    EscrowProgramMutable,
+    /// An account's state does not decode as what its program writes.
+    #[error("an account's state does not decode")]
+    InvalidAccountState,
 }
 
-/// Source-correct facts returned by the official v0.2 sequencer health boundary.
+impl From<SequencerError> for RuntimeBoundaryError {
+    fn from(_error: SequencerError) -> Self {
+        Self::NodeUnavailable
+    }
+}
+
+/// The facts the sequencer health boundary returns.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RuntimeHealth {
     channel_id: [u8; 32],
 }
 
 impl RuntimeHealth {
-    /// Creates a health result from the official sequencer `ChannelId` bytes.
+    /// Creates a health result from the sequencer's channel id bytes.
     #[must_use]
     pub const fn new(channel_id: [u8; 32]) -> Self {
         Self { channel_id }
     }
 
-    /// Returns the exact official channel identity observed with the health check.
+    /// Returns the channel identity observed with the health check.
     #[must_use]
     pub const fn channel_id(&self) -> &[u8; 32] {
         &self.channel_id
     }
 }
 
-/// Supplies official sequencer health and channel facts without synthetic fallback.
+/// Supplies sequencer health and channel facts without synthetic fallback.
 #[async_trait]
 pub trait HealthProbe: Send + Sync {
-    /// Calls the source-correct v0.2 health boundary.
+    /// Calls the health boundary.
     ///
     /// # Errors
     ///
-    /// Returns an error when either required official RPC fact is unavailable.
+    /// Returns an error when either required fact is unavailable.
     async fn check_health(&self) -> Result<RuntimeHealth, RuntimeBoundaryError>;
 }
 
-/// Exact descriptor, role, signer, and official-node health binding for one actor.
+/// Exact descriptor, role, signer, and node-health binding for one actor.
 pub struct RuntimeBoundary {
     descriptor: RuntimeDescriptor,
     role: Participant,
@@ -111,18 +170,18 @@ impl fmt::Debug for RuntimeBoundary {
 }
 
 impl RuntimeBoundary {
-    /// Binds a complete v0.2 descriptor to one official LEE account and role.
+    /// Binds a complete v0.4.0 descriptor to one LEE account and role.
     ///
     /// # Errors
     ///
-    /// Rejects a legacy/cross-wired graph, role, signer, or zero identity.
+    /// Rejects a cross-wired graph, role, signer, or zero identity.
     pub fn new(
         descriptor: RuntimeDescriptor,
         role: Participant,
         signer_account_id: AccountId,
         health_probe: Arc<dyn HealthProbe>,
     ) -> Result<Self, RuntimeBoundaryError> {
-        if descriptor.compatibility != RuntimeCompatibility::LeeV0_2_0 {
+        if descriptor.compatibility != RuntimeCompatibility::LeeV0_4_0 {
             return Err(RuntimeBoundaryError::WrongCompatibility);
         }
         if descriptor.sidecar_role != role {
@@ -156,7 +215,7 @@ impl RuntimeBoundary {
         &self.descriptor
     }
 
-    /// Proves official sequencer health and exact channel identity.
+    /// Proves sequencer health and exact channel identity.
     ///
     /// # Errors
     ///
@@ -170,25 +229,18 @@ impl RuntimeBoundary {
     }
 }
 
-/// Direct, bounded client for the official v0.2 sequencer health RPCs.
+/// The sidecar's view of one LEZ v0.4.0 sequencer: a thin layer over
+/// [`SequencerApi`] that turns its answers into the facts the bridge uses.
 #[derive(Clone)]
 pub struct OfficialNodeRpc {
-    client: SequencerClient,
+    sequencer: Arc<dyn SequencerApi>,
     local_profile: bool,
 }
 
-/// Live, same-tip sequencer facts needed to prepare one Vault Claim.
-#[derive(Clone, Debug)]
-#[must_use]
-pub struct OfficialVaultClaimFacts {
-    channel_id: [u8; 32],
-    genesis_block_hash: [u8; 32],
-    owner_account: Account,
-    vault_account: Account,
-    sequencer_tip: u64,
-}
-
-/// Same-tip live facts for one checked native escrow lifecycle.
+/// Same-tip live facts for one native escrow.
+///
+/// One account per swap carries the escrow state and the custody (the native
+/// balance), so one account read gives both.
 #[derive(Clone, Debug)]
 #[must_use]
 pub struct OfficialNativeEscrowFacts {
@@ -197,28 +249,27 @@ pub struct OfficialNativeEscrowFacts {
     tip_block_hash: [u8; 32],
     tip_timestamp_ms: u64,
     sequencer_tip: u64,
-    metadata_account: Account,
-    custody_account: Account,
-    depositor_account: Account,
-    claimant_account: Account,
+    escrow: EscrowAddress,
+    escrow_account: Option<Account>,
+    depositor_account: Option<Account>,
+    claimant_account: Option<Account>,
 }
 
-/// Stable live identity and consensus-clock facts from the official node.
+/// Stable live identity and consensus-clock facts from the sequencer.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct OfficialCurrentClockFacts {
     channel_id: [u8; 32],
     genesis_block_hash: [u8; 32],
     clock: ChainClock,
 }
-
 impl OfficialCurrentClockFacts {
-    /// Returns the live official channel identity.
+    /// Returns the live channel identity.
     #[must_use]
     pub(crate) const fn channel_id(&self) -> [u8; 32] {
         self.channel_id
     }
 
-    /// Returns the live official genesis block hash.
+    /// Returns the live genesis block hash.
     #[must_use]
     pub(crate) const fn genesis_block_hash(&self) -> [u8; 32] {
         self.genesis_block_hash
@@ -230,14 +281,23 @@ impl OfficialCurrentClockFacts {
     }
 }
 
+fn native_balance_of(account: Option<&Account>) -> Result<u128, RuntimeBoundaryError> {
+    account.map_or(Ok(0), |account| {
+        account
+            .data
+            .native_balance()
+            .map_err(|_| RuntimeBoundaryError::InvalidAccountState)
+    })
+}
+
 impl OfficialNativeEscrowFacts {
-    /// Returns the exact official channel identity.
+    /// Returns the channel identity.
     #[must_use]
     pub const fn channel_id(&self) -> [u8; 32] {
         self.channel_id
     }
 
-    /// Returns the official genesis block hash.
+    /// Returns the genesis block hash.
     #[must_use]
     pub const fn genesis_block_hash(&self) -> [u8; 32] {
         self.genesis_block_hash
@@ -261,60 +321,78 @@ impl OfficialNativeEscrowFacts {
         self.sequencer_tip
     }
 
-    /// Returns the metadata PDA account snapshot.
+    /// The escrow these facts are about.
     #[must_use]
-    pub const fn metadata_account(&self) -> &Account {
-        &self.metadata_account
+    pub const fn escrow(&self) -> EscrowAddress {
+        self.escrow
     }
 
-    /// Returns the custody PDA account snapshot.
+    /// The swap's escrow account, `None` while it does not exist.
     #[must_use]
-    pub const fn custody_account(&self) -> &Account {
-        &self.custody_account
+    pub const fn escrow_account(&self) -> Option<&Account> {
+        self.escrow_account.as_ref()
     }
 
-    /// Returns the depositor account snapshot.
-    #[must_use]
-    pub const fn depositor_account(&self) -> &Account {
-        &self.depositor_account
+    /// The escrow program's state on the escrow account: `None` before the
+    /// initialization.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RuntimeBoundaryError::InvalidAccountState`] for a state the
+    /// escrow program does not write.
+    pub fn escrow_state(&self) -> Result<Option<EscrowState>, RuntimeBoundaryError> {
+        let Some(account) = self.escrow_account.as_ref() else {
+            return Ok(None);
+        };
+        let state = account.data.actor_state(self.escrow.program);
+        if state.is_empty() {
+            return Ok(None);
+        }
+        borsh::from_slice(state)
+            .map(Some)
+            .map_err(|_| RuntimeBoundaryError::InvalidAccountState)
     }
 
-    /// Returns the claimant account snapshot.
-    #[must_use]
-    pub const fn claimant_account(&self) -> &Account {
-        &self.claimant_account
-    }
-}
-
-impl OfficialVaultClaimFacts {
-    /// Returns the live official channel identity.
-    #[must_use]
-    pub const fn channel_id(&self) -> [u8; 32] {
-        self.channel_id
+    /// The custody: the escrow account's native balance.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RuntimeBoundaryError::InvalidAccountState`] for a balance
+    /// that does not decode.
+    pub fn custody_balance(&self) -> Result<u128, RuntimeBoundaryError> {
+        native_balance_of(self.escrow_account.as_ref())
     }
 
-    /// Returns the block hash observed at the official genesis block ID.
+    /// The depositor account, `None` while it does not exist.
     #[must_use]
-    pub const fn genesis_block_hash(&self) -> [u8; 32] {
-        self.genesis_block_hash
+    pub const fn depositor_account(&self) -> Option<&Account> {
+        self.depositor_account.as_ref()
     }
 
-    /// Returns the live owner account snapshot.
-    #[must_use]
-    pub const fn owner_account(&self) -> &Account {
-        &self.owner_account
+    /// The depositor's native balance.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RuntimeBoundaryError::InvalidAccountState`] for a balance
+    /// that does not decode.
+    pub fn depositor_balance(&self) -> Result<u128, RuntimeBoundaryError> {
+        native_balance_of(self.depositor_account.as_ref())
     }
 
-    /// Returns the live owner-derived Vault account snapshot.
+    /// The claimant account, `None` while it does not exist.
     #[must_use]
-    pub const fn vault_account(&self) -> &Account {
-        &self.vault_account
+    pub const fn claimant_account(&self) -> Option<&Account> {
+        self.claimant_account.as_ref()
     }
 
-    /// Returns the common sequencer tip bracketing both account reads.
-    #[must_use]
-    pub const fn sequencer_tip(&self) -> u64 {
-        self.sequencer_tip
+    /// The claimant's native balance.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RuntimeBoundaryError::InvalidAccountState`] for a balance
+    /// that does not decode.
+    pub fn claimant_balance(&self) -> Result<u128, RuntimeBoundaryError> {
+        native_balance_of(self.claimant_account.as_ref())
     }
 }
 
@@ -359,6 +437,17 @@ impl OfficialNodeRpc {
         Self::connect_validated(endpoint, false)
     }
 
+    /// Wraps any sequencer client: an in-process fake in tests, or a client
+    /// the caller built. `local_profile` says whether it is the literal
+    /// loopback node of the local route profile.
+    #[must_use]
+    pub fn from_sequencer(sequencer: Arc<dyn SequencerApi>, local_profile: bool) -> Self {
+        Self {
+            sequencer,
+            local_profile,
+        }
+    }
+
     /// Validates the one outbound official-public node origin without I/O.
     ///
     /// # Errors
@@ -386,17 +475,15 @@ impl OfficialNodeRpc {
         endpoint: &str,
         local_profile: bool,
     ) -> Result<Self, RuntimeBoundaryError> {
-        let client = SequencerClientBuilder::default()
-            .max_request_size(MAX_NODE_REQUEST_BYTES)
-            .max_response_size(MAX_NODE_RESPONSE_BYTES)
-            .request_timeout(NODE_REQUEST_TIMEOUT)
-            .max_concurrent_requests(1)
-            .build(endpoint)
-            .map_err(|_| RuntimeBoundaryError::InvalidNodeEndpoint)?;
-        Ok(Self {
-            client,
-            local_profile,
-        })
+        let url = Url::parse(endpoint).map_err(|_| RuntimeBoundaryError::InvalidNodeEndpoint)?;
+        let sequencer = HttpSequencer::with_limits(
+            &url,
+            NODE_REQUEST_TIMEOUT,
+            MAX_NODE_REQUEST_BYTES,
+            MAX_NODE_RESPONSE_BYTES,
+        )
+        .map_err(|_| RuntimeBoundaryError::InvalidNodeEndpoint)?;
+        Ok(Self::from_sequencer(Arc::new(sequencer), local_profile))
     }
 
     /// Returns true only for the validated literal-loopback node profile.
@@ -405,69 +492,20 @@ impl OfficialNodeRpc {
         self.local_profile
     }
 
-    /// Reads the live channel, genesis hash, and owner/Vault accounts at one
-    /// unchanged sequencer tip.
-    ///
-    /// # Errors
-    ///
-    /// Fails closed when any official RPC is unavailable, genesis is absent,
-    /// or the sequencer advances while the two account snapshots are read.
-    pub async fn vault_claim_facts(
-        &self,
-        owner_account_id: AccountId,
-        vault_account_id: AccountId,
-    ) -> Result<OfficialVaultClaimFacts, RuntimeBoundaryError> {
-        self.client
-            .check_health()
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)?;
-        let channel = self
-            .client
-            .get_channel_id()
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)?;
-        let genesis: Block = self
-            .client
-            .get_block(nssa::GENESIS_BLOCK_ID)
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)?
-            .ok_or(RuntimeBoundaryError::NodeUnavailable)?;
-        if genesis.header.block_id != nssa::GENESIS_BLOCK_ID {
-            return Err(RuntimeBoundaryError::NodeUnavailable);
-        }
-        let tip_before = self
-            .client
-            .get_last_block_id()
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)?;
-        let owner_account = self
-            .client
-            .get_account(owner_account_id)
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)?;
-        let vault_account = self
-            .client
-            .get_account(vault_account_id)
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)?;
-        let tip_after = self
-            .client
-            .get_last_block_id()
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)?;
-        if tip_before != tip_after {
-            return Err(RuntimeBoundaryError::InconsistentSnapshot);
-        }
-        Ok(OfficialVaultClaimFacts {
-            channel_id: channel.0,
-            genesis_block_hash: genesis.header.hash.0,
-            owner_account,
-            vault_account,
-            sequencer_tip: tip_after,
-        })
+    /// The sequencer client this boundary reads through.
+    #[must_use]
+    pub fn sequencer(&self) -> &Arc<dyn SequencerApi> {
+        &self.sequencer
     }
 
-    /// Reads one stable current consensus clock from the official sequencer.
+    async fn channel_and_genesis(&self) -> Result<([u8; 32], [u8; 32]), RuntimeBoundaryError> {
+        self.sequencer.check_health().await?;
+        let channel_id = self.sequencer.channel_id().await?;
+        let genesis = self.block_at(GENESIS_BLOCK_ID).await?;
+        Ok((channel_id, genesis.header.hash))
+    }
+
+    /// Reads one stable current consensus clock from the sequencer.
     ///
     /// The current block is read twice between three height reads. This rejects
     /// both ordinary height movement and same-height block replacement instead
@@ -487,68 +525,24 @@ impl OfficialNodeRpc {
     async fn sample_current_clock(
         &self,
     ) -> Result<OfficialCurrentClockFacts, RuntimeBoundaryError> {
-        self.client
-            .check_health()
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)?;
-        let channel = self
-            .client
-            .get_channel_id()
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)?;
-        let genesis = self
-            .client
-            .get_block(nssa::GENESIS_BLOCK_ID)
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)?
-            .ok_or(RuntimeBoundaryError::NodeUnavailable)?;
-        if genesis.header.block_id != nssa::GENESIS_BLOCK_ID {
-            return Err(RuntimeBoundaryError::NodeUnavailable);
-        }
+        let (channel_id, genesis_block_hash) = self.channel_and_genesis().await?;
 
-        let height_before = self
-            .client
-            .get_last_block_id()
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)?;
-        let block_before = self
-            .client
-            .get_block(height_before)
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)?
-            .ok_or(RuntimeBoundaryError::NodeUnavailable)?;
-        let height_middle = self
-            .client
-            .get_last_block_id()
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)?;
-        if height_before != height_middle || block_before.header.block_id != height_before {
+        let height_before = self.sequencer_tip().await?;
+        let block_before = self.block_at(height_before).await?;
+        let height_middle = self.sequencer_tip().await?;
+        if height_before != height_middle {
             return Err(RuntimeBoundaryError::InconsistentSnapshot);
         }
-        let block_after = self
-            .client
-            .get_block(height_middle)
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)?
-            .ok_or(RuntimeBoundaryError::NodeUnavailable)?;
-        let height_after = self
-            .client
-            .get_last_block_id()
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)?;
-        if height_middle != height_after
-            || block_after.header.block_id != height_middle
-            || block_before.header.hash != block_after.header.hash
-            || block_before.header.prev_block_hash != block_after.header.prev_block_hash
-            || block_before.header.timestamp != block_after.header.timestamp
-        {
+        let block_after = self.block_at(height_middle).await?;
+        let height_after = self.sequencer_tip().await?;
+        if height_middle != height_after || block_before.header != block_after.header {
             return Err(RuntimeBoundaryError::InconsistentSnapshot);
         }
         Ok(OfficialCurrentClockFacts {
-            channel_id: channel.0,
-            genesis_block_hash: genesis.header.hash.0,
+            channel_id,
+            genesis_block_hash,
             clock: ChainClock::new(
-                Hex32::from_bytes(block_after.header.hash.0),
+                Hex32::from_bytes(block_after.header.hash),
                 height_after,
                 block_after.header.timestamp,
             ),
@@ -561,151 +555,109 @@ impl OfficialNodeRpc {
     ///
     /// Returns [`RuntimeBoundaryError::NodeUnavailable`] when the node does not answer.
     pub async fn sequencer_tip(&self) -> Result<u64, RuntimeBoundaryError> {
-        self.client
-            .get_last_block_id()
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)
+        Ok(self.sequencer.last_block_id().await?)
     }
 
-    /// Reads one native account as the sequencer holds it now.
+    /// Reads one account as the sequencer holds it now: `None` for an
+    /// account that does not exist.
     ///
     /// # Errors
     ///
-    /// Fails closed when the official RPC is unavailable.
+    /// Fails closed when the sequencer is unavailable.
     pub async fn native_account(
         &self,
         account_id: AccountId,
-    ) -> Result<Account, RuntimeBoundaryError> {
-        self.client
-            .check_health()
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)?;
-        self.client
-            .get_account(account_id)
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)
+    ) -> Result<Option<Account>, RuntimeBoundaryError> {
+        self.sequencer.check_health().await?;
+        Ok(self.sequencer.account(account_id).await?)
     }
 
-    /// Reads runtime identity, consensus clock, and four native escrow accounts
-    /// under one unchanged sequencer tip. A snapshot during which the tip
-    /// advanced is discarded whole and read again, a bounded number of times.
+    /// An account's native balance as the sequencer holds it now; 0 for an
+    /// account that does not exist.
     ///
     /// # Errors
     ///
-    /// Fails closed when any official RPC is unavailable, genesis/tip blocks
-    /// are absent, or the tip advances during every account snapshot.
+    /// Fails closed when the sequencer is unavailable or the balance does
+    /// not decode.
+    pub async fn native_balance(
+        &self,
+        account_id: AccountId,
+    ) -> Result<u128, RuntimeBoundaryError> {
+        native_balance_of(self.native_account(account_id).await?.as_ref())
+    }
+
+    /// Reads runtime identity, consensus clock, the swap's one escrow account
+    /// (escrow state and custody), the depositor and the claimant under one
+    /// unchanged sequencer tip. A snapshot during which the tip advanced is
+    /// discarded whole and read again, a bounded number of times.
+    ///
+    /// # Errors
+    ///
+    /// Fails closed when any call is unavailable, genesis/tip blocks are
+    /// absent, or the tip advances during every account snapshot.
     pub async fn native_escrow_facts(
         &self,
-        metadata_account_id: AccountId,
-        custody_account_id: AccountId,
+        escrow: EscrowAddress,
         depositor_account_id: AccountId,
         claimant_account_id: AccountId,
     ) -> Result<OfficialNativeEscrowFacts, RuntimeBoundaryError> {
         resample_on_moved_tip(|| {
-            self.sample_native_escrow_facts(
-                metadata_account_id,
-                custody_account_id,
-                depositor_account_id,
-                claimant_account_id,
-            )
+            self.sample_native_escrow_facts(escrow, depositor_account_id, claimant_account_id)
         })
         .await
     }
 
     async fn sample_native_escrow_facts(
         &self,
-        metadata_account_id: AccountId,
-        custody_account_id: AccountId,
+        escrow: EscrowAddress,
         depositor_account_id: AccountId,
         claimant_account_id: AccountId,
     ) -> Result<OfficialNativeEscrowFacts, RuntimeBoundaryError> {
-        self.client
-            .check_health()
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)?;
-        let channel = self
-            .client
-            .get_channel_id()
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)?;
-        let genesis = self
-            .client
-            .get_block(nssa::GENESIS_BLOCK_ID)
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)?
-            .ok_or(RuntimeBoundaryError::NodeUnavailable)?;
-        let tip_before = self
-            .client
-            .get_last_block_id()
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)?;
-        let tip_block = self
-            .client
-            .get_block(tip_before)
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)?
-            .ok_or(RuntimeBoundaryError::NodeUnavailable)?;
-        let metadata_account = self
-            .client
-            .get_account(metadata_account_id)
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)?;
-        let custody_account = self
-            .client
-            .get_account(custody_account_id)
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)?;
-        let depositor_account = self
-            .client
-            .get_account(depositor_account_id)
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)?;
-        let claimant_account = self
-            .client
-            .get_account(claimant_account_id)
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)?;
-        let tip_after = self
-            .client
-            .get_last_block_id()
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)?;
-        if tip_before != tip_after || tip_block.header.block_id != tip_before {
+        let (channel_id, genesis_block_hash) = self.channel_and_genesis().await?;
+        let tip_before = self.sequencer_tip().await?;
+        let tip_block = self.block_at(tip_before).await?;
+        let escrow_account = self.sequencer.account(escrow.account()).await?;
+        let depositor_account = self.sequencer.account(depositor_account_id).await?;
+        let claimant_account = self.sequencer.account(claimant_account_id).await?;
+        let tip_after = self.sequencer_tip().await?;
+        if tip_before != tip_after {
             return Err(RuntimeBoundaryError::InconsistentSnapshot);
         }
         Ok(OfficialNativeEscrowFacts {
-            channel_id: channel.0,
-            genesis_block_hash: genesis.header.hash.0,
-            tip_block_hash: tip_block.header.hash.0,
+            channel_id,
+            genesis_block_hash,
+            tip_block_hash: tip_block.header.hash,
             tip_timestamp_ms: tip_block.header.timestamp,
             sequencer_tip: tip_after,
-            metadata_account,
-            custody_account,
+            escrow,
+            escrow_account,
             depositor_account,
             claimant_account,
         })
     }
 
-    /// Reads one bounded inclusive official sequencer block range for the
-    /// crate's higher-level canonical observation boundary.
+    /// Reads one bounded inclusive sequencer block range, block by block.
     pub(crate) async fn block_range(
         &self,
         start: u64,
         end: u64,
-    ) -> Result<Vec<Block>, RuntimeBoundaryError> {
-        self.client
-            .get_block_range(start, end)
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)
+    ) -> Result<Vec<SequencerBlock>, RuntimeBoundaryError> {
+        let mut blocks = Vec::new();
+        for height in start..=end {
+            blocks.push(self.block_at(height).await?);
+        }
+        Ok(blocks)
     }
 
-    /// Reads one block by height from the official sequencer.
-    pub(crate) async fn block_at(&self, height: u64) -> Result<Block, RuntimeBoundaryError> {
+    /// Reads one block by height from the sequencer.
+    pub(crate) async fn block_at(
+        &self,
+        height: u64,
+    ) -> Result<SequencerBlock, RuntimeBoundaryError> {
         let block = self
-            .client
-            .get_block(height)
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)?
+            .sequencer
+            .block(height)
+            .await?
             .ok_or(RuntimeBoundaryError::NodeUnavailable)?;
         if block.header.block_id != height {
             return Err(RuntimeBoundaryError::NodeUnavailable);
@@ -713,83 +665,148 @@ impl OfficialNodeRpc {
         Ok(block)
     }
 
-    /// Reads the official sequencer's current tip block without exposing its
-    /// raw JSON-RPC client outside this runtime module.
-    pub(crate) async fn tip_block(&self) -> Result<Block, RuntimeBoundaryError> {
-        let height = self
-            .client
-            .get_last_block_id()
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)?;
-        let block = self
-            .client
-            .get_block(height)
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)?
-            .ok_or(RuntimeBoundaryError::NodeUnavailable)?;
-        if block.header.block_id != height {
-            return Err(RuntimeBoundaryError::NodeUnavailable);
+    /// Reads the sequencer's current tip block.
+    pub(crate) async fn tip_block(&self) -> Result<SequencerBlock, RuntimeBoundaryError> {
+        let height = self.sequencer_tip().await?;
+        self.block_at(height).await
+    }
+
+    /// The program header the loader holds on `program`'s account: `None`
+    /// when the account or the loader's state on it does not exist.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RuntimeBoundaryError::EscrowProgramNotAHeader`] when the
+    /// loader's state is something else (a bytecode segment), and
+    /// [`RuntimeBoundaryError::NodeUnavailable`] when the sequencer does not
+    /// answer.
+    pub async fn program_header(
+        &self,
+        program: AccountId,
+    ) -> Result<Option<ProgramHeader>, RuntimeBoundaryError> {
+        let Some(account) = self
+            .sequencer
+            .account_view(Actor::new(program, PROGRAM_LOADER_ACCOUNT_ID))
+            .await?
+        else {
+            return Ok(None);
+        };
+        let state = account.data.actor_state(PROGRAM_LOADER_ACCOUNT_ID);
+        if state.is_empty() {
+            return Ok(None);
         }
-        Ok(block)
+        ProgramHeader::from_loader_actor_state(state)
+            .map(Some)
+            .ok_or(RuntimeBoundaryError::EscrowProgramNotAHeader)
+    }
+
+    /// Checks that the program deployed at `program` is the pinned escrow
+    /// and can never be replaced.
+    ///
+    /// A program's identity on LEZ v0.4.0 is its account id, not its code:
+    /// the header on that account names the code (`image_id`) and may be
+    /// updated unless it is immutable. A counterparty therefore trusts an
+    /// escrow only under a program account whose header carries the pinned
+    /// image id and is immutable.
+    ///
+    /// # Errors
+    ///
+    /// Fails unless the header exists, `image_id == pinned_image_id` and
+    /// `immutable` is true.
+    pub async fn verify_escrow_program(
+        &self,
+        program: AccountId,
+        pinned_image_id: ProgramId,
+    ) -> Result<(), RuntimeBoundaryError> {
+        let header = self
+            .program_header(program)
+            .await?
+            .ok_or(RuntimeBoundaryError::EscrowProgramAbsent)?;
+        if header.image_id != pinned_image_id {
+            return Err(RuntimeBoundaryError::EscrowProgramImageMismatch);
+        }
+        if !header.immutable {
+            return Err(RuntimeBoundaryError::EscrowProgramMutable);
+        }
+        Ok(())
     }
 
     /// Submits one exact, signed, canonical prepared public transaction.
     ///
+    /// Admission is not inclusion: the caller reads
+    /// [`Self::prepared_transaction_inclusion`] afterwards.
+    ///
     /// # Errors
     ///
-    /// Rejects malformed bytes, a stored ID mismatch, node failure, or a
-    /// sequencer response that differs from the canonical transaction hash.
+    /// Rejects malformed bytes and a stored ID mismatch without a call.
+    /// [`RuntimeBoundaryError::TransactionRefused`] says the sequencer
+    /// examined these bytes and turned them away before its mempool;
+    /// [`RuntimeBoundaryError::NodeUnavailable`] covers every answer after
+    /// which admission is unknown or may be tried again; a hash other than
+    /// the canonical one is [`RuntimeBoundaryError::WrongTransactionId`].
     pub async fn submit_prepared_transaction(
         &self,
         prepared: &PreparedTransaction,
     ) -> Result<(), RuntimeBoundaryError> {
-        let transaction = decode_official_public_transaction(prepared.exact_bytes.as_slice())?;
-        if transaction.hash() != *prepared.transaction_id.as_bytes() {
-            return Err(RuntimeBoundaryError::WrongTransactionId);
-        }
-        let expected = HashType(transaction.hash());
+        let (transaction, expected) = decode_prepared(prepared)?;
         let submitted = self
-            .client
+            .sequencer
             .send_transaction(LeeTransaction::Public(transaction))
             .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)?;
+            .map_err(|error| match error.send_failure() {
+                SendFailure::Refused => RuntimeBoundaryError::TransactionRefused,
+                SendFailure::NotAdmittedNow | SendFailure::Ambiguous => {
+                    RuntimeBoundaryError::NodeUnavailable
+                }
+            })?;
         if submitted != expected {
             return Err(RuntimeBoundaryError::WrongTransactionId);
         }
         Ok(())
     }
 
-    /// Queries canonical sequencer storage for one exact prepared transaction.
+    /// What the sequencer's chain says about one exact prepared transaction.
     ///
-    /// `false` means only not-yet-observed; it does not prove rejection or
-    /// permanent absence.
+    /// `NotFound` means only not included now; it proves neither refusal
+    /// nor permanent absence. `Reverted` is final for these bytes: the
+    /// transaction is included, its action was not applied, its fee was
+    /// charged and its signer's nonce is consumed. It never becomes
+    /// `Succeeded` and the bytes are never sent again.
     ///
     /// # Errors
     ///
     /// Rejects malformed prepared bytes, ID substitution, node failure, or
     /// different canonical bytes under the requested hash.
-    pub async fn prepared_transaction_is_included(
+    pub async fn prepared_transaction_inclusion(
         &self,
         prepared: &PreparedTransaction,
-    ) -> Result<bool, RuntimeBoundaryError> {
-        let transaction = decode_official_public_transaction(prepared.exact_bytes.as_slice())?;
-        if transaction.hash() != *prepared.transaction_id.as_bytes() {
-            return Err(RuntimeBoundaryError::WrongTransactionId);
-        }
+    ) -> Result<TransactionInclusion, RuntimeBoundaryError> {
+        let (transaction, hash) = decode_prepared(prepared)?;
         let expected = LeeTransaction::Public(transaction);
-        let observed = self
-            .client
-            .get_transaction(HashType(*prepared.transaction_id.as_bytes()))
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)?;
-        match observed {
-            None => Ok(false),
-            Some((observed, _block_id)) if observed == expected => Ok(true),
-            Some(_) => Err(RuntimeBoundaryError::WrongIncludedTransaction),
+        // The receipt is read second: a transaction included between the two
+        // reads shows as "transaction absent, receipt present", which is read
+        // again once rather than misread.
+        for _ in 0..2 {
+            let observed = self.sequencer.transaction(hash).await?;
+            if observed
+                .as_ref()
+                .is_some_and(|(observed, _)| observed != &expected)
+            {
+                return Err(RuntimeBoundaryError::WrongIncludedTransaction);
+            }
+            let receipt = self.sequencer.transaction_receipt(hash).await?;
+            match TransactionInclusion::classify(observed.map(|(_, block_id)| block_id), receipt) {
+                Err(SequencerError::Malformed(_)) => {}
+                other => return Ok(other?),
+            }
         }
+        Err(RuntimeBoundaryError::NodeUnavailable)
     }
 
-    /// Polls canonical storage for inclusion without resubmitting.
+    /// Polls for the inclusion of one prepared transaction without sending
+    /// it again, until it is included: the answer is `Succeeded` or
+    /// `Reverted`, never `NotFound`. A reverted transaction ends the wait at
+    /// once; waiting longer cannot change it.
     ///
     /// # Errors
     ///
@@ -798,13 +815,16 @@ impl OfficialNodeRpc {
     pub async fn wait_prepared_transaction_inclusion(
         &self,
         prepared: &PreparedTransaction,
-    ) -> Result<(), RuntimeBoundaryError> {
+    ) -> Result<TransactionInclusion, RuntimeBoundaryError> {
         tokio::time::timeout(TRANSACTION_INCLUSION_TIMEOUT, async {
             loop {
-                if self.prepared_transaction_is_included(prepared).await? {
-                    return Ok(());
+                match self.prepared_transaction_inclusion(prepared).await? {
+                    TransactionInclusion::NotFound => {
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                    }
+                    included @ (TransactionInclusion::Succeeded { .. }
+                    | TransactionInclusion::Reverted { .. }) => return Ok(included),
                 }
-                tokio::time::sleep(Duration::from_millis(50)).await;
             }
         })
         .await
@@ -839,30 +859,8 @@ where
 #[async_trait]
 impl HealthProbe for OfficialNodeRpc {
     async fn check_health(&self) -> Result<RuntimeHealth, RuntimeBoundaryError> {
-        self.client
-            .check_health()
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)?;
-        let channel = self
-            .client
-            .get_channel_id()
-            .await
-            .map_err(|_| RuntimeBoundaryError::NodeUnavailable)?;
-        Ok(RuntimeHealth::new(channel.0))
-    }
-}
-
-#[async_trait]
-impl crate::vault_claim_prepare::VaultClaimNonceSource for OfficialNodeRpc {
-    async fn account_nonce(
-        &self,
-        account_id: AccountId,
-    ) -> Result<u128, crate::vault_claim_prepare::VaultClaimPrepareError> {
-        self.client
-            .get_account(account_id)
-            .await
-            .map(|account| u128::from(account.nonce))
-            .map_err(|_| crate::vault_claim_prepare::VaultClaimPrepareError::NonceUnavailable)
+        self.sequencer.check_health().await?;
+        Ok(RuntimeHealth::new(self.sequencer.channel_id().await?))
     }
 }
 
@@ -872,34 +870,82 @@ impl crate::native_prepare::NonceSource for OfficialNodeRpc {
         &self,
         account_id: AccountId,
     ) -> Result<u128, crate::native_prepare::NativePrepareError> {
-        self.client
-            .get_account(account_id)
-            .await
-            .map(|account| u128::from(account.nonce))
-            .map_err(|_| crate::native_prepare::NativePrepareError::NonceUnavailable)
-    }
-}
+        use crate::native_prepare::NativePrepareError;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-#[async_trait]
-impl crate::effect_submission::SequencerSubmitApi for OfficialNodeRpc {
-    async fn send_transaction(
+        match self.sequencer.accounts_nonces(vec![account_id]).await {
+            Ok(nonces) => nonces
+                .first()
+                .copied()
+                .ok_or(NativePrepareError::NonceUnavailable),
+            Err(_) => Err(NativePrepareError::NonceUnavailable),
+        }
+    }
+
+    /// One `getAccountView` of the account's actor under the signature
+    /// program: the nonce and the signing key the account currently holds
+    /// come from the same read. An account that does not exist, or has never
+    /// signed, has nonce 0 and no stored key. At a nonce above 0 the key is
+    /// always returned: a missing or undecodable one is an error, because
+    /// nothing may be signed without it.
+    async fn account_signing_state(
         &self,
-        transaction: LeeTransaction,
-    ) -> Result<HashType, jsonrpsee::core::ClientError> {
-        self.client.send_transaction(transaction).await
+        account_id: AccountId,
+    ) -> Result<(u128, Option<SigningKeyState>), crate::native_prepare::NativePrepareError> {
+        use crate::native_prepare::NativePrepareError;
+
+        let signature_program = signature_program_id();
+        let Some(account) = self
+            .sequencer
+            .account_view(Actor::new(account_id, signature_program))
+            .await
+            .map_err(|_| NativePrepareError::NonceUnavailable)?
+        else {
+            return Ok((0, None));
+        };
+        let state = account.data.actor_state(signature_program);
+        let nonce = account.nonce.0;
+        let key = if state.is_empty() {
+            None
+        } else {
+            Some(
+                SigningKeyState::decode(state)
+                    .map_err(|_| NativePrepareError::SigningKeyUnavailable)?,
+            )
+        };
+        if nonce != 0 && key.is_none() {
+            return Err(NativePrepareError::SigningKeyUnavailable);
+        }
+        Ok((nonce, key))
     }
 }
 
-/// Decodes and statelessly validates exact bytes with official v0.2 LEE types.
+/// The transaction and hash of one prepared transaction whose stored ID is
+/// the hash of its bytes.
+fn decode_prepared(
+    prepared: &PreparedTransaction,
+) -> Result<(PublicTransaction, TransactionHash), RuntimeBoundaryError> {
+    let transaction = decode_official_public_transaction(prepared.exact_bytes.as_slice())?;
+    let hash = transaction.hash();
+    if hash != *prepared.transaction_id.as_bytes() {
+        return Err(RuntimeBoundaryError::WrongTransactionId);
+    }
+    Ok((transaction, TransactionHash(hash)))
+}
+
+/// Decodes exact bytes as one LEZ v0.4.0 public transaction: the borsh of
+/// `lee::PublicTransaction`, whose SHA-256 is the transaction's hash.
 ///
-/// This deliberately does not expose a bridge method yet. It establishes that
-/// later planners consume the upstream `PublicTransaction` and `LeeTransaction`
-/// representations rather than a hand-copied wire model.
+/// The bytes must round-trip canonically and pass the engine's stateless
+/// check (`lee::SignedTransaction::check_stateless`): no promotions or
+/// private signers, one witness entry per signer, signers that are exactly
+/// the authorized accounts, no signer authority without a signature, and
+/// authentication data that is well formed for its signer. Whether a
+/// signature verifies depends on the signer's key at the head, which the
+/// sequencer checks at ingress.
 ///
 /// # Errors
 ///
-/// Rejects empty/oversized, noncanonical, or invalidly signed public transactions.
+/// Rejects empty/oversized, noncanonical, or malformed public transactions.
 pub fn decode_official_public_transaction(
     exact_bytes: &[u8],
 ) -> Result<PublicTransaction, RuntimeBoundaryError> {
@@ -911,8 +957,8 @@ pub fn decode_official_public_transaction(
     if transaction.to_bytes() != exact_bytes {
         return Err(RuntimeBoundaryError::InvalidOfficialTransaction);
     }
-    LeeTransaction::Public(transaction.clone())
-        .transaction_stateless_check()
+    transaction
+        .check_stateless()
         .map_err(|_| RuntimeBoundaryError::InvalidOfficialTransaction)?;
     Ok(transaction)
 }
@@ -950,9 +996,21 @@ pub fn validate_loopback_http_endpoint(endpoint: &str) -> Result<(), RuntimeBoun
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    };
 
-    use super::{RuntimeBoundaryError, SAME_TIP_SAMPLE_ATTEMPTS, resample_on_moved_tip};
+    use lee::{Account, AccountId, Actor};
+    use lez_bridge_protocol::{ChainClock, Hex32};
+
+    use super::{
+        OfficialNodeRpc, RuntimeBoundaryError, SAME_TIP_SAMPLE_ATTEMPTS, resample_on_moved_tip,
+    };
+    use crate::sequencer_client::{
+        BedrockStatus, BlockHeader, FeeStateQuote, LeeTransaction, SequencerApi, SequencerBlock,
+        SequencerError, SequencerStatus, TransactionHash, TransactionReceipt,
+    };
 
     async fn sampled(
         moving_samples: u32,
@@ -971,6 +1029,143 @@ mod tests {
         })
         .await;
         (result, samples.load(Ordering::SeqCst))
+    }
+
+    /// A sequencer whose head is at `heights[n]` on the n-th height read
+    /// (the last one from then on) and whose block at a height carries that
+    /// height as its timestamp; `replaced` gives the head block another hash
+    /// on its second read.
+    #[derive(Debug)]
+    struct Heads {
+        heights: Vec<u64>,
+        reads: AtomicU32,
+        block_reads: AtomicU32,
+        replaced: bool,
+    }
+
+    #[async_trait::async_trait]
+    impl SequencerApi for Heads {
+        async fn send_transaction(
+            &self,
+            _transaction: LeeTransaction,
+        ) -> Result<TransactionHash, SequencerError> {
+            unreachable!("the clock sends nothing")
+        }
+
+        async fn transaction(
+            &self,
+            _hash: TransactionHash,
+        ) -> Result<Option<(LeeTransaction, u64)>, SequencerError> {
+            unreachable!("the clock reads no transaction")
+        }
+
+        async fn transaction_receipt(
+            &self,
+            _hash: TransactionHash,
+        ) -> Result<Option<TransactionReceipt>, SequencerError> {
+            unreachable!("the clock reads no receipt")
+        }
+
+        async fn account(&self, _id: AccountId) -> Result<Option<Account>, SequencerError> {
+            unreachable!("the clock reads no account")
+        }
+
+        async fn account_view(&self, _actor: Actor) -> Result<Option<Account>, SequencerError> {
+            unreachable!("the clock reads no account")
+        }
+
+        async fn accounts_nonces(&self, _ids: Vec<AccountId>) -> Result<Vec<u128>, SequencerError> {
+            unreachable!("the clock reads no nonce")
+        }
+
+        async fn fee_state(&self) -> Result<FeeStateQuote, SequencerError> {
+            unreachable!("the clock reads no fee state")
+        }
+
+        async fn last_block_id(&self) -> Result<u64, SequencerError> {
+            let read = self.reads.fetch_add(1, Ordering::SeqCst) as usize;
+            Ok(self.heights[read.min(self.heights.len() - 1)])
+        }
+
+        async fn block(&self, block_id: u64) -> Result<Option<SequencerBlock>, SequencerError> {
+            let mut hash = [0_u8; 32];
+            hash[..8].copy_from_slice(&block_id.to_le_bytes());
+            if block_id != 1 && self.block_reads.fetch_add(1, Ordering::SeqCst) == 1 {
+                hash[31] = u8::from(self.replaced);
+            }
+            Ok(Some(SequencerBlock {
+                header: BlockHeader {
+                    block_id,
+                    prev_block_hash: [0; 32],
+                    hash,
+                    timestamp: 1_000 * block_id,
+                },
+                transactions: Vec::new(),
+                receipts: Vec::new(),
+                bedrock_status: BedrockStatus::Pending,
+            }))
+        }
+
+        async fn channel_id(&self) -> Result<[u8; 32], SequencerError> {
+            Ok([2; 32])
+        }
+
+        async fn check_health(&self) -> Result<(), SequencerError> {
+            Ok(())
+        }
+
+        async fn status(&self) -> Result<SequencerStatus, SequencerError> {
+            unreachable!("the clock reads no status")
+        }
+    }
+
+    fn node(heights: &[u64], replaced: bool) -> OfficialNodeRpc {
+        OfficialNodeRpc::from_sequencer(
+            Arc::new(Heads {
+                heights: heights.to_vec(),
+                reads: AtomicU32::new(0),
+                block_reads: AtomicU32::new(0),
+                replaced,
+            }),
+            true,
+        )
+    }
+
+    #[tokio::test]
+    async fn the_current_clock_is_the_head_block_between_unchanged_height_reads() {
+        let facts = node(&[7], false).stable_current_clock().await.unwrap();
+        assert_eq!(facts.channel_id(), [2; 32]);
+        // The genesis block is block 1.
+        let mut genesis = [0_u8; 32];
+        genesis[0] = 1;
+        assert_eq!(facts.genesis_block_hash(), genesis);
+        let mut head = [0_u8; 32];
+        head[0] = 7;
+        assert_eq!(
+            facts.clock(),
+            ChainClock::new(Hex32::from_bytes(head), 7, 7_000)
+        );
+        // The head moved during the first bracket: the whole bracket is read
+        // again and the clock is the new head's.
+        let facts = node(&[7, 8, 8, 8, 8], false)
+            .stable_current_clock()
+            .await
+            .unwrap();
+        assert_eq!(facts.clock().height, 8);
+        assert_eq!(facts.clock().timestamp_ms, 8_000);
+    }
+
+    #[tokio::test]
+    async fn a_head_block_replaced_at_one_height_is_not_a_clock() {
+        // Every bracket reads the head block twice; the second read of the
+        // first bracket returns another hash at the same height.
+        let node = node(&[7], true);
+        assert_eq!(
+            node.sample_current_clock().await.unwrap_err(),
+            RuntimeBoundaryError::InconsistentSnapshot
+        );
+        assert_eq!(node.tip_block().await.unwrap().header.block_id, 7);
+        assert_eq!(node.block_range(3, 5).await.unwrap().len(), 3);
     }
 
     #[tokio::test]

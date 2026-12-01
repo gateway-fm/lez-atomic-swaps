@@ -118,11 +118,17 @@ pub(crate) enum ReservationKind {
     WitnessedClaim,
     WitnessedClaimCompletion,
     NativeRefund,
+    /// A re-plan of the native refund after the depositor's account passed
+    /// its nonce without it, or after it reverted; the original stays in
+    /// `NativeRefund`, the index is the lineage order.
+    NativeRefundSupersessionN(u32),
     WitnessedAssetEscrowV2,
     WitnessedAssetClaimV2,
     WitnessedAssetClaimCompletionV2,
     WitnessedAssetRefundV2,
-    VaultClaim,
+    /// A re-plan of the v2 witnessed-asset refund; the original stays in
+    /// `WitnessedAssetRefundV2`.
+    WitnessedAssetRefundSupersessionN(u32),
 }
 
 impl ReservationKind {
@@ -171,8 +177,36 @@ impl ReservationKind {
         }
     }
 
+    /// The lineage slot for the `index`-th re-plan (one-based) of the native
+    /// refund; `None` past the bound.
+    pub(crate) const fn native_refund_supersession(index: u32) -> Option<Self> {
+        match index {
+            1..=crate::native_prepare::MAX_NATIVE_REFUND_REPLANS => {
+                Some(Self::NativeRefundSupersessionN(index))
+            }
+            _ => None,
+        }
+    }
+
+    /// The lineage slot for the `index`-th re-plan (one-based) of the v2
+    /// witnessed-asset refund; `None` past the bound.
+    pub(crate) const fn witnessed_asset_refund_supersession(index: u32) -> Option<Self> {
+        match index {
+            1..=crate::native_prepare::MAX_NATIVE_REFUND_REPLANS => {
+                Some(Self::WitnessedAssetRefundSupersessionN(index))
+            }
+            _ => None,
+        }
+    }
+
     fn filename(self) -> std::borrow::Cow<'static, str> {
         match self {
+            Self::NativeRefundSupersessionN(index) => {
+                std::borrow::Cow::Owned(format!("native-refund-supersession.{index}.v1.json"))
+            }
+            Self::WitnessedAssetRefundSupersessionN(index) => std::borrow::Cow::Owned(format!(
+                "witnessed-asset-refund-supersession.{index}.v2.json"
+            )),
             Self::NativeClaimSupersessionN(index) => {
                 std::borrow::Cow::Owned(format!("native-claim-supersession.{index}.v1.json"))
             }
@@ -187,6 +221,10 @@ impl ReservationKind {
         match self {
             Self::NativeClaimSupersessionN(_) => "native-claim-supersession.n.v1.json",
             Self::XmrNativePunishSupersessionN(_) => "xmr-native-punish-supersession.n.v3.json",
+            Self::NativeRefundSupersessionN(_) => "native-refund-supersession.n.v1.json",
+            Self::WitnessedAssetRefundSupersessionN(_) => {
+                "witnessed-asset-refund-supersession.n.v2.json"
+            }
             Self::NativeEscrow => "native-escrow-reservation.v1.json",
             Self::NativeEscrowSupersession1 => "native-escrow-supersession.1.v1.json",
             Self::NativeEscrowSupersession2 => "native-escrow-supersession.2.v1.json",
@@ -222,7 +260,6 @@ impl ReservationKind {
             Self::WitnessedAssetClaimV2 => "witnessed-asset-claim-reservation.v2.json",
             Self::WitnessedAssetClaimCompletionV2 => "witnessed-asset-claim-completion.v2.json",
             Self::WitnessedAssetRefundV2 => "witnessed-asset-refund-reservation.v2.json",
-            Self::VaultClaim => "vault-claim-reservation.v1.json",
         }
     }
 

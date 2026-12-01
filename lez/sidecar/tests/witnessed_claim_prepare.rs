@@ -1,428 +1,327 @@
-use std::sync::{
-    Arc,
-    atomic::{AtomicUsize, Ordering},
-};
+mod support;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-use std::{
-    fs,
-    os::unix::fs::PermissionsExt as _,
-    path::{Path, PathBuf},
-    sync::atomic::AtomicU64,
-};
+use std::{collections::BTreeMap, sync::Arc};
 
-use async_trait::async_trait;
-use borsh::BorshDeserialize as _;
+use lee::{Actor, Authority, FeeDeclaration, PublicTransaction, public_transaction::Message};
+use lee_core::account::Nonce;
 use lez_bridge_protocol::{
-    AggregateBip340Signature, CompleteWitnessedClaimRequest, Hex32, MessageContext, Participant,
-    PrepareWitnessedClaimRequest, RequestId, RunId, RuntimeCompatibility, RuntimeDescriptor,
-    TransactionId, WitnessedNativeEscrowTerms, WitnessedNativeEscrowTermsInput,
+    AggregateBip340Signature, CompleteWitnessedClaimRequest, Hex32, Participant,
+    PrepareWitnessedClaimRequest, PrepareWitnessedClaimResult, TransactionId,
 };
-use lez_v0_2_sidecar::{
-    NativeEscrowPlanner, NativePrepareError, NonceSource, ZecEscrowInstruction,
-    compute_custody_pda, compute_metadata_pda, decode_prepared_for_signer,
+use lez_escrow::{
+    ESCROW_GAS_LIMIT, Message as EscrowMessage, WITNESSED_FEE_BUDGET, witnessed_account_id,
 };
-use nssa::{
-    AccountId, PrivateKey, PublicKey, Signature, program::Program, public_transaction::Message,
+use lez_sidecar::{
+    NativeEscrowPlanner, NativePrepareError, decode_prepared_for_signer,
+    message_signer::witness_binds,
+    transactions::{EscrowAddress, aggregate_signed_digest, escrow_message_of},
+};
+use support::{
+    ChainNonces, PROGRAM, account_of, aggregate_key, bip340, context, h, private_directory,
+    runtime, secret, witnessed_terms,
 };
 
-const ESCROW_PROGRAM: [u32; 8] = [0x1020_3040; 8];
-const TRANSFER_PROGRAM: [u32; 8] = [0x5060_7080; 8];
-const SWAP_ID: [u8; 32] = [51; 32];
+const DEPOSITOR: u8 = 141;
+const CLAIMANT: u8 = 142;
+const AGGREGATE: u8 = 143;
+const SWAP: [u8; 32] = [4; 32];
 
-#[derive(Debug)]
-struct AuthorityNonce {
-    authority: AccountId,
-    value: u128,
-    calls: AtomicUsize,
-}
-
-#[async_trait]
-impl NonceSource for AuthorityNonce {
-    async fn account_nonce(&self, account_id: AccountId) -> Result<u128, NativePrepareError> {
-        if account_id != self.authority {
-            return Err(NativePrepareError::WrongAggregateAuthority);
-        }
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        Ok(self.value)
-    }
-}
-
-fn account(byte: u8) -> (AccountId, PrivateKey, PublicKey) {
-    let key = PrivateKey::try_new([byte; 32]).unwrap();
-    let public_key = PublicKey::new_from_private_key(&key);
-    (AccountId::from(&public_key), key, public_key)
-}
-
-const fn h(byte: u8) -> Hex32 {
-    Hex32::from_bytes([byte; 32])
-}
-
-fn program_hex(program: [u32; 8]) -> Hex32 {
-    let mut bytes = [0_u8; 32];
-    for (chunk, word) in bytes.chunks_exact_mut(4).zip(program) {
-        chunk.copy_from_slice(&word.to_le_bytes());
-    }
-    Hex32::from_bytes(bytes)
-}
-
-fn runtime(destination: AccountId) -> RuntimeDescriptor {
-    RuntimeDescriptor::new(
-        Participant::Maker,
-        RuntimeCompatibility::LeeV0_2_0,
-        h(1),
-        h(2),
-        h(3),
-        program_hex(ESCROW_PROGRAM),
-        Hex32::from_bytes(destination.into_value()),
-    )
-}
-
-fn prepare_request(
-    destination: AccountId,
-    authority: AccountId,
-    authority_key: &PublicKey,
-) -> PrepareWitnessedClaimRequest {
-    let terms = WitnessedNativeEscrowTerms::new(WitnessedNativeEscrowTermsInput {
-        swap_id: Hex32::from_bytes(SWAP_ID),
-        terms_hash: h(52),
-        depositor: Participant::Taker,
-        depositor_account_id: h(53),
-        claimant: Participant::Maker,
-        claimant_account_id: Hex32::from_bytes(destination.into_value()),
-        aggregate_authority_account_id: Hex32::from_bytes(authority.into_value()),
-        aggregate_x_only_public_key: Hex32::from_bytes(*authority_key.value()),
-        amount: 75,
-        refund_at_ms: 1_850_000_000_123,
-        authenticated_transfer_program_id: program_hex(TRANSFER_PROGRAM),
-    })
-    .unwrap();
+fn prepare_request(request_id: &str) -> PrepareWitnessedClaimRequest {
+    let (x_only, _) = aggregate_key(AGGREGATE);
     PrepareWitnessedClaimRequest::new(
-        MessageContext::new(
-            RunId::new("witnessed-run-0001").unwrap(),
-            RequestId::new("witnessed-prepare-0001").unwrap(),
-            Participant::Maker,
-        ),
-        runtime(destination),
-        terms,
-        TransactionId::from_bytes([54; 32]),
+        context("witnessed-claim-run-0001", request_id, Participant::Taker),
+        runtime(Participant::Taker, account_of(CLAIMANT), PROGRAM),
+        witnessed_terms(Participant::Maker, DEPOSITOR, CLAIMANT, x_only),
+        TransactionId::from_bytes([7; 32]),
     )
 }
 
 fn completion(
-    prepared: &lez_bridge_protocol::PrepareWitnessedClaimResult,
-    authority_key: &PrivateKey,
-    runtime: RuntimeDescriptor,
+    prepared: &PrepareWitnessedClaimResult,
+    signature: [u8; 64],
     request_id: &str,
 ) -> CompleteWitnessedClaimRequest {
-    let message = Message::try_from_slice(prepared.claim.exact_message_bytes.as_slice()).unwrap();
-    assert_eq!(
-        borsh::to_vec(&message).unwrap(),
-        prepared.claim.exact_message_bytes.as_slice()
-    );
-    assert_eq!(message.hash(), *prepared.claim.message_hash.as_bytes());
-    let signature = Signature::new(authority_key, &message.hash());
     CompleteWitnessedClaimRequest::new(
-        MessageContext::new(
-            prepared.context.run_id.clone(),
-            RequestId::new(request_id).unwrap(),
-            prepared.context.sidecar_role,
-        ),
-        runtime,
+        context("witnessed-claim-run-0001", request_id, Participant::Taker),
+        runtime(Participant::Taker, account_of(CLAIMANT), PROGRAM),
         prepared.claim.clone(),
-        AggregateBip340Signature::from_bytes(signature.value),
+        AggregateBip340Signature::from_bytes(signature),
     )
 }
 
+fn planner(nonces: &Arc<ChainNonces>, directory: Option<&std::path::Path>) -> NativeEscrowPlanner {
+    let runtime = runtime(Participant::Taker, account_of(CLAIMANT), PROGRAM);
+    match directory {
+        Some(directory) => NativeEscrowPlanner::new_durable(
+            Participant::Taker,
+            secret(CLAIMANT),
+            PROGRAM,
+            runtime,
+            Arc::clone(nonces),
+            directory,
+        ),
+        None => NativeEscrowPlanner::new(
+            Participant::Taker,
+            secret(CLAIMANT),
+            PROGRAM,
+            runtime,
+            Arc::clone(nonces),
+        ),
+    }
+    .unwrap()
+}
+
 #[tokio::test]
-async fn exact_unsigned_message_completes_to_one_authority_signed_public_transaction() {
-    let (destination, destination_key, _) = account(21);
-    let (authority, authority_key, authority_public) = account(22);
-    assert_ne!(destination, authority);
-    let nonces = Arc::new(AuthorityNonce {
-        authority,
-        value: 41,
-        calls: AtomicUsize::new(0),
-    });
-    let expected_runtime = runtime(destination);
-    let planner = NativeEscrowPlanner::new(
-        Participant::Maker,
-        destination_key,
-        ESCROW_PROGRAM,
-        TRANSFER_PROGRAM,
-        expected_runtime.clone(),
-        Arc::clone(&nonces),
-    )
-    .unwrap();
-    let request = prepare_request(destination, authority, &authority_public);
+async fn exact_unsigned_message_completes_to_one_aggregate_signed_public_transaction() {
+    let (x_only, aggregate_secret) = aggregate_key(AGGREGATE);
+    let aggregate = witnessed_account_id(&x_only);
+    let claimant = account_of(CLAIMANT);
+    // The claimant's own nonce is irrelevant: the claim names only the
+    // aggregate account, at nonce 0.
+    let nonces = Arc::new(ChainNonces::new(0, &[]));
+    nonces.set(claimant, 77);
+    let planner = planner(&nonces, None);
+    let request = prepare_request("witnessed-claim-prepare-0001");
 
     let prepared = planner.prepare_witnessed_claim(&request).await.unwrap();
+    assert_eq!(nonces.calls(), 1);
     planner
         .validate_prepared_witnessed_claim(&request, &prepared)
         .unwrap();
+    let message: Message =
+        borsh::from_slice(prepared.claim.exact_message_bytes.as_slice()).unwrap();
+    let address = EscrowAddress::new(PROGRAM, SWAP);
     assert_eq!(
-        prepared.claim.preparation_request_id,
-        request.context.request_id
+        message,
+        address.aggregate_ending(
+            &EscrowMessage::ClaimNativeWitnessed { swap_id: SWAP },
+            &x_only,
+            claimant
+        )
     );
-    assert_eq!(nonces.calls.load(Ordering::SeqCst), 1);
-    let message = Message::try_from_slice(prepared.claim.exact_message_bytes.as_slice()).unwrap();
-    assert_eq!(message.program_id, ESCROW_PROGRAM);
-    assert_eq!(message.nonces, vec![41_u128.into()]);
+    assert_eq!(message.nonces, BTreeMap::from([(aggregate, Nonce(0))]));
     assert_eq!(
-        message.account_ids,
-        vec![
-            compute_metadata_pda(&ESCROW_PROGRAM, &SWAP_ID),
-            compute_custody_pda(&ESCROW_PROGRAM, &SWAP_ID),
-            destination,
-            authority,
-        ]
+        message.fee,
+        Some(FeeDeclaration::new(
+            aggregate,
+            ESCROW_GAS_LIMIT,
+            0,
+            WITNESSED_FEE_BUDGET
+        ))
     );
     assert_eq!(
-        message.instruction_data,
-        Program::serialize_instruction(ZecEscrowInstruction::ClaimNativeWitnessed {
-            swap_id: SWAP_ID,
-        })
-        .unwrap()
+        message
+            .public_context
+            .actors
+            .get(&Actor::native_balance(claimant)),
+        Some(&Authority::None)
     );
+    // `message_hash` is the value the aggregate key signs, not the plain
+    // message hash.
+    let digest = aggregate_signed_digest(&message, &x_only);
+    assert_eq!(prepared.claim.message_hash, Hex32::from_bytes(digest));
+    assert_ne!(digest, lez_sidecar::transactions::message_hash(&message));
 
-    let complete = completion(
-        &prepared,
-        &authority_key,
-        expected_runtime,
-        "witnessed-complete-0001",
-    );
+    // A signature over the plain message hash, or by another key, completes
+    // nothing.
+    for bad in [
+        bip340(
+            &aggregate_secret,
+            &lez_sidecar::transactions::message_hash(&message),
+        ),
+        bip340(&aggregate_key(144).1, &digest),
+    ] {
+        assert_eq!(
+            planner
+                .complete_witnessed_claim(&completion(
+                    &prepared,
+                    bad,
+                    "witnessed-claim-complete-0001"
+                ))
+                .await
+                .unwrap_err(),
+            NativePrepareError::InvalidSignature
+        );
+    }
+
+    let signature = bip340(&aggregate_secret, &digest);
+    let complete = completion(&prepared, signature, "witnessed-claim-complete-0001");
     let completed = planner.complete_witnessed_claim(&complete).await.unwrap();
-    let transaction = decode_prepared_for_signer(&completed.claim, authority).unwrap();
+    let transaction = decode_prepared_for_signer(&completed.claim, aggregate).unwrap();
     assert_eq!(transaction.message(), &message);
+    // The complete witness is what the sequencer checks at nonce 0.
+    assert!(witness_binds(
+        transaction.witness_set(),
+        &message,
+        aggregate,
+        None
+    ));
     assert_eq!(
-        transaction.witness_set().signatures_and_public_keys()[0].1,
-        authority_public
+        escrow_message_of(&transaction, PROGRAM),
+        Some(EscrowMessage::ClaimNativeWitnessed { swap_id: SWAP })
     );
-    planner
-        .validate_owned_submission(&completed.claim)
-        .await
-        .unwrap();
     assert_eq!(
-        planner.prepare_witnessed_claim(&request).await.unwrap(),
-        prepared
+        PublicTransaction::from_bytes(completed.claim.exact_bytes.as_slice())
+            .unwrap()
+            .hash(),
+        *completed.claim.transaction_id.as_bytes()
     );
     assert_eq!(
         planner.complete_witnessed_claim(&complete).await.unwrap(),
         completed
     );
-    assert_eq!(nonces.calls.load(Ordering::SeqCst), 1);
-
-    let mut conflicting = complete;
-    conflicting.context.request_id = RequestId::new("witnessed-complete-0002").unwrap();
-    conflicting.aggregate_signature = AggregateBip340Signature::from_bytes([7; 64]);
+    planner
+        .validate_owned_submission(&completed.claim)
+        .await
+        .unwrap();
+    assert!(planner.witnessed_claim_submission(&completed.claim).await);
+    // A second, different completion of the same reservation is refused.
     assert_eq!(
         planner
-            .complete_witnessed_claim(&conflicting)
+            .complete_witnessed_claim(&completion(
+                &prepared,
+                bip340(&aggregate_secret, &digest),
+                "witnessed-claim-complete-0002"
+            ))
             .await
             .unwrap_err(),
         NativePrepareError::ActiveWitnessedClaimCompletion
+    );
+    assert_eq!(nonces.calls(), 1);
+}
+
+#[tokio::test]
+async fn a_spent_aggregate_nonce_refuses_the_preparation() {
+    let (x_only, _) = aggregate_key(AGGREGATE);
+    let nonces = Arc::new(ChainNonces::new(0, &[]));
+    // The aggregate account's only transaction is already included.
+    nonces.set(witnessed_account_id(&x_only), 1);
+    assert_eq!(
+        planner(&nonces, None)
+            .prepare_witnessed_claim(&prepare_request("witnessed-claim-prepare-0001"))
+            .await
+            .unwrap_err(),
+        NativePrepareError::AggregateNonceSpent
     );
 }
 
 #[tokio::test]
 async fn rejects_role_authority_and_transcript_drift_before_reserving_completion() {
-    let (destination, destination_key, _) = account(24);
-    let (authority, authority_key, authority_public) = account(25);
-    let nonces = Arc::new(AuthorityNonce {
-        authority,
-        value: 47,
-        calls: AtomicUsize::new(0),
-    });
-    let expected_runtime = runtime(destination);
-    let planner = NativeEscrowPlanner::new(
-        Participant::Maker,
-        destination_key,
-        ESCROW_PROGRAM,
-        TRANSFER_PROGRAM,
-        expected_runtime.clone(),
-        Arc::clone(&nonces),
-    )
-    .unwrap();
+    let (x_only, aggregate_secret) = aggregate_key(AGGREGATE);
+    let nonces = Arc::new(ChainNonces::new(0, &[]));
+    let planner = planner(&nonces, None);
+    let valid = prepare_request("witnessed-claim-prepare-0001");
 
-    let mut wrong_role = prepare_request(destination, authority, &authority_public);
-    wrong_role.context.sidecar_role = Participant::Taker;
+    let mut wrong_role = valid.clone();
+    wrong_role.context.sidecar_role = Participant::Maker;
+    let mut wrong_runtime = valid.clone();
+    wrong_runtime.runtime.channel_id = h(88);
+    let mut foreign_claim = valid.clone();
+    foreign_claim.terms = witnessed_terms(Participant::Maker, DEPOSITOR, 145, x_only);
+    let mut no_funding = valid.clone();
+    no_funding.funding_transaction_id = TransactionId::from_bytes([0; 32]);
+    // Terms in which this sidecar's role deposits give it nothing to claim.
+    let mut own_deposit = valid.clone();
+    own_deposit.terms = witnessed_terms(Participant::Taker, CLAIMANT, DEPOSITOR, x_only);
+    for (request, error) in [
+        (wrong_role, NativePrepareError::WrongRole),
+        (wrong_runtime, NativePrepareError::WrongRuntime),
+        (foreign_claim, NativePrepareError::WrongClaimant),
+        (own_deposit, NativePrepareError::WrongClaimant),
+        (no_funding, NativePrepareError::InvalidTransactionBytes),
+    ] {
+        assert_eq!(
+            planner.prepare_witnessed_claim(&request).await.unwrap_err(),
+            error
+        );
+    }
+    assert_eq!(nonces.calls(), 0);
+    // Nothing is completed before something is prepared.
+    let prepared = self::planner(&nonces, None)
+        .prepare_witnessed_claim(&valid)
+        .await
+        .unwrap();
+    let digest = *prepared.claim.message_hash.as_bytes();
+    let signature = bip340(&aggregate_secret, &digest);
     assert_eq!(
         planner
-            .prepare_witnessed_claim(&wrong_role)
+            .complete_witnessed_claim(&completion(
+                &prepared,
+                signature,
+                "witnessed-claim-complete-0001"
+            ))
             .await
             .unwrap_err(),
-        NativePrepareError::WrongRole
+        NativePrepareError::ActiveWitnessedClaimPrepare
     );
 
-    let (wrong_authority, _, _) = account(26);
-    let wrong_authority = prepare_request(destination, wrong_authority, &authority_public);
+    let _ = planner.prepare_witnessed_claim(&valid).await.unwrap();
+    // A transcript whose digest or bytes were changed is not the reserved one.
+    let mut wrong_digest = prepared.clone();
+    wrong_digest.claim.message_hash = h(9);
+    let mut wrong_bytes = prepared.clone();
+    let other = EscrowAddress::new(PROGRAM, [9; 32]).aggregate_ending(
+        &EscrowMessage::ClaimNativeWitnessed { swap_id: [9; 32] },
+        &x_only,
+        account_of(CLAIMANT),
+    );
+    wrong_bytes.claim.exact_message_bytes =
+        lez_bridge_protocol::ExactMessageBytes::new(other.to_bytes()).unwrap();
+    wrong_bytes.claim.message_hash = Hex32::from_bytes(aggregate_signed_digest(&other, &x_only));
+    for mutated in [wrong_digest, wrong_bytes] {
+        assert_eq!(
+            planner
+                .complete_witnessed_claim(&completion(
+                    &mutated,
+                    signature,
+                    "witnessed-claim-complete-0001"
+                ))
+                .await
+                .unwrap_err(),
+            NativePrepareError::InvalidTransactionBytes
+        );
+    }
+    // The completion must not reuse the preparation's request id.
     assert_eq!(
         planner
-            .prepare_witnessed_claim(&wrong_authority)
-            .await
-            .unwrap_err(),
-        NativePrepareError::WrongAggregateAuthority
-    );
-    assert_eq!(nonces.calls.load(Ordering::SeqCst), 0);
-
-    let request = prepare_request(destination, authority, &authority_public);
-    let prepared = planner.prepare_witnessed_claim(&request).await.unwrap();
-    assert_eq!(nonces.calls.load(Ordering::SeqCst), 1);
-
-    let mut drifted = completion(
-        &prepared,
-        &authority_key,
-        expected_runtime.clone(),
-        "witnessed-complete-drifted",
-    );
-    drifted.claim.message_hash = h(99);
-    assert_eq!(
-        planner
-            .complete_witnessed_claim(&drifted)
+            .complete_witnessed_claim(&completion(
+                &prepared,
+                signature,
+                "witnessed-claim-prepare-0001"
+            ))
             .await
             .unwrap_err(),
         NativePrepareError::InvalidTransactionBytes
     );
-
-    let mut invalid_signature = completion(
-        &prepared,
-        &authority_key,
-        expected_runtime.clone(),
-        "witnessed-complete-invalid-signature",
-    );
-    let mut signature_bytes = *invalid_signature.aggregate_signature.as_bytes();
-    signature_bytes[0] ^= 1;
-    invalid_signature.aggregate_signature = AggregateBip340Signature::from_bytes(signature_bytes);
-    assert_eq!(
-        planner
-            .complete_witnessed_claim(&invalid_signature)
-            .await
-            .unwrap_err(),
-        NativePrepareError::InvalidSignature
-    );
-
-    let valid = completion(
-        &prepared,
-        &authority_key,
-        expected_runtime,
-        "witnessed-complete-valid",
-    );
-    let _ = planner.complete_witnessed_claim(&valid).await.unwrap();
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-static DIRECTORY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-#[derive(Debug)]
-struct SecureDirectory(PathBuf);
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-impl SecureDirectory {
-    fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "lez-v02-witnessed-{}-{}",
-            std::process::id(),
-            DIRECTORY_SEQUENCE.fetch_add(1, Ordering::SeqCst)
-        ));
-        fs::create_dir(&path).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
-        Self(path)
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-impl Drop for SecureDirectory {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[tokio::test]
 async fn fresh_process_loads_exact_preparation_before_completion_and_never_rereads_nonce() {
-    let directory = SecureDirectory::new();
-    let (destination, destination_key, _) = account(31);
-    let (authority, authority_key, authority_public) = account(32);
-    let request = prepare_request(destination, authority, &authority_public);
-    let first_nonces = Arc::new(AuthorityNonce {
-        authority,
-        value: 73,
-        calls: AtomicUsize::new(0),
-    });
-    let first = NativeEscrowPlanner::new_durable(
-        Participant::Maker,
-        destination_key,
-        ESCROW_PROGRAM,
-        TRANSFER_PROGRAM,
-        runtime(destination),
-        Arc::clone(&first_nonces),
-        directory.path(),
-    )
-    .unwrap();
-    let prepared = first.prepare_witnessed_claim(&request).await.unwrap();
-    assert_eq!(first_nonces.calls.load(Ordering::SeqCst), 1);
-    let complete = completion(
-        &prepared,
-        &authority_key,
-        runtime(destination),
-        "witnessed-complete-0001",
-    );
-    drop(first);
+    let (_, aggregate_secret) = aggregate_key(AGGREGATE);
+    let directory = private_directory();
+    let nonces = Arc::new(ChainNonces::new(0, &[]));
+    let request = prepare_request("witnessed-claim-prepare-0001");
+    let prepared = planner(&nonces, Some(directory.path()))
+        .prepare_witnessed_claim(&request)
+        .await
+        .unwrap();
+    assert_eq!(nonces.calls(), 1);
 
-    let (_, restarted_destination_key, _) = account(31);
-    let restarted_nonces = Arc::new(AuthorityNonce {
-        authority,
-        value: 999,
-        calls: AtomicUsize::new(0),
-    });
-    let restarted = NativeEscrowPlanner::new_durable(
-        Participant::Maker,
-        restarted_destination_key,
-        ESCROW_PROGRAM,
-        TRANSFER_PROGRAM,
-        runtime(destination),
-        Arc::clone(&restarted_nonces),
-        directory.path(),
-    )
-    .unwrap();
+    let restarted = planner(&nonces, Some(directory.path()));
+    let signature = bip340(&aggregate_secret, prepared.claim.message_hash.as_bytes());
+    let complete = completion(&prepared, signature, "witnessed-claim-complete-0001");
     let completed = restarted.complete_witnessed_claim(&complete).await.unwrap();
-    assert_eq!(restarted_nonces.calls.load(Ordering::SeqCst), 0);
-    assert_eq!(
-        decode_prepared_for_signer(&completed.claim, authority)
-            .unwrap()
-            .message()
-            .hash(),
-        *prepared.claim.message_hash.as_bytes()
-    );
-    drop(restarted);
+    assert_eq!(nonces.calls(), 1);
 
-    let (_, second_restart_key, _) = account(31);
-    let second_restart_nonces = Arc::new(AuthorityNonce {
-        authority,
-        value: 1_000,
-        calls: AtomicUsize::new(0),
-    });
-    let second_restart = NativeEscrowPlanner::new_durable(
-        Participant::Maker,
-        second_restart_key,
-        ESCROW_PROGRAM,
-        TRANSFER_PROGRAM,
-        runtime(destination),
-        Arc::clone(&second_restart_nonces),
-        directory.path(),
-    )
-    .unwrap();
+    // A third process answers both from the durable state.
+    let again = planner(&nonces, Some(directory.path()));
     assert_eq!(
-        second_restart
-            .complete_witnessed_claim(&complete)
-            .await
-            .unwrap(),
+        again.prepare_witnessed_claim(&request).await.unwrap(),
+        prepared
+    );
+    assert_eq!(
+        again.complete_witnessed_claim(&complete).await.unwrap(),
         completed
     );
-    assert_eq!(second_restart_nonces.calls.load(Ordering::SeqCst), 0);
+    assert_eq!(nonces.calls(), 1);
 }

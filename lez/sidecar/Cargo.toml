@@ -1,17 +1,17 @@
 [workspace]
 
 [package]
-name = "lez-v0-2-sidecar"
+name = "lez-sidecar"
 version = "0.5.0"
 edition = "2024"
 publish = false
 license = "MIT OR Apache-2.0"
-rust-version = "1.96"
-
-[build-dependencies]
-lez-zec-escrow-v02 = { version = "=0.0.0", path = "../lez-v0.2-provisional/escrow" }
-serde_json = "=1.0.150"
-spel-client-gen = { version = "=0.6.0", git = "https://github.com/logos-co/spel.git", rev = "7f13e71f91372a32e26b71d19dbbb60532711048" }
+rust-version = "1.98"
+# Targets are declared one by one: a test, binary or example is listed here
+# once it is ported to LEZ v0.4.0.
+autobins = false
+autotests = false
+autoexamples = false
 
 [features]
 # The devnet's test hooks (src/test_hooks.rs): holds of a claim's preparation
@@ -24,60 +24,108 @@ spel-client-gen = { version = "=0.6.0", git = "https://github.com/logos-co/spel.
 test-hooks = []
 
 [dependencies]
+base64 = "=0.22.1"
+borsh = { version = "=1.6.1", features = ["derive"] }
+indexer_service_protocol = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.0", default-features = false }
+indexer_service_rpc = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.0", default-features = false, features = ["client"] }
+lee = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.0" }
+lee_core = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.0", features = ["host"] }
+lez-escrow = { version = "=0.0.0", path = "../escrow/program" }
+program_loader_core = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.0" }
 anyhow = "=1.0.103"
-ata_core = { package = "associated_token_account_core", version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.2.4" }
-authenticated_transfer_core = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.2.4" }
 async-trait = "=0.1.89"
-borsh = "=1.7.0"
 clap = { version = "=4.6.1", features = ["derive"] }
-common = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.2.4" }
 hex = "=0.4.3"
-indexer_service_rpc = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.2.4", default-features = false, features = ["client"] }
-indexer_service_protocol = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.2.4", default-features = false }
 lez-xmr-monero-adapter = { version = "=0.1.0", path = "../../crates/xmr-monero-adapter" }
 lez-xmr-swap-sdk = { version = "=0.1.0", path = "../../crates/xmr-swap-sdk" }
-jsonrpsee = { version = "=0.26.0", features = ["client-core", "server"] }
-nssa = { package = "lee", version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.2.4" }
+jsonrpsee = { version = "=0.26.0", features = ["client-core", "http-client", "server"] }
 lez-bridge-client = { version = "=0.1.0", path = "../../crates/lez-bridge-client" }
 lez-bridge-protocol = { version = "=0.1.0", path = "../../crates/lez-bridge-protocol" }
 lez-systemd-credential = { version = "=0.1.0", path = "../../crates/systemd-credential" }
-lez-zec-escrow-v02 = { version = "=0.0.0", path = "../lez-v0.2-provisional/escrow" }
-programs = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.2.4", features = ["artifacts"] }
 rusqlite = { version = "=0.43.0", default-features = false, features = ["bundled", "cache"] }
-risc0-zkvm = { version = "=3.0.5", default-features = false }
-sequencer_service_rpc = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.2.4", default-features = false, features = ["client"] }
 serde = { version = "=1.0.228", features = ["derive"] }
 serde_json = "=1.0.150"
 sha2 = "=0.10.9"
-spel-framework-core = { version = "=0.6.0", git = "https://github.com/logos-co/spel.git", rev = "7f13e71f91372a32e26b71d19dbbb60532711048" }
 thiserror = "=2.0.18"
 tempfile = "=3.27.0"
-token_core = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.2.4" }
 tokio = { version = "=1.53.3", features = ["io-util", "macros", "rt-multi-thread", "signal", "sync", "time"] }
 tower = "=0.5.3"
 tower-http = { version = "=0.7.0", features = ["auth"] }
 url = "=2.5.9"
-vault_core = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.2.4" }
-wallet = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.2.4" }
 zeroize = "=1.9.0"
 
+# STAGE-3 (bridge runtime, server, m4): the Stage-A composer needs
+# xmr-reference-actor again. Its optional dependency lez-bridge-adapter reaches
+# lez-btc-swap-sdk and lez-zec-swap-sdk, which pin borsh =1.7.0, while
+# lez-escrow pins borsh =1.6.1 (the version LEZ v0.4.0 locks): cargo cannot
+# resolve the two together, so the dependency stays out until those pins
+# agree. Re-enable, in each of the two target tables below:
+#   xmr-reference-actor = { version = "=0.1.0", path = "../../crates/xmr-reference-actor", default-features = false }
+# and the two dev-dependency tables:
+#   [target.'cfg(target_os = "linux")'.dev-dependencies]
+#   xmr-reference-actor = { version = "=0.1.0", path = "../../crates/xmr-reference-actor", default-features = false, features = ["sessions"] }
+#   [target.'cfg(target_os = "macos")'.dev-dependencies]
+#   xmr-reference-actor = { version = "=0.1.0", path = "../../crates/xmr-reference-actor", default-features = false, features = ["sessions"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "=1.1.6", features = ["fs", "process"] }
-xmr-reference-actor = { version = "=0.1.0", path = "../../crates/xmr-reference-actor", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 rustix = { version = "=1.1.6", features = ["fs", "process"] }
-xmr-reference-actor = { version = "=0.1.0", path = "../../crates/xmr-reference-actor", default-features = false }
 
 [dev-dependencies]
 tokio = { version = "=1.53.3", features = ["macros", "rt-multi-thread"] }
 
-# The reference actor's reservation runs the real Stage-A planner in tests.
-[target.'cfg(target_os = "linux")'.dev-dependencies]
-xmr-reference-actor = { version = "=0.1.0", path = "../../crates/xmr-reference-actor", default-features = false, features = ["sessions"] }
+# STAGE-2 (observers) and STAGE-3 (bridge runtime, server, m4) add a [[test]]
+# entry for each test file under tests/ they port, STAGE-4 a [[bin]] entry for
+# each binary under src/bin/ and an [[example]] entry for each example; the
+# files not listed here are not built.
+[[test]]
+name = "actor_identity_provisioner"
+path = "tests/actor_identity_provisioner.rs"
 
-[target.'cfg(target_os = "macos")'.dev-dependencies]
-xmr-reference-actor = { version = "=0.1.0", path = "../../crates/xmr-reference-actor", default-features = false, features = ["sessions"] }
+[[test]]
+name = "durable_reservation"
+path = "tests/durable_reservation.rs"
+
+[[test]]
+name = "native_prepare"
+path = "tests/native_prepare.rs"
+
+[[test]]
+name = "native_refund_prepare"
+path = "tests/native_refund_prepare.rs"
+
+[[test]]
+name = "runtime_boundary"
+path = "tests/runtime_boundary.rs"
+
+[[test]]
+name = "sequencer_wire"
+path = "tests/sequencer_wire.rs"
+
+[[test]]
+name = "standalone_sequencer"
+path = "tests/standalone_sequencer.rs"
+
+[[test]]
+name = "witnessed_asset_prepare"
+path = "tests/witnessed_asset_prepare.rs"
+
+[[test]]
+name = "witnessed_claim_prepare"
+path = "tests/witnessed_claim_prepare.rs"
+
+[[test]]
+name = "witnessed_escrow_prepare"
+path = "tests/witnessed_escrow_prepare.rs"
+
+[[test]]
+name = "xmr_native_escrow_prepare"
+path = "tests/xmr_native_escrow_prepare.rs"
+
+[[test]]
+name = "xmr_stage_a_future_messages"
+path = "tests/xmr_stage_a_future_messages.rs"
 
 [lints.rust]
 missing_debug_implementations = "warn"

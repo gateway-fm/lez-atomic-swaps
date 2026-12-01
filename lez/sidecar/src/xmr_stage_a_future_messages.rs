@@ -1,17 +1,26 @@
-//! Deterministic official LEZ messages committed before M4 Stage A.
+//! Deterministic LEZ v0.4.0 messages committed before M4 Stage A.
+//!
+//! The claim (tag 15) and the refund (tag 16) are signed by their aggregate
+//! accounts alone, at nonce 0, the only nonce such an account has; their
+//! bytes depend on nothing a role account does later. The value an agreement
+//! commits for each is the 32-byte value the aggregate key signs
+//! ([`crate::transactions::aggregate_signed_digest`]). The punishment
+//! (tag 17) is signed by the claimant's own account at a planned nonce; the
+//! value committed for it is the plain hash of the planned message
+//! ([`crate::transactions::message_hash`]), an identifier of those bytes.
 
-use nssa::{AccountId, PublicKey, public_transaction::Message};
+use lee::{AccountId, PublicKey, public_transaction::Message};
+use lez_escrow::{Message as EscrowMessage, witnessed_account_id};
 
-use crate::native_prepare::{
-    ClaimNativeXmrAccounts, PunishNativeXmrAccounts, RefundNativeXmrAccounts, ZecEscrowInstruction,
-    compute_custody_pda, compute_metadata_pda,
-};
+use crate::transactions::{EscrowAddress, aggregate_signed_digest, message_hash};
 
 /// Stable finalized nonces needed before an M4 Stage-A agreement commits its
 /// future claim, signed-refund, and punishment message hashes.
 ///
-/// Owner accounts and aggregate-authority accounts are distinct LEZ accounts,
-/// so every nonce must be observed independently in one stable finalized view.
+/// Owner accounts and aggregate accounts are distinct LEZ accounts, so every
+/// nonce must be observed independently in one stable finalized view. Both
+/// aggregate accounts must be at nonce 0: an aggregate account signs exactly
+/// one transaction, and a nonce above 0 means it is already spent.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct M4StageAFinalizedNonces {
     maker_owner: u128,
@@ -44,7 +53,7 @@ impl M4StageAFinalizedNonces {
 /// calls and accepts no precomputed or placeholder message hashes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct M4StageAFutureMessageInput {
-    escrow_program_id: [u32; 8],
+    escrow_program_id: AccountId,
     swap_id: [u8; 32],
     maker_owner: AccountId,
     taker_owner: AccountId,
@@ -58,7 +67,7 @@ impl M4StageAFutureMessageInput {
     #[allow(clippy::too_many_arguments)]
     #[must_use]
     pub const fn new(
-        escrow_program_id: [u32; 8],
+        escrow_program_id: AccountId,
         swap_id: [u8; 32],
         maker_owner: AccountId,
         taker_owner: AccountId,
@@ -80,11 +89,11 @@ impl M4StageAFutureMessageInput {
 
 /// Checked nonce schedule committed by a Stage-A future-message plan.
 ///
-/// The Taker's finalized owner nonce is consumed by generated tag 13
+/// The Taker's finalized owner nonce is consumed by tag 13
 /// `InitializeNativeXmr`; the immediately following `FundNative` consumes
 /// the next nonce, and tag 14 `AuthorizeNativeXmrClaim` consumes the nonce
-/// after Fund. Claim and refund use independently finalized aggregate-authority
-/// nonces. The Maker has no preceding owner-signed happy-path effect, so its
+/// after Fund. Claim and refund are signed by their aggregate accounts at
+/// nonce 0. The Maker has no preceding owner-signed happy-path effect, so its
 /// finalized owner nonce is used by punishment.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct M4StageAPlannedNonces {
@@ -111,7 +120,7 @@ impl M4StageAPlannedNonces {
         self.taker_owner_finalized
     }
 
-    /// Taker nonce planned for generated tag-13 initialization.
+    /// Taker nonce planned for tag-13 initialization.
     #[must_use]
     pub const fn initialize(self) -> u128 {
         self.initialize
@@ -123,19 +132,19 @@ impl M4StageAPlannedNonces {
         self.fund
     }
 
-    /// Taker nonce planned for generated tag-14 authorization.
+    /// Taker nonce planned for tag-14 authorization.
     #[must_use]
     pub const fn authorize(self) -> u128 {
         self.authorize
     }
 
-    /// Independently finalized claim aggregate-authority nonce.
+    /// The claim aggregate account's nonce: always 0.
     #[must_use]
     pub const fn claim(self) -> u128 {
         self.claim
     }
 
-    /// Independently finalized refund aggregate-authority nonce.
+    /// The refund aggregate account's nonce: always 0.
     #[must_use]
     pub const fn refund(self) -> u128 {
         self.refund
@@ -148,25 +157,27 @@ impl M4StageAPlannedNonces {
     }
 }
 
-/// Exact generated official NSSA messages and hashes committed into M4 Stage A.
+/// Exact LEZ v0.4.0 messages and the values committed into M4 Stage A.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct M4StageAFutureMessagePlan {
     claim_authority: AccountId,
     refund_authority: AccountId,
     nonces: M4StageAPlannedNonces,
+    claim_aggregate_x_only_public_key: [u8; 32],
+    refund_aggregate_x_only_public_key: [u8; 32],
     claim_message: Message,
     refund_message: Message,
     punish_message: Message,
 }
 
 impl M4StageAFutureMessagePlan {
-    /// Official account derived from the claim aggregate x-only key.
+    /// The aggregate account of the claim aggregate x-only key.
     #[must_use]
     pub const fn claim_authority(&self) -> AccountId {
         self.claim_authority
     }
 
-    /// Official account derived from the refund aggregate x-only key.
+    /// The aggregate account of the refund aggregate x-only key.
     #[must_use]
     pub const fn refund_authority(&self) -> AccountId {
         self.refund_authority
@@ -178,40 +189,46 @@ impl M4StageAFutureMessagePlan {
         self.nonces
     }
 
-    /// Exact unsigned generated tag-15 claim message.
+    /// Exact unsigned tag-15 claim message.
     #[must_use]
     pub const fn claim_message(&self) -> &Message {
         &self.claim_message
     }
 
-    /// Exact unsigned generated tag-16 signed-refund message.
+    /// Exact unsigned tag-16 signed-refund message.
     #[must_use]
     pub const fn refund_message(&self) -> &Message {
         &self.refund_message
     }
 
-    /// Exact unsigned generated tag-17 punishment message.
+    /// Exact unsigned tag-17 punishment message.
     #[must_use]
     pub const fn punish_message(&self) -> &Message {
         &self.punish_message
     }
 
-    /// Official NSSA hash committed as the Stage-A claim message.
+    /// The value committed as the Stage-A claim message: the 32 bytes the
+    /// claim aggregate key signs for the claim.
     #[must_use]
     pub fn claim_hash(&self) -> [u8; 32] {
-        self.claim_message.hash()
+        aggregate_signed_digest(&self.claim_message, &self.claim_aggregate_x_only_public_key)
     }
 
-    /// Official NSSA hash committed as the Stage-A signed-refund message.
+    /// The value committed as the Stage-A signed-refund message: the 32
+    /// bytes the refund aggregate key signs for the refund.
     #[must_use]
     pub fn refund_hash(&self) -> [u8; 32] {
-        self.refund_message.hash()
+        aggregate_signed_digest(
+            &self.refund_message,
+            &self.refund_aggregate_x_only_public_key,
+        )
     }
 
-    /// Official NSSA hash committed as the Stage-A punishment message.
+    /// The value committed as the Stage-A punishment message: the plain hash
+    /// of the message planned at the Maker owner's finalized nonce.
     #[must_use]
     pub fn punish_hash(&self) -> [u8; 32] {
-        self.punish_message.hash()
+        message_hash(&self.punish_message)
     }
 }
 
@@ -224,16 +241,17 @@ pub enum M4StageAFutureMessagePlanError {
     /// The planned Initialize/Fund/Authorize nonce sequence overflowed.
     #[error("M4 Stage-A owner nonce schedule overflowed")]
     NonceOverflow,
-    /// The generated instruction could not form an official NSSA message.
-    #[error("M4 Stage-A official message encoding failed")]
-    MessageEncoding,
+    /// An aggregate account's finalized nonce is not 0: its only transaction
+    /// is already spent, so no claim or refund can be committed for it.
+    #[error("an M4 Stage-A aggregate account's only nonce is already spent")]
+    AggregateNonceSpent,
     /// Purpose-separated generated messages produced equal hashes.
     #[error("M4 Stage-A future-message hashes are not distinct")]
     HashCollision,
 }
 
-/// Builds generated tag-15/tag-16/tag-17 messages whose official NSSA hashes
-/// become M4 Stage-A claim, refund, and punishment messages.
+/// Builds the tag-15, tag-16 and tag-17 messages whose committed values
+/// become the M4 Stage-A claim, refund, and punishment messages.
 ///
 /// This pure boundary performs no nonce RPC, signing, persistence, or
 /// submission. Callers must obtain all four nonces from one stable finalized
@@ -241,12 +259,15 @@ pub enum M4StageAFutureMessagePlanError {
 ///
 /// # Errors
 ///
-/// Rejects invalid or aliased identities, nonce overflow, official message
-/// encoding failure, or a purpose-separation hash collision.
+/// Rejects invalid or aliased identities, an aggregate account whose nonce
+/// is not 0, nonce overflow, or a purpose-separation hash collision.
 pub fn plan_m4_stage_a_future_messages(
     input: M4StageAFutureMessageInput,
 ) -> Result<M4StageAFutureMessagePlan, M4StageAFutureMessagePlanError> {
     let (claim_authority, refund_authority) = validate_identities(&input)?;
+    if input.finalized_nonces.claim_authority != 0 || input.finalized_nonces.refund_authority != 0 {
+        return Err(M4StageAFutureMessagePlanError::AggregateNonceSpent);
+    }
     let initialize = input.finalized_nonces.taker_owner;
     let fund = initialize
         .checked_add(1)
@@ -260,73 +281,30 @@ pub fn plan_m4_stage_a_future_messages(
         initialize,
         fund,
         authorize,
-        claim: input.finalized_nonces.claim_authority,
-        refund: input.finalized_nonces.refund_authority,
+        claim: 0,
+        refund: 0,
         punish: input.finalized_nonces.maker_owner,
     };
 
-    let metadata = compute_metadata_pda(&input.escrow_program_id, &input.swap_id);
-    let custody = compute_custody_pda(&input.escrow_program_id, &input.swap_id);
-    let claim = ClaimNativeXmrAccounts {
-        metadata,
-        custody,
-        claimant: input.maker_owner,
-        claim_aggregate_authority: claim_authority,
-    };
-    let refund = RefundNativeXmrAccounts {
-        metadata,
-        custody,
-        depositor: input.taker_owner,
-        refund_aggregate_authority: refund_authority,
-    };
-    let punish = PunishNativeXmrAccounts {
-        metadata,
-        custody,
-        claimant: input.maker_owner,
-    };
-
-    let claim_message = official_message(
-        input.escrow_program_id,
-        vec![
-            claim.metadata,
-            claim.custody,
-            claim.claimant,
-            claim.claim_aggregate_authority,
-        ],
-        nonces.claim,
-        ZecEscrowInstruction::ClaimNativeXmr {
-            swap_id: input.swap_id,
-        },
-    )?;
-    let refund_message = official_message(
-        input.escrow_program_id,
-        vec![
-            refund.metadata,
-            refund.custody,
-            refund.depositor,
-            refund.refund_aggregate_authority,
-        ],
-        nonces.refund,
-        ZecEscrowInstruction::RefundNativeXmr {
-            swap_id: input.swap_id,
-        },
-    )?;
-    let punish_message = official_message(
-        input.escrow_program_id,
-        vec![punish.metadata, punish.custody, punish.claimant],
-        nonces.punish,
-        ZecEscrowInstruction::PunishNativeXmr {
-            swap_id: input.swap_id,
-        },
-    )?;
-
+    let address = EscrowAddress::new(input.escrow_program_id, input.swap_id);
+    let swap_id = input.swap_id;
     let plan = M4StageAFutureMessagePlan {
         claim_authority,
         refund_authority,
         nonces,
-        claim_message,
-        refund_message,
-        punish_message,
+        claim_aggregate_x_only_public_key: input.claim_aggregate_x_only_public_key,
+        refund_aggregate_x_only_public_key: input.refund_aggregate_x_only_public_key,
+        claim_message: address.aggregate_ending(
+            &EscrowMessage::ClaimNativeXmr { swap_id },
+            &input.claim_aggregate_x_only_public_key,
+            input.maker_owner,
+        ),
+        refund_message: address.aggregate_ending(
+            &EscrowMessage::RefundNativeXmr { swap_id },
+            &input.refund_aggregate_x_only_public_key,
+            input.taker_owner,
+        ),
+        punish_message: address.punish_xmr(input.maker_owner, nonces.punish),
     };
     if plan.claim_hash() == plan.refund_hash()
         || plan.claim_hash() == plan.punish_hash()
@@ -340,20 +318,23 @@ pub fn plan_m4_stage_a_future_messages(
 fn validate_identities(
     input: &M4StageAFutureMessageInput,
 ) -> Result<(AccountId, AccountId), M4StageAFutureMessagePlanError> {
-    if input.escrow_program_id == [0; 8]
+    let zero = AccountId::new([0; 32]);
+    if input.escrow_program_id == zero
         || input.swap_id == [0; 32]
-        || input.maker_owner == AccountId::new([0; 32])
-        || input.taker_owner == AccountId::new([0; 32])
+        || input.maker_owner == zero
+        || input.taker_owner == zero
         || input.maker_owner == input.taker_owner
     {
         return Err(M4StageAFutureMessagePlanError::InvalidIdentity);
     }
-    let claim_key = PublicKey::try_new(input.claim_aggregate_x_only_public_key)
-        .map_err(|_| M4StageAFutureMessagePlanError::InvalidIdentity)?;
-    let refund_key = PublicKey::try_new(input.refund_aggregate_x_only_public_key)
-        .map_err(|_| M4StageAFutureMessagePlanError::InvalidIdentity)?;
-    let claim_authority = AccountId::from(&claim_key);
-    let refund_authority = AccountId::from(&refund_key);
+    for key in [
+        input.claim_aggregate_x_only_public_key,
+        input.refund_aggregate_x_only_public_key,
+    ] {
+        PublicKey::try_new(key).map_err(|_| M4StageAFutureMessagePlanError::InvalidIdentity)?;
+    }
+    let claim_authority = witnessed_account_id(&input.claim_aggregate_x_only_public_key);
+    let refund_authority = witnessed_account_id(&input.refund_aggregate_x_only_public_key);
     if claim_authority == refund_authority
         || [input.maker_owner, input.taker_owner].contains(&claim_authority)
         || [input.maker_owner, input.taker_owner].contains(&refund_authority)
@@ -361,13 +342,4 @@ fn validate_identities(
         return Err(M4StageAFutureMessagePlanError::InvalidIdentity);
     }
     Ok((claim_authority, refund_authority))
-}
-fn official_message(
-    program_id: [u32; 8],
-    accounts: Vec<AccountId>,
-    nonce: u128,
-    instruction: ZecEscrowInstruction,
-) -> Result<Message, M4StageAFutureMessagePlanError> {
-    Message::try_new(program_id, accounts, vec![nonce.into()], instruction)
-        .map_err(|_| M4StageAFutureMessagePlanError::MessageEncoding)
 }

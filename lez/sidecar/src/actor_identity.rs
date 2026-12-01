@@ -1,4 +1,11 @@
-//! Local-only provisioning for an official LEZ v0.2 public actor identity.
+//! Local-only provisioning of a LEZ v0.4.0 public actor identity.
+//!
+//! An identity is one 32-byte account secret
+//! (`lee::signature::PublicAccountSecret`). The account id is
+//! `lee::signature::public_account_id(secret)`; the account's signing key
+//! rotates with every nonce, so the identity record names the account and
+//! its initial key state (the value a genesis `supply_account` action takes),
+//! not one long-lived public key.
 
 use std::{
     fs::{self, DirBuilder, File, OpenOptions, Permissions},
@@ -7,18 +14,19 @@ use std::{
     path::Path,
 };
 
-use nssa::{AccountId, PrivateKey, PublicKey};
+use lee::signature::{PublicAccountSecret, initial_key, public_account_id};
 use serde::Serialize;
 use thiserror::Error;
 use zeroize::Zeroizing;
 
-/// Name of the owner-private official LEZ signer key file.
+/// Name of the owner-private key file: the account secret as 64 hex
+/// characters and one newline (the format `KeyFileSigner` reads).
 pub const PRIVATE_KEY_FILE_NAME: &str = "lez-signer.key";
 /// Name of the owner-private public identity descriptor.
 pub const IDENTITY_FILE_NAME: &str = "identity.json";
 
-const SCHEMA: &str = "lez-v0.2-local-actor-identity";
-const VERSION: u8 = 2;
+const SCHEMA: &str = "lez-v0.4-local-actor-identity";
+const VERSION: u8 = 3;
 
 /// Public output produced for a newly provisioned local LEZ actor.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -27,28 +35,28 @@ pub struct PublicActorIdentity {
     version: u8,
     account_id: String,
     account_id_hex: String,
-    vault_account_id: String,
-    vault_account_id_hex: String,
-    x_only_public_key: String,
+    initial_key_state: String,
 }
 
 impl PublicActorIdentity {
-    /// Returns the canonical base58 public account identifier accepted by LEZ genesis.
+    /// Returns the canonical base58 public account identifier.
     #[must_use]
     pub fn account_id(&self) -> &str {
         &self.account_id
     }
 
-    /// Returns the canonical base58 Vault account derived by official LEZ v0.2 code.
+    /// Returns the account id as 64 lowercase hexadecimal characters.
     #[must_use]
-    pub fn vault_account_id(&self) -> &str {
-        &self.vault_account_id
+    pub fn account_id_hex(&self) -> &str {
+        &self.account_id_hex
     }
 
-    /// Returns the official x-only public key in lowercase hexadecimal form.
+    /// Returns the account's initial signing key state: the 66 hexadecimal
+    /// characters of its 33-byte encoding, as a genesis `supply_account`
+    /// action names its recipient.
     #[must_use]
-    pub fn x_only_public_key(&self) -> &str {
-        &self.x_only_public_key
+    pub fn initial_key_state(&self) -> &str {
+        &self.initial_key_state
     }
 }
 
@@ -72,10 +80,10 @@ pub enum ActorIdentityProvisionError {
     Write(#[source] io::Error),
 }
 
-/// Creates a fresh official LEZ key and writes it only to a new owner-private directory.
+/// Creates a fresh account secret and writes it only to a new owner-private directory.
 ///
-/// The private key is sourced through [`PrivateKey::new_os_random`], never accepted as
-/// input, and never included in the returned public identity.
+/// The secret is sourced through [`PublicAccountSecret::new_os_random`], never accepted
+/// as input, and never included in the returned public identity.
 ///
 /// # Errors
 ///
@@ -118,21 +126,17 @@ fn provision_in_new_directory(
         create_owner_private_file(&output_directory.join(PRIVATE_KEY_FILE_NAME))?;
     let mut identity_file = create_owner_private_file(&output_directory.join(IDENTITY_FILE_NAME))?;
 
-    let private_key = PrivateKey::new_os_random();
-    let public_key = PublicKey::new_from_private_key(&private_key);
-    let account_id = AccountId::from(&public_key);
-    let vault_account_id = vault_core::compute_vault_account_id(programs::vault().id(), account_id);
+    let secret = PublicAccountSecret::new_os_random();
+    let account_id = public_account_id(&secret);
     let identity = PublicActorIdentity {
         schema: SCHEMA,
         version: VERSION,
         account_id: account_id.to_string(),
         account_id_hex: hex::encode(account_id.into_value()),
-        vault_account_id: vault_account_id.to_string(),
-        vault_account_id_hex: hex::encode(vault_account_id.into_value()),
-        x_only_public_key: hex::encode(public_key.value()),
+        initial_key_state: initial_key(&secret).to_string(),
     };
 
-    let mut private_encoded = Zeroizing::new(hex::encode(private_key.value()));
+    let mut private_encoded = Zeroizing::new(hex::encode(secret.value()));
     private_encoded.push('\n');
     private_file
         .write_all(private_encoded.as_bytes())

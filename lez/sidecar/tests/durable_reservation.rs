@@ -1,5 +1,7 @@
 #![cfg(any(target_os = "linux", target_os = "macos"))]
 
+mod support;
+
 use std::{
     fs::{self, OpenOptions},
     io::Write,
@@ -12,16 +14,14 @@ use std::{
 };
 
 use async_trait::async_trait;
+use lee::AccountId;
+use lee_core::signing_key::SigningKeyState;
 use lez_bridge_protocol::{
     Hex32, MessageContext, NativeEscrowTerms, NativeEscrowTermsInput, Participant,
-    PrepareNativeEscrowRequest, RequestId, RunId, RuntimeCompatibility, RuntimeDescriptor,
+    PrepareNativeEscrowRequest, RequestId, RunId,
 };
-use lez_v0_2_sidecar::{
-    DurableReservationError, NativeEscrowPlanner, NativePrepareError, NonceSource,
-    PrepareVaultClaimRequest, VaultClaimAllocation, VaultClaimNonceSource, VaultClaimPlanner,
-    VaultClaimPrepareError,
-};
-use nssa::{AccountId, PrivateKey, PublicKey};
+use lez_sidecar::{DurableReservationError, NativeEscrowPlanner, NativePrepareError, NonceSource};
+use support::{PROGRAM, account_of, h, keyed_account, runtime, stored_key};
 
 static TEST_DIRECTORY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -32,7 +32,7 @@ impl TestDirectory {
     fn secure(label: &str) -> Self {
         let sequence = TEST_DIRECTORY_SEQUENCE.fetch_add(1, Ordering::SeqCst);
         let path = std::env::temp_dir().join(format!(
-            "lez-v02-durable-{label}-{}-{sequence}",
+            "lez-durable-{label}-{}-{sequence}",
             std::process::id()
         ));
         fs::create_dir(&path).unwrap();
@@ -73,58 +73,25 @@ impl NonceSource for FixedNativeNonce {
         self.calls.fetch_add(1, Ordering::SeqCst);
         Ok(self.value)
     }
-}
 
-#[derive(Debug)]
-struct FixedVaultNonce {
-    value: u128,
-    calls: AtomicUsize,
-}
-
-#[async_trait]
-impl VaultClaimNonceSource for FixedVaultNonce {
-    async fn account_nonce(&self, _account_id: AccountId) -> Result<u128, VaultClaimPrepareError> {
+    /// The fixture accounts are those of the secrets `[byte; 32]`: the key
+    /// such an account holds at the fixed nonce.
+    async fn account_signing_state(
+        &self,
+        account_id: AccountId,
+    ) -> Result<(u128, Option<SigningKeyState>), NativePrepareError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
-        Ok(self.value)
+        let key = (1..=u8::MAX)
+            .find(|byte| account_of(*byte) == account_id)
+            .and_then(|byte| stored_key(byte, self.value));
+        Ok((self.value, key))
     }
-}
-
-fn keyed_account(byte: u8) -> (AccountId, PrivateKey) {
-    let key = PrivateKey::try_new([byte; 32]).unwrap();
-    let account = AccountId::from(&PublicKey::new_from_private_key(&key));
-    (account, key)
-}
-
-const fn h(byte: u8) -> Hex32 {
-    Hex32::from_bytes([byte; 32])
-}
-
-fn program_hex(program_id: [u32; 8]) -> Hex32 {
-    let mut bytes = [0_u8; 32];
-    for (chunk, word) in bytes.chunks_exact_mut(4).zip(program_id) {
-        chunk.copy_from_slice(&word.to_le_bytes());
-    }
-    Hex32::from_bytes(bytes)
-}
-
-fn runtime(role: Participant, signer: AccountId, escrow_program: [u32; 8]) -> RuntimeDescriptor {
-    RuntimeDescriptor::new(
-        role,
-        RuntimeCompatibility::LeeV0_2_0,
-        h(1),
-        h(2),
-        h(3),
-        program_hex(escrow_program),
-        Hex32::from_bytes(signer.into_value()),
-    )
 }
 
 fn native_request(
     role: Participant,
     signer: AccountId,
     claimant: AccountId,
-    escrow_program: [u32; 8],
-    transfer_program: [u32; 8],
     run_id: &str,
     request_id: &str,
 ) -> PrepareNativeEscrowRequest {
@@ -134,7 +101,7 @@ fn native_request(
             RequestId::new(request_id).unwrap(),
             role,
         ),
-        runtime(role, signer, escrow_program),
+        runtime(role, signer, PROGRAM),
         NativeEscrowTerms::new(NativeEscrowTermsInput {
             swap_id: h(4),
             terms_hash: h(5),
@@ -148,7 +115,7 @@ fn native_request(
             claimant_account_id: Hex32::from_bytes(claimant.into_value()),
             amount: 75_000,
             refund_at_ms: 1_850_000_000_123,
-            authenticated_transfer_program_id: program_hex(transfer_program),
+            authenticated_transfer_program_id: h(0),
         })
         .unwrap(),
     )
@@ -157,56 +124,15 @@ fn native_request(
 fn durable_native_planner(
     role: Participant,
     key_byte: u8,
-    escrow_program: [u32; 8],
-    transfer_program: [u32; 8],
     nonce: Arc<FixedNativeNonce>,
     directory: &Path,
 ) -> NativeEscrowPlanner {
-    let (owner, key) = keyed_account(key_byte);
+    let (owner, secret) = keyed_account(key_byte);
     NativeEscrowPlanner::new_durable(
         role,
-        key,
-        escrow_program,
-        transfer_program,
-        runtime(role, owner, escrow_program),
-        nonce,
-        directory,
-    )
-    .unwrap()
-}
-
-fn vault_request(
-    role: Participant,
-    owner: AccountId,
-    amount: u128,
-    run_id: &str,
-    request_id: &str,
-) -> PrepareVaultClaimRequest {
-    PrepareVaultClaimRequest::new(
-        MessageContext::new(
-            RunId::new(run_id).unwrap(),
-            RequestId::new(request_id).unwrap(),
-            role,
-        ),
-        runtime(role, owner, [77; 8]),
-        VaultClaimAllocation::new(role, Hex32::from_bytes(owner.into_value()), amount).unwrap(),
-        0,
-    )
-}
-
-fn durable_vault_planner(
-    role: Participant,
-    key_byte: u8,
-    amount: u128,
-    nonce: Arc<FixedVaultNonce>,
-    directory: &Path,
-) -> VaultClaimPlanner {
-    let (owner, key) = keyed_account(key_byte);
-    VaultClaimPlanner::new_durable(
-        role,
-        key,
-        runtime(role, owner, [77; 8]),
-        VaultClaimAllocation::new(role, Hex32::from_bytes(owner.into_value()), amount).unwrap(),
+        secret,
+        PROGRAM,
+        runtime(role, owner, PROGRAM),
         nonce,
         directory,
     )
@@ -218,14 +144,10 @@ async fn native_restart_restores_exact_bytes_without_nonce_reuse_and_rejects_req
     let directory = TestDirectory::secure("native-restart");
     let (owner, _) = keyed_account(21);
     let (claimant, _) = keyed_account(22);
-    let escrow_program = [31; 8];
-    let transfer_program = [32; 8];
     let request = native_request(
         Participant::Maker,
         owner,
         claimant,
-        escrow_program,
-        transfer_program,
         "durable-native-run-0001",
         "durable-native-request-0001",
     );
@@ -236,8 +158,6 @@ async fn native_restart_restores_exact_bytes_without_nonce_reuse_and_rejects_req
     let first = durable_native_planner(
         Participant::Maker,
         21,
-        escrow_program,
-        transfer_program,
         Arc::clone(&first_nonce),
         directory.path(),
     );
@@ -258,8 +178,6 @@ async fn native_restart_restores_exact_bytes_without_nonce_reuse_and_rejects_req
     let restarted = durable_native_planner(
         Participant::Maker,
         21,
-        escrow_program,
-        transfer_program,
         Arc::clone(&restart_nonce),
         directory.path(),
     );
@@ -279,16 +197,12 @@ async fn native_restart_restores_exact_bytes_without_nonce_reuse_and_rejects_req
         Participant::Maker,
         owner,
         claimant,
-        escrow_program,
-        transfer_program,
         "durable-native-run-0002",
         "durable-native-request-0001",
     );
     let wrong_run_planner = durable_native_planner(
         Participant::Maker,
         21,
-        escrow_program,
-        transfer_program,
         Arc::new(FixedNativeNonce {
             value: 41,
             calls: AtomicUsize::new(0),
@@ -298,67 +212,6 @@ async fn native_restart_restores_exact_bytes_without_nonce_reuse_and_rejects_req
     assert_eq!(
         wrong_run_planner.prepare(wrong_run).await.unwrap_err(),
         NativePrepareError::ActivePrepare
-    );
-}
-
-#[tokio::test]
-async fn vault_restart_is_exact_and_maker_taker_stores_are_independent() {
-    let maker_directory = TestDirectory::secure("maker-vault");
-    let taker_directory = TestDirectory::secure("taker-vault");
-    let actors = [
-        (
-            Participant::Maker,
-            1,
-            100_000,
-            &maker_directory,
-            "durable-maker-vault-request-0001",
-        ),
-        (
-            Participant::Taker,
-            2,
-            200_000,
-            &taker_directory,
-            "durable-taker-vault-request-0001",
-        ),
-    ];
-    let mut state_paths = Vec::new();
-
-    for (role, key_byte, amount, directory, request_id) in actors {
-        let (owner, _) = keyed_account(key_byte);
-        let request = vault_request(role, owner, amount, "durable-vault-run-0001", request_id);
-        let first = durable_vault_planner(
-            role,
-            key_byte,
-            amount,
-            Arc::new(FixedVaultNonce {
-                value: 0,
-                calls: AtomicUsize::new(0),
-            }),
-            directory.path(),
-        );
-        let prepared = first.prepare(request.clone()).await.unwrap();
-        drop(first);
-
-        let restart_nonce = Arc::new(FixedVaultNonce {
-            value: 77,
-            calls: AtomicUsize::new(0),
-        });
-        let restarted = durable_vault_planner(
-            role,
-            key_byte,
-            amount,
-            Arc::clone(&restart_nonce),
-            directory.path(),
-        );
-        assert_eq!(restarted.prepare(request).await.unwrap(), prepared);
-        assert_eq!(restart_nonce.calls.load(Ordering::SeqCst), 0);
-        state_paths.push(directory.only_regular_file());
-    }
-
-    assert_ne!(state_paths[0].parent(), state_paths[1].parent());
-    assert_ne!(
-        fs::read(&state_paths[0]).unwrap(),
-        fs::read(&state_paths[1]).unwrap()
     );
 }
 
@@ -382,14 +235,10 @@ async fn recovery_revalidates_role_runtime_signer_allocation_program_and_exact_b
     let directory = TestDirectory::secure("tamper-native");
     let (owner, _) = keyed_account(21);
     let (claimant, _) = keyed_account(22);
-    let escrow_program = [31; 8];
-    let transfer_program = [32; 8];
     let request = native_request(
         Participant::Maker,
         owner,
         claimant,
-        escrow_program,
-        transfer_program,
         "durable-native-run-0003",
         "durable-native-request-0003",
     );
@@ -397,8 +246,6 @@ async fn recovery_revalidates_role_runtime_signer_allocation_program_and_exact_b
         durable_native_planner(
             Participant::Maker,
             21,
-            escrow_program,
-            transfer_program,
             Arc::new(FixedNativeNonce {
                 value: 41,
                 calls: AtomicUsize::new(0),
@@ -430,7 +277,9 @@ async fn recovery_revalidates_role_runtime_signer_allocation_program_and_exact_b
                 value["request"]["terms"]["authenticated_transfer_program_id"] =
                     "63".repeat(32).into();
             }),
-            NativePrepareError::WrongAuthenticatedTransferProgram,
+            // Terms naming an asset program other than the native token
+            // program do not decode: the stored record is corrupt.
+            NativePrepareError::DurableReservation(DurableReservationError::CorruptReservation),
         ),
         (
             Box::new(|value| {
@@ -450,58 +299,14 @@ async fn recovery_revalidates_role_runtime_signer_allocation_program_and_exact_b
 }
 
 #[tokio::test]
-async fn vault_recovery_revalidates_stored_allocation() {
-    let vault_directory = TestDirectory::secure("tamper-vault");
-    let (vault_owner, _) = keyed_account(1);
-    let vault_request = vault_request(
-        Participant::Maker,
-        vault_owner,
-        100_000,
-        "durable-vault-run-0002",
-        "durable-maker-vault-request-0002",
-    );
-    let make_vault_planner = || {
-        durable_vault_planner(
-            Participant::Maker,
-            1,
-            100_000,
-            Arc::new(FixedVaultNonce {
-                value: 0,
-                calls: AtomicUsize::new(0),
-            }),
-            vault_directory.path(),
-        )
-    };
-    let _ = make_vault_planner()
-        .prepare(vault_request.clone())
-        .await
-        .unwrap();
-    let vault_path = vault_directory.only_regular_file();
-    mutate_json(&vault_path, |value| {
-        value["request"]["allocation"]["amount"] = 99.into();
-    });
-    assert_eq!(
-        make_vault_planner()
-            .prepare(vault_request)
-            .await
-            .unwrap_err(),
-        VaultClaimPrepareError::WrongAllocation
-    );
-}
-
-#[tokio::test]
 async fn rejects_crash_partials_corruption_future_schema_and_unknown_fields() {
     let directory = TestDirectory::secure("invalid-state");
     let (owner, _) = keyed_account(21);
     let (claimant, _) = keyed_account(22);
-    let escrow_program = [31; 8];
-    let transfer_program = [32; 8];
     let request = native_request(
         Participant::Maker,
         owner,
         claimant,
-        escrow_program,
-        transfer_program,
         "durable-native-run-0004",
         "durable-native-request-0004",
     );
@@ -509,8 +314,6 @@ async fn rejects_crash_partials_corruption_future_schema_and_unknown_fields() {
         durable_native_planner(
             Participant::Maker,
             21,
-            escrow_program,
-            transfer_program,
             Arc::new(FixedNativeNonce {
                 value: 41,
                 calls: AtomicUsize::new(0),
@@ -567,9 +370,8 @@ async fn rejects_insecure_directories_symlinks_permissions_and_hardlink_aliases(
     let error = NativeEscrowPlanner::new_durable(
         Participant::Maker,
         keyed_account(21).1,
-        [31; 8],
-        [32; 8],
-        runtime(Participant::Maker, keyed_account(21).0, [31; 8]),
+        PROGRAM,
+        runtime(Participant::Maker, keyed_account(21).0, PROGRAM),
         Arc::new(FixedNativeNonce {
             value: 41,
             calls: AtomicUsize::new(0),
@@ -589,9 +391,8 @@ async fn rejects_insecure_directories_symlinks_permissions_and_hardlink_aliases(
     let symlink_error = NativeEscrowPlanner::new_durable(
         Participant::Maker,
         keyed_account(21).1,
-        [31; 8],
-        [32; 8],
-        runtime(Participant::Maker, keyed_account(21).0, [31; 8]),
+        PROGRAM,
+        runtime(Participant::Maker, keyed_account(21).0, PROGRAM),
         Arc::new(FixedNativeNonce {
             value: 41,
             calls: AtomicUsize::new(0),
@@ -612,8 +413,6 @@ async fn rejects_insecure_directories_symlinks_permissions_and_hardlink_aliases(
         Participant::Maker,
         owner,
         claimant,
-        [31; 8],
-        [32; 8],
         "durable-native-run-0005",
         "durable-native-request-0005",
     );
@@ -621,8 +420,6 @@ async fn rejects_insecure_directories_symlinks_permissions_and_hardlink_aliases(
         durable_native_planner(
             Participant::Maker,
             21,
-            [31; 8],
-            [32; 8],
             Arc::new(FixedNativeNonce {
                 value: 41,
                 calls: AtomicUsize::new(0),
@@ -676,9 +473,8 @@ async fn rejects_intermediate_symlinks_and_directory_permission_drift_after_open
     let error = NativeEscrowPlanner::new_durable(
         Participant::Maker,
         owner_key,
-        [31; 8],
-        [32; 8],
-        runtime(Participant::Maker, owner, [31; 8]),
+        PROGRAM,
+        runtime(Participant::Maker, owner, PROGRAM),
         Arc::new(FixedNativeNonce {
             value: 41,
             calls: AtomicUsize::new(0),
@@ -701,9 +497,8 @@ async fn rejects_intermediate_symlinks_and_directory_permission_drift_after_open
     let planner = NativeEscrowPlanner::new_durable(
         Participant::Maker,
         owner_key,
-        [31; 8],
-        [32; 8],
-        runtime(Participant::Maker, owner, [31; 8]),
+        PROGRAM,
+        runtime(Participant::Maker, owner, PROGRAM),
         Arc::clone(&nonce),
         directory.path(),
     )
@@ -713,8 +508,6 @@ async fn rejects_intermediate_symlinks_and_directory_permission_drift_after_open
         Participant::Maker,
         owner,
         claimant,
-        [31; 8],
-        [32; 8],
         "durable-native-run-0006",
         "durable-native-request-0006",
     );
@@ -732,8 +525,6 @@ fn durable_planner_diagnostics_redact_key_and_store_path() {
     let planner = durable_native_planner(
         Participant::Maker,
         21,
-        [31; 8],
-        [32; 8],
         Arc::new(FixedNativeNonce {
             value: 41,
             calls: AtomicUsize::new(0),

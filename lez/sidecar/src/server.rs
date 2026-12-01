@@ -17,7 +17,7 @@ const MAX_CAPABILITY_BYTES: usize = 128;
 const PROTOCOL_ERROR_NUMBER: i32 = -32_010;
 const PROTOCOL_ERROR_SUMMARY: &str = "LEZ bridge request failed";
 
-/// Bounded bearer capability dedicated to one local v0.2 sidecar.
+/// Bounded bearer capability dedicated to one local sidecar.
 pub struct DescribeServerCapability(String);
 
 impl DescribeServerCapability {
@@ -169,7 +169,7 @@ impl ServerState {
 
 /// Starts one health-gated, authenticated, describe-only server on `127.0.0.1:0`.
 ///
-/// The official v0.2 sequencer must answer both `checkHealth` and `getChannelId`,
+/// The sequencer must answer both `checkHealth` and `getChannelId`,
 /// and the channel must exactly equal the immutable runtime descriptor, before
 /// the listener is created. No transaction method is registered in this slice.
 ///
