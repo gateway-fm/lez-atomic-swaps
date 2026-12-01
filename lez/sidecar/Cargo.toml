@@ -76,6 +76,10 @@ rustix = { version = "=1.1.6", features = ["fs", "process"] }
 tokio = { version = "=1.53.3", features = ["macros", "rt-multi-thread"] }
 
 # STAGE-2 (observers) and STAGE-3 (bridge runtime, server, m4) add a [[test]]
+name = "bridge_native_refund"
+path = "tests/bridge_native_refund.rs"
+
+[[test]]
 # entry for each test file under tests/ they port, STAGE-4 a [[bin]] entry for
 # each binary under src/bin/ and an [[example]] entry for each example; the
 # files not listed here are not built.

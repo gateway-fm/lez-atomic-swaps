@@ -1,476 +1,122 @@
+//! The native refund through the authenticated bridge server: its durable
+//! preparation, its submission's journal (decided again on the chain), its
+//! revert and its re-plan at the live nonce.
+
 #![cfg(any(target_os = "linux", target_os = "macos"))]
 
-use std::{
-    fs,
-    net::{Ipv4Addr, SocketAddr},
-    os::unix::fs::PermissionsExt as _,
-    path::{Path, PathBuf},
-    sync::{
-        Arc,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
-    },
-    time::Duration,
-};
+mod support;
 
-use async_trait::async_trait;
-use common::{HashType, transaction::LeeTransaction};
-use indexer_service_protocol::Block;
-use jsonrpsee::{RpcModule, server::ServerBuilder, types::ErrorObjectOwned};
-use lez_bridge_client::{BridgeClient, BridgeClientConfig, BridgeClientError, SidecarCapability};
+use std::{fs, os::unix::fs::PermissionsExt as _, path::Path, sync::Arc};
+
+use lee_core::signing_key::signature_program_id;
+use lez_bridge_client::BridgeClientError;
 use lez_bridge_protocol::{
-    ErrorCode, Hex32, MessageContext, Participant, PrepareNativeRefundRequest,
-    PrepareWitnessedEscrowRequest, PreparedTransaction, RequestId, RunId, RuntimeCompatibility,
-    RuntimeDescriptor, SubmissionOutcome, SubmitTransactionRequest, WitnessedNativeEscrowTerms,
-    WitnessedNativeEscrowTermsInput,
+    ErrorCode, MessageContext, Participant, PrepareNativeRefundRequest,
+    PrepareWitnessedEscrowRequest, PreparedTransaction, SubmissionOutcome,
+    SubmitTransactionRequest, WitnessedNativeEscrowTerms,
 };
-use lez_v0_2_sidecar::{
-    BridgeRuntime, BridgeRuntimeError, BridgeServerCapability, BridgeServerConfig,
-    FinalizedIndexerApi, HistoricalAccount, NativeEscrowPlanner, NativePrepareError, NonceSource,
-    OfficialNodeRpc, start_bridge_server,
+use lez_sidecar::sequencer_client::{LeeTransaction, TransactionHash};
+use support::{
+    account_of, aggregate_key,
+    bridge::{self, Sidecar},
+    context,
+    fake_indexer::FakeIndexer,
+    fake_sequencer::FakeSequencer,
+    nonce_of, private_directory, witnessed_terms,
 };
-use nssa::{AccountId, PrivateKey, PublicKey};
 
-const BRIDGE_CAPABILITY: &str = "m3-native-refund-capability-000001";
-const ESCROW_PROGRAM: [u32; 8] = [0x1020_3040; 8];
-const TRANSFER_PROGRAM: [u32; 8] = [0x5060_7080; 8];
-static TEST_DIRECTORY_SEQUENCE: AtomicUsize = AtomicUsize::new(0);
+/// The depositor (the Maker) signs with the secret `[141; 32]`.
+const DEPOSITOR: u8 = 141;
+const CLAIMANT: u8 = 142;
 
-#[derive(Debug)]
-struct TestDirectory(PathBuf);
-
-impl TestDirectory {
-    fn secure() -> Self {
-        let sequence = TEST_DIRECTORY_SEQUENCE.fetch_add(1, Ordering::SeqCst);
-        let path = std::env::temp_dir().join(format!(
-            "lez-v02-bridge-refund-{}-{sequence}",
-            std::process::id()
-        ));
-        fs::create_dir(&path).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
-        Self(path)
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for TestDirectory {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-#[derive(Debug)]
-struct CountingNonce(AtomicUsize);
-
-#[async_trait]
-impl NonceSource for CountingNonce {
-    async fn account_nonce(&self, _account_id: AccountId) -> Result<u128, NativePrepareError> {
-        self.0.fetch_add(1, Ordering::SeqCst);
-        Ok(151)
-    }
-}
-
-#[derive(Debug)]
-struct UnusedIndexer;
-
-#[async_trait]
-impl FinalizedIndexerApi for UnusedIndexer {
-    async fn last_finalized_block_id(&self) -> Result<Option<u64>, BridgeRuntimeError> {
-        Err(BridgeRuntimeError::Unavailable)
-    }
-
-    async fn block_by_id(&self, _block_id: u64) -> Result<Option<Block>, BridgeRuntimeError> {
-        Err(BridgeRuntimeError::Unavailable)
-    }
-
-    async fn block_by_hash(
-        &self,
-        _block_hash: [u8; 32],
-    ) -> Result<Option<Block>, BridgeRuntimeError> {
-        Err(BridgeRuntimeError::Unavailable)
-    }
-
-    async fn account_at_block(
-        &self,
-        _account_id: [u8; 32],
-        _block_id: u64,
-    ) -> Result<HistoricalAccount, BridgeRuntimeError> {
-        Err(BridgeRuntimeError::Unavailable)
-    }
-}
-
-fn account(byte: u8) -> (AccountId, PrivateKey, PublicKey) {
-    let key = PrivateKey::try_new([byte; 32]).unwrap();
-    let public = PublicKey::new_from_private_key(&key);
-    (AccountId::from(&public), key, public)
-}
-
-const fn h(byte: u8) -> Hex32 {
-    Hex32::from_bytes([byte; 32])
-}
-
-fn program_hex(program_id: [u32; 8]) -> Hex32 {
-    let mut bytes = [0_u8; 32];
-    for (chunk, word) in bytes.chunks_exact_mut(4).zip(program_id) {
-        chunk.copy_from_slice(&word.to_le_bytes());
-    }
-    Hex32::from_bytes(bytes)
-}
-
-fn runtime(signer: AccountId) -> RuntimeDescriptor {
-    RuntimeDescriptor::new(
+fn terms() -> WitnessedNativeEscrowTerms {
+    witnessed_terms(
         Participant::Maker,
-        RuntimeCompatibility::LeeV0_2_0,
-        h(1),
-        h(2),
-        h(3),
-        program_hex(ESCROW_PROGRAM),
-        Hex32::from_bytes(signer.into_value()),
+        DEPOSITOR,
+        CLAIMANT,
+        aggregate_key(143).0,
     )
 }
 
-fn terms(
-    depositor: AccountId,
-    claimant: AccountId,
-    authority: AccountId,
-    authority_key: &PublicKey,
-) -> WitnessedNativeEscrowTerms {
-    WitnessedNativeEscrowTerms::new(WitnessedNativeEscrowTermsInput {
-        swap_id: h(4),
-        terms_hash: h(5),
-        depositor: Participant::Maker,
-        depositor_account_id: Hex32::from_bytes(depositor.into_value()),
-        claimant: Participant::Taker,
-        claimant_account_id: Hex32::from_bytes(claimant.into_value()),
-        aggregate_authority_account_id: Hex32::from_bytes(authority.into_value()),
-        aggregate_x_only_public_key: Hex32::from_bytes(*authority_key.value()),
-        amount: 991,
-        refund_at_ms: 1_850_000_000_123,
-        authenticated_transfer_program_id: program_hex(TRANSFER_PROGRAM),
-    })
-    .unwrap()
-}
-
-fn refund_request(
-    depositor: AccountId,
-    terms: WitnessedNativeEscrowTerms,
-) -> PrepareNativeRefundRequest {
+fn refund_request(sidecar: &Sidecar, request: &str) -> PrepareNativeRefundRequest {
     PrepareNativeRefundRequest::new_witnessed(
-        MessageContext::new(
-            RunId::new("v02-bridge-native-refund-run-0001").unwrap(),
-            RequestId::new("v02-bridge-native-refund-prepare-0001").unwrap(),
-            Participant::Maker,
-        ),
-        runtime(depositor),
-        terms,
+        context(bridge::RUN, request, Participant::Maker),
+        sidecar.descriptor.clone(),
+        terms(),
     )
 }
 
-fn witnessed_escrow_request(
-    depositor: AccountId,
-    terms: WitnessedNativeEscrowTerms,
-) -> PrepareWitnessedEscrowRequest {
+fn witnessed_escrow_request(sidecar: &Sidecar) -> PrepareWitnessedEscrowRequest {
     PrepareWitnessedEscrowRequest::new(
-        MessageContext::new(
-            RunId::new("v02-bridge-native-refund-run-0001").unwrap(),
-            RequestId::new("v02-bridge-witnessed-escrow-prepare-0001").unwrap(),
+        context(
+            bridge::RUN,
+            "bridge-witnessed-escrow-prepare-0001",
             Participant::Maker,
         ),
-        runtime(depositor),
-        terms,
+        sidecar.descriptor.clone(),
+        terms(),
     )
 }
 
-async fn start_sequencer() -> (String, jsonrpsee::server::ServerHandle) {
-    let server = ServerBuilder::default().build("127.0.0.1:0").await.unwrap();
-    let address = server.local_addr().unwrap();
-    let mut rpc = RpcModule::new(());
-    rpc.register_method("checkHealth", |_, (), _| Ok::<_, ErrorObjectOwned>(()))
-        .unwrap();
-    rpc.register_method("getChannelId", |_, (), _| {
-        Ok::<_, ErrorObjectOwned>(hex::encode([2_u8; 32]))
-    })
-    .unwrap();
-    let handle = server.start(rpc);
-    (format!("http://{address}"), handle)
-}
-
-fn client(endpoint: &str, descriptor: RuntimeDescriptor) -> BridgeClient {
-    BridgeClient::connect(BridgeClientConfig::new(
-        endpoint,
-        SidecarCapability::new(BRIDGE_CAPABILITY).unwrap(),
-        RunId::new("v02-bridge-native-refund-run-0001").unwrap(),
-        descriptor,
-        Duration::from_secs(2),
-    ))
-    .unwrap()
-}
-
-#[tokio::test]
-async fn authenticated_prepare_is_exact_and_restored_after_server_and_planner_restart() {
-    let (depositor, signer_key, _) = account(131);
-    let (claimant, _, _) = account(132);
-    let (authority, _, authority_key) = account(133);
-    let descriptor = runtime(depositor);
-    let terms = terms(depositor, claimant, authority, &authority_key);
-    let witnessed_request = witnessed_escrow_request(depositor, terms.clone());
-    let request = refund_request(depositor, terms);
-    let root = TestDirectory::secure();
-    let planner_directory = root.path();
-    let idempotency_path = root.path().join("bridge-idempotency.json");
-    let (sequencer_endpoint, sequencer_handle) = start_sequencer().await;
-
-    let first_nonces = Arc::new(CountingNonce(AtomicUsize::new(0)));
-    let first_planner = Arc::new(
-        NativeEscrowPlanner::new_durable(
-            Participant::Maker,
-            signer_key.clone(),
-            ESCROW_PROGRAM,
-            TRANSFER_PROGRAM,
-            descriptor.clone(),
-            Arc::clone(&first_nonces),
-            planner_directory,
-        )
-        .unwrap(),
-    );
-    let first_runtime = Arc::new(BridgeRuntime::new(
-        descriptor.clone(),
-        first_planner,
-        Arc::new(OfficialNodeRpc::connect(&sequencer_endpoint).unwrap()),
-        Arc::new(UnusedIndexer),
-    ));
-    let first_server = start_bridge_server(
-        BridgeServerConfig::new(
-            request.context.run_id.clone(),
-            BridgeServerCapability::new(BRIDGE_CAPABILITY).unwrap(),
-            idempotency_path.clone(),
-            SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
-        ),
-        first_runtime,
+async fn start(sequencer: &FakeSequencer, state: &Path) -> Sidecar {
+    bridge::start(
+        Participant::Maker,
+        DEPOSITOR,
+        sequencer,
+        Arc::new(FakeIndexer::new(3)),
+        state,
     )
     .await
-    .unwrap();
-
-    let prepared_witnessed = client(first_server.endpoint(), descriptor.clone())
-        .prepare_witnessed_escrow(witnessed_request.clone())
-        .await
-        .unwrap();
-    assert_eq!(first_nonces.0.load(Ordering::SeqCst), 1);
-    let prepared = client(first_server.endpoint(), descriptor.clone())
-        .prepare_native_refund(request.clone())
-        .await
-        .unwrap();
-    assert_eq!(first_nonces.0.load(Ordering::SeqCst), 1);
-    first_server.stop().await.unwrap();
-
-    let restarted_nonces = Arc::new(CountingNonce(AtomicUsize::new(0)));
-    let restarted_planner = Arc::new(
-        NativeEscrowPlanner::new_durable(
-            Participant::Maker,
-            signer_key,
-            ESCROW_PROGRAM,
-            TRANSFER_PROGRAM,
-            descriptor.clone(),
-            Arc::clone(&restarted_nonces),
-            planner_directory,
-        )
-        .unwrap(),
-    );
-    let restarted_runtime = Arc::new(BridgeRuntime::new(
-        descriptor.clone(),
-        restarted_planner,
-        Arc::new(OfficialNodeRpc::connect(&sequencer_endpoint).unwrap()),
-        Arc::new(UnusedIndexer),
-    ));
-    let restarted_server = start_bridge_server(
-        BridgeServerConfig::new(
-            request.context.run_id.clone(),
-            BridgeServerCapability::new(BRIDGE_CAPABILITY).unwrap(),
-            idempotency_path,
-            SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
-        ),
-        restarted_runtime,
-    )
-    .await
-    .unwrap();
-
-    let replayed_witnessed = client(restarted_server.endpoint(), descriptor.clone())
-        .prepare_witnessed_escrow(witnessed_request)
-        .await
-        .unwrap();
-    assert_eq!(replayed_witnessed, prepared_witnessed);
-    let replayed = client(restarted_server.endpoint(), descriptor)
-        .prepare_native_refund(request)
-        .await
-        .unwrap();
-    assert_eq!(replayed, prepared);
-    assert_eq!(restarted_nonces.0.load(Ordering::SeqCst), 0);
-
-    restarted_server.stop().await.unwrap();
-    sequencer_handle.stop().unwrap();
-    sequencer_handle.stopped().await;
 }
 
-/// The sequencer a refund submission meets: its exact-inclusion lookups can
-/// fail (`unavailable_lookups` more of them) or be held until released, and
-/// its sends are counted and can fail after they were received.
-#[derive(Debug, Default)]
-struct Node {
-    unavailable_lookups: AtomicUsize,
-    lookups: AtomicUsize,
-    hold_next_lookup: AtomicBool,
-    lookup_held: tokio::sync::Notify,
-    release_lookup: tokio::sync::Notify,
-    failing_sends: AtomicBool,
-    sends: AtomicUsize,
-    /// What the lookup finds: the transaction the node holds under the
-    /// requested hash (included after a send) or another one (a definite
-    /// refusal: the sidecar reads a different transaction there).
-    included: std::sync::Mutex<Option<LeeTransaction>>,
-    included_on_send: AtomicBool,
+/// How many times a planner read the depositor's signing state.
+fn signing_reads(sequencer: &FakeSequencer) -> usize {
+    let program = signature_program_id().to_string();
+    sequencer
+        .requests()
+        .iter()
+        .filter(|(method, params)| {
+            method == "getAccountView"
+                && params[0]["program_account_id"].as_str() == Some(program.as_str())
+        })
+        .count()
 }
 
-impl Node {
-    fn lookups(&self) -> usize {
-        self.lookups.load(Ordering::SeqCst)
-    }
-
-    fn sends(&self) -> usize {
-        self.sends.load(Ordering::SeqCst)
-    }
-}
-
-fn node_failure() -> ErrorObjectOwned {
-    ErrorObjectOwned::owned(-32_000, "node failure", None::<()>)
-}
-
-async fn start_node(node: Arc<Node>) -> (String, jsonrpsee::server::ServerHandle) {
-    let server = ServerBuilder::default().build("127.0.0.1:0").await.unwrap();
-    let address = server.local_addr().unwrap();
-    let mut rpc = RpcModule::from_arc(node);
-    rpc.register_method("checkHealth", |_, _, _| Ok::<_, ErrorObjectOwned>(()))
-        .unwrap();
-    rpc.register_method("getChannelId", |_, _, _| {
-        Ok::<_, ErrorObjectOwned>(hex::encode([2_u8; 32]))
-    })
-    .unwrap();
-    rpc.register_async_method("getTransaction", |_, node, _| async move {
-        node.lookups.fetch_add(1, Ordering::SeqCst);
-        if node.hold_next_lookup.swap(false, Ordering::SeqCst) {
-            node.lookup_held.notify_one();
-            node.release_lookup.notified().await;
-        }
-        if node
-            .unavailable_lookups
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
-                left.checked_sub(1)
-            })
-            .is_ok()
-        {
-            return Err(node_failure());
-        }
-        let found = node
-            .included
-            .lock()
-            .unwrap()
-            .clone()
-            .map(|transaction| (transaction, 1_u64));
-        Ok::<Option<(LeeTransaction, u64)>, ErrorObjectOwned>(found)
-    })
-    .unwrap();
-    rpc.register_method("sendTransaction", |params, node, _| {
-        let transaction: LeeTransaction = params.one()?;
-        node.sends.fetch_add(1, Ordering::SeqCst);
-        if node.failing_sends.load(Ordering::SeqCst) {
-            return Err(node_failure());
-        }
-        let hash = transaction.hash();
-        if node.included_on_send.load(Ordering::SeqCst) {
-            *node.included.lock().unwrap() = Some(transaction);
-        }
-        Ok::<HashType, ErrorObjectOwned>(hash)
-    })
-    .unwrap();
-    let handle = server.start(rpc);
-    (format!("http://{address}"), handle)
-}
-
-/// A Maker sidecar on `node` holding a prepared witnessed escrow and its
-/// refund; returns the server and the refund's exact submission.
-async fn sidecar_with_prepared_refund(
-    root: &TestDirectory,
-    node_endpoint: &str,
-) -> (
-    lez_v0_2_sidecar::BridgeServerHandle,
-    RuntimeDescriptor,
-    SubmitTransactionRequest,
-) {
-    let (depositor, _, _) = account(141);
-    let (claimant, _, _) = account(142);
-    let (authority, _, authority_key) = account(143);
-    let terms = terms(depositor, claimant, authority, &authority_key);
-    let (server, descriptor) = start_refund_sidecar(root.path(), node_endpoint).await;
-    let _ = client(server.endpoint(), descriptor.clone())
-        .prepare_witnessed_escrow(witnessed_escrow_request(depositor, terms.clone()))
-        .await
-        .unwrap();
-    let refund: PreparedTransaction = client(server.endpoint(), descriptor.clone())
-        .prepare_native_refund(refund_request(depositor, terms))
-        .await
-        .unwrap()
-        .refund;
-    let submission = SubmitTransactionRequest::new(
+fn submission(sidecar: &Sidecar, refund: PreparedTransaction) -> SubmitTransactionRequest {
+    SubmitTransactionRequest::new(
         MessageContext::new(
-            RunId::new("v02-bridge-native-refund-run-0001").unwrap(),
+            bridge::run_id(),
             refund.transaction_id.submission_request_id(),
             Participant::Maker,
         ),
-        descriptor.clone(),
+        sidecar.descriptor.clone(),
         refund,
-    );
-    (server, descriptor, submission)
+    )
 }
 
-/// The Maker sidecar of `sidecar_with_prepared_refund` on the state in
-/// `directory` (a fresh one, or one a stopped sidecar left).
-async fn start_refund_sidecar(
-    directory: &Path,
-    node_endpoint: &str,
-) -> (lez_v0_2_sidecar::BridgeServerHandle, RuntimeDescriptor) {
-    let (depositor, signer_key, _) = account(141);
-    let descriptor = runtime(depositor);
-    let planner = Arc::new(
-        NativeEscrowPlanner::new_durable(
-            Participant::Maker,
-            signer_key,
-            ESCROW_PROGRAM,
-            TRANSFER_PROGRAM,
-            descriptor.clone(),
-            Arc::new(CountingNonce(AtomicUsize::new(0))),
-            directory,
-        )
-        .unwrap(),
-    );
-    let runtime = Arc::new(BridgeRuntime::new(
-        descriptor.clone(),
-        planner,
-        Arc::new(OfficialNodeRpc::connect(node_endpoint).unwrap()),
-        Arc::new(UnusedIndexer),
-    ));
-    let server = start_bridge_server(
-        BridgeServerConfig::new(
-            RunId::new("v02-bridge-native-refund-run-0001").unwrap(),
-            BridgeServerCapability::new(BRIDGE_CAPABILITY).unwrap(),
-            directory.join("bridge-idempotency.json"),
-            SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
-        ),
-        runtime,
-    )
-    .await
-    .unwrap();
-    (server, descriptor)
+/// A Maker sidecar holding a prepared witnessed escrow and its refund;
+/// returns the sidecar and the refund's exact submission.
+async fn sidecar_with_prepared_refund(
+    sequencer: &FakeSequencer,
+    state: &Path,
+) -> (Sidecar, SubmitTransactionRequest) {
+    let sidecar = start(sequencer, state).await;
+    let _ = sidecar
+        .client()
+        .prepare_witnessed_escrow(witnessed_escrow_request(&sidecar))
+        .await
+        .unwrap();
+    let refund = sidecar
+        .client()
+        .prepare_native_refund(refund_request(
+            &sidecar,
+            "bridge-native-refund-prepare-0001",
+        ))
+        .await
+        .unwrap()
+        .refund;
+    let submission = submission(&sidecar, refund);
+    (sidecar, submission)
 }
 
 fn assert_remote_code<T: std::fmt::Debug>(
@@ -484,59 +130,99 @@ fn assert_remote_code<T: std::fmt::Debug>(
 }
 
 #[tokio::test]
-async fn a_refund_refused_before_its_send_is_sent_once_under_the_same_request_id() {
-    let node = Arc::new(Node::default());
-    let (node_endpoint, node_handle) = start_node(Arc::clone(&node)).await;
-    let root = TestDirectory::secure();
-    let (server, descriptor, submission) =
-        sidecar_with_prepared_refund(&root, &node_endpoint).await;
+async fn authenticated_prepare_is_exact_and_restored_after_server_and_planner_restart() {
+    let sequencer = bridge::sequencer().await;
+    let state = private_directory();
+    let first = start(&sequencer, state.path()).await;
+    let prepared_witnessed = first
+        .client()
+        .prepare_witnessed_escrow(witnessed_escrow_request(&first))
+        .await
+        .unwrap();
+    let prepared = first
+        .client()
+        .prepare_native_refund(refund_request(&first, "bridge-native-refund-prepare-0001"))
+        .await
+        .unwrap();
+    let reads = signing_reads(&sequencer);
+    first.stop().await;
 
-    // The exact-inclusion lookup before the send fails: nothing is sent.
-    node.unavailable_lookups.store(1, Ordering::SeqCst);
+    let restarted = start(&sequencer, state.path()).await;
+    let replayed_witnessed = restarted
+        .client()
+        .prepare_witnessed_escrow(witnessed_escrow_request(&restarted))
+        .await
+        .unwrap();
+    assert_eq!(replayed_witnessed, prepared_witnessed);
+    let replayed = restarted
+        .client()
+        .prepare_native_refund(refund_request(
+            &restarted,
+            "bridge-native-refund-prepare-0001",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(replayed, prepared);
+    assert_eq!(
+        signing_reads(&sequencer),
+        reads,
+        "the restarted planner signed nothing anew"
+    );
+    restarted.stop().await;
+}
+
+#[tokio::test]
+async fn a_refund_refused_before_its_send_is_sent_once_under_the_same_request_id() {
+    let sequencer = bridge::sequencer().await;
+    let state = private_directory();
+    let (sidecar, submission) = sidecar_with_prepared_refund(&sequencer, state.path()).await;
+
+    // The lookup by hash before the send fails: nothing is sent.
+    sequencer.fail_next("getTransaction", 1);
     assert_remote_code(
-        client(server.endpoint(), descriptor.clone())
+        sidecar
+            .client()
             .submit_transaction(submission.clone())
             .await,
         ErrorCode::Unavailable,
     );
-    assert_eq!(node.sends(), 0);
+    assert_eq!(sequencer.calls("sendTransaction"), 0);
 
     // The same request id is tried again, not answered from the journal.
-    let accepted = client(server.endpoint(), descriptor.clone())
+    let accepted = sidecar
+        .client()
         .submit_transaction(submission.clone())
         .await
         .unwrap();
     assert_eq!(accepted.outcome, SubmissionOutcome::Accepted);
-    assert_eq!(node.lookups(), 2);
-    assert_eq!(node.sends(), 1);
+    assert_eq!(sequencer.calls("sendTransaction"), 1);
 
     // Asked for again, the acceptance is decided on the chain again: the
     // sequencer dropped it (it is not found), so the same bytes go out once
     // more; once they land they are already known and not sent.
-    let again = client(server.endpoint(), descriptor.clone())
+    let again = sidecar
+        .client()
         .submit_transaction(submission.clone())
         .await
         .unwrap();
     assert_eq!(again.outcome, SubmissionOutcome::Accepted);
-    assert_eq!(node.lookups(), 3);
-    assert_eq!(node.sends(), 2);
-    node.included_on_send.store(true, Ordering::SeqCst);
-    let landed = client(server.endpoint(), descriptor.clone())
+    assert_eq!(sequencer.calls("sendTransaction"), 2);
+    sequencer.chain().include_on_send = Some(true);
+    let landed = sidecar
+        .client()
         .submit_transaction(submission.clone())
         .await
         .unwrap();
     assert_eq!(landed.outcome, SubmissionOutcome::Accepted);
-    assert_eq!(node.sends(), 3);
-    let known = client(server.endpoint(), descriptor)
+    assert_eq!(sequencer.calls("sendTransaction"), 3);
+    let known = sidecar
+        .client()
         .submit_transaction(submission)
         .await
         .unwrap();
     assert_eq!(known.outcome, SubmissionOutcome::AlreadyKnown);
-    assert_eq!(node.sends(), 3);
-
-    server.stop().await.unwrap();
-    node_handle.stop().unwrap();
-    node_handle.stopped().await;
+    assert_eq!(sequencer.calls("sendTransaction"), 3);
+    sidecar.stop().await;
 }
 
 /// Issue #187: the durable store read that classifies a submission before
@@ -547,135 +233,129 @@ async fn a_refund_refused_before_its_send_is_sent_once_under_the_same_request_id
 /// good.
 #[tokio::test]
 async fn a_store_read_failure_before_the_send_is_tried_again_under_the_same_request_id() {
-    let node = Arc::new(Node::default());
-    let (node_endpoint, node_handle) = start_node(Arc::clone(&node)).await;
-    let root = TestDirectory::secure();
-    let (server, descriptor, submission) =
-        sidecar_with_prepared_refund(&root, &node_endpoint).await;
+    let sequencer = bridge::sequencer().await;
+    let state = private_directory();
+    let (sidecar, submission) = sidecar_with_prepared_refund(&sequencer, state.path()).await;
+    let lookups = sequencer.calls("getTransaction");
 
     // A reservation entry the classifier reads on every submission, made
     // unreadable: its open fails with EACCES.
-    let unreadable = root.path().join("xmr-current-profile-clock.v1.json");
+    let unreadable = state.path().join("xmr-current-profile-clock.v1.json");
     fs::write(&unreadable, b"{}").unwrap();
     fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o000)).unwrap();
     if fs::File::open(&unreadable).is_ok() {
         // Running as root, no permission makes the open fail: nothing to
         // inject.
         fs::remove_file(&unreadable).unwrap();
-        server.stop().await.unwrap();
-        node_handle.stop().unwrap();
-        node_handle.stopped().await;
+        sidecar.stop().await;
         return;
     }
     assert_remote_code(
-        client(server.endpoint(), descriptor.clone())
+        sidecar
+            .client()
             .submit_transaction(submission.clone())
             .await,
         ErrorCode::Unavailable,
     );
-    assert_eq!(node.lookups(), 0, "refused before the node was asked");
-    assert_eq!(node.sends(), 0);
+    assert_eq!(
+        sequencer.calls("getTransaction"),
+        lookups,
+        "refused before the node was asked"
+    );
+    assert_eq!(sequencer.calls("sendTransaction"), 0);
 
     // The store reads again: the same request id is looked up and sent once.
     fs::remove_file(&unreadable).unwrap();
-    let accepted = client(server.endpoint(), descriptor.clone())
-        .submit_transaction(submission.clone())
-        .await
-        .unwrap();
-    assert_eq!(accepted.outcome, SubmissionOutcome::Accepted);
-    assert_eq!(node.lookups(), 1);
-    assert_eq!(node.sends(), 1);
-
-    server.stop().await.unwrap();
-    node_handle.stop().unwrap();
-    node_handle.stopped().await;
-}
-
-#[tokio::test]
-async fn a_refund_whose_send_was_reached_is_decided_on_the_chain_again() {
-    let node = Arc::new(Node::default());
-    let (node_endpoint, node_handle) = start_node(Arc::clone(&node)).await;
-    let root = TestDirectory::secure();
-    let (server, descriptor, submission) =
-        sidecar_with_prepared_refund(&root, &node_endpoint).await;
-
-    // Refused before the send first, then the send is reached and fails:
-    // the transaction may be at the sequencer.
-    node.unavailable_lookups.store(1, Ordering::SeqCst);
-    node.failing_sends.store(true, Ordering::SeqCst);
-    assert_remote_code(
-        client(server.endpoint(), descriptor.clone())
-            .submit_transaction(submission.clone())
-            .await,
-        ErrorCode::Unavailable,
-    );
-    assert_remote_code(
-        client(server.endpoint(), descriptor.clone())
-            .submit_transaction(submission.clone())
-            .await,
-        ErrorCode::UnknownSubmissionOutcome,
-    );
-    assert_eq!(node.sends(), 1);
-
-    // An unknown outcome is no answer: replayed, it would hold the LEZ in
-    // the escrow for good (the caller asks again only while the escrow is
-    // still refundable). The same bytes are looked up and sent again.
-    node.failing_sends.store(false, Ordering::SeqCst);
-    let accepted = client(server.endpoint(), descriptor.clone())
-        .submit_transaction(submission.clone())
-        .await
-        .unwrap();
-    assert_eq!(accepted.outcome, SubmissionOutcome::Accepted);
-    assert_eq!(node.lookups(), 3);
-    assert_eq!(node.sends(), 2);
-
-    server.stop().await.unwrap();
-    node_handle.stop().unwrap();
-    node_handle.stopped().await;
-}
-
-#[tokio::test]
-async fn a_second_call_while_the_first_is_refused_before_its_send_sends_nothing() {
-    let node = Arc::new(Node::default());
-    let (node_endpoint, node_handle) = start_node(Arc::clone(&node)).await;
-    let root = TestDirectory::secure();
-    let (server, descriptor, submission) =
-        sidecar_with_prepared_refund(&root, &node_endpoint).await;
-
-    // The first call's lookup is held, then fails.
-    node.hold_next_lookup.store(true, Ordering::SeqCst);
-    node.unavailable_lookups.store(1, Ordering::SeqCst);
-    let first = tokio::spawn({
-        let client = client(server.endpoint(), descriptor.clone());
-        let submission = submission.clone();
-        async move { client.submit_transaction(submission).await }
-    });
-    node.lookup_held.notified().await;
-
-    // The same request id meanwhile reaches neither the node nor a send (the
-    // sidecar takes one connection at a time; a request that got in would
-    // meet the first one's in-flight marker).
-    let second = client(server.endpoint(), descriptor.clone())
-        .submit_transaction(submission.clone())
-        .await;
-    assert!(second.is_err(), "a concurrent call is refused: {second:?}");
-    assert_eq!(node.lookups(), 1);
-
-    node.release_lookup.notify_one();
-    assert_remote_code(first.await.unwrap(), ErrorCode::Unavailable);
-    assert_eq!(node.sends(), 0);
-
-    // Tried again afterwards: sent exactly once.
-    let accepted = client(server.endpoint(), descriptor)
+    let accepted = sidecar
+        .client()
         .submit_transaction(submission)
         .await
         .unwrap();
     assert_eq!(accepted.outcome, SubmissionOutcome::Accepted);
-    assert_eq!(node.sends(), 1);
+    assert_eq!(sequencer.calls("sendTransaction"), 1);
+    sidecar.stop().await;
+}
 
-    server.stop().await.unwrap();
-    node_handle.stop().unwrap();
-    node_handle.stopped().await;
+#[tokio::test]
+async fn a_refund_whose_send_was_reached_is_decided_on_the_chain_again() {
+    let sequencer = bridge::sequencer().await;
+    let state = private_directory();
+    let (sidecar, submission) = sidecar_with_prepared_refund(&sequencer, state.path()).await;
+
+    // Refused before the send first, then the send is reached and fails:
+    // the transaction may be at the sequencer.
+    sequencer.fail_next("getTransaction", 1);
+    sequencer.fail_sends(Some((-32_603, "node failure")));
+    assert_remote_code(
+        sidecar
+            .client()
+            .submit_transaction(submission.clone())
+            .await,
+        ErrorCode::Unavailable,
+    );
+    assert_remote_code(
+        sidecar
+            .client()
+            .submit_transaction(submission.clone())
+            .await,
+        ErrorCode::UnknownSubmissionOutcome,
+    );
+    assert_eq!(sequencer.calls("sendTransaction"), 1);
+
+    // An unknown outcome is no answer: replayed, it would hold the LEZ in
+    // the escrow for good (the caller asks again only while the escrow is
+    // still refundable). The same bytes are looked up and sent again.
+    sequencer.fail_sends(None);
+    let accepted = sidecar
+        .client()
+        .submit_transaction(submission)
+        .await
+        .unwrap();
+    assert_eq!(accepted.outcome, SubmissionOutcome::Accepted);
+    assert_eq!(sequencer.calls("sendTransaction"), 2);
+    sidecar.stop().await;
+}
+
+#[tokio::test]
+async fn a_second_call_while_the_first_is_refused_before_its_send_sends_nothing() {
+    let sequencer = bridge::sequencer().await;
+    let state = private_directory();
+    let (sidecar, submission) = sidecar_with_prepared_refund(&sequencer, state.path()).await;
+    let lookups = sequencer.calls("getTransaction");
+
+    // The first call's lookup is held, then fails.
+    sequencer.lookup_hold.hold_next();
+    sequencer.fail_next("getTransaction", 1);
+    let first = tokio::spawn({
+        let client = sidecar.client();
+        let submission = submission.clone();
+        async move { client.submit_transaction(submission).await }
+    });
+    sequencer.lookup_hold.held().await;
+
+    // The same request id meanwhile reaches neither the node nor a send (the
+    // sidecar takes one connection at a time; a request that got in would
+    // meet the first one's in-flight marker).
+    let second = sidecar
+        .client()
+        .submit_transaction(submission.clone())
+        .await;
+    assert!(second.is_err(), "a concurrent call is refused: {second:?}");
+    assert_eq!(sequencer.calls("getTransaction"), lookups + 1);
+
+    sequencer.lookup_hold.release();
+    assert_remote_code(first.await.unwrap(), ErrorCode::Unavailable);
+    assert_eq!(sequencer.calls("sendTransaction"), 0);
+
+    // Tried again afterwards: sent exactly once.
+    let accepted = sidecar
+        .client()
+        .submit_transaction(submission)
+        .await
+        .unwrap();
+    assert_eq!(accepted.outcome, SubmissionOutcome::Accepted);
+    assert_eq!(sequencer.calls("sendTransaction"), 1);
+    sidecar.stop().await;
 }
 
 /// The sidecar's state directory as a SIGKILL leaves it: every file as it is
@@ -696,68 +376,64 @@ fn copy_state_directory(from: &Path, to: &Path) {
 
 #[tokio::test]
 async fn a_refund_in_flight_at_a_kill_is_decided_on_the_chain_again_after_the_restart() {
-    let node = Arc::new(Node::default());
-    let (node_endpoint, node_handle) = start_node(Arc::clone(&node)).await;
-    let root = TestDirectory::secure();
-    let (server, descriptor, submission) =
-        sidecar_with_prepared_refund(&root, &node_endpoint).await;
+    let sequencer = bridge::sequencer().await;
+    let state = private_directory();
+    let (sidecar, submission) = sidecar_with_prepared_refund(&sequencer, state.path()).await;
 
     // The lookup before the refund's one send is held, and the sidecar is
     // killed while it waits: its journal holds the in-flight marker.
-    node.hold_next_lookup.store(true, Ordering::SeqCst);
+    sequencer.lookup_hold.hold_next();
     let held = tokio::spawn({
-        let client = client(server.endpoint(), descriptor.clone());
+        let client = sidecar.client();
         let submission = submission.clone();
         async move { client.submit_transaction(submission).await }
     });
-    node.lookup_held.notified().await;
-    let killed = TestDirectory::secure();
-    copy_state_directory(root.path(), killed.path());
-    assert_eq!(node.sends(), 0);
+    sequencer.lookup_hold.held().await;
+    let killed = private_directory();
+    copy_state_directory(state.path(), killed.path());
+    assert_eq!(sequencer.calls("sendTransaction"), 0);
 
-    let (restarted, descriptor) = start_refund_sidecar(killed.path(), &node_endpoint).await;
-    let accepted = client(restarted.endpoint(), descriptor.clone())
-        .submit_transaction(submission.clone())
+    let restarted = start(&sequencer, killed.path()).await;
+    let accepted = restarted
+        .client()
+        .submit_transaction(submission)
         .await
         .unwrap();
     assert_eq!(accepted.outcome, SubmissionOutcome::Accepted);
-    assert_eq!(node.lookups(), 2);
-    assert_eq!(node.sends(), 1);
+    assert_eq!(sequencer.calls("sendTransaction"), 1);
 
-    restarted.stop().await.unwrap();
+    restarted.stop().await;
     held.abort();
-    node.release_lookup.notify_one();
-    node_handle.stop().unwrap();
+    sequencer.lookup_hold.release();
 }
 
 #[tokio::test]
 async fn a_refund_refused_by_name_is_still_replayed_and_never_sent() {
-    let node = Arc::new(Node::default());
-    let (node_endpoint, node_handle) = start_node(Arc::clone(&node)).await;
-    let root = TestDirectory::secure();
-    let (server, descriptor, submission) =
-        sidecar_with_prepared_refund(&root, &node_endpoint).await;
+    let sequencer = bridge::sequencer().await;
+    let state = private_directory();
+    let (sidecar, submission) = sidecar_with_prepared_refund(&sequencer, state.path()).await;
 
     // The node holds another transaction under the refund's hash: a definite
     // refusal, not an unknown outcome.
-    let (depositor, _, _) = account(141);
-    let (claimant, _, _) = account(142);
-    let (authority, _, authority_key) = account(143);
-    let escrow = client(server.endpoint(), descriptor.clone())
-        .prepare_witnessed_escrow(witnessed_escrow_request(
-            depositor,
-            terms(depositor, claimant, authority, &authority_key),
-        ))
+    let escrow = sidecar
+        .client()
+        .prepare_witnessed_escrow(witnessed_escrow_request(&sidecar))
         .await
         .unwrap();
-    *node.included.lock().unwrap() = Some(LeeTransaction::Public(
-        lez_v0_2_sidecar::decode_official_public_transaction(
+    let substituted = LeeTransaction::Public(
+        lez_sidecar::decode_official_public_transaction(
             escrow.initialization.exact_bytes.as_slice(),
         )
         .unwrap(),
-    ));
+    );
+    sequencer.chain().included.insert(
+        TransactionHash(*submission.transaction.transaction_id.as_bytes()),
+        (substituted, 1, support::fake_sequencer::receipt(true)),
+    );
+    let lookups = sequencer.calls("getTransaction");
     for _ in 0..2 {
-        let refused = client(server.endpoint(), descriptor.clone())
+        let refused = sidecar
+            .client()
             .submit_transaction(submission.clone())
             .await;
         let Err(BridgeClientError::Remote(error)) = refused else {
@@ -767,13 +443,134 @@ async fn a_refund_refused_by_name_is_still_replayed_and_never_sent() {
         assert_ne!(error.code(), ErrorCode::Unavailable);
     }
     assert_eq!(
-        node.lookups(),
-        1,
+        sequencer.calls("getTransaction"),
+        lookups + 1,
         "the refusal is replayed, not decided again"
     );
-    assert_eq!(node.sends(), 0);
+    assert_eq!(sequencer.calls("sendTransaction"), 0);
+    sidecar.stop().await;
+}
 
-    server.stop().await.unwrap();
-    node_handle.stop().unwrap();
-    node_handle.stopped().await;
+// LEZ v0.4.1 includes a refund whose action fails (sent before the refund
+// time): its receipt reports failure, its fee is charged and the depositor's
+// nonce is consumed. Its bytes are terminal: a submission of them answers
+// `reverted` with its block and never sends them again.
+#[tokio::test]
+async fn a_reverted_refund_is_answered_reverted_and_never_sent_again() {
+    let sequencer = bridge::sequencer().await;
+    let state = private_directory();
+    let (sidecar, submission) = sidecar_with_prepared_refund(&sequencer, state.path()).await;
+    sequencer.chain().include_on_send = Some(false);
+    let accepted = sidecar
+        .client()
+        .submit_transaction(submission.clone())
+        .await
+        .unwrap();
+    assert_eq!(accepted.outcome, SubmissionOutcome::Accepted);
+    let block_id = sequencer.chain().head;
+    for _ in 0..2 {
+        let reverted = sidecar
+            .client()
+            .submit_transaction(submission.clone())
+            .await
+            .unwrap();
+        assert_eq!(reverted.outcome, SubmissionOutcome::Reverted { block_id });
+    }
+    assert_eq!(sequencer.calls("sendTransaction"), 1);
+    sidecar.stop().await;
+}
+
+// A reverted refund consumed its nonce; the refund itself is still allowed
+// (it reverted before the refund time). Prepared again under the same
+// request id, it is planned again at the live nonce: new bytes.
+#[tokio::test]
+async fn a_reverted_refund_is_planned_again_at_the_live_nonce() {
+    let sequencer = bridge::sequencer().await;
+    let state = private_directory();
+    let (sidecar, submission) = sidecar_with_prepared_refund(&sequencer, state.path()).await;
+    sequencer.chain().include_on_send = Some(false);
+    let sent = sidecar
+        .client()
+        .submit_transaction(submission.clone())
+        .await
+        .unwrap();
+    assert_eq!(sent.outcome, SubmissionOutcome::Accepted);
+    let request = refund_request(&sidecar, "bridge-native-refund-prepare-0001");
+    let replanned = sidecar
+        .client()
+        .prepare_native_refund(request.clone())
+        .await
+        .unwrap()
+        .refund;
+    assert_ne!(replanned, submission.transaction);
+    let transaction =
+        lez_sidecar::decode_official_public_transaction(replanned.exact_bytes.as_slice()).unwrap();
+    assert_eq!(nonce_of(&transaction, account_of(DEPOSITOR)), 1);
+    // Asked again, the re-plan is the answer: nothing is planned anew.
+    assert_eq!(
+        sidecar
+            .client()
+            .prepare_native_refund(request)
+            .await
+            .unwrap()
+            .refund,
+        replanned
+    );
+    // The re-plan goes out.
+    sequencer.chain().include_on_send = None;
+    let accepted = sidecar
+        .client()
+        .submit_transaction(submission_for(&sidecar, replanned))
+        .await
+        .unwrap();
+    assert_eq!(accepted.outcome, SubmissionOutcome::Accepted);
+    sidecar.stop().await;
+}
+
+// "Live nonce above the planned nonce" alone is no supersession: the
+// refund consumes its own nonce when it lands. Only a refund not found
+// whose nonce the account passed is planned again; an applied one never is.
+#[tokio::test]
+async fn a_refund_is_planned_again_only_when_another_transaction_took_its_nonce() {
+    let sequencer = bridge::sequencer().await;
+    let state = private_directory();
+    let (sidecar, submission) = sidecar_with_prepared_refund(&sequencer, state.path()).await;
+    let request = refund_request(&sidecar, "bridge-native-refund-prepare-0001");
+
+    // Another transaction of the depositor took nonce 0.
+    bridge::set_signer(&sequencer, DEPOSITOR, 1, 10_000_000);
+    let replanned = sidecar
+        .client()
+        .prepare_native_refund(request.clone())
+        .await
+        .unwrap()
+        .refund;
+    assert_ne!(replanned, submission.transaction);
+    let transaction =
+        lez_sidecar::decode_official_public_transaction(replanned.exact_bytes.as_slice()).unwrap();
+    assert_eq!(nonce_of(&transaction, account_of(DEPOSITOR)), 1);
+
+    // The re-plan lands and applies: the account's nonce passes it, and it
+    // stays the answer.
+    sequencer.chain().include_on_send = Some(true);
+    let landed = sidecar
+        .client()
+        .submit_transaction(submission_for(&sidecar, replanned.clone()))
+        .await
+        .unwrap();
+    assert_eq!(landed.outcome, SubmissionOutcome::Accepted);
+    assert_eq!(
+        sidecar
+            .client()
+            .prepare_native_refund(request)
+            .await
+            .unwrap()
+            .refund,
+        replanned
+    );
+    sidecar.stop().await;
+}
+
+fn submission_for(sidecar: &Sidecar, refund: PreparedTransaction) -> SubmitTransactionRequest {
+    submission(sidecar, refund)
 }

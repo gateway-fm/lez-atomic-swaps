@@ -11,8 +11,12 @@
 //! A sent transaction is admitted, not included: a test includes it with
 //! [`FakeSequencer::include`], as succeeded or as reverted. Including a
 //! transaction advances the head by one block and each signer's nonce by
-//! one, as the engine does for an applied and for a reverted transaction
-//! alike; nothing else of the transaction is executed.
+//! one, and stores the key each signer's witness entry rotates to, as the
+//! engine does for an applied and for a reverted transaction alike; nothing
+//! else of the transaction is executed. A test can make the next calls of a
+//! method fail ([`FakeSequencer::fail_next`]), hold the next lookup by hash
+//! ([`FakeSequencer::lookup_hold`]) and include every sent transaction at
+//! once ([`Chain::include_on_send`]).
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -26,6 +30,7 @@ use jsonrpsee::{
     types::ErrorObjectOwned,
 };
 use lee::{Account, AccountId, Actor};
+use lee_core::signing_key::signature_program_id;
 use lez_sidecar::sequencer_client::{
     BedrockStatus, BlockHeader, FeeReceipt, FeeStateQuote, HttpSequencer, LeeTransaction,
     SequencerBlock, SequencerStatus, TransactionHash, TransactionReceipt,
@@ -73,11 +78,52 @@ pub struct Chain {
     pub timestamps: BTreeMap<u64, u64>,
     /// Every request received: the method and its positional parameters.
     pub requests: Vec<(String, serde_json::Value)>,
+    /// Methods that fail with a JSON-RPC internal error, as many more
+    /// times as the count says (the request is still recorded).
+    pub failures: HashMap<&'static str, usize>,
+    /// When set, every sent transaction is included at once, succeeded
+    /// (`true`) or reverted (`false`).
+    pub include_on_send: Option<bool>,
 }
+
+/// Holds one `getTransaction` lookup until the test releases it.
+#[derive(Debug, Default)]
+pub struct LookupHold {
+    hold_next: std::sync::atomic::AtomicBool,
+    held: tokio::sync::Notify,
+    release: tokio::sync::Notify,
+}
+
+impl LookupHold {
+    /// The next `getTransaction` waits, after it is recorded, until
+    /// [`Self::release`].
+    pub fn hold_next(&self) {
+        self.hold_next
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Returns once a held lookup waits.
+    pub async fn held(&self) {
+        self.held.notified().await;
+    }
+
+    /// Lets the held lookup go on.
+    pub fn release(&self) {
+        self.release.notify_one();
+    }
+}
+
+/// The genesis block hash: the one of the fixtures' runtime
+/// (`support::runtime`) and of the fake indexer, so the fake's zone is
+/// `support::zone()`.
+pub const GENESIS_HASH: [u8; 32] = [3; 32];
 
 /// The hash of the fake's block at `height`.
 #[must_use]
 pub fn block_hash(height: u64) -> [u8; 32] {
+    if height == 1 {
+        return GENESIS_HASH;
+    }
     Sha256::digest([b"fake-block".as_slice(), &height.to_le_bytes()].concat()).into()
 }
 
@@ -131,8 +177,18 @@ impl Chain {
         self.pending.remove(&hash);
         self.head += 1;
         if let Some(public) = transaction.as_public() {
-            for signer in public.message().nonces.keys() {
-                self.accounts.entry(*signer).or_default().nonce.0 += 1;
+            // Each signer's nonce advances and its account keeps the key its
+            // witness entry rotates to, applied or reverted alike.
+            for (signer, entry) in public
+                .message()
+                .nonces
+                .keys()
+                .zip(public.witness_set().entries())
+            {
+                let account = self.accounts.entry(*signer).or_default();
+                account.nonce.0 += 1;
+                *account = std::mem::take(account)
+                    .with_actor_state(signature_program_id(), entry.next.encode());
             }
         }
         self.included
@@ -147,6 +203,8 @@ pub struct FakeSequencer {
     address: SocketAddr,
     chain: Arc<Mutex<Chain>>,
     handle: ServerHandle,
+    /// The hold of the next `getTransaction` lookup.
+    pub lookup_hold: Arc<LookupHold>,
 }
 
 impl Drop for FakeSequencer {
@@ -186,7 +244,10 @@ impl FakeSequencer {
             send_error: None,
             timestamps: BTreeMap::new(),
             requests: Vec::new(),
+            failures: HashMap::new(),
+            include_on_send: None,
         }));
+        let lookup_hold = Arc::new(LookupHold::default());
         let mut module = RpcModule::new(Arc::clone(&chain));
         macro_rules! method {
             ($name:literal, |$chain:ident, $params:ident| $body:expr) => {
@@ -196,6 +257,16 @@ impl FakeSequencer {
                         let $params: serde_json::Value =
                             params.parse().unwrap_or(serde_json::Value::Null);
                         $chain.requests.push(($name.to_owned(), $params.clone()));
+                        if let Some(left) = $chain.failures.get_mut($name)
+                            && *left > 0
+                        {
+                            *left -= 1;
+                            return Err(ErrorObjectOwned::owned(
+                                -32_603,
+                                "node failure",
+                                None::<()>,
+                            ));
+                        }
                         $body
                     })
                     .expect("method registers once");
@@ -270,17 +341,48 @@ impl FakeSequencer {
                 return Err(ErrorObjectOwned::owned(code, message, None::<()>));
             }
             let hash = transaction.hash();
-            chain.pending.insert(hash, transaction);
+            if let Some(success) = chain.include_on_send {
+                chain.include_transaction(transaction, success);
+            } else {
+                chain.pending.insert(hash, transaction);
+            }
             Ok(hash)
         });
-        method!("getTransaction", |chain, params| {
-            one::<TransactionHash>(params).map(|hash| {
-                chain
-                    .included
-                    .get(&hash)
-                    .map(|(transaction, block_id, _)| (transaction.clone(), *block_id))
+        let hold = Arc::clone(&lookup_hold);
+        module
+            .register_async_method("getTransaction", move |params, context, _| {
+                let hold = Arc::clone(&hold);
+                async move {
+                    let params: serde_json::Value =
+                        params.parse().unwrap_or(serde_json::Value::Null);
+                    context
+                        .lock()
+                        .expect("chain lock")
+                        .requests
+                        .push(("getTransaction".to_owned(), params.clone()));
+                    if hold
+                        .hold_next
+                        .swap(false, std::sync::atomic::Ordering::SeqCst)
+                    {
+                        hold.held.notify_one();
+                        hold.release.notified().await;
+                    }
+                    let mut chain = context.lock().expect("chain lock");
+                    if let Some(left) = chain.failures.get_mut("getTransaction")
+                        && *left > 0
+                    {
+                        *left -= 1;
+                        return Err(ErrorObjectOwned::owned(-32_603, "node failure", None::<()>));
+                    }
+                    one::<TransactionHash>(params).map(|hash| {
+                        chain
+                            .included
+                            .get(&hash)
+                            .map(|(transaction, block_id, _)| (transaction.clone(), *block_id))
+                    })
+                }
             })
-        });
+            .expect("method registers once");
         method!("getTransactionReceipt", |chain, params| {
             one::<TransactionHash>(params)
                 .map(|hash| chain.included.get(&hash).map(|(_, _, receipt)| *receipt))
@@ -296,6 +398,7 @@ impl FakeSequencer {
             address,
             chain,
             handle,
+            lookup_hold,
         }
     }
 
@@ -345,6 +448,21 @@ impl FakeSequencer {
         let mut chain = self.chain();
         let transaction = chain.pending.remove(&hash).expect("a sent transaction");
         chain.include_transaction(transaction, success)
+    }
+
+    /// How many requests of `method` were received.
+    #[must_use]
+    pub fn calls(&self, method: &str) -> usize {
+        self.chain()
+            .requests
+            .iter()
+            .filter(|(name, _)| name == method)
+            .count()
+    }
+
+    /// Makes the next `count` requests of `method` fail.
+    pub fn fail_next(&self, method: &'static str, count: usize) {
+        self.chain().failures.insert(method, count);
     }
 
     /// The requests received so far, oldest first.

@@ -5,6 +5,7 @@
     reason = "each test file uses the part of the fixtures it needs"
 )]
 
+pub mod bridge;
 pub mod fake_indexer;
 pub mod fake_sequencer;
 
