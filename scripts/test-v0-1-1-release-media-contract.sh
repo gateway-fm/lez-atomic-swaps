@@ -74,7 +74,7 @@ done
 
 # The deck is a published v0.1.1 asset: it shows the escrow's witnessed claim
 # and its refund as the instructions claim_native_witnessed and refund_native
-# of the LEZ v0.2 program. In the LEZ v0.4.0 program they are the messages
+# of the LEZ v0.2 program. In the LEZ v0.4.1 program they are the messages
 # ClaimNativeWitnessed and RefundNative.
 for source_contract in \
   'crates/btc-swap-sdk/src/p2tr.rs:verify_taproot_commitment' \

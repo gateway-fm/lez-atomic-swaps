@@ -667,8 +667,8 @@ if rg -q 'test --locked --manifest-path "\$guest_manifest"' "$escrow_verifier"; 
   fail "zkVM guest verifier must not build a host unit-test harness"
 fi
 # Locked sources: LEZ at the manifest's tag and commit, in all four graphs.
-require_fixed 'lez_tag = "v0.4.0"' "$escrow_artifact_manifest"
-require_fixed 'lez_commit = "a255b42c0fc80d1cb219454a3a1f5ec3b5d92115"' "$escrow_artifact_manifest"
+require_fixed 'lez_tag = "v0.4.1"' "$escrow_artifact_manifest"
+require_fixed 'lez_commit = "347821138182b9daf09b5a8472ef003d959f51b2"' "$escrow_artifact_manifest"
 require_fixed 'risc0_version = "3.1.0"' "$escrow_artifact_manifest"
 for graph in program methods guest deployer; do
   rg -q "^check_locked_sources \"${graph}\" \"lez/escrow/" "$escrow_verifier" \
