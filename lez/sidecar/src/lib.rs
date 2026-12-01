@@ -34,6 +34,7 @@ mod test_hooks;
 pub mod transactions;
 mod xmr_stage_a_future_messages;
 
+mod finalized_asset_observation;
 #[allow(
     dead_code,
     reason = "STAGE-3: the bridge runtime that reads the finalized windows' ends is not re-enabled yet"
@@ -43,6 +44,7 @@ mod finalized_refund_observation;
 mod finalized_xmr_observation;
 mod m4_finalized_facts;
 
+pub use finalized_asset_observation::FinalizedAssetObserver;
 pub use finalized_claim_observation::{
     FinalizedIndexerApi, FinalizedWitnessedClaimObserver, FinalizedWitnessedFundingObserver,
     FinalizedWitnessedInitializationObserver, HistoricalAccount, ObservationError,

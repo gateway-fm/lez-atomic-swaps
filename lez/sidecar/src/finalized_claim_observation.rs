@@ -60,9 +60,9 @@ use lez_bridge_protocol::{
     FinalizedWitnessedInitializationFacts, Hex32, NativeCustodyFacts, NativeFundInstructionFacts,
     ObserveFinalizedWitnessedClaimRequest, ObserveFinalizedWitnessedClaimResult,
     ObserveFinalizedWitnessedFundingRequest, ObserveFinalizedWitnessedFundingResult,
-    ObservedTransactionFacts, PreparedTransaction, RuntimeDescriptor, TransactionId,
-    WitnessedClaimInstructionFacts, WitnessedEscrowMetadataFacts, WitnessedNativeEscrowTerms,
-    WitnessedNativeInitializeInstructionFacts,
+    ObservedTransactionFacts, PreparedTransaction, PreparedWitnessedClaim, RuntimeDescriptor,
+    TransactionId, WitnessedClaimInstructionFacts, WitnessedEscrowMetadataFacts,
+    WitnessedNativeEscrowTerms, WitnessedNativeInitializeInstructionFacts,
 };
 use lez_escrow::{
     ClaimAuthority, ESCROW_STATE_VERSION, EscrowState, EscrowStatus, Message as EscrowMessage,
@@ -1034,9 +1034,66 @@ fn state_facts(status: EscrowStatus) -> Result<StateFacts, ObservationError> {
     }
 }
 
+/// The exact claim message a witnessed claim transcript names: the
+/// aggregate-signed `ClaimNativeWitnessed` of `terms`, whose signed digest in
+/// the descriptor's zone is the transcript's `message_hash`.
+pub(crate) fn witnessed_claim_message(
+    runtime: &RuntimeDescriptor,
+    terms: &WitnessedNativeEscrowTerms,
+    claim: &PreparedWitnessedClaim,
+) -> Result<Message, ObservationError> {
+    let message: Message = borsh::from_slice(claim.exact_message_bytes.as_slice())
+        .map_err(|_| ObservationError::InvalidObservation)?;
+    let x_only = *terms.aggregate_x_only_public_key().as_bytes();
+    let expected = witnessed_address(runtime, terms).aggregate_ending(
+        &EscrowMessage::ClaimNativeWitnessed {
+            swap_id: *terms.swap_id().as_bytes(),
+        },
+        &x_only,
+        account(terms.claimant_account_id()),
+    );
+    if message.to_bytes() != claim.exact_message_bytes.as_slice()
+        || message != expected
+        || aggregate_signed_digest(&message, &descriptor_zone(runtime), &x_only)
+            != *claim.message_hash.as_bytes()
+    {
+        return Err(ObservationError::InvalidObservation);
+    }
+    Ok(message)
+}
+
+/// Checks that an included claim is the transcript `claim`, completed by the
+/// aggregate key of `terms` in the descriptor's zone, and returns the
+/// signature.
+pub(crate) fn witnessed_claim_signature(
+    runtime: &RuntimeDescriptor,
+    terms: &WitnessedNativeEscrowTerms,
+    claim: &PreparedWitnessedClaim,
+    included: &IncludedTransaction,
+) -> Result<[u8; 64], ObservationError> {
+    let x_only = *terms.aggregate_x_only_public_key().as_bytes();
+    let zone = descriptor_zone(runtime);
+    decode_prepared_for_signer(&included.prepared, witnessed_account_id(&x_only), &zone)
+        .map_err(|_| ObservationError::InvalidObservation)?;
+    let [entry] = included.transaction.witness_set().entries() else {
+        return Err(ObservationError::InvalidObservation);
+    };
+    let signature: [u8; 64] = entry
+        .auth_data
+        .get(33..97)
+        .and_then(|bytes| bytes.try_into().ok())
+        .ok_or(ObservationError::InvalidObservation)?;
+    if included.transaction.witness_set() != &aggregate_witness(&x_only, &signature)
+        || included.transaction.message().to_bytes() != claim.exact_message_bytes.as_slice()
+    {
+        return Err(ObservationError::InvalidObservation);
+    }
+    Ok(signature)
+}
+
 /// Checks the role, signer and runtime of a witnessed request: the observer
 /// is one of the two parties and its signer is that party's account.
-fn validate_witnessed_party(
+pub(crate) fn validate_witnessed_party(
     runtime: &RuntimeDescriptor,
     request_runtime: &RuntimeDescriptor,
     context_role: lez_bridge_protocol::Participant,
@@ -1314,24 +1371,7 @@ impl FinalizedWitnessedClaimObserver {
             request.context.sidecar_role,
             &request.terms,
         )?;
-        let message: Message = borsh::from_slice(request.claim.exact_message_bytes.as_slice())
-            .map_err(|_| ObservationError::InvalidObservation)?;
-        let x_only = *request.terms.aggregate_x_only_public_key().as_bytes();
-        let expected = witnessed_address(&self.runtime, &request.terms).aggregate_ending(
-            &EscrowMessage::ClaimNativeWitnessed {
-                swap_id: *request.terms.swap_id().as_bytes(),
-            },
-            &x_only,
-            account(request.terms.claimant_account_id()),
-        );
-        if message.to_bytes() != request.claim.exact_message_bytes.as_slice()
-            || message != expected
-            || aggregate_signed_digest(&message, &descriptor_zone(&self.runtime), &x_only)
-                != *request.claim.message_hash.as_bytes()
-        {
-            return Err(ObservationError::InvalidObservation);
-        }
-        Ok(message)
+        witnessed_claim_message(&self.runtime, &request.terms, &request.claim)
     }
 
     /// Checks that the included claim is the transcript, completed by the
@@ -1341,25 +1381,7 @@ impl FinalizedWitnessedClaimObserver {
         request: &ObserveFinalizedWitnessedClaimRequest,
         included: &IncludedTransaction,
     ) -> Result<[u8; 64], ObservationError> {
-        let x_only = *request.terms.aggregate_x_only_public_key().as_bytes();
-        let zone = descriptor_zone(&self.runtime);
-        decode_prepared_for_signer(&included.prepared, witnessed_account_id(&x_only), &zone)
-            .map_err(|_| ObservationError::InvalidObservation)?;
-        let [entry] = included.transaction.witness_set().entries() else {
-            return Err(ObservationError::InvalidObservation);
-        };
-        let signature: [u8; 64] = entry
-            .auth_data
-            .get(33..97)
-            .and_then(|bytes| bytes.try_into().ok())
-            .ok_or(ObservationError::InvalidObservation)?;
-        if included.transaction.witness_set() != &aggregate_witness(&x_only, &signature)
-            || included.transaction.message().to_bytes()
-                != request.claim.exact_message_bytes.as_slice()
-        {
-            return Err(ObservationError::InvalidObservation);
-        }
-        Ok(signature)
+        witnessed_claim_signature(&self.runtime, &request.terms, &request.claim, included)
     }
 
     async fn validate_claim(

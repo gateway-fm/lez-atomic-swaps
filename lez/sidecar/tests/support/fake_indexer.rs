@@ -508,3 +508,113 @@ impl FinalizedIndexerApi for ReplacedBlock {
         self.base.account_view_at_block(actor, block_id).await
     }
 }
+
+/// A change [`AfterAccountRead`] makes to the fake chain.
+pub type ChainChange = Box<dyn FnOnce(&FakeIndexer) + Send>;
+
+/// Makes `change` to the chain once, right after the first
+/// `getAccountViewAtBlock` read: the finalized chain moves between an
+/// observer's window read and its state read.
+pub struct AfterAccountRead {
+    base: std::sync::Arc<FakeIndexer>,
+    change: Mutex<Option<ChainChange>>,
+}
+
+impl std::fmt::Debug for AfterAccountRead {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("AfterAccountRead")
+            .field("base", &self.base)
+            .finish_non_exhaustive()
+    }
+}
+
+impl AfterAccountRead {
+    #[must_use]
+    pub fn new(base: std::sync::Arc<FakeIndexer>, change: ChainChange) -> Self {
+        Self {
+            base,
+            change: Mutex::new(Some(change)),
+        }
+    }
+
+    /// The chain advances its finalized tip to `tip` (adding empty blocks).
+    #[must_use]
+    pub fn advance_tip(base: std::sync::Arc<FakeIndexer>, tip: u64) -> Self {
+        Self::new(
+            base,
+            Box::new(move |indexer: &FakeIndexer| {
+                let mut chain = indexer.chain();
+                let from = chain.blocks.keys().next_back().map_or(1, |last| last + 1);
+                for id in from..=tip {
+                    chain.blocks.insert(id, empty_block(id));
+                }
+                chain.tips.clear();
+                chain.last_tip = Some(tip);
+            }),
+        )
+    }
+
+    /// The finalized block at `block_id` is replaced by another one, served
+    /// consistently by id and by hash.
+    #[must_use]
+    pub fn replace_block(base: std::sync::Arc<FakeIndexer>, block_id: u64) -> Self {
+        Self::new(
+            base,
+            Box::new(move |indexer: &FakeIndexer| {
+                let mut block = indexer.chain().blocks[&block_id].clone();
+                block.header.hash = HashType([0xC5; 32]);
+                block.header.timestamp += 1;
+                indexer.replace_block(block);
+            }),
+        )
+    }
+
+    /// The finalized block at `block_id` is no longer served.
+    #[must_use]
+    pub fn drop_block(base: std::sync::Arc<FakeIndexer>, block_id: u64) -> Self {
+        Self::new(
+            base,
+            Box::new(move |indexer: &FakeIndexer| {
+                indexer.chain().blocks.remove(&block_id);
+            }),
+        )
+    }
+
+    /// Whether the change was made.
+    pub fn changed(&self) -> bool {
+        self.change.lock().expect("change").is_none()
+    }
+}
+
+#[async_trait]
+impl FinalizedIndexerApi for AfterAccountRead {
+    async fn last_finalized_block_id(&self) -> Result<Option<u64>, ObservationError> {
+        self.base.last_finalized_block_id().await
+    }
+    async fn block_by_id(&self, id: u64) -> Result<Option<Block>, ObservationError> {
+        self.base.block_by_id(id).await
+    }
+    async fn block_by_hash(&self, hash: [u8; 32]) -> Result<Option<Block>, ObservationError> {
+        self.base.block_by_hash(hash).await
+    }
+    async fn account_view_at_block(
+        &self,
+        actor: Actor,
+        block_id: u64,
+    ) -> Result<HistoricalAccount, ObservationError> {
+        let account = self.base.account_view_at_block(actor, block_id).await;
+        let change = self.change.lock().expect("change").take();
+        if let Some(change) = change {
+            change(&self.base);
+        }
+        account
+    }
+    async fn blocks_before(
+        &self,
+        before: u64,
+        limit: u64,
+    ) -> Result<Option<Vec<Block>>, ObservationError> {
+        self.base.blocks_before(before, limit).await
+    }
+}

@@ -101,6 +101,19 @@ pub fn signed(message: Message, byte: u8) -> PublicTransaction {
     PublicTransaction::new(message, witness)
 }
 
+/// [`signed`] in another `zone`.
+pub fn signed_in(message: Message, byte: u8, zone: &[u8; 32]) -> PublicTransaction {
+    let (_, nonce) = message.nonces.iter().next().expect("one signer");
+    let signer = Signer::new(
+        &PublicAccountSecret::new([byte; 32]),
+        *nonce,
+        KeyType::Schnorr,
+        KeyType::Schnorr,
+    );
+    let witness = WitnessSet::sign(&message, zone, &[signer]);
+    PublicTransaction::new(message, witness)
+}
+
 pub fn prepared(transaction: &PublicTransaction) -> PreparedTransaction {
     prepared_from_transaction(transaction).expect("within the protocol bound")
 }
