@@ -38,7 +38,6 @@ pub const CAPABILITY: &str = "lez-sidecar-bridge-test-capability-0001";
 pub const RUN: &str = "lez-sidecar-bridge-test-run-0001";
 
 /// The run id of [`RUN`].
-#[must_use]
 pub fn run_id() -> RunId {
     RunId::new(RUN).expect("run id")
 }
