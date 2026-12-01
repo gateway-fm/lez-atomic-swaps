@@ -24,6 +24,10 @@ const EARLIER_REFUND_LATEST_SECONDS: u64 = 1_700_000_100;
 const LATER_REFUND_EARLIEST_SECONDS: u64 = 1_700_000_500;
 const REQUIRED_MARGIN_SECONDS: u64 = 300;
 const BITCOIN_GENESIS_HASH: [u8; 32] = [8; 32];
+/// The swap's one LEZ account: it carries the escrow state and the custody.
+const LEZ_ESCROW_ACCOUNT: [u8; 32] = [13; 32];
+/// The native token program: the only asset program.
+const LEZ_NATIVE_TOKEN_PROGRAM_ID: [u8; 32] = lez_btc_swap_sdk::LEZ_NATIVE_TOKEN_PROGRAM_ID;
 const REQUIRED_CONFIRMATIONS: u32 = 6;
 const FIRST_DESTINATION_LENGTH_OFFSET: usize = 2 + 32 + 1 + 32 + 4 + 32 + 33 + 32;
 
@@ -40,6 +44,8 @@ struct FixtureOptions {
     maker_destination_length: Option<usize>,
     bitcoin_genesis_hash: [u8; 32],
     required_confirmations: u32,
+    lez_asset_program_id: [u8; 32],
+    lez_custody_account: [u8; 32],
 }
 
 impl Default for FixtureOptions {
@@ -53,6 +59,8 @@ impl Default for FixtureOptions {
             maker_destination_length: None,
             bitcoin_genesis_hash: BITCOIN_GENESIS_HASH,
             required_confirmations: REQUIRED_CONFIRMATIONS,
+            lez_asset_program_id: LEZ_NATIVE_TOKEN_PROGRAM_ID,
+            lez_custody_account: LEZ_ESCROW_ACCOUNT,
         }
     }
 }
@@ -214,10 +222,10 @@ fn fixture(direction: SwapDirection, options: FixtureOptions) -> Fixture {
         [17; 32],
         [18; 32],
         [15; 32],
-        [16; 32],
+        options.lez_asset_program_id,
         [12; 32],
-        [13; 32],
-        [14; 32],
+        LEZ_ESCROW_ACCOUNT,
+        options.lez_custody_account,
         *participants
             .for_participant(lez_depositor)
             .lez_owner_account(),
@@ -307,14 +315,14 @@ fn assert_actor_activation_view(agreement: &BtcAgreementV1) {
     assert_eq!(agreement.lez_terms().escrow_program_id(), &[15; 32]);
     assert_eq!(
         agreement.lez_terms().authenticated_transfer_program_id(),
-        &[16; 32]
+        &[0; 32]
     );
     assert_eq!(
         agreement.lez_terms().aggregate_authority_account(),
         &[12; 32]
     );
     assert_eq!(agreement.lez_terms().metadata_account(), &[13; 32]);
-    assert_eq!(agreement.lez_terms().custody_account(), &[14; 32]);
+    assert_eq!(agreement.lez_terms().custody_account(), &[13; 32]);
     assert_eq!(agreement.lez_terms().amount(), 5_000);
     assert_eq!(
         agreement.lez_terms().depositor_account(),
@@ -963,6 +971,43 @@ fn caller_constructed_oversized_field_fails_before_total_wire_encoding() {
         BtcAgreementV1::validate(signed_record(&hostile)),
         Err(BtcAgreementV1Error::InvalidIdentity)
     );
+}
+
+#[test]
+fn the_asset_program_is_the_native_token_program_and_the_escrow_account_is_the_custody() {
+    let valid = fixture(SwapDirection::TakerSellsLez, FixtureOptions::default());
+    let agreement = BtcAgreementV1::validate(signed_record(&valid)).expect("agreement");
+    assert_eq!(
+        agreement.lez_terms().authenticated_transfer_program_id(),
+        &[0; 32]
+    );
+    assert_eq!(
+        agreement.lez_terms().custody_account(),
+        agreement.lez_terms().metadata_account()
+    );
+
+    for options in [
+        // An asset program other than the native token program.
+        FixtureOptions {
+            lez_asset_program_id: [16; 32],
+            ..FixtureOptions::default()
+        },
+        // A custody account that is not the escrow account.
+        FixtureOptions {
+            lez_custody_account: [14; 32],
+            ..FixtureOptions::default()
+        },
+        FixtureOptions {
+            lez_custody_account: [0; 32],
+            ..FixtureOptions::default()
+        },
+    ] {
+        let hostile = fixture(SwapDirection::TakerSellsLez, options);
+        assert_eq!(
+            BtcAgreementV1::validate(signed_record(&hostile)),
+            Err(BtcAgreementV1Error::InvalidIdentity)
+        );
+    }
 }
 
 #[test]

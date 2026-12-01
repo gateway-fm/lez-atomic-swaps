@@ -229,6 +229,10 @@ impl BtcParticipantsV1 {
     }
 }
 
+/// The native token program's account id on LEZ v0.4.0: the owner of every
+/// native balance, and the only asset program an agreement may name.
+pub const LEZ_NATIVE_TOKEN_PROGRAM_ID: [u8; 32] = [0; 32];
+
 /// Exact LEZ chain, deployment, accounts, value, deadline, and claim message.
 #[derive(BorshSerialize, Clone, Debug, Eq, PartialEq)]
 pub struct BtcLezTermsV1 {
@@ -248,6 +252,12 @@ pub struct BtcLezTermsV1 {
 
 impl BtcLezTermsV1 {
     /// Creates untrusted primitive LEZ terms.
+    ///
+    /// `escrow_program_id` is the escrow program's account id.
+    /// `authenticated_transfer_program_id` is the asset program's account id
+    /// and must be [`LEZ_NATIVE_TOKEN_PROGRAM_ID`]. `metadata_account` and
+    /// `custody_account` must both be the swap's one escrow account, which
+    /// carries the escrow state and the native balance.
     #[allow(clippy::too_many_arguments)]
     #[must_use]
     pub const fn new(
@@ -292,13 +302,14 @@ impl BtcLezTermsV1 {
         &self.genesis_block_hash
     }
 
-    /// Exact deployed escrow program identifier.
+    /// The deployed escrow program's account id.
     #[must_use]
     pub const fn escrow_program_id(&self) -> &[u8; 32] {
         &self.escrow_program_id
     }
 
-    /// Exact authenticated-transfer program identifier used by native custody.
+    /// The asset program's account id: the native token program, 32 zero
+    /// bytes.
     #[must_use]
     pub const fn authenticated_transfer_program_id(&self) -> &[u8; 32] {
         &self.authenticated_transfer_program_id
@@ -310,13 +321,14 @@ impl BtcLezTermsV1 {
         &self.aggregate_authority_account
     }
 
-    /// Exact escrow metadata account.
+    /// The swap's escrow account, as the holder of the escrow state.
     #[must_use]
     pub const fn metadata_account(&self) -> &[u8; 32] {
         &self.metadata_account
     }
 
-    /// Exact escrow custody account.
+    /// The swap's escrow account, as the holder of the escrowed native
+    /// balance: the same account as [`Self::metadata_account`].
     #[must_use]
     pub const fn custody_account(&self) -> &[u8; 32] {
         &self.custody_account
@@ -2014,20 +2026,20 @@ fn validate_lez(body: &BtcAgreementBodyV1) -> Result<(), BtcAgreementV1Error> {
         lez.channel_id,
         lez.genesis_block_hash,
         lez.escrow_program_id,
-        lez.authenticated_transfer_program_id,
         lez.aggregate_authority_account,
         lez.metadata_account,
-        lez.custody_account,
         lez.depositor_account,
         lez.claimant_account,
         lez.claim_message_hash,
     ];
+    // The asset program is the native token program, and one account per
+    // swap carries the escrow state and the custody.
     if fixed.contains(&[0; 32])
         || lez.amount == 0
         || lez.refund_at_ms == 0
         || !lez.refund_at_ms.is_multiple_of(1_000)
-        || lez.escrow_program_id == lez.authenticated_transfer_program_id
-        || lez.metadata_account == lez.custody_account
+        || lez.authenticated_transfer_program_id != LEZ_NATIVE_TOKEN_PROGRAM_ID
+        || lez.custody_account != lez.metadata_account
         || lez.depositor_account == lez.claimant_account
         || lez.aggregate_authority_account == lez.claimant_account
         || lez.aggregate_authority_account == lez.depositor_account

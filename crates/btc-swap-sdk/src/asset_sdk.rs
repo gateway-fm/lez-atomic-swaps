@@ -124,7 +124,8 @@ impl BtcLezAssetPreparedLockEffectsV1 {
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[must_use]
 pub enum LezAssetCustodyEvidenceV1 {
-    /// Native custody must equal the base agreement's authenticated-transfer account.
+    /// Native custody is the swap's escrow account: the agreement's custody
+    /// account, which is also its metadata account.
     Native {
         /// Observed native custody account.
         custody_account: [u8; 32],

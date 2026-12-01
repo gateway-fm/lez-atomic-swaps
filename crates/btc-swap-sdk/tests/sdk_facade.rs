@@ -189,10 +189,10 @@ fn fixture(direction: SwapDirection) -> Fixture {
             [17; 32],
             LEZ_GENESIS,
             [15; 32],
-            [16; 32],
+            [0; 32],
             [12; 32],
             [13; 32],
-            [14; 32],
+            [13; 32],
             *participants
                 .for_participant(lez_depositor)
                 .lez_owner_account(),
@@ -262,7 +262,7 @@ fn lez_evidence(finalized: bool) -> BtcFirstLockEvidenceV1 {
             LEZ_FUNDING_ID,
             vec![4, 5, 6],
             [13; 32],
-            [14; 32],
+            [13; 32],
             LEZ_AMOUNT,
             finalized,
         )
@@ -820,7 +820,7 @@ fn lez_first_lock_rejects_same_ids_with_different_exact_bytes() {
             LEZ_FUNDING_ID,
             vec![4, 5, 6],
             [13; 32],
-            [14; 32],
+            [13; 32],
             LEZ_AMOUNT,
             true,
         )
@@ -2121,7 +2121,7 @@ fn f7_locks(
 fn f7_custody(extension: &BtcLezAssetExtensionV1) -> LezAssetCustodyEvidenceV1 {
     match extension.asset() {
         BtcLezAssetV1::Native => LezAssetCustodyEvidenceV1::Native {
-            custody_account: [14; 32],
+            custody_account: [13; 32],
         },
     }
 }

@@ -19,8 +19,9 @@ pub use agreement_v1::{
     BtcFundingTermsV1, BtcLezAssetExtensionBodyV1, BtcLezAssetExtensionRecordV1,
     BtcLezAssetExtensionV1, BtcLezAssetExtensionV1Error, BtcLezAssetV1, BtcLezTermsV1,
     BtcMakerAgreementProposalV1, BtcOutputKeyParityV1, BtcP2trTermsV1, BtcParticipantIdentityV1,
-    BtcParticipantsV1, BtcRecoveryPlanV1, MAX_BITCOIN_REQUIRED_CONFIRMATIONS,
-    MAX_BTC_AGREEMENT_RECORD_BYTES, MAX_BTC_LEZ_ASSET_EXTENSION_RECORD_BYTES,
+    BtcParticipantsV1, BtcRecoveryPlanV1, LEZ_NATIVE_TOKEN_PROGRAM_ID,
+    MAX_BITCOIN_REQUIRED_CONFIRMATIONS, MAX_BTC_AGREEMENT_RECORD_BYTES,
+    MAX_BTC_LEZ_ASSET_EXTENSION_RECORD_BYTES,
 };
 pub use asset_sdk::{
     ActiveBtcLezAssetSwapV1, BtcLezAssetFirstLockEvidenceV1, BtcLezAssetPreparedLockEffectsV1,
