@@ -1592,8 +1592,7 @@ class XmrOwnRefundAndAdversaries(unittest.TestCase):
 
     def test_the_probe_sends_the_xmr_effects_the_nodes_never_send(self):
         probe = (REPO / f'lez/sidecar/src/bin/{PROBE}.rs').read_text()
-        for text in ('XmrPunish', 'XmrClaim', 'ZecEscrowInstruction::PunishNativeXmr',
-                     'ZecEscrowInstruction::ClaimNativeXmr', 'TEST-ONLY'):
+        for text in ('XmrPunish', 'XmrClaim', 'escrow.punish_xmr(', 'Message::ClaimNativeXmr', 'TEST-ONLY'):
             self.assertIn(text, probe)
 
     def test_the_devnet_build_has_the_test_hooks_only_on_request(self):
