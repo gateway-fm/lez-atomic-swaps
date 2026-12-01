@@ -1064,7 +1064,11 @@ says how the Taker reaches the Maker. `local`, the default: offers and the
 Maker's Delivery identity from the shared `delivery_dir` volume, Chat rounds
 straight to the Maker's socket in the shared `maker_socket` volume, so both
 Basecamps must be on one host. `logos` (`compose.logos.yaml`, test
-`ui:btc:logos-happy:TakerSellsForeign`): nothing is shared but the chains. Each
+`ui:btc:logos-happy:TakerSellsForeign`): nothing is shared but the chains. It
+needs Chat's contact registry, which chat_module 0.4.0 writes to at start and
+which the devnet points at a loopback address nothing listens on
+(`LOGOS_CHAT_CONTACT_REGISTRY_URL`, ADR 0229), so it does not run on the
+devnet as configured and has not run on LEZ v0.4.1. Each
 role starts its Chat gateway (`lez-<role>-chat-gateway`, in its package) on
 `LEZ_LOGOS_CHAT_GATEWAY_SOCKET` (under `/run/lez/<role>`), the socket its desk's
 Logos Chat bridge uses; offers travel over Logos Delivery into the Taker desk's

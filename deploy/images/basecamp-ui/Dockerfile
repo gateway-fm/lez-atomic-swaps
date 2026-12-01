@@ -37,7 +37,11 @@ RUN chmod 0755 /entrypoint.sh /opt/basecamp/bin/LogosBasecamp \
     && chown -R 4713:4713 /var/lez /var/lez-assets \
     && chmod -R u+rwX /var/lez /var/lez-assets
 
+# chat_module v0.4.0 publishes its account to a public contact registry at
+# init; every Basecamp of this devnet names one nothing listens on instead, so
+# nothing leaves the devnet (ADR 0229; compose.yaml sets it as well).
 ENV DISPLAY=:0 \
+    LOGOS_CHAT_CONTACT_REGISTRY_URL=http://127.0.0.1:9 \
     LIBGL_ALWAYS_SOFTWARE=1 \
     LEZ_MAKER_RPC_SOCKET=/run/lez/maker/node.sock \
     LEZ_TAKER_RPC_SOCKET=/run/lez/taker/node.sock \

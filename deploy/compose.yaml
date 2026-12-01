@@ -505,6 +505,12 @@ services:
       LEZ_WALLET_DIR: /tmp/lez-wallet
       LEZ_WALLET_SEQUENCER_URL: http://sequencer:3040
       LEZ_MAKER_SIGNER_SOCKET: /run/lez-wallet/maker/signer.sock
+      # chat_module v0.4.0 publishes its account to a public Logos contact
+      # registry at init (by default Logos's public one). This devnet
+      # publishes nothing outside itself: the registry is an address nothing
+      # listens on, so chat init fails and the desk's Chat shows an error; the
+      # direct transport's offers and swaps do not use Chat (ADR 0229).
+      LOGOS_CHAT_CONTACT_REGISTRY_URL: http://127.0.0.1:9
       LEZ_MAKER_SIGNER_IDENTITY: /run-lez-identity/maker
       # The Node's launcher from the installed lez_maker_node package.
       LEZ_MAKER_NODE_LAUNCHER: package
@@ -625,6 +631,12 @@ services:
       LEZ_WALLET_DIR: /tmp/lez-wallet
       LEZ_WALLET_SEQUENCER_URL: http://sequencer:3040
       LEZ_TAKER_SIGNER_SOCKET: /run/lez-wallet/taker/signer.sock
+      # chat_module v0.4.0 publishes its account to a public Logos contact
+      # registry at init (by default Logos's public one). This devnet
+      # publishes nothing outside itself: the registry is an address nothing
+      # listens on, so chat init fails and the desk's Chat shows an error; the
+      # direct transport's offers and swaps do not use Chat (ADR 0229).
+      LOGOS_CHAT_CONTACT_REGISTRY_URL: http://127.0.0.1:9
       LEZ_TAKER_SIGNER_IDENTITY: /run-lez-identity/taker
       # The Node's launcher from the installed lez_taker_node package.
       LEZ_TAKER_NODE_LAUNCHER: package

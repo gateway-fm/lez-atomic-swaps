@@ -120,6 +120,19 @@ Where it runs:
   `lez_core` 0.8.0, and the XMR claim and punishment through
   `lez-escrow-claim-probe` against a chain (unit tests only).
 
+Basecamp and the Logos transport:
+
+- The desks run on Basecamp 0.4.0, each desk's backend as a core module
+  ([ADR 0227](../docs/architecture/0227-the-desks-run-on-basecamp-0-4-with-module-backends.md)).
+- chat_module 0.4.0 publishes its account to a contact registry when it
+  starts, and Logos's is public. The devnet names a loopback registry
+  nothing listens on, so nothing is published and the desks' Chat fails to
+  start
+  ([ADR 0229](../docs/architecture/0229-the-devnet-publishes-nothing-to-the-chat-contact-registry.md)).
+  The direct transport does not use Chat. The Logos transport
+  (`compose.logos.yaml`: offers over Delivery, a take's rounds over Chat)
+  needs a reachable registry and has not run on LEZ v0.4.1.
+
 Fees and reverted transactions:
 
 - Every LEZ transaction pays a fee, and its payer must sign it. Escrow
