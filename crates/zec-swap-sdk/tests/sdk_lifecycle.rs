@@ -2083,7 +2083,6 @@ fn canonical_lez_observation_rejects_each_changed_chain_transaction_and_account_
         LezSnapshotMutation::InclusionBlock,
         LezSnapshotMutation::InclusionAboveTip,
         LezSnapshotMutation::Program,
-        LezSnapshotMutation::Instruction,
         LezSnapshotMutation::Signer,
         LezSnapshotMutation::Accounts,
         LezSnapshotMutation::SwapId,

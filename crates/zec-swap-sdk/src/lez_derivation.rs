@@ -145,19 +145,6 @@ pub fn derive_lez_native_custody_account_v1(
     derive_lez_public_pda_v1(escrow_program_id, &combined.finalize().into())
 }
 
-/// Derives an exact LEZ v0.2 associated-token account from program, owner, and definition.
-#[must_use]
-pub fn derive_lez_token_account_v1(
-    ata_program_id: &[u32; 8],
-    owner: &[u8; 32],
-    definition: &[u8; 32],
-) -> [u8; 32] {
-    let mut seed = Sha256::new();
-    seed.update(owner);
-    seed.update(definition);
-    derive_lez_public_pda_v1(ata_program_id, &seed.finalize().into())
-}
-
 /// `Sha256(PUBLIC_ACCOUNT_ID_PREFIX || Sha256(PREFIX_SCHNORR || commitment))`.
 fn public_account_of_key_commitment(key_commitment: &[u8; 32]) -> [u8; 32] {
     let mut preimage = [0_u8; 64];

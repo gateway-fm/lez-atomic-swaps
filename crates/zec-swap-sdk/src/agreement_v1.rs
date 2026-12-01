@@ -18,7 +18,7 @@ use crate::{
     FundingBuildError, TransactionBuildError, TransparentFundingRequest, TransparentSpendRequest,
     TransparentUtxo, ZcashNetworkRecordV1, ZecBindingRecordError, ZecProfileId, ZecProfileRecordV1,
     ZecRefundProfile, ZecSwapBinding, ZecSwapBindingRecordV1, derive_lez_metadata_account_v1,
-    derive_lez_native_custody_account_v1, derive_lez_swap_id_v1, derive_lez_token_account_v1,
+    derive_lez_native_custody_account_v1, derive_lez_swap_id_v1,
 };
 
 /// Domain separating version-1 agreement commitments from every other signature protocol.
@@ -185,19 +185,6 @@ pub enum LezAssetV1 {
         /// Exact authenticated-transfer program identifier.
         authenticated_transfer_program_id: [u32; 8],
     },
-    /// Fungible token moved through Token and associated-token-account programs.
-    FungibleToken {
-        /// Exact token definition account.
-        definition_account: [u8; 32],
-        /// Exact Token program identifier.
-        token_program_id: [u32; 8],
-        /// Exact associated-token-account program identifier.
-        ata_program_id: [u32; 8],
-        /// Exact depositor associated-token-account destination.
-        depositor_ata: [u8; 32],
-        /// Exact claimant associated-token-account destination.
-        claimant_ata: [u8; 32],
-    },
 }
 
 /// Concrete LEZ escrow terms. Actor destinations and deadlines are derived from the body.
@@ -244,7 +231,7 @@ impl ZecLezTermsV1 {
         &self.escrow_program_id
     }
 
-    /// Exact native or token asset construction.
+    /// Exact native asset construction.
     #[must_use]
     pub const fn asset(&self) -> &LezAssetV1 {
         &self.asset
@@ -262,7 +249,7 @@ impl ZecLezTermsV1 {
         &self.metadata_account
     }
 
-    /// Exact native custody PDA or token custody ATA expected from the generated client.
+    /// Exact native custody PDA expected from the generated client.
     #[must_use]
     pub const fn custody_account(&self) -> &[u8; 32] {
         &self.custody_account
@@ -1862,13 +1849,6 @@ fn decode_lez_terms(
         0 => LezAssetV1::Native {
             authenticated_transfer_program_id: reader.program_id()?,
         },
-        1 => LezAssetV1::FungibleToken {
-            definition_account: reader.fixed()?,
-            token_program_id: reader.program_id()?,
-            ata_program_id: reader.program_id()?,
-            depositor_ata: reader.fixed()?,
-            claimant_ata: reader.fixed()?,
-        },
         _ => return Err(ZecAgreementV1Error::MalformedWireRecord),
     };
     Ok(ZecLezTermsV1::new(
@@ -2411,22 +2391,7 @@ fn validate_lez_terms(body: &ZecAgreementBodyV1) -> Result<(), ZecAgreementV1Err
     if terms.metadata_account != expected_metadata {
         return Err(ZecAgreementV1Error::LezDerivationMismatch);
     }
-    let (lez_depositor, lez_claimant, _, _) = role_mapping(body.direction());
-    let depositor_owner = *body
-        .participants
-        .for_participant(lez_depositor)
-        .lez_owner_account();
-    let claimant_owner = *body
-        .participants
-        .for_participant(lez_claimant)
-        .lez_owner_account();
-    validate_lez_asset(
-        terms,
-        &onchain_swap_id,
-        expected_metadata,
-        depositor_owner,
-        claimant_owner,
-    )
+    validate_lez_asset(terms, &onchain_swap_id)
 }
 
 fn validate_lez_chain_profile(
@@ -2468,9 +2433,6 @@ fn validate_lez_chain_profile(
 fn validate_lez_asset(
     terms: &ZecLezTermsV1,
     onchain_swap_id: &[u8; 32],
-    expected_metadata: [u8; 32],
-    depositor_owner: [u8; 32],
-    claimant_owner: [u8; 32],
 ) -> Result<(), ZecAgreementV1Error> {
     match &terms.asset {
         LezAssetV1::Native {
@@ -2485,37 +2447,6 @@ fn validate_lez_asset(
             let expected_custody =
                 derive_lez_native_custody_account_v1(&terms.escrow_program_id, onchain_swap_id);
             if terms.custody_account != expected_custody {
-                return Err(ZecAgreementV1Error::LezDerivationMismatch);
-            }
-        }
-        LezAssetV1::FungibleToken {
-            definition_account,
-            token_program_id,
-            ata_program_id,
-            depositor_ata,
-            claimant_ata,
-        } => {
-            if *definition_account == [0; 32]
-                || *token_program_id == [0; 8]
-                || *ata_program_id == [0; 8]
-            {
-                return Err(ZecAgreementV1Error::EmptyLezIdentity);
-            }
-            if *token_program_id == *ata_program_id
-                || *token_program_id == terms.escrow_program_id
-                || *ata_program_id == terms.escrow_program_id
-            {
-                return Err(ZecAgreementV1Error::ConflictingLezPrograms);
-            }
-            let derive_token =
-                |owner| derive_lez_token_account_v1(ata_program_id, owner, definition_account);
-            let expected_custody = derive_token(&expected_metadata);
-            let expected_depositor = derive_token(&depositor_owner);
-            let expected_claimant = derive_token(&claimant_owner);
-            if terms.custody_account != expected_custody
-                || *depositor_ata != expected_depositor
-                || *claimant_ata != expected_claimant
-            {
                 return Err(ZecAgreementV1Error::LezDerivationMismatch);
             }
         }

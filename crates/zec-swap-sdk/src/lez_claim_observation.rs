@@ -27,20 +27,12 @@ pub enum LezClaimInstructionV1 {
         /// Transient preimage decoded from the public instruction.
         preimage: ClaimPreimage,
     },
-    /// Fungible-token claim.
-    Token {
-        /// Exact on-chain swap identifier.
-        swap_id: [u8; 32],
-        /// Transient preimage decoded from the public instruction.
-        preimage: ClaimPreimage,
-    },
 }
 
 impl fmt::Debug for LezClaimInstructionV1 {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (kind, swap_id) = match self {
             Self::Native { swap_id, .. } => ("Native", swap_id),
-            Self::Token { swap_id, .. } => ("Token", swap_id),
         };
         formatter
             .debug_struct(kind)
@@ -53,19 +45,19 @@ impl fmt::Debug for LezClaimInstructionV1 {
 impl LezClaimInstructionV1 {
     const fn swap_id(&self) -> &[u8; 32] {
         match self {
-            Self::Native { swap_id, .. } | Self::Token { swap_id, .. } => swap_id,
+            Self::Native { swap_id, .. } => swap_id,
         }
     }
 
     const fn preimage(&self) -> &ClaimPreimage {
         match self {
-            Self::Native { preimage, .. } | Self::Token { preimage, .. } => preimage,
+            Self::Native { preimage, .. } => preimage,
         }
     }
 
     fn into_preimage(self) -> ClaimPreimage {
         match self {
-            Self::Native { preimage, .. } | Self::Token { preimage, .. } => preimage,
+            Self::Native { preimage, .. } => preimage,
         }
     }
 }
@@ -246,8 +238,6 @@ pub struct CanonicalLezClaimSnapshotRecordV1 {
 pub enum LezClaimInstructionKindV1 {
     /// Native authenticated-transfer claim.
     Native,
-    /// Fungible-token claim.
-    Token,
 }
 
 impl CanonicalLezClaimSnapshotRecordV1 {
@@ -255,7 +245,6 @@ impl CanonicalLezClaimSnapshotRecordV1 {
         let transaction = &snapshot.transaction;
         let instruction_kind = match transaction.instruction {
             LezClaimInstructionV1::Native { .. } => LezClaimInstructionKindV1::Native,
-            LezClaimInstructionV1::Token { .. } => LezClaimInstructionKindV1::Token,
         };
         Self {
             schema_version: CANONICAL_LEZ_CLAIM_SNAPSHOT_SCHEMA_V1,
@@ -309,10 +298,6 @@ impl CanonicalLezClaimSnapshotRecordV1 {
         }
         let instruction = match self.instruction_kind {
             LezClaimInstructionKindV1::Native => LezClaimInstructionV1::Native {
-                swap_id: self.instruction_swap_id,
-                preimage,
-            },
-            LezClaimInstructionKindV1::Token => LezClaimInstructionV1::Token {
                 swap_id: self.instruction_swap_id,
                 preimage,
             },
@@ -455,9 +440,6 @@ fn validate_transaction(
         (
             LezAssetV1::Native { .. },
             LezClaimInstructionV1::Native { .. }
-        ) | (
-            LezAssetV1::FungibleToken { .. },
-            LezClaimInstructionV1::Token { .. }
         )
     );
     if !transaction.is_public
@@ -484,12 +466,6 @@ fn validate_accounts(
             *terms.metadata_account(),
             *terms.custody_account(),
             expected.claimant,
-        ],
-        LezAssetV1::FungibleToken { .. } => vec![
-            *terms.metadata_account(),
-            *terms.custody_account(),
-            expected.claimant,
-            expected.claimant_asset,
         ],
     };
     if snapshot.transaction.accounts != expected_accounts {

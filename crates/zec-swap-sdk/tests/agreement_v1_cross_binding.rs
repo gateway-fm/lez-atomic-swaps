@@ -9,7 +9,7 @@ use lez_zec_swap_sdk::{
     ZecLezTermsV1, ZecMakerAgreementProposalV1, ZecParticipantIdentityV1, ZecParticipantsV1,
     ZecProfileId, ZecProfileRecordV1, ZecRefundPlanV1, ZecRefundProfile, ZecRolePayoutV1,
     ZecSwapBinding, ZecSwapBindingRecordV1, ZecTransactionPolicyV1, derive_lez_metadata_account_v1,
-    derive_lez_native_custody_account_v1, derive_lez_swap_id_v1, derive_lez_token_account_v1,
+    derive_lez_native_custody_account_v1, derive_lez_swap_id_v1,
 };
 use secp256k1::{Message, PublicKey, Secp256k1, SecretKey};
 use zcash_protocol::{
@@ -177,38 +177,6 @@ impl Fixture {
             }
         }
         fixture
-    }
-
-    fn use_token_asset(
-        &mut self,
-        definition_account: [u8; 32],
-        token_program_id: [u32; 8],
-        ata_program_id: [u32; 8],
-    ) {
-        let (depositor, claimant) = match self.direction {
-            SwapDirection::TakerSellsForeign => (self.maker_lez, self.taker_lez),
-            SwapDirection::TakerSellsLez => (self.taker_lez, self.maker_lez),
-        };
-        self.custody_account = derive_lez_token_account_v1(
-            &ata_program_id,
-            &self.metadata_account,
-            &definition_account,
-        );
-        self.asset = LezAssetV1::FungibleToken {
-            definition_account,
-            token_program_id,
-            ata_program_id,
-            depositor_ata: derive_lez_token_account_v1(
-                &ata_program_id,
-                &depositor,
-                &definition_account,
-            ),
-            claimant_ata: derive_lez_token_account_v1(
-                &ata_program_id,
-                &claimant,
-                &definition_account,
-            ),
-        };
     }
 
     fn body(&self) -> ZecAgreementBodyV1 {
@@ -866,7 +834,7 @@ fn funding_input_set_commitment_is_bounded_deduplicated_and_order_independent() 
 }
 
 #[test]
-fn lez_metadata_custody_and_token_destinations_are_exact_and_collision_free() {
+fn lez_metadata_and_custody_destinations_are_exact_and_collision_free() {
     let fixture = Fixture::new(SwapDirection::TakerSellsForeign);
     let agreement = fixture.validate().expect("exact LEZ destinations");
     assert_eq!(
@@ -892,21 +860,6 @@ fn lez_metadata_custody_and_token_destinations_are_exact_and_collision_free() {
     );
     fixture = Fixture::new(SwapDirection::TakerSellsForeign);
     fixture.metadata_account = fixture.maker_lez;
-    assert_eq!(
-        fixture.validate(),
-        Err(ZecAgreementV1Error::LezDerivationMismatch)
-    );
-
-    fixture = Fixture::new(SwapDirection::TakerSellsForeign);
-    fixture.use_token_asset([8; 32], [2; 8], [3; 8]);
-    if let LezAssetV1::FungibleToken {
-        depositor_ata,
-        claimant_ata,
-        ..
-    } = &mut fixture.asset
-    {
-        *claimant_ata = *depositor_ata;
-    }
     assert_eq!(
         fixture.validate(),
         Err(ZecAgreementV1Error::LezDerivationMismatch)
@@ -1068,10 +1021,6 @@ fn pinned_lez_v02_derivation_has_stable_golden_vectors() {
     assert_eq!(
         hex::encode(derive_lez_native_custody_account_v1(&program, &swap_id)),
         "59e69665d2f50e439ef626f23e83f26861e9ffbdab7cea77b64d651326ced927"
-    );
-    assert_eq!(
-        hex::encode(derive_lez_token_account_v1(&[3; 8], &[3; 32], &[8; 32])),
-        "a53b67a18d7eea8ba403d81edea1882aaa4e0fa1fcfdd799bc0e3003ac7a9e3c"
     );
 }
 
@@ -1296,13 +1245,6 @@ fn rejects_unsafe_or_aliased_lez_program_and_refund_terms() {
     );
 
     fixture = Fixture::new(SwapDirection::TakerSellsForeign);
-    fixture.use_token_asset([8; 32], [2; 8], [2; 8]);
-    assert_eq!(
-        fixture.validate(),
-        Err(ZecAgreementV1Error::ConflictingLezPrograms)
-    );
-
-    fixture = Fixture::new(SwapDirection::TakerSellsForeign);
     fixture.later_earliest = 189;
     assert!(matches!(
         fixture.validate(),
@@ -1311,10 +1253,29 @@ fn rejects_unsafe_or_aliased_lez_program_and_refund_terms() {
 }
 
 #[test]
-fn valid_token_asset_is_bound_by_the_same_dual_signed_body() {
-    let mut fixture = Fixture::new(SwapDirection::TakerSellsLez);
-    fixture.use_token_asset([8; 32], [2; 8], [3; 8]);
-    assert!(fixture.validate().is_ok());
+fn a_native_asset_keeps_tag_zero_and_no_other_asset_decodes() {
+    let fixture = Fixture::new(SwapDirection::TakerSellsForeign);
+    let asset = borsh::to_vec(&fixture.asset).expect("asset encodes");
+    assert_eq!(asset.len(), 33);
+    assert_eq!(asset[0], 0, "the native asset's tag");
+
+    // The asset follows the escrow program on the wire.
+    let program = borsh::to_vec(&fixture.escrow_program).expect("program id encodes");
+    let wire = fixture.record().encode_wire().expect("wire");
+    let program_at = wire
+        .windows(program.len())
+        .position(|window| window == program)
+        .expect("the wire carries the escrow program");
+    let asset_at = program_at + program.len();
+    assert_eq!(wire[asset_at..asset_at + asset.len()], asset[..]);
+    ZecAgreementV1::from_wire_at(&wire, UnixSeconds::new(NOW)).expect("native agreement decodes");
+
+    let mut token = wire;
+    token[asset_at] = 1;
+    assert!(matches!(
+        ZecAgreementV1::from_wire_at(&token, UnixSeconds::new(NOW)),
+        Err(ZecAgreementV1Error::MalformedWireRecord)
+    ));
 }
 
 /// Every profile in which the LEZ recipient claims first: before the

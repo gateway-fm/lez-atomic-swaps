@@ -35,11 +35,6 @@ pub enum LezFundInstructionV1 {
         /// Exact on-chain swap identifier.
         swap_id: [u8; 32],
     },
-    /// Fungible-token ATA funding.
-    Token {
-        /// Exact on-chain swap identifier.
-        swap_id: [u8; 32],
-    },
 }
 
 /// Two tip reads bracketing all transaction, block, metadata, and custody RPCs.
@@ -227,15 +222,6 @@ pub enum LezCustodySnapshotV1 {
         /// Exact native balance.
         balance: u128,
     },
-    /// Fungible-token custody ATA.
-    Token {
-        /// Actual Token program owner.
-        program_owner: [u32; 8],
-        /// Decoded token definition.
-        definition: [u8; 32],
-        /// Exact token balance.
-        balance: u128,
-    },
 }
 
 /// One untrusted, stable-query LEZ RPC snapshot.
@@ -407,27 +393,6 @@ impl ExpectedAccountBinding {
                     depositor,
                 ],
             },
-            LezAssetV1::FungibleToken {
-                definition_account,
-                token_program_id,
-                ata_program_id,
-                depositor_ata,
-                claimant_ata,
-            } => Self {
-                depositor,
-                claimant,
-                depositor_asset: *depositor_ata,
-                claimant_asset: *claimant_ata,
-                asset_program: *token_program_id,
-                custody_program: *ata_program_id,
-                definition: *definition_account,
-                transaction_accounts: vec![
-                    *terms.metadata_account(),
-                    depositor,
-                    *depositor_ata,
-                    *terms.custody_account(),
-                ],
-            },
         }
     }
 }
@@ -500,9 +465,6 @@ fn validate_fund_transaction(
             (
                 LezAssetV1::Native { .. },
                 LezFundInstructionV1::Native { swap_id }
-            ) | (
-                LezAssetV1::FungibleToken { .. },
-                LezFundInstructionV1::Token { swap_id }
             ) if swap_id == *agreement.onchain_swap_id()
         )
     {
@@ -592,23 +554,6 @@ pub(crate) fn custody_matches(
                     balance,
                 },
             ) => program_owner == *authenticated_transfer_program_id && balance >= minimum_balance,
-            (
-                LezAssetV1::FungibleToken {
-                    definition_account,
-                    token_program_id,
-                    ..
-                },
-                LezCustodySnapshotV1::Token {
-                    program_owner,
-                    definition,
-                    balance,
-                },
-            ) => {
-                program_owner == *token_program_id
-                    && definition == *definition_account
-                    && balance >= minimum_balance
-            }
-            _ => false,
         }
 }
 

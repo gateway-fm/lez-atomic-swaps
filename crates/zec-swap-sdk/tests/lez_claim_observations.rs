@@ -189,10 +189,6 @@ fn negative_matrix_rejects_each_independent_node_or_agreement_deviation() {
             LezClaimObservationError::TransactionBindingMismatch,
         ),
         (
-            Mutation::InstructionKind,
-            LezClaimObservationError::TransactionBindingMismatch,
-        ),
-        (
             Mutation::SwapId,
             LezClaimObservationError::TransactionBindingMismatch,
         ),
@@ -273,7 +269,6 @@ enum Mutation {
     InvalidSignature,
     Program,
     Signer,
-    InstructionKind,
     SwapId,
     Preimage,
     Accounts,
@@ -309,16 +304,9 @@ fn claim_snapshot(agreement: &ZecAgreementV1, mutation: Mutation) -> LezClaimNod
     } else {
         *agreement.onchain_swap_id()
     };
-    let instruction = if matches!(mutation, Mutation::InstructionKind) {
-        LezClaimInstructionV1::Token {
-            swap_id: instruction_swap_id,
-            preimage: ClaimPreimage::new(instruction_preimage),
-        }
-    } else {
-        LezClaimInstructionV1::Native {
-            swap_id: instruction_swap_id,
-            preimage: ClaimPreimage::new(instruction_preimage),
-        }
+    let instruction = LezClaimInstructionV1::Native {
+        swap_id: instruction_swap_id,
+        preimage: ClaimPreimage::new(instruction_preimage),
     };
     let inclusion_height = if matches!(mutation, Mutation::InclusionAboveTip) {
         103

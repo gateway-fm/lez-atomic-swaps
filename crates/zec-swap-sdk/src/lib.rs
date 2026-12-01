@@ -87,7 +87,7 @@ pub use lez_derivation::{
     derive_lez_native_custody_account_v1, derive_lez_public_account_from_secret,
     derive_lez_public_account_from_x_only_key, derive_lez_public_account_v0_2,
     derive_lez_public_pda, derive_lez_public_pda_v1, derive_lez_schnorr_key_commitment,
-    derive_lez_swap_id_v1, derive_lez_token_account_v1,
+    derive_lez_swap_id_v1,
 };
 pub use lez_observation::{
     CanonicalLezEscrowObservationV1, CanonicalLezEscrowRemovalV1, LezCustodySnapshotV1,

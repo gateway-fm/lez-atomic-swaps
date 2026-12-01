@@ -2962,7 +2962,6 @@ pub(crate) enum LezSnapshotMutation {
     InclusionBlock,
     InclusionAboveTip,
     Program,
-    Instruction,
     Signer,
     Accounts,
     SwapId,
@@ -3083,11 +3082,7 @@ pub(crate) fn canonical_lez_snapshot(
     } else {
         [0x41; 32]
     };
-    let instruction = if matches!(mutation, LezSnapshotMutation::Instruction) {
-        LezFundInstructionV1::Token { swap_id }
-    } else {
-        LezFundInstructionV1::Native { swap_id }
-    };
+    let instruction = LezFundInstructionV1::Native { swap_id };
     let transaction = LezFundTransactionSnapshotV1::new(
         transaction_id,
         program_id,
