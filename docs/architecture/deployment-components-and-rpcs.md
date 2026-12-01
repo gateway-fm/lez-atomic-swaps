@@ -1,6 +1,6 @@
 # Deployment components, RPCs, and local nodes
 
-Status: Living executable inventory — 2026-11-11 (local product stack, PR #120); the M2 topology below it is retained as history
+Status: Living executable inventory — 2026-11-11 (local product stack, PR #120); LEZ components updated for LEZ v0.4.1 on 2026-12-01; the M2 topology below it is retained as history
 
 This document is the concrete deployment companion to the
 [system architecture](system-architecture.md). It distinguishes processes that
@@ -17,13 +17,14 @@ deployment, transaction, balance, and run facts are retained in the
 ### Component map
 
 Every box is one container of `deploy/compose.yaml`. `BASECAMP` marks a
-container that is a Logos Basecamp hosting Logos modules; `PLAIN` marks an
+container that is a Logos Basecamp hosting Logos modules, `LOGOS CORE` one
+that hosts a module in a headless Logos core; `PLAIN` marks an
 ordinary service container. "up" is an upstream Logos module, "ours" a module
 of this repository, and "patches" counts the upstream patches it is built with
 (`deploy/builder/patches/README.md`).
 
 ```text
- DOCKER COMPOSE (7 long-running containers)
+ DOCKER COMPOSE (long-running containers)
  ════════════════════════════════════════════════════════════════════════════════════════
 
  ┌─ maker-node ─────────────── BASECAMP ─┐        ┌─ taker-node ─────────────── BASECAMP ─┐
@@ -46,18 +47,17 @@ of this repository, and "patches" counts the upstream patches it is built with
          │           │           │                        │           │           │
          │ LEZ       │ BTC RPC   │ ZEC RPC      (the Taker reaches the same three services)
          ▼           ▼           ▼
- ┌─ network ────── BASECAMP ──┐ ┌─ bitcoin-core ─ PLAIN ─┐  ┌─ zebra ───── BASECAMP ─┐
- │ LEZ Network desk (headless)│ │ Bitcoin Core, regtest  │  │ Zcash Node desk        │
- │  blockchain_module  (up,   │ └───────────▲────────────┘  │  zebrad_module (up,    │
- │    released, unpatched)    │ ┌─ btc-miner ─── PLAIN ──┐  │    unpatched, pinned)  │
- │    └ Bedrock node          │ │ mines regtest blocks   │  │    └ Zebra 7.1.0,      │
- │  lez_indexer_module (up +  │ └────────────────────────┘  │      regtest + cookie  │
- │    3 patches)              │                             └────────────────────────┘
- │    └ LEZ indexer + JSON-RPC│
- └─────────────▲──────────────┘
-               │ blocks
- ┌─ sequencer ───────── PLAIN ─┐
- │ LEZ v0.2.4 sequencer_service│
+ ┌─ network ─── LOGOS CORE ───┐ ┌─ bitcoin-core ─ PLAIN ─┐  ┌─ zebra ───── BASECAMP ─┐
+ │  blockchain_module 0.4.0   │ │ Bitcoin Core, regtest  │  │ Zcash Node desk        │
+ │    (up, released lgx)      │ └───────────▲────────────┘  │  zebrad_module (up,    │
+ │    └ Bedrock node 0.4.0    │ ┌─ btc-miner ─── PLAIN ──┐  │    unpatched, pinned)  │
+ └─────────────▲──────────────┘ │ mines regtest blocks   │  │    └ Zebra 7.1.0,      │
+               │ blocks         └────────────────────────┘  │      regtest + cookie  │
+ ┌─ sequencer ───────── PLAIN ─┐                            └────────────────────────┘
+ │ LEZ v0.4.1 sequencer_service│
+ └─────────────────────────────┘
+ ┌─ indexer ─────────── PLAIN ─┐
+ │ LEZ v0.4.1 indexer_service  │
  └─────────────────────────────┘
 
  BUILD-ONLY / OPTIONAL (Compose, not started by default)
@@ -73,11 +73,12 @@ of this repository, and "patches" counts the upstream patches it is built with
 
 | Where it runs | What | Containers |
 |---|---|---|
-| In Basecamp, as Logos modules | the Bedrock node, the LEZ indexer, Zebra, each role's LEZ wallet, the Node supervisor, each role's Node package, Chat and Delivery | `network`, `zebra`, `maker-node`, `taker-node` |
-| In Basecamp, as plain processes | the Rust Node, its actors and sidecars: carried by a Logos package and started by `lez_swap_node`, not Logos modules themselves | `maker-node`, `taker-node` |
-| Plain containers | the LEZ sequencer, Bitcoin Core, the regtest miner | `sequencer`, `bitcoin-core`, `btc-miner` |
+| Under Logos core, as Logos modules | the Bedrock node, Zebra, each role's LEZ wallet, the Node supervisor, each role's Node package, Chat and Delivery | `network`, `zebra`, `maker-node`, `taker-node` |
+| Under Logos core, as plain processes | the Rust Node, its actors and sidecars: carried by a Logos package and started by `lez_swap_node`, not Logos modules themselves | `maker-node`, `taker-node` |
+| Plain containers | the LEZ sequencer and indexer, Bitcoin Core, the regtest miner | `sequencer`, `indexer`, `bitcoin-core`, `btc-miner` |
 
-Why the plain ones are plain: no sequencer module exists at LEZ v0.2.4;
+Why the plain ones are plain: no sequencer module exists for LEZ v0.4.1,
+and no indexer module has a release for LEZ 0.4.x;
 Bitcoin Core stays bring-your-own (#115) and the upstream bitcoind module is
 not adoptable as it stands; the miner exists only on regtest. On the public-testnet
 route (`compose.testnet.yaml`) there is no local chain at all: the Nodes and
@@ -85,17 +86,19 @@ signers reach the official LEZ sequencer directly.
 
 ### Containers and modules in detail
 
-Everything below runs from `deploy/compose.yaml` on one Linux host. Seven
-containers run by default and none of them is an init container:
+Everything below runs from `deploy/compose.yaml` on one Linux host. None of
+the containers that run by default is an init container:
 
-- `network`: one headless Basecamp whose **LEZ Network** desk starts two Logos
-  modules, `blockchain_module` 0.2.4 (the released lgx, unpatched; the
-  devnet's block producer, HTTP on `:18080`, alias `bedrock`) and
-  `lez_indexer_module` (1.1.1 source on LEZ v0.2.4 plus
-  `deploy/builder/patches/lez-indexer-module`; `indexer_service`'s JSON-RPC on
-  `:8779`, alias `indexer`).
-- `sequencer`: upstream's `sequencer_service` as a plain service; there is no
-  sequencer module.
+- `network`: `blockchain_module` 0.4.0 (the released lgx, unpatched; Bedrock
+  node 0.4.0, the devnet's block producer, alias `bedrock`) under Logos core.
+  `blockchain_module` 0.4.0 and `lez_core` 0.8.0 speak Logos protocol 0.9.0,
+  which Basecamp 0.2.0 (the 0.5.0 release's) cannot call; they need Basecamp
+  0.4.0.
+- `sequencer`: upstream's `sequencer_service` of LEZ v0.4.1 as a plain
+  service; there is no sequencer module.
+- `indexer`: upstream's `indexer_service` of LEZ v0.4.1 as a plain service
+  (alias `indexer`); on LEZ v0.2.4 the indexer ran as `lez_indexer_module`
+  in the network's Basecamp.
 - `maker-node`, `taker-node`: each party's own Basecamp (uid 4713, VNC on
   127.0.0.1:5901 and :5902). The role's desk starts the role's LEZ signer in
   Basecamp's `lez_core` (patched, `deploy/builder/patches/logos-execution-zone-module`)
@@ -137,7 +140,7 @@ flowchart TB
         MakerBin["lez-maker-node (node-entrypoint.sh)"]
         MakerStore[("maker.sqlite3: offers, negotiations, swaps, actor registrations")]
         MakerActor["lez-btc-maker-actor (child process per drive)"]
-        MakerSidecar["lez-v02-bridge-poc (one per swap, 127.0.0.1:190xx)"]
+        MakerSidecar["lez-bridge-sidecar (one per swap, 127.0.0.1:190xx)"]
     end
 
     subgraph TakerNode["taker-node: the Taker's Basecamp (uid 4713, VNC :5902)"]
@@ -148,20 +151,19 @@ flowchart TB
         TakerBin["lez-taker-node (node-entrypoint.sh)"]
         TakerRegistry[("registry.sqlite3: swaps, authorities, requests")]
         TakerActor["lez-btc-taker-actor (library, program hash pinned)"]
-        TakerSidecar["lez-v02-bridge-poc (one per swap, 127.0.0.1:195xx)"]
+        TakerSidecar["lez-bridge-sidecar (one per swap, 127.0.0.1:195xx)"]
     end
 
     Chat["/run/lez/maker/chat.sock (shared volume)"]
     Delivery["/delivery (shared volume): signed offer files"]
 
-    subgraph Network["network: the LEZ network's Basecamp"]
-        NetDesk["LEZ Network desk (lez_network)"]
-        Bedrock["blockchain_module 0.2.4 :18080 (alias bedrock)"]
-        Indexer["lez_indexer_module :8779 (alias indexer)"]
+    subgraph Network["network: Logos core"]
+        Bedrock["blockchain_module 0.4.0 (alias bedrock)"]
     end
 
     subgraph Chains["other services on network chains"]
-        Sequencer["sequencer :3040 (plain service)"]
+        Sequencer["sequencer: LEZ v0.4.1 sequencer_service"]
+        Indexer["indexer: LEZ v0.4.1 indexer_service"]
         Core["bitcoin-core (regtest, txindex, txospenderindex)"]
         Miner["btc-miner"]
         Zebra["zebra: Basecamp, zebrad_module (Regtest, cookie)"]
@@ -173,8 +175,8 @@ flowchart TB
     TakerDesk -->|"open, import_public_account"| TakerCore
     MakerDesk -->|"serve_signer, start_node"| MakerSup
     TakerDesk -->|"serve_signer, start_node"| TakerSup
-    MakerSup -->|"sign_public_message_hash"| MakerCore
-    TakerSup -->|"sign_public_message_hash"| TakerCore
+    MakerSup -->|"sign_public_transaction_message"| MakerCore
+    TakerSup -->|"sign_public_transaction_message"| TakerCore
     MakerSup -->|"launch, restart"| MakerBin
     TakerSup -->|"launch, restart"| TakerBin
     MakerAdapter -->|"owner socket"| MakerBin
@@ -192,14 +194,12 @@ flowchart TB
     MakerSidecar -->|"signer socket"| MakerSup
     TakerSidecar -->|"signer socket"| TakerSup
 
-    NetDesk -->|"start"| Bedrock
-    NetDesk -->|"start_indexer, serve_rpc"| Indexer
     MakerActor -->|"127.0.0.1:18443 (socat)"| Core
     TakerActor -->|"127.0.0.1:18443 (socat)"| Core
-    MakerSidecar -->|"127.0.0.1:3040 (socat)"| Sequencer
-    TakerSidecar -->|"127.0.0.1:3040 (socat)"| Sequencer
-    MakerSidecar -->|"127.0.0.1:8779 (socat)"| Indexer
-    TakerSidecar -->|"127.0.0.1:8779 (socat)"| Indexer
+    MakerSidecar -->|"loopback forward"| Sequencer
+    TakerSidecar -->|"loopback forward"| Sequencer
+    MakerSidecar -->|"loopback forward"| Indexer
+    TakerSidecar -->|"loopback forward"| Indexer
     Miner --> Core
     Sequencer -->|"inscriptions"| Bedrock
     Indexer -->|"reads blocks"| Bedrock
@@ -215,16 +215,17 @@ and the ZEC actors, which reach Zebra on a fourth loopback forwarder
 | `lez-taker-node` | taker-node | offer discovery; take (reservation, Bitcoin funding plan from wallet `lez-taker`, LEZ claim preparation, draft, ceremony, actor activation); lock, claim, refund; observer that drives its actor's chain observations; swap list and monitor; owner RPC | as the Maker Node |
 | `lez_swap_node` (our module, `modules/lez-swap-node`) | maker-node, taker-node | `start_node`, `stop_node`, `node_status`, `node_stats` (the Node's and its group's CPU, memory, threads, fds from `/proc`), `serve_signer`; the Node's one lifecycle owner (the Node dies with its host; a group a dead host left is ended before the next start; requests resumed on reload) | loaded by the role's desk in that party's Basecamp |
 | `lez_maker_node` / `lez_taker_node` (our payload packages, `modules/lez-<role>-node`) | maker-node / taker-node | carry the role's Node and everything it runs under `bin/`; `launcher()`, `payload()` | installed with the role's desk; loaded as its dependency |
-| `lez_core` (patched) | maker-node, taker-node | the role's LEZ wallet: imports the role key, signs a 32-byte message hash for the one account | loaded by the role's desk |
-| LEZ Network desk (`apps/basecamp/network`), `blockchain_module`, `lez_indexer_module` (patched) | network | the LEZ devnet's block producer and its indexer; Re-index rebuilds the indexer's database | the container's Basecamp; the desk starts both modules when the container starts |
+| `lez_core` 0.8.0-sign.1 (patched) | maker-node, taker-node | the role's LEZ wallet: imports the role's account secret, signs a LEZ public transaction message whose only signer is that account, in the zone of the chain it is connected to (ADR 0226) | loaded by the role's desk |
+| `blockchain_module` 0.4.0 | network | the LEZ devnet's Bedrock node, the block producer the sequencer inscribes to and the indexer reads | started with the container |
+| `indexer_service` | indexer | LEZ v0.4.1 indexer: finalized blocks with their receipts, account state at a block | service |
 | `lez-btc-maker-actor` / `lez-btc-taker-actor` | node images | the role's durable swap state machine: observes both chains, projects transitions, signs and broadcasts effects, answers `status` | Maker: child process per drive; Taker: linked in-process with the program hash pinned in every persisted swap |
-| `lez-v02-bridge-poc` | node images | LEZ v0.2 sidecar: prepares escrow initialization, funding, claims and refunds, has the role's wallet sign them over the signer socket, submits them; one durable reservation per state directory, hence one per swap | spawned per swap, respawned on restart |
+| `lez-bridge-sidecar` (`lez/sidecar`) | node images | LEZ v0.4.1 sidecar: prepares escrow initialization, funding, claims and refunds, has the role's wallet sign them over the signer socket, submits them and classifies them by their receipts; one durable reservation per state directory, hence one per swap | spawned per swap, respawned on restart |
 | `lez-maker-cli` / `lez-taker-cli` | node images | operator CLI over the Node socket (the Taker CLI's top-level `monitor`/`claim`/`refund` with `--actor-config` or `--receipt` run the actor in-process) | on demand |
 | `lez-taker-registry-init` | taker-node | creates the Taker registry schema | once, from the entrypoint |
 | `lez-maker-chat-gateway` / `lez-taker-chat-gateway` | node images | Logos Chat relay gateways for non-local peers | packaged, not started on the local path |
 | `lez-runtime-healthcheck` | node images, zebra, sequencer | JSON-RPC probe for Compose health checks | every 10–15 s |
 | `node-entrypoint.sh` | node images | renders the role's identity, Core cookie and `btc-role.json`, starts the loopback forwarders, waits for the signer socket, execs the Node | each Node start |
-| `sequencer_service`, `r0vm` | lez-services | LEZ devnet sequencer and prover | service |
+| `sequencer_service`, `r0vm` | lez-services | LEZ v0.4.1 devnet sequencer and prover | service |
 | `bitcoind`, `bitcoin-cli` | bitcoin-core | regtest chain; wallets `lez-taker`, `lez-maker`, `lez-miner` | service |
 | Zcash Node desk (`apps/basecamp/zcash`), `zebrad_module` | zebra | Zcash Regtest for the ZEC pair (Zebra 7.1.0 in-process); Restart node, Reset chain | the container's Basecamp; the desk configures and starts the module when the container starts |
 | `lez-wallet-heartbeat` | lez-wallet-module (profile `heartbeat`) | the finality heartbeat, transfers through `lez_core` in a headless logoscore | optional service |
@@ -314,16 +315,18 @@ How the signatures happen, in order:
                 ─► Taker countersigns with its agreement key ─► both persist and bind the agreement
  4 ceremony     CeremonySeat over Chat (reserve → nonce → partial): two-party MuSig2 in two domains
                   Bitcoin domain: adaptor pre-signature for the Maker's follow-up claim spend, tied to T
-                  LEZ domain:     adaptor pre-signature for the claim message (accounts + authority nonce)
+                  LEZ domain:     adaptor pre-signature for the claim transaction message, signed by the
+                                  aggregate account alone at nonce 0 in the chain's zone (ADR 0223)
                 secret nonces stay in journals/*.sqlite; partial signatures cross Chat; both hold verified
                 pre-signatures s′ before any value moves
  5 lock BTC     Taker Node: Core wallet lez-taker signs the funding PSBT ─► P2TR(aggregate key, CSV refund leaf)
  6 fund LEZ     Maker actor observes the lock ─► Maker sidecar plans escrow initialize + fund; the Maker's
-                lez_core signs each message hash over the signer socket; the sidecar checks the signature
-                and public key against the planned message and account before it submits
+                lez_core signs each transaction message over the signer socket; the sidecar checks the
+                witness entry against the planned message and account before it submits. The funding
+                also moves the fee budget to the claim's aggregate account
  7 reveal       Taker actor adapts the LEZ pre-signature with t (adaptor-secret.key) ─► final signature s
-                ─► Taker sidecar submits the revealing claim; its transaction signature comes from the
-                Taker's lez_core the same way
+                ─► Taker sidecar submits the revealing claim; s is its only witness and the aggregate
+                account pays its fee, so no wallet signs it
  8 follow-up    Maker actor sees s on LEZ, extracts t = s − s′ (parity-aware, requires tG = T), adapts its
                 Bitcoin pre-signature ─► key-path spend of the lock to its claim destination ─► Core RPC
  refunds        Taker actor: CSV refund of the Bitcoin lock with bitcoin-refund.key if the Maker never funds;
@@ -762,8 +765,14 @@ revalidation, propagation, and finality evidence before release.
 
 ## RPC and local-resource inventory
 
+The LEZ rows of this table other than the first record the LEZ v0.2 and
+v0.1.2 lanes as the milestones ran them. Those lanes, their sidecars, the
+vault claims and the token paths were removed by the port to LEZ v0.4.1
+(ADR 0221 to ADR 0226); their rows are kept as the record of that evidence.
+
 | Component | Status | Transport and bind | Authentication / authority | Methods exercised or required | Lifecycle and isolation |
 |---|---|---|---|---|---|
+| LEZ v0.4.1 sidecar (`lez/sidecar`) and escrow deployer | Transaction builders, key-file signer and deployer run against a v0.4.1 standalone sequencer on one host (`lez/sidecar/tests/standalone_sequencer.rs`, `lez/escrow/deployer/tests/local_chain.rs`); the devnet regression has not run on v0.4.1 yet | Sequencer and indexer JSON-RPC over HTTP through the role's loopback forwards; the deployer accepts only a literal loopback sequencer | Every transaction is signed by its accounts with per-nonce keys bound to the chain's zone and pays its fee; the sidecar refuses a sequencer whose `getZoneId` differs from the zone of its runtime descriptor | Sequencer: `sendTransaction`, `getTransaction`, `getTransactionReceipt`, `getAccount`, `getAccountView`, `getAccountsNonces`, `getFeeState`, `getZoneId`, `getChannelId`, `getLastBlockId`, `getBlock`, `checkHealth`, `getSequencerStatus`. Indexer: `getLastFinalizedBlockId`, `getBlockById`, `getBlockByHash`, `getBlocks`, `getAccountViewAtBlock` | One sidecar per swap with its own state directory; the escrow is deployed once per chain by its deployer |
 | Canonical v0.2 guest and deployment | Docker build, exact artifact verification, and private local on-chain deployment GREEN | Guest build runs in pinned Risc0 builder; deployment uses the explicit loopback sequencer and is finalized through the explicit loopback indexer | Immutable builder digest, ELF SHA-256 `c85055...9d2e`, ImageID and ProgramId `5cf8c5...29c1`, source commits, channel, and genesis are fail-closed inputs | Supported Risc0 Docker embed; exact manifest/ELF/ImageID verification; official-type `ProgramDeployment`; sequencer transaction lookup; indexer block-by-ID/hash finality | Deployment tx `bd1680...733f` is Finalized in block 2582, hash `d2c494...6860`. Historical host-built ProgramId `f83850...0fbe` is evidence-only and rejected for current admission |
 | Full local LEZ v0.2 devnet | Services, both Vault Claims, canonical deployment, native lifecycle, and both canonical corridor directions GREEN | Unique no-masquerade bridge: Bedrock HTTP `bedrock:18080`, sequencer JSON-RPC `sequencer:3040`, indexer JSON-RPC `indexer:8779`; retained proof host publications were `127.0.0.1:32831/32832/32833` | Local RPCs are unauthenticated and limited to loopback and the run bridge. Actor signatures authorize Vault and escrow effects; the accredited channel authorizes publication to Bedrock | Bedrock cryptarchia/channel reads; sequencer health/channel/program/block/transaction/account/nonce and submission; indexer finalized tip, transaction, block-by-ID/hash, and account-at-block | Canonical deployment finalized in block 2582. Forward escrow initialize/fund/claim finalized in 2594/2595/2596; reverse finalized in 2605/2606/2607; both actor pairs ended revision 4 `Completed`. Restart, refund, reorg, and composed cleanup remain later hardening |
 | Official-wire LEZ v0.2 native PoC CLIs | Library gate plus actual-node `lez-v02-vault-claim-poc` and role-separated native `deposit`/`claim`/`observe` GREEN | PoC CLIs call the official sequencer at a dynamic literal-loopback URL | Maker and taker use separate key files and owner-only state directories; only the direction-derived Zcash funder and LEZ claimant receives the preimage. Exact official types bind runtime, role, signer, channel, program, terms, and accounts. Secrets are file inputs, never argv/evidence | Vault Claim submission; native initialize/fund/revealing claim; canonical sequencer inclusion and stable same-tip account reads. Separate sequential indexer calls proved finality; CLI output itself does not | Forty-two existing integration tests plus format/Clippy/rustdoc/dependency gates pass. Exact signed bytes and observe-before-submit are GREEN, but native output reports `crash_atomic_submission=false`; integrated finality/journal reconciliation remains later work |
