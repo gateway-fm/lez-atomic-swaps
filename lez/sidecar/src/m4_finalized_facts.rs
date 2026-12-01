@@ -1,25 +1,19 @@
-use indexer_service_protocol::{BedrockStatus, Block};
+//! Finalized nonce facts of the four M4 (XMR Stage-A) accounts and the
+//! finalized identity of the escrow program they plan against, read from the
+//! LEZ v0.4.1 indexer.
+
+use lee::{AccountId, Actor};
+use lee_core::program::{PROGRAM_LOADER_ACCOUNT_ID, ProgramHeader};
 use lez_bridge_protocol::{ChainClock, Hex32};
-use nssa::AccountId;
+use program_loader_core::LoaderActorState as _;
 use serde::Serialize;
 
-use crate::{BridgeRuntimeError, FinalizedIndexerApi, HistoricalAccount, M4StageAFinalizedNonces};
-
-/// Exact checked M4 escrow image identifier from the source-controlled deployment manifest.
-pub const CHECKED_M4_ESCROW_PROGRAM_ID_HEX: &str =
-    "ca66e0dc4118597e0a9010670fd49aec923bba9c332e9e6a26d9208dbdf6af98";
-
-/// Word encoding of [`CHECKED_M4_ESCROW_PROGRAM_ID_HEX`] accepted by official LEZ v0.2.
-pub const CHECKED_M4_ESCROW_PROGRAM_ID: [u32; 8] = [
-    0xdce0_66ca,
-    0x7e59_1841,
-    0x6710_900a,
-    0xec9a_d40f,
-    0x9cba_3b92,
-    0x6a9e_2e33,
-    0x8d20_d926,
-    0x98af_f6bd,
-];
+use crate::{
+    M4StageAFinalizedNonces, PINNED_ESCROW_IMAGE_ID,
+    finalized_claim_observation::{
+        FinalizedIndexerApi, HistoricalAccount, ObservationError, block_clock, read_finalized_block,
+    },
+};
 
 const FINALIZED_SNAPSHOT_BRACKET: &str =
     "fixed_finalized_anchor_genesis_and_tip_reread_by_id_and_hash_latest_tip_monotonic";
@@ -89,12 +83,15 @@ impl M4FinalizedAccountNonce {
     }
 }
 
-/// Stable, genesis-bound finalized nonce facts for the four M4 actor accounts.
+/// Stable, genesis-bound finalized nonce facts for the four M4 actor
+/// accounts, under an escrow program whose finalized header is the pinned
+/// escrow.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct StableM4FinalizedNonceSnapshot {
     finalized_clock: ChainClock,
     genesis_block_hash: Hex32,
+    escrow_program_id: Hex32,
     maker_owner: M4FinalizedAccountNonce,
     taker_owner: M4FinalizedAccountNonce,
     claim_authority: M4FinalizedAccountNonce,
@@ -111,6 +108,12 @@ impl StableM4FinalizedNonceSnapshot {
     /// Returns the exact expected and independently observed genesis hash.
     pub const fn genesis_block_hash(&self) -> Hex32 {
         self.genesis_block_hash
+    }
+
+    /// Returns the escrow program's account id, whose header at the pinned
+    /// block carries the pinned image id and is immutable.
+    pub const fn escrow_program_id(&self) -> Hex32 {
+        self.escrow_program_id
     }
 
     /// Returns the Maker owner nonce evidence.
@@ -149,64 +152,72 @@ impl StableM4FinalizedNonceSnapshot {
     }
 }
 
-/// Reads a stable four-account finalized snapshot bound to the expected genesis.
+/// Reads a stable four-account finalized snapshot bound to the expected
+/// genesis, under the escrow program at `escrow_program`.
 ///
-/// The function fixes one finalized anchor, verifies genesis and that anchor independently by
-/// both ID and hash before and after the account reads, and rejects a regressing finalized height.
-/// A newer finalized height after the pinned reads is safe and does not change the returned anchor.
+/// The function fixes one finalized anchor, verifies genesis and that anchor
+/// independently by both ID and hash before and after the account reads, and
+/// rejects a regressing finalized height. A newer finalized height after the
+/// pinned reads is safe and does not change the returned anchor.
 ///
-/// Maker and Taker owner accounts must exist. The not-yet-created claim and refund authorities use
-/// the LEZ canonical absent-account nonce of zero.
+/// At the anchor the escrow program's header must carry
+/// [`PINNED_ESCROW_IMAGE_ID`] and be immutable: on LEZ v0.4.1 a program's
+/// identity is its account id, and only that header says which code runs
+/// under it.
+///
+/// Maker and Taker owner accounts must exist. The not-yet-created claim and
+/// refund authorities use the LEZ canonical absent-account nonce of zero.
 ///
 /// # Errors
 ///
-/// Returns [`BridgeRuntimeError::Unavailable`] when required finalized data is absent,
-/// [`BridgeRuntimeError::InvalidObservation`] for a wrong genesis or malformed block/account fact,
-/// and [`BridgeRuntimeError::MovingTip`] when the pinned view changes or finality regresses.
+/// Returns [`ObservationError::Unavailable`] when required finalized data is
+/// absent, [`ObservationError::InvalidObservation`] for a wrong genesis, an
+/// escrow program that is not the pinned immutable escrow, or a malformed
+/// block/account fact, and [`ObservationError::MovingTip`] when the pinned
+/// view changes or finality regresses.
 pub async fn read_stable_m4_finalized_nonce_snapshot(
     indexer: &dyn FinalizedIndexerApi,
     expected_genesis_hash: Hex32,
+    escrow_program: AccountId,
     accounts: M4FinalizedAccountIds,
-) -> Result<StableM4FinalizedNonceSnapshot, BridgeRuntimeError> {
+) -> Result<StableM4FinalizedNonceSnapshot, ObservationError> {
     let finalized_before = indexer
         .last_finalized_block_id()
         .await?
-        .ok_or(BridgeRuntimeError::Unavailable)?;
-    let genesis_before = read_finalized_block(indexer, nssa::GENESIS_BLOCK_ID).await?;
+        .ok_or(ObservationError::Unavailable)?;
+    let genesis_before = read_finalized_block(indexer, lee::GENESIS_BLOCK_ID).await?;
     if genesis_before.header.hash.0 != *expected_genesis_hash.as_bytes() {
-        return Err(BridgeRuntimeError::InvalidObservation);
+        return Err(ObservationError::InvalidObservation);
     }
     let tip_before = read_finalized_block(indexer, finalized_before).await?;
     if tip_before.header.hash.0 == [0; 32] || tip_before.header.timestamp == 0 {
-        return Err(BridgeRuntimeError::InvalidObservation);
+        return Err(ObservationError::InvalidObservation);
     }
 
+    verify_finalized_escrow_program(indexer, escrow_program, finalized_before).await?;
     let maker = finalized_nonce(indexer, accounts.maker_owner, finalized_before, true).await?;
     let taker = finalized_nonce(indexer, accounts.taker_owner, finalized_before, true).await?;
     let claim = finalized_nonce(indexer, accounts.claim_authority, finalized_before, false).await?;
     let refund =
         finalized_nonce(indexer, accounts.refund_authority, finalized_before, false).await?;
 
-    let genesis_after = read_finalized_block(indexer, nssa::GENESIS_BLOCK_ID).await?;
+    let genesis_after = read_finalized_block(indexer, lee::GENESIS_BLOCK_ID).await?;
     let tip_after = read_finalized_block(indexer, finalized_before).await?;
     let finalized_after = indexer
         .last_finalized_block_id()
         .await?
-        .ok_or(BridgeRuntimeError::Unavailable)?;
+        .ok_or(ObservationError::Unavailable)?;
     if genesis_after != genesis_before || tip_after != tip_before {
-        return Err(BridgeRuntimeError::MovingTip);
+        return Err(ObservationError::MovingTip);
     }
     if finalized_after < finalized_before {
-        return Err(BridgeRuntimeError::MovingTip);
+        return Err(ObservationError::MovingTip);
     }
 
     Ok(StableM4FinalizedNonceSnapshot {
-        finalized_clock: ChainClock::new(
-            Hex32::from_bytes(tip_before.header.hash.0),
-            tip_before.header.block_id,
-            tip_before.header.timestamp,
-        ),
+        finalized_clock: block_clock(&tip_before.header),
         genesis_block_hash: expected_genesis_hash,
+        escrow_program_id: Hex32::from_bytes(escrow_program.into_value()),
         maker_owner: maker,
         taker_owner: taker,
         claim_authority: claim,
@@ -215,40 +226,31 @@ pub async fn read_stable_m4_finalized_nonce_snapshot(
     })
 }
 
-/// Accepts only the source-controlled checked M4 escrow `ProgramID`.
+/// Checks that, after finalized block `block_id`, the program loader's header
+/// on `program` names [`PINNED_ESCROW_IMAGE_ID`] and is immutable.
 ///
 /// # Errors
 ///
-/// Returns [`BridgeRuntimeError::InvalidObservation`] for every other `ProgramID`.
-pub fn validate_checked_m4_escrow_program_id(
-    program_id: [u32; 8],
-) -> Result<(), BridgeRuntimeError> {
-    if program_id == CHECKED_M4_ESCROW_PROGRAM_ID {
-        Ok(())
-    } else {
-        Err(BridgeRuntimeError::InvalidObservation)
-    }
-}
-
-async fn read_finalized_block(
+/// Returns [`ObservationError::InvalidObservation`] for an absent header,
+/// a loader state that is not a header, another image id, or a header that
+/// can still be updated; [`ObservationError::Unavailable`] when the indexer
+/// does not answer.
+pub async fn verify_finalized_escrow_program(
     indexer: &dyn FinalizedIndexerApi,
+    program: AccountId,
     block_id: u64,
-) -> Result<Block, BridgeRuntimeError> {
-    let by_id = indexer
-        .block_by_id(block_id)
+) -> Result<(), ObservationError> {
+    let account = indexer
+        .account_view_at_block(Actor::new(program, PROGRAM_LOADER_ACCOUNT_ID), block_id)
         .await?
-        .ok_or(BridgeRuntimeError::Unavailable)?;
-    if by_id.header.block_id != block_id || by_id.bedrock_status != BedrockStatus::Finalized {
-        return Err(BridgeRuntimeError::InvalidObservation);
+        .require_present()?;
+    let header =
+        ProgramHeader::from_loader_actor_state(account.data.actor_state(PROGRAM_LOADER_ACCOUNT_ID))
+            .ok_or(ObservationError::InvalidObservation)?;
+    if header.image_id != PINNED_ESCROW_IMAGE_ID || !header.immutable {
+        return Err(ObservationError::InvalidObservation);
     }
-    let by_hash = indexer
-        .block_by_hash(by_id.header.hash.0)
-        .await?
-        .ok_or(BridgeRuntimeError::Unavailable)?;
-    if by_hash != by_id {
-        return Err(BridgeRuntimeError::InvalidObservation);
-    }
-    Ok(by_id)
+    Ok(())
 }
 
 async fn finalized_nonce(
@@ -256,15 +258,16 @@ async fn finalized_nonce(
     account_id: AccountId,
     block_id: u64,
     require_present: bool,
-) -> Result<M4FinalizedAccountNonce, BridgeRuntimeError> {
+) -> Result<M4FinalizedAccountNonce, ObservationError> {
     let account_id_hex = Hex32::from_bytes(account_id.into_value());
+    // The view of the account's native balance carries the account's nonce.
     match indexer
-        .account_at_block(account_id.into_value(), block_id)
+        .account_view_at_block(Actor::native_balance(account_id), block_id)
         .await?
     {
         HistoricalAccount::Present(account) => Ok(M4FinalizedAccountNonce {
             account_id: account_id_hex,
-            nonce: account.nonce,
+            nonce: account.nonce.0,
             presence: M4FinalizedAccountPresence::Present,
         }),
         HistoricalAccount::Absent if !require_present => Ok(M4FinalizedAccountNonce {
@@ -272,6 +275,6 @@ async fn finalized_nonce(
             nonce: 0,
             presence: M4FinalizedAccountPresence::AbsentDefaultNonce,
         }),
-        HistoricalAccount::Absent => Err(BridgeRuntimeError::InvalidObservation),
+        HistoricalAccount::Absent => Err(ObservationError::InvalidObservation),
     }
 }

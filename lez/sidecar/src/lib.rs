@@ -40,6 +40,7 @@ mod xmr_stage_a_future_messages;
 )]
 mod finalized_claim_observation;
 mod finalized_refund_observation;
+mod m4_finalized_facts;
 
 pub use finalized_claim_observation::{
     FinalizedIndexerApi, FinalizedWitnessedClaimObserver, FinalizedWitnessedFundingObserver,
@@ -47,6 +48,11 @@ pub use finalized_claim_observation::{
     OfficialIndexerRpc, decode_indexed_public, indexed_actor, read_genesis_bound_finalized_clock,
 };
 pub use finalized_refund_observation::FinalizedWitnessedRefundObserver;
+pub use m4_finalized_facts::{
+    M4FinalizedAccountIds, M4FinalizedAccountNonce, M4FinalizedAccountPresence,
+    StableM4FinalizedNonceSnapshot, read_stable_m4_finalized_nonce_snapshot,
+    verify_finalized_escrow_program,
+};
 
 // STAGE-3 (bridge runtime, server, m4): the bridge runtime, the bridge
 // server and the M4 composers are not ported to LEZ v0.4.1 yet. Re-enable

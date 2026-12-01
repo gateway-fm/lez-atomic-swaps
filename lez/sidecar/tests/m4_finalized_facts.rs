@@ -1,154 +1,91 @@
-use std::{
-    collections::{BTreeMap, VecDeque},
-    sync::{
-        Mutex,
-        atomic::{AtomicUsize, Ordering},
-    },
-};
+//! Finalized M4 nonce facts and the finalized escrow program check on LEZ
+//! v0.4.1.
 
-use async_trait::async_trait;
-use indexer_service_protocol::{
-    Account as IndexedAccount, BedrockStatus, Block, BlockBody, BlockHeader, Data as IndexedData,
-    HashType, ProgramId as IndexedProgramId, Signature,
+mod support;
+
+use std::sync::Arc;
+
+use lee::{Account, AccountId};
+use lee_core::{
+    account::Nonce,
+    program::{PROGRAM_LOADER_ACCOUNT_ID, ProgramHeader},
 };
 use lez_bridge_protocol::Hex32;
-use lez_v0_2_sidecar::{
-    BridgeRuntimeError, CHECKED_M4_ESCROW_PROGRAM_ID, FinalizedIndexerApi, HistoricalAccount,
-    M4FinalizedAccountIds, M4FinalizedAccountPresence, M4StageAFinalizedNonces,
-    read_stable_m4_finalized_nonce_snapshot, validate_checked_m4_escrow_program_id,
+use lez_sidecar::{
+    M4FinalizedAccountIds, M4FinalizedAccountPresence, M4StageAFinalizedNonces, ObservationError,
+    PINNED_ESCROW_IMAGE_ID, read_stable_m4_finalized_nonce_snapshot,
+    verify_finalized_escrow_program,
 };
-use nssa::AccountId;
+use program_loader_core::LoaderActorState as _;
+use support::{
+    PROGRAM,
+    fake_indexer::{FakeIndexer, GENESIS_HASH, ReplacedBlock},
+};
 
-const GENESIS: u64 = nssa::GENESIS_BLOCK_ID;
-const TIP: u64 = GENESIS + 2;
+const TIP: u64 = 3;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum ViewBehavior {
-    Stable,
-    MovePinnedTip,
-}
-
-#[derive(Debug)]
-struct FixtureIndexer {
-    tips: Mutex<VecDeque<u64>>,
-    genesis: Block,
-    tip: Block,
-    changed_tip: Block,
-    behavior: ViewBehavior,
-    tip_id_reads: AtomicUsize,
-    accounts: BTreeMap<[u8; 32], HistoricalAccount>,
-}
-
-#[async_trait]
-impl FinalizedIndexerApi for FixtureIndexer {
-    async fn last_finalized_block_id(&self) -> Result<Option<u64>, BridgeRuntimeError> {
-        let mut tips = self.tips.lock().expect("tips lock");
-        Ok(Some(if tips.len() > 1 {
-            tips.pop_front().expect("nonempty tips")
-        } else {
-            *tips.front().expect("nonempty tips")
-        }))
-    }
-
-    async fn block_by_id(&self, block_id: u64) -> Result<Option<Block>, BridgeRuntimeError> {
-        if block_id == GENESIS {
-            return Ok(Some(self.genesis.clone()));
+fn header_account(image_id: [u32; 8], immutable: bool) -> Account {
+    Account::default().with_actor_state(
+        PROGRAM_LOADER_ACCOUNT_ID,
+        ProgramHeader {
+            image_id,
+            program_first_segment: AccountId::new([0x5B; 32]),
+            immutable,
         }
-        if block_id != TIP {
-            return Ok(None);
-        }
-        let read = self.tip_id_reads.fetch_add(1, Ordering::SeqCst);
-        if self.behavior == ViewBehavior::MovePinnedTip && read > 0 {
-            Ok(Some(self.changed_tip.clone()))
-        } else {
-            Ok(Some(self.tip.clone()))
-        }
-    }
+        .to_loader_actor_state()
+        .into(),
+    )
+}
 
-    async fn block_by_hash(
-        &self,
-        block_hash: [u8; 32],
-    ) -> Result<Option<Block>, BridgeRuntimeError> {
-        Ok([&self.genesis, &self.tip, &self.changed_tip]
-            .into_iter()
-            .find(|block| block.header.hash.0 == block_hash)
-            .cloned())
-    }
-
-    async fn account_at_block(
-        &self,
-        account_id: [u8; 32],
-        block_id: u64,
-    ) -> Result<HistoricalAccount, BridgeRuntimeError> {
-        if block_id != TIP {
-            return Err(BridgeRuntimeError::InvalidObservation);
-        }
-        Ok(self
-            .accounts
-            .get(&account_id)
-            .cloned()
-            .unwrap_or(HistoricalAccount::Absent))
+fn account(nonce: u128) -> Account {
+    Account {
+        nonce: Nonce(nonce),
+        ..Account::funded(5)
     }
 }
 
-fn block(block_id: u64, hash_byte: u8, timestamp: u64) -> Block {
-    Block {
-        header: BlockHeader {
-            block_id,
-            prev_block_hash: HashType([hash_byte.saturating_sub(1); 32]),
-            hash: HashType([hash_byte; 32]),
-            timestamp,
-            signature: Signature([hash_byte; 64]),
-        },
-        body: BlockBody {
-            transactions: Vec::new(),
-        },
-        bedrock_status: BedrockStatus::Finalized,
-    }
-}
-
-fn account(nonce: u128) -> HistoricalAccount {
-    HistoricalAccount::Present(IndexedAccount {
-        program_owner: IndexedProgramId([0x1020_3040; 8]),
-        balance: 0,
-        data: IndexedData(Vec::new()),
-        nonce,
-    })
-}
-
-fn account_id(byte: u8) -> AccountId {
-    AccountId::new([byte; 32])
-}
-
-fn fixture(tips: impl IntoIterator<Item = u64>, behavior: ViewBehavior) -> FixtureIndexer {
-    FixtureIndexer {
-        tips: Mutex::new(tips.into_iter().collect()),
-        genesis: block(GENESIS, 41, 1_000),
-        tip: block(TIP, 43, 3_000),
-        changed_tip: block(TIP, 44, 3_001),
-        behavior,
-        tip_id_reads: AtomicUsize::new(0),
-        accounts: BTreeMap::from([([1; 32], account(7)), ([2; 32], account(11))]),
-    }
+/// Three finalized blocks: the pinned escrow deployed at [`PROGRAM`], the
+/// Maker owner at nonce 7 and the Taker owner at nonce 11.
+fn indexer() -> Arc<FakeIndexer> {
+    let indexer = FakeIndexer::new(TIP);
+    indexer.set_account(
+        1,
+        PROGRAM,
+        Some(header_account(PINNED_ESCROW_IMAGE_ID, true)),
+    );
+    indexer.set_account(2, AccountId::new([1; 32]), Some(account(7)));
+    indexer.set_account(2, AccountId::new([2; 32]), Some(account(11)));
+    Arc::new(indexer)
 }
 
 fn accounts() -> M4FinalizedAccountIds {
-    M4FinalizedAccountIds::new(account_id(1), account_id(2), account_id(3), account_id(4))
+    M4FinalizedAccountIds::new(
+        AccountId::new([1; 32]),
+        AccountId::new([2; 32]),
+        AccountId::new([3; 32]),
+        AccountId::new([4; 32]),
+    )
+}
+
+const fn genesis() -> Hex32 {
+    Hex32::from_bytes(GENESIS_HASH)
 }
 
 #[tokio::test]
 async fn stable_snapshot_preserves_exact_finalized_nonce_provenance() {
-    let snapshot = read_stable_m4_finalized_nonce_snapshot(
-        &fixture([TIP, TIP + 1], ViewBehavior::Stable),
-        Hex32::from_bytes([41; 32]),
-        accounts(),
-    )
-    .await
-    .expect("stable finalized snapshot");
-
+    let indexer = indexer();
+    indexer.set_tips([Some(TIP), Some(TIP + 1)]);
+    let snapshot =
+        read_stable_m4_finalized_nonce_snapshot(indexer.as_ref(), genesis(), PROGRAM, accounts())
+            .await
+            .expect("stable finalized snapshot");
     assert_eq!(snapshot.finalized_clock().height, TIP);
-    assert_eq!(snapshot.finalized_clock().timestamp_ms, 3_000);
-    assert_eq!(snapshot.genesis_block_hash(), Hex32::from_bytes([41; 32]));
+    assert_eq!(
+        snapshot.finalized_clock().timestamp_ms,
+        support::fake_indexer::FIRST_BLOCK_TIMESTAMP_MS + 2_000
+    );
+    assert_eq!(snapshot.genesis_block_hash(), genesis());
+    assert_eq!(snapshot.escrow_program_id(), support::hex32(PROGRAM));
     assert_eq!(snapshot.maker_owner().nonce(), 7);
     assert_eq!(snapshot.taker_owner().nonce(), 11);
     assert_eq!(snapshot.claim_authority().nonce(), 0);
@@ -165,48 +102,105 @@ async fn stable_snapshot_preserves_exact_finalized_nonce_provenance() {
 
 #[tokio::test]
 async fn moving_pinned_finalized_view_fails_closed() {
-    let result = read_stable_m4_finalized_nonce_snapshot(
-        &fixture([TIP, TIP], ViewBehavior::MovePinnedTip),
-        Hex32::from_bytes([41; 32]),
-        accounts(),
-    )
-    .await;
-
-    assert_eq!(result, Err(BridgeRuntimeError::MovingTip));
+    let indexer = ReplacedBlock::new(indexer(), TIP, 1);
+    assert_eq!(
+        read_stable_m4_finalized_nonce_snapshot(&indexer, genesis(), PROGRAM, accounts()).await,
+        Err(ObservationError::MovingTip)
+    );
 }
 
 #[tokio::test]
 async fn regressing_finalized_height_fails_closed() {
-    let result = read_stable_m4_finalized_nonce_snapshot(
-        &fixture([TIP, TIP - 1], ViewBehavior::Stable),
-        Hex32::from_bytes([41; 32]),
-        accounts(),
-    )
-    .await;
-
-    assert_eq!(result, Err(BridgeRuntimeError::MovingTip));
+    let indexer = indexer();
+    indexer.set_tips([Some(TIP), Some(TIP - 1)]);
+    assert_eq!(
+        read_stable_m4_finalized_nonce_snapshot(indexer.as_ref(), genesis(), PROGRAM, accounts())
+            .await,
+        Err(ObservationError::MovingTip)
+    );
 }
 
 #[tokio::test]
 async fn wrong_genesis_fails_closed_before_snapshot_authority() {
-    let result = read_stable_m4_finalized_nonce_snapshot(
-        &fixture([TIP, TIP], ViewBehavior::Stable),
-        Hex32::from_bytes([99; 32]),
-        accounts(),
-    )
-    .await;
-
-    assert_eq!(result, Err(BridgeRuntimeError::InvalidObservation));
+    let indexer = indexer();
+    assert_eq!(
+        read_stable_m4_finalized_nonce_snapshot(
+            indexer.as_ref(),
+            Hex32::from_bytes([99; 32]),
+            PROGRAM,
+            accounts()
+        )
+        .await,
+        Err(ObservationError::InvalidObservation)
+    );
+    assert_eq!(indexer.calls("getAccountViewAtBlock"), 0);
 }
 
-#[test]
-fn checked_m4_program_id_rejects_one_bit_mutation() {
-    validate_checked_m4_escrow_program_id(CHECKED_M4_ESCROW_PROGRAM_ID)
-        .expect("checked program ID");
-    let mut mutated = CHECKED_M4_ESCROW_PROGRAM_ID;
-    mutated[0] ^= 1;
-    assert_eq!(
-        validate_checked_m4_escrow_program_id(mutated),
-        Err(BridgeRuntimeError::InvalidObservation)
+#[tokio::test]
+async fn an_absent_owner_account_fails_closed() {
+    let indexer = indexer();
+    let missing = M4FinalizedAccountIds::new(
+        AccountId::new([1; 32]),
+        AccountId::new([9; 32]),
+        AccountId::new([3; 32]),
+        AccountId::new([4; 32]),
     );
+    assert_eq!(
+        read_stable_m4_finalized_nonce_snapshot(indexer.as_ref(), genesis(), PROGRAM, missing)
+            .await,
+        Err(ObservationError::InvalidObservation)
+    );
+}
+
+#[tokio::test]
+async fn only_the_pinned_immutable_escrow_program_is_accepted() {
+    verify_finalized_escrow_program(indexer().as_ref(), PROGRAM, TIP)
+        .await
+        .expect("the pinned escrow");
+
+    let mut mutated = PINNED_ESCROW_IMAGE_ID;
+    mutated[0] ^= 1;
+    for (account, label) in [
+        (
+            Some(header_account(mutated, true)),
+            "a one-bit image id mutation",
+        ),
+        (
+            Some(header_account(PINNED_ESCROW_IMAGE_ID, false)),
+            "a header that can still be updated",
+        ),
+        (
+            Some(
+                Account::default()
+                    .with_actor_state(PROGRAM_LOADER_ACCOUNT_ID, vec![1, 2, 3].into()),
+            ),
+            "a loader state that is not a header",
+        ),
+        (None, "no program"),
+    ] {
+        let indexer = indexer();
+        indexer.set_account(2, PROGRAM, account);
+        assert_eq!(
+            verify_finalized_escrow_program(indexer.as_ref(), PROGRAM, TIP).await,
+            Err(ObservationError::InvalidObservation),
+            "{label}"
+        );
+        assert_eq!(
+            read_stable_m4_finalized_nonce_snapshot(
+                indexer.as_ref(),
+                genesis(),
+                PROGRAM,
+                accounts()
+            )
+            .await,
+            Err(ObservationError::InvalidObservation),
+            "{label}"
+        );
+    }
+    // The header in effect at the pinned block is the one checked.
+    let indexer = indexer();
+    indexer.set_account(TIP + 1, PROGRAM, Some(header_account(mutated, true)));
+    verify_finalized_escrow_program(indexer.as_ref(), PROGRAM, TIP)
+        .await
+        .expect("the header at the pinned block");
 }
