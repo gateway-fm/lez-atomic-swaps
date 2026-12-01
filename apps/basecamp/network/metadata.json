@@ -7,8 +7,9 @@
   "description": "Hosts the LEZ network's Bedrock node in this Basecamp.",
   "interface": "universal",
   "main": "lez_network_plugin",
+  "backend": "module",
   "view": "qml/Main.qml",
-  "icon": "icons/network.svg",
+  "icon": "icons/network.png",
   "dependencies": [
     "blockchain_module"
   ],

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "rep_lez_atomic_swap_taker_source.h"
-#include "logos_ui_plugin_context.h"
+#include "logos_module_context.h"
 #include "local_json_rpc_client.h"
 #include <QJsonArray>
 #include <QSet>
@@ -11,7 +11,7 @@
 #include <memory>
 
 class LezAtomicSwapTakerBackend : public LezAtomicSwapTakerSimpleSource,
-                                  public LogosUiPluginContext
+                                  public LogosModuleContext
 {
 public:
     LezAtomicSwapTakerBackend();

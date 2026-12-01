@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { readFileSync, statSync } from "node:fs";
+import { openSync, readFileSync, readSync, closeSync, statSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -8,10 +8,15 @@ const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const basecampRoot = resolve(repositoryRoot, "apps/basecamp");
 const errors = [];
 
-const chatCommit = "dfe8ccf3eff3e95da0ba54043577270474a216ae";
-const chatNarHash = "sha256-fztN9UpWmNe1SVe4/173vrKvzh4vyHIRxEg/OoUa6Mg=";
-const deliveryCommit = "3258cdb0132e37228aa2519e0c01c0e7429a20dd";
-const deliveryNarHash = "sha256-6shBduxH/12ph+Y2R1Kwq65rjK6QfZCwp5vBU5h0i5Y=";
+// Chat v0.4.0 and the Delivery it pins; the module builder Basecamp 0.4.0
+// builds its own apps with, the first that builds a desk's .rep backend as
+// the core module `<desk>_backend` (ADR 0227).
+const chatCommit = "2d1bb98a1876b614df6601fe6182e83b0da943da";
+const chatNarHash = "sha256-7rT11tw37szjzDlDMmLFho1F5NQokLnHSis78JjL1FI=";
+const deliveryCommit = "b0575d33935ed97354c4dd95878111f057110ad4";
+const deliveryNarHash = "sha256-gfT1h5x6V/NLjii4Vyj8bE+rfTtvYGHP/htTIbaXfBs=";
+const builderCommit = "c1572d8fab858151e2547c752a856dc96215c290";
+const builderNarHash = "sha256-zK3WzqtUDQD28JaGKVwm5hM7qjeUklGj2SI7VYZomRw=";
 
 const packages = [
   {
@@ -19,7 +24,7 @@ const packages = [
     name: "lez_atomic_swap_maker",
     displayName: "LEZ Maker",
     main: "lez_atomic_swap_maker_plugin",
-    icon: "icons/maker-console.svg",
+    icon: "icons/maker-console.png",
     environment: "LEZ_MAKER_RPC_SOCKET",
     methods: [
       "maker_health",
@@ -60,7 +65,7 @@ const packages = [
     name: "lez_atomic_swap_taker",
     displayName: "LEZ Taker",
     main: "lez_atomic_swap_taker_plugin",
-    icon: "icons/taker-route.svg",
+    icon: "icons/taker-route.png",
     environment: "LEZ_TAKER_RPC_SOCKET",
     methods: [
       "taker_health",
@@ -147,14 +152,14 @@ const flakeSource = read(rootFlake, "consumer flake");
 requirePattern(
   rootFlake,
   flakeSource,
-  /logos-module-builder\.follows\s*=\s*"chat_module\/logos-module-builder"/,
-  "must follow the Chat release's module-builder",
+  new RegExp(`logos-module-builder\\.url\\s*=\\s*"github:logos-co\\/logos-module-builder\\/${builderCommit}"`),
+  "must pin the module builder Basecamp 0.4.0 builds its apps with",
 );
 requirePattern(
   rootFlake,
   flakeSource,
-  /chat_module\.url\s*=\s*"github:logos-co\/logos-chat-module\/v0\.2\.2"/,
-  "must pin the official Chat module v0.2.2 release",
+  /chat_module\.url\s*=\s*"github:logos-co\/logos-chat-module\/v0\.4\.0"/,
+  "must pin the official Chat module v0.4.0 release",
 );
 requirePattern(
   rootFlake,
@@ -220,7 +225,8 @@ for (const role of ["maker", "taker"]) {
   requirePattern(roleFlake, roleSource, /import \.\.\/common\/package-source\.nix/, "must build the catalog package from the shared derived source");
   requirePattern(roleFlake, roleSource, /roleSource\s*=\s*\.\/\./, "must derive the catalog package from this role directory");
   requirePattern(roleFlake, roleSource, new RegExp(`role\\s*=\\s*"${role}"`), `must name the ${role} role`);
-  requirePattern(roleFlake, roleSource, /chat_module\.url\s*=\s*"github:logos-co\/logos-chat-module\/v0\.2\.2"/, "must pin the official Chat module v0.2.2 release");
+  requirePattern(roleFlake, roleSource, /chat_module\.url\s*=\s*"github:logos-co\/logos-chat-module\/v0\.4\.0"/, "must pin the official Chat module v0.4.0 release");
+  requirePattern(roleFlake, roleSource, new RegExp(`logos-module-builder\\.url\\s*=\\s*"github:logos-co\\/logos-module-builder\\/${builderCommit}"`), "must pin the module builder the aggregate flake pins");
 }
 for (const [pattern, message] of [
   [/withShortRuntimePath/, "must wrap both official UI checks with a short runtime path"],
@@ -252,7 +258,7 @@ if (lock !== null) {
     chat.locked.rev !== chatCommit ||
     chat.locked.narHash !== chatNarHash
   ) {
-    report(lockFile, "root input must pin Chat v0.2.2 to the approved commit and NAR hash");
+    report(lockFile, "root input must pin Chat v0.4.0 to the approved commit and NAR hash");
   }
   if (
     delivery?.locked?.owner !== "logos-co" ||
@@ -260,15 +266,23 @@ if (lock !== null) {
     delivery.locked.rev !== deliveryCommit ||
     delivery.locked.narHash !== deliveryNarHash
   ) {
-    report(lockFile, "Chat must pin Delivery v0.2.0 to the approved commit and NAR hash");
+    report(lockFile, "Chat must pin Delivery to the approved commit and NAR hash");
+  }
+  const builderName = rootNode?.inputs?.["logos-module-builder"];
+  const builder = typeof builderName === "string" ? lock.nodes?.[builderName] : null;
+  if (
+    builder?.locked?.owner !== "logos-co" ||
+    builder?.locked?.repo !== "logos-module-builder" ||
+    builder.locked.rev !== builderCommit ||
+    builder.locked.narHash !== builderNarHash
+  ) {
+    report(lockFile, "root input must pin the module builder to the approved commit and NAR hash");
   }
   if (
-    JSON.stringify(rootNode?.inputs?.["logos-module-builder"]) !==
-      JSON.stringify(["chat_module", "logos-module-builder"]) ||
     JSON.stringify(rootNode?.inputs?.["logos-delivery-module"]) !==
       JSON.stringify(["chat_module", "logos-delivery-module"])
   ) {
-    report(lockFile, "root builder and Delivery inputs must follow the pinned Chat release");
+    report(lockFile, "the Delivery input must follow the pinned Chat release");
   }
 }
 
@@ -408,11 +422,10 @@ for (const pkg of packages) {
         report(metadataFile, `must take ${what} API from the committed common/deps/${module}.lidl`);
       }
     }
-    if (
-      metadata.dependency_overrides?.delivery_module?.input !== "chat_module" ||
-      metadata.dependency_overrides?.delivery_module?.file !== "rust-lib/deps/delivery_module.lidl"
-    ) {
-      report(metadataFile, "must reuse Chat's bundled Delivery API contract");
+    // Delivery is a universal module: the builder takes its API from the
+    // delivery_module input itself (Chat v0.4.0 no longer ships a copy).
+    if (metadata.dependency_overrides?.delivery_module !== undefined) {
+      report(metadataFile, "must take Delivery's API from the delivery_module input, not an override");
     }
     if (typeof metadata.description !== "string" || metadata.description.length < 40) {
       report(metadataFile, "must provide a meaningful user-facing description");
@@ -459,8 +472,8 @@ for (const pkg of packages) {
   requirePattern(
     backendHeader,
     header,
-    /SimpleSource[\s\S]*LogosUiPluginContext/,
-    "must inherit the generated QtRO source and LogosUiPluginContext",
+    /SimpleSource[\s\S]*LogosModuleContext/,
+    "must inherit the generated QtRO source and LogosModuleContext (its backend is a core module)",
   );
   requirePattern(backendSource, source, /modules\(\)\.chat_module/, "must use the generated Chat module wrapper");
   requirePattern(backendSource, source, /modules\(\)\.delivery_module/, "must use the generated Delivery module wrapper");
@@ -581,6 +594,35 @@ for (const pkg of packages) {
   );
 }
 
+// Every desk, the two role desks and the LEZ Network and Zcash Node desks:
+// Basecamp 0.4.0 starts an installed app's backend only as the core module
+// `<desk>_backend` ("backend": "module", ADR 0227), and the package builder
+// refuses an icon that is not a 256x256 PNG (logos-package spec, icon contract).
+for (const directory of ["maker", "taker", "network", "zcash"]) {
+  const metadataFile = resolve(basecampRoot, directory, "metadata.json");
+  const metadata = parseJson(metadataFile, "desk metadata");
+  if (metadata === null) continue;
+  if (metadata.backend !== "module") report(metadataFile, 'must run its backend as a core module ("backend": "module")');
+  const header = read(resolve(basecampRoot, directory, `src/${metadata.name}_backend.h`), "desk backend header");
+  requirePattern(resolve(basecampRoot, directory, `src/${metadata.name}_backend.h`), header,
+    /public LogosModuleContext/, "must derive LogosModuleContext, the context of a core module");
+  rejectPattern(resolve(basecampRoot, directory, `src/${metadata.name}_backend.h`), header,
+    /LogosUiPluginContext/, "must not derive LogosUiPluginContext (ui-host's context)");
+  const iconFile = resolve(basecampRoot, directory, metadata.icon ?? "");
+  try {
+    const fd = openSync(iconFile, "r");
+    const head = Buffer.alloc(24);
+    readSync(fd, head, 0, 24, 0);
+    closeSync(fd);
+    const png = head.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    if (!png || head.readUInt32BE(16) !== 256 || head.readUInt32BE(20) !== 256) {
+      report(iconFile, "the desk icon must be a 256x256 PNG");
+    }
+  } catch (error) {
+    report(iconFile, `the desk icon is unavailable (${error.code ?? error.message})`);
+  }
+}
+
 read(resolve(basecampRoot, "README.md"), "Basecamp package build and operator guide");
 const packageFile = resolve(repositoryRoot, "package.json");
 const packageManifest = parseJson(packageFile, "root package manifest");
@@ -639,8 +681,8 @@ requirePattern(
 );
 
 // The LEZ Network desk (network/): not a swap desk; it only hosts the LEZ
-// network node and the LEZ indexer in a Basecamp, so it may call those two
-// modules — through the committed interface files — and nothing else.
+// network's Bedrock node in a Basecamp, so it may call that module — through
+// the committed interface file — and nothing else.
 {
   const metadataFile = resolve(basecampRoot, "network/metadata.json");
   const metadata = parseJson(metadataFile, "LEZ Network desk metadata");
@@ -648,10 +690,12 @@ requirePattern(
     if (metadata.name !== "lez_network" || metadata.type !== "ui_qml" || metadata.interface !== "universal") {
       report(metadataFile, "must be the universal ui_qml package lez_network");
     }
-    if (JSON.stringify(metadata.dependencies) !== JSON.stringify(["blockchain_module", "lez_indexer_module"])) {
-      report(metadataFile, "must grant only the LEZ network node and LEZ indexer modules");
+    // The LEZ indexer runs beside this Basecamp (no Logos indexer module
+    // targets LEZ v0.4.x): the desk hosts the Bedrock node only.
+    if (JSON.stringify(metadata.dependencies) !== JSON.stringify(["blockchain_module"])) {
+      report(metadataFile, "must grant only the LEZ network node module");
     }
-    for (const module of ["blockchain_module", "lez_indexer_module"]) {
+    for (const module of ["blockchain_module"]) {
       if (
         metadata.dependency_overrides?.[module]?.file !== `deps/${module}.lidl` ||
         metadata.dependency_overrides?.[module]?.input !== undefined

@@ -1,8 +1,13 @@
 {
   description = "LEZ atomic-swap Maker and Taker Basecamp packages";
 
+  # The builder Basecamp 0.4.0 builds its own apps with (c1572d8f): it builds
+  # a desk's .rep backend as the core module `<desk>_backend` ("backend":
+  # "module" in metadata.json), the only backend Basecamp 0.4.0 starts for an
+  # installed app (ADR 0227). Chat and its Delivery runtime keep their own
+  # release's builder; the desks only take their interfaces.
   inputs = {
-    logos-module-builder.follows = "chat_module/logos-module-builder";
+    logos-module-builder.url = "github:logos-co/logos-module-builder/c1572d8fab858151e2547c752a856dc96215c290";
     chat_module.url = "github:logos-co/logos-chat-module/v0.4.0";
     logos-delivery-module.follows = "chat_module/logos-delivery-module";
   };

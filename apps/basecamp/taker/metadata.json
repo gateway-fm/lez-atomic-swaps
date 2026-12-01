@@ -7,8 +7,9 @@
   "description": "Take wallet-indexed BTC/LEZ offers and perform Taker settlement actions.",
   "interface": "universal",
   "main": "lez_atomic_swap_taker_plugin",
+  "backend": "module",
   "view": "qml/Main.qml",
-  "icon": "icons/taker-route.svg",
+  "icon": "icons/taker-route.png",
   "dependencies": [
     "chat_module",
     "delivery_module",
@@ -17,10 +18,6 @@
     "lez_taker_node"
   ],
   "dependency_overrides": {
-    "delivery_module": {
-      "input": "chat_module",
-      "file": "rust-lib/deps/delivery_module.lidl"
-    },
     "lez_core": {
       "file": "deps/lez_core.lidl"
     },

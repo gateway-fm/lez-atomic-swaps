@@ -1,14 +1,14 @@
 #pragma once
 
 #include "rep_lez_atomic_swap_maker_source.h"
-#include "logos_ui_plugin_context.h"
+#include "logos_module_context.h"
 #include "local_json_rpc_client.h"
 #include "logos_chat_bridge.h"
 
 #include <memory>
 
 class LezAtomicSwapMakerBackend : public LezAtomicSwapMakerSimpleSource,
-                                  public LogosUiPluginContext
+                                  public LogosModuleContext
 {
 public:
     LezAtomicSwapMakerBackend();

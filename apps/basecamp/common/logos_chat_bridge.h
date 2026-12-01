@@ -73,13 +73,14 @@ public:
             state_ = QStringLiteral("error: invalid LEZ_LOGOS_CHAT_PRESET");
             return;
         }
-        QVariantMap config{{QStringLiteral("delivery_preset"), preset},
-                           {QStringLiteral("log_level"), QStringLiteral("info")}};
+        // chat_module v0.4.0 takes its config as the typed ChatConfig record.
+        typename ChatClient::ChatConfig config;
+        config.delivery_preset = preset;
+        config.log_level = QStringLiteral("info");
         // A Delivery network of the parties' own instead of the preset's
-        // public fleet: delivery_module's createNode JSON, passed as it is
-        // (chat_module ChatConfig.delivery_config, builder/patches/logos-chat-module).
-        const QString deliveryConfig = qEnvironmentVariable("LEZ_LOGOS_DELIVERY_CONFIG");
-        if (!deliveryConfig.isEmpty()) config.insert(QStringLiteral("delivery_config"), deliveryConfig);
+        // public fleet is chat_module's own setting: it reads delivery_module's
+        // createNode JSON from the file LOGOS_CHAT_DELIVERY_CONFIG_PATH names
+        // (the Basecamp image's entrypoint writes it from LEZ_LOGOS_DELIVERY_CONFIG).
         const auto result = chat.init(config);
         if (!result.success) {
             state_ = QStringLiteral("error: chat init failed");
@@ -141,7 +142,7 @@ private:
     std::function<QString()> getAddress_;
     std::function<std::pair<bool, QString>(const QString&)> subscribeOffers_;
     std::function<std::pair<bool, QString>(const QString&, const QByteArray&)> sendOffer_;
-    // The owning backend destroys this member before its LogosUiPluginContext
+    // The owning backend destroys this member before its LogosModuleContext
     // base, so these generated-module closures remain valid through shutdown.
     std::function<void()> shutdown_;
 };
