@@ -4162,8 +4162,10 @@ LEZ_ESCROW_FUND_NATIVE_TAG = 2                 # lez_escrow::Message::FundNative
 LEZ_BLOCKS_PER_READ = 500
 # through: the last block read; by_account: {payer: units} since the first read
 # (the baseline: only differences between two readings mean anything);
-# fundings: {payer: [(block, escrow, {aggregate: None})]} not yet checked
-_lez_spent: dict = {"through": None, "by_account": {}, "fundings": {}}
+# fundings: {payer: [(block, escrow, [aggregates])]} not yet checked;
+# others: {payer: [(block, [other accounts], to program, fee)]}, transactions to
+# anything but the escrow program, added back nowhere (lez_other_transactions)
+_lez_spent: dict = {"through": None, "by_account": {}, "fundings": {}, "others": {}}
 _B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 
 
@@ -4190,12 +4192,13 @@ def lez_indexer(method: str, params: list):
     return reply.get("result")
 
 
-def lez_block_spending(block: dict, escrow_program: str) -> tuple[dict, list]:
+def lez_block_spending(block: dict, escrow_program: str, others: list | None = None) -> tuple[dict, list]:
     """What one finalized block's transactions to the escrow program took from
     their payers beside what they sent: ({payer: fee units}, [(payer, escrow,
     [aggregate accounts])] for each applied FundNative, whose budgets
     lez_check_funding checks and adds). A transaction to anything else adds
-    nothing."""
+    nothing; it is appended to `others` as (payer, [the other accounts it
+    declares], the program it calls, fee)."""
     body = block.get("body") or {}
     fees: dict = {}
     fundings = []
@@ -4204,10 +4207,17 @@ def lez_block_spending(block: dict, escrow_program: str) -> tuple[dict, list]:
         payer = (message.get("fee") or {}).get("payer")
         root = message.get("root") or {}
         to = root.get("to") or {}
-        if not payer or to.get("program_account_id") != escrow_program:
+        if not payer:
             continue
         fee = receipt.get("fee") or {}
-        fees[payer] = fees.get(payer, 0) + int(fee.get("fee_base", 0)) + int(fee.get("tip", 0))
+        debited = int(fee.get("fee_base", 0)) + int(fee.get("tip", 0))
+        if to.get("program_account_id") != escrow_program:
+            if others is not None:
+                declared = sorted({entry["actor"]["account_id"]
+                                   for entry in (message.get("public_context") or {}).get("actors") or []} - {payer})
+                others.append((payer, declared, to.get("program_account_id"), debited))
+            continue
+        fees[payer] = fees.get(payer, 0) + debited
         data = root.get("message") or []
         if receipt.get("success") and data and data[0] == LEZ_ESCROW_FUND_NATIVE_TAG:
             aggregates = sorted({entry["actor"]["account_id"]
@@ -4270,7 +4280,7 @@ def lez_spent_through(block_id: int) -> dict:
     their fees, and (lazily, lez_settlement_balance) checked funding budgets."""
     escrow_program = lez_escrow_program_base58()
     if _lez_spent["through"] is None or block_id < _lez_spent["through"]:
-        _lez_spent.update(through=block_id, by_account={}, fundings={})  # the baseline (or a new chain)
+        _lez_spent.update(through=block_id, by_account={}, fundings={}, others={})  # the baseline (or a new chain)
     low = _lez_spent["through"] + 1
     while low <= block_id:
         high = min(block_id, low + LEZ_BLOCKS_PER_READ - 1)
@@ -4279,7 +4289,11 @@ def lez_spent_through(block_id: int) -> dict:
         if ids != list(range(low, high + 1)):
             raise Failure(f"the LEZ indexer served blocks {ids[:1]}..{ids[-1:]} for {low}..{high}")
         for block in blocks:
-            fees, fundings = lez_block_spending(block, escrow_program)
+            others: list = []
+            fees, fundings = lez_block_spending(block, escrow_program, others)
+            for payer, declared, to_program, fee in others:
+                _lez_spent["others"].setdefault(payer, []).append(
+                    (int(block["header"]["block_id"]), declared, to_program, fee))
             for account, units in fees.items():
                 _lez_spent["by_account"][account] = _lez_spent["by_account"].get(account, 0) + units
             for payer, escrow, aggregates in fundings:
@@ -4288,6 +4302,16 @@ def lez_spent_through(block_id: int) -> dict:
         _lez_spent["through"] = high
         low = high + 1
     return _lez_spent["by_account"]
+
+
+def lez_other_transactions(account_id: str, after_block: int) -> list:
+    """The account's finalized transactions after `after_block` to anything
+    but the escrow program, (block, [the other accounts it declares], the
+    program it calls, fee) each: what a
+    scenario that sends one on purpose (a test hook's transfer) accounts for
+    itself, fees included."""
+    lez_spent_through(int(lez_indexer("getLastFinalizedBlockId", [])))
+    return sorted(t for t in _lez_spent["others"].get(account_id, []) if t[0] > after_block)
 
 
 def lez_settlement_balance(account_id: str) -> int:
@@ -9705,6 +9729,7 @@ def scenario_zec_maker_claim_collision(stamp: str) -> dict:
     maker_test_hook(hook, None)
     since = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     before = lez_balances()
+    before_block = _lez_spent["through"]
     corridor = zec_provision()
     swap_id = zec_take_or_resume(corridor["offer_id"], stamp)
     config = zec_taker_actor_config(corridor["receipt_output"])
@@ -9770,9 +9795,20 @@ def scenario_zec_maker_claim_collision(stamp: str) -> dict:
     else:
         raise Failure(f"the Maker's account nonce moved by {nonce_moved}; {ZEC_CLAIM_NONCE_THEFTS} thefts and the "
                       f"claim move it by {ZEC_CLAIM_NONCE_THEFTS + 1}")
-    # Each theft paid one unit from the Maker's account to the escrow's depositor, the Taker.
+    # Each theft paid one unit from the Maker's account to the escrow's
+    # depositor, the Taker, in a native transfer whose fee the Maker paid
+    # (LEZ v0.4.1): exactly ZEC_CLAIM_NONCE_THEFTS of them, nothing else.
+    taker_owner = lez_owner_account("taker")
+    thefts = lez_other_transactions(maker_owner, before_block)
+    if len(thefts) != ZEC_CLAIM_NONCE_THEFTS or any(to != [taker_owner] or program != NATIVE_TOKEN_PROGRAM
+                                                    for _, to, program, _ in thefts):
+        raise Failure(f"the Maker's account sent {[(to, program) for _, to, program, _ in thefts]} beside its escrow "
+                      f"transactions; {ZEC_CLAIM_NONCE_THEFTS} transfers to the Taker's {taker_owner} were expected")
+    theft_fees = sum(fee for *_, fee in thefts)
+    log(f"  the {len(thefts)} thefts cost the Maker {theft_fees} in LEZ fees")
     settled = assert_lez_settled(before, taker_view(swap_id)["state"], maker_phase(swap_id),
-                                 surplus={"maker": -ZEC_CLAIM_NONCE_THEFTS, "taker": ZEC_CLAIM_NONCE_THEFTS})
+                                 surplus={"maker": -ZEC_CLAIM_NONCE_THEFTS - theft_fees,
+                                          "taker": ZEC_CLAIM_NONCE_THEFTS})
     return {"swap_id": swap_id, "corridor": corridor["run_id"], "profile": corridor["profile"],
             "claim_nonce_thefts": ZEC_CLAIM_NONCE_THEFTS, "maker_account_nonce_moved": nonce_moved,
             "claim_supersessions": superseded,

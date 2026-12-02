@@ -2211,6 +2211,26 @@ class LezFeesAndBudgets(unittest.TestCase):
                                (self.transaction('maker', 0, program=self.NATIVE), self.receipt())])
         self.assertEqual(e2e.lez_block_spending(block, self.escrow_program), ({'taker': 500_007, 'maker': 100_000}, []))
 
+    def test_a_transaction_to_another_program_is_listed_not_added_back(self):
+        # a test hook's native transfer (zec-maker-claim-collision's thefts):
+        # its root is the payer's own native-balance actor, its recipient declared
+        transfer = self.transaction('maker', 0, to_account='maker', program=self.NATIVE,
+                                    actors=[('maker', self.NATIVE), ('taker', self.NATIVE)])
+        others = []
+        fees, fundings = e2e.lez_block_spending(self.block(3, [(transfer, self.receipt(fee_base=40, tip=2))]),
+                                                self.escrow_program, others)
+        self.assertEqual((fees, fundings, others), ({}, [], [('maker', ['taker'], self.NATIVE, 42)]))
+        def indexer(method, params):
+            if method == 'getLastFinalizedBlockId':
+                return 3
+            return [self.block(i, [(transfer, self.receipt(fee_base=40, tip=2))]) for i in (3, 2)]
+        with patch.object(e2e, 'lez_indexer', indexer), \
+                patch.dict(e2e._lez_spent, {'through': 1, 'by_account': {}, 'fundings': {}, 'others': {}}):
+            self.assertEqual(e2e.lez_other_transactions('maker', 2), [(3, ['taker'], self.NATIVE, 42)])
+            self.assertEqual(e2e.lez_other_transactions('maker', 1), [(2, ['taker'], self.NATIVE, 42),
+                                                                     (3, ['taker'], self.NATIVE, 42)])
+            self.assertEqual(e2e._lez_spent['by_account'], {})
+
     def test_an_applied_funding_names_its_aggregates(self):
         fund = self.transaction('taker', e2e.LEZ_ESCROW_FUND_NATIVE_TAG, actors=self.fund_actors('claimAgg', 'refundAgg'))
         self.assertEqual(e2e.lez_block_spending(self.block(1, [(fund, self.receipt(fee_base=10, tip=0))]),
@@ -2258,7 +2278,7 @@ class LezFeesAndBudgets(unittest.TestCase):
             return [self.block(i, [(self.transaction('taker', 6), self.receipt(fee_base=1, tip=0))])
                     for i in range(before - 1, before - 1 - limit, -1)]
         with patch.object(e2e, 'lez_indexer', indexer), patch.object(e2e, 'LEZ_BLOCKS_PER_READ', 4), \
-                patch.dict(e2e._lez_spent, {'through': None, 'by_account': {}, 'fundings': {}}):
+                patch.dict(e2e._lez_spent, {'through': None, 'by_account': {}, 'fundings': {}, 'others': {}}):
             self.assertEqual(e2e.lez_spent_through(100), {})  # the baseline
             self.assertEqual(e2e.lez_spent_through(106), {'taker': 6})
             self.assertEqual(calls, [[105, 4], [107, 2]])
@@ -2267,7 +2287,7 @@ class LezFeesAndBudgets(unittest.TestCase):
 
     def test_a_gap_in_the_blocks_is_refused(self):
         with patch.object(e2e, 'lez_indexer', lambda method, params: [self.block(i, []) for i in (3, 1)]), \
-                patch.dict(e2e._lez_spent, {'through': 0, 'by_account': {}, 'fundings': {}}), \
+                patch.dict(e2e._lez_spent, {'through': 0, 'by_account': {}, 'fundings': {}, 'others': {}}), \
                 self.assertRaisesRegex(e2e.Failure, 'served blocks'):
             e2e.lez_spent_through(3)
 
