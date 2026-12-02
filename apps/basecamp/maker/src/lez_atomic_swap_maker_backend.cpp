@@ -69,7 +69,7 @@ LezAtomicSwapMakerBackend::~LezAtomicSwapMakerBackend() = default;
 void LezAtomicSwapMakerBackend::onContextReady()
 {
     startRole();
-    chat_->initialise(modules().chat_module, modules().delivery_module);
+    chat_->initialise<logos::CallError>(modules().chat_module, modules().delivery_module);
 }
 
 void LezAtomicSwapMakerBackend::startRole()

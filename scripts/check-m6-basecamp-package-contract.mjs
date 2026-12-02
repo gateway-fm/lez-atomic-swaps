@@ -358,6 +358,14 @@ for (const [pattern, message] of [
   requirePattern(chatSource, chatContractText, pattern, message);
 }
 requirePattern(chatHeader, chatHeaderText, /chat\.init\s*\(/, "must initialise the generated Chat client");
+// Basecamp 0.4.0 can refuse the backend's first chat_module.init, in the
+// CallError or as the result's error; a refused init is tried again.
+requirePattern(chatHeader, chatHeaderText, /chat\.init\(config, &error\)[\s\S]*?!error\.ok\(\)[\s\S]*?refusedResult\(result\.template getError<QString>\(\)\)\)[\s\S]*?InitOutcome::Refused/, "must read a refused Chat init as a refusal");
+requirePattern(chatSource, chatText, /case InitOutcome::Refused:[\s\S]*?QTimer::singleShot\(kInitRetryMs[\s\S]*?tryInit\(attemptsLeft - 1\)/, "must try a refused Chat init again");
+for (const role of ["maker", "taker"]) {
+  const backend = resolve(basecampRoot, `${role}/src/lez_atomic_swap_${role}_backend.cpp`);
+  requirePattern(backend, read(backend, `${role} desk backend`), /chat_->initialise<logos::CallError>\(/, "must give the Chat bridge the call error type");
+}
 for (const [pattern, message] of [
   [/QTcpSocket|QNetworkAccessManager|QWebSocket/, "must not add a direct web transport"],
   [/QProcess|\bsystem\s*\(|\bpopen\s*\(|\bexec[a-z]*\s*\(/, "must not spawn commands"],

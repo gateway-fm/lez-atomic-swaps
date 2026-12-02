@@ -58,6 +58,30 @@ LogosChatBridge::LogosChatBridge(QString role, QObject* parent)
     });
 }
 
+void LogosChatBridge::tryInit(int attemptsLeft)
+{
+    if (initialised_ || !initChat_) return;
+    switch (initChat_()) {
+    case InitOutcome::Initialised:
+        initialised_ = true;
+        localAddress_ = getAddress_();
+        state_ = QStringLiteral("initialising");
+        pollTimer_.start();
+        return;
+    case InitOutcome::Failed:
+        state_ = QStringLiteral("error: chat init failed");
+        return;
+    case InitOutcome::Refused:
+        if (attemptsLeft <= 1) {
+            state_ = QStringLiteral("error: chat init refused by Basecamp");
+            return;
+        }
+        state_ = QStringLiteral("waiting for Basecamp to accept chat init");
+        QTimer::singleShot(kInitRetryMs, this, [this, attemptsLeft] { tryInit(attemptsLeft - 1); });
+        return;
+    }
+}
+
 LogosChatBridge::~LogosChatBridge()
 {
     pollTimer_.stop();
