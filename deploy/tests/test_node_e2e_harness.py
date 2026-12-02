@@ -2421,3 +2421,44 @@ class LezFeesAndBudgets(unittest.TestCase):
             with self.subTest(balances=balances, fundings=fundings), \
                     self.assertRaisesRegex(e2e.Failure, 'LEZ balances moved'):
                 self.settle(balances, spent, fundings)
+
+
+class MakerRefundBetweenAttempts(unittest.TestCase):
+    """node:btc:maker-cli-refund (b3, 2026-12-02): the CLI refund went in while
+    the actor's own recovery attempt was in flight; that attempt ended the swap
+    refunded and the store marked the request failed. A refund request is now
+    sent only between attempts."""
+
+    def run_with(self, views, replies):
+        sent = []
+        def rpc(role, method, params, **_):
+            sent.append((method, params['expected_generation']))
+            return replies.pop(0)
+        with patch.object(e2e, 'maker_view', lambda swap: views.pop(0)), patch.object(e2e, 'rpc', rpc), \
+                patch.object(e2e.time, 'sleep', lambda s: None), patch.object(e2e, 'log', lambda *_: None):
+            result = e2e.maker_action_with_fresh_generation('maker_actor_refund_v1', 'aa' * 32, 'req-1')
+        return result, sent
+
+    def test_a_refund_waits_for_the_attempt_in_flight(self):
+        # the attempt at generation 61 is in flight; the request waits for it
+        views = [{'schedule_state': 'leased', 'lease_generation': 61}] * 3 + [
+            {'schedule_state': 'queued', 'lease_generation': 62}]
+        result, sent = self.run_with(list(views), [{'result': {'action': 'refund'}}])
+        self.assertEqual(result, {'action': 'refund'})
+        self.assertEqual(sent, [('maker_actor_refund_v1', 62)])
+
+    def test_a_stale_generation_is_read_again_between_attempts(self):
+        views = [{'schedule_state': 'backoff', 'lease_generation': 62},
+                 {'schedule_state': 'leased', 'lease_generation': 63},
+                 {'schedule_state': 'queued', 'lease_generation': 64}]
+        replies = [{'error': {'message': e2e.STALE_GENERATION}}, {'result': {'action': 'refund'}}]
+        result, sent = self.run_with(views, replies)
+        self.assertEqual(sent, [('maker_actor_refund_v1', 62), ('maker_actor_refund_v1', 64)])
+
+    def test_a_claim_is_not_held_back(self):
+        # zec-maker-cli-claim asks for the claim while a hook holds the attempt
+        sent = []
+        with patch.object(e2e, 'maker_view', lambda swap: {'schedule_state': 'leased', 'lease_generation': 7}), \
+                patch.object(e2e, 'rpc', lambda role, method, params, **_: sent.append(method) or {'result': {}}):
+            e2e.maker_action_with_fresh_generation('maker_actor_claim_v1', 'aa' * 32, 'req-2')
+        self.assertEqual(sent, ['maker_actor_claim_v1'])
