@@ -18,7 +18,6 @@
 
 use std::{fmt, sync::Arc};
 
-use indexer_service_protocol::Transaction as IndexedTransaction;
 use lee::{AccountId, public_transaction::Message};
 use lez_bridge_protocol::{
     AccountIds, AggregateBip340Signature, ChainClock, ChainPosition,

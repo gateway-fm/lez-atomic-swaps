@@ -10,7 +10,7 @@
 
 use std::{fmt, sync::Arc};
 
-use indexer_service_protocol::{Block, Transaction as IndexedTransaction};
+use indexer_service_protocol::Block;
 use lee::AccountId;
 use lez_bridge_protocol::{
     AccountIds, DiscoveryWindow, EscrowMetadataFacts, EscrowState as StateFacts,
