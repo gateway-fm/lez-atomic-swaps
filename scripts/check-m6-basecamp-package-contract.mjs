@@ -362,6 +362,14 @@ requirePattern(chatHeader, chatHeaderText, /chat\.init\s*\(/, "must initialise t
 // CallError or as the result's error; a refused init is tried again.
 requirePattern(chatHeader, chatHeaderText, /chat\.init\(config, &error\)[\s\S]*?!error\.ok\(\)[\s\S]*?refusedResult\(result\.template getError<QString>\(\)\)\)[\s\S]*?InitOutcome::Refused/, "must read a refused Chat init as a refusal");
 requirePattern(chatSource, chatText, /case InitOutcome::Refused:[\s\S]*?QTimer::singleShot\(kInitRetryMs[\s\S]*?tryInit\(attemptsLeft - 1\)/, "must try a refused Chat init again");
+// Delivery 0.4.0 logs no peer id: the Maker's bridge logs the one
+// getNodeInfo("PeerId") reports, and ui-e2e.sh's Logos transport dials it.
+requirePattern(chatHeader, chatHeaderText, /delivery\.getNodeInfo\(QStringLiteral\("PeerId"\)\)/, "must read the Delivery node's peer id");
+requirePattern(chatSource, chatText, /"LogosChatBridge:" << role_ << "Delivery node peer id" << deliveryPeer_/, "must log the Delivery node's peer id");
+{
+  const uiE2e = resolve(repositoryRoot, "deploy/scripts/ui-e2e.sh");
+  requirePattern(uiE2e, read(uiE2e, "UI end-to-end script"), /LogosChatBridge: maker Delivery node peer id \\\(\[0-9A-Za-z\]\*\\\)/, "must read the peer id the Maker's bridge logs");
+}
 for (const role of ["maker", "taker"]) {
   const backend = resolve(basecampRoot, `${role}/src/lez_atomic_swap_${role}_backend.cpp`);
   requirePattern(backend, read(backend, `${role} desk backend`), /chat_->initialise<logos::CallError>\(/, "must give the Chat bridge the call error type");

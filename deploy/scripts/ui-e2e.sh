@@ -981,7 +981,10 @@ transport() { # transport <logos|local>: both Basecamps recreated on that transp
     # resolver does not ask Docker's), with the peer id its node logs.
     local peer=""
     for _ in $(seq 1 60); do
-      peer="$(docker logs "$maker_node" 2>&1 | sed -n 's/.*Started libp2p node.*(peerId: \([0-9A-Za-z]*\).*/\1/p' | tail -1)"
+      # Delivery 0.4.0 names no peer id in its log; the Maker desk's Chat
+      # bridge logs the one delivery_module's getNodeInfo reports.
+      peer="$(docker logs --since "$logos_since" "$maker_node" 2>&1 |
+        sed -n 's/.*LogosChatBridge: maker Delivery node peer id \([0-9A-Za-z]*\).*/\1/p' | tail -1)"
       [[ -n "$peer" ]] && break
       sleep 2
     done

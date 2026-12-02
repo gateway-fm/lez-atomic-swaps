@@ -99,6 +99,7 @@ QString LogosChatBridge::statusJson() const
                              {QStringLiteral("session_bound"), sessionBound_},
                              {QStringLiteral("session_count"), boundConversations_.size()},
                              {QStringLiteral("address"), localAddress_},
+                             {QStringLiteral("delivery_peer_id"), deliveryPeer_},
                              {QStringLiteral("peer_configured"),
                               role_ == QStringLiteral("maker") ? !makerPeers_.isEmpty()
                                                                : !peerAddress_.isEmpty()},
@@ -215,6 +216,14 @@ void LogosChatBridge::deliveryStateChanged(const QVariantList& values)
     QTimer::singleShot(0, this, [this] {
         if (!online_) return;
         if (localAddress_.isEmpty() && getAddress_) localAddress_ = getAddress_();
+        if (deliveryPeer_.isEmpty() && deliveryPeerId_) {
+            deliveryPeer_ = deliveryPeerId_();
+            // Delivery 0.4.0 logs no line naming its peer id; the operator
+            // (and ui-e2e.sh's Logos transport) reads it here or in the
+            // desk's Chat status.
+            if (!deliveryPeer_.isEmpty())
+                qInfo().noquote() << "LogosChatBridge:" << role_ << "Delivery node peer id" << deliveryPeer_;
+        }
         offerTimer_.start();
         subscribeOfferTopic();
         createPeerConversation();

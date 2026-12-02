@@ -64,6 +64,12 @@ public:
             return std::pair<bool, QString>{result.success,
                 result.success ? QString() : result.template getError<QString>()};
         };
+        // The Delivery node's libp2p peer id (delivery_module getNodeInfo),
+        // which a Taker's node needs to dial the Maker's.
+        deliveryPeerId_ = [&delivery] {
+            const auto result = delivery.getNodeInfo(QStringLiteral("PeerId"));
+            return result.success ? result.template getValue<QString>() : QString();
+        };
         sendOffer_ = [&delivery](const QString& topic, const QByteArray& payload) {
             const auto result = delivery.send(topic, payload);
             return std::pair<bool, QString>{result.success,
@@ -161,6 +167,8 @@ private:
     std::function<std::pair<bool, QString>(const QString&, const QString&)> sendMessage_;
     std::function<std::pair<bool, QString>(const QString&)> createConversation_;
     std::function<QString()> getAddress_;
+    std::function<QString()> deliveryPeerId_;
+    QString deliveryPeer_;
     std::function<std::pair<bool, QString>(const QString&)> subscribeOffers_;
     std::function<std::pair<bool, QString>(const QString&, const QByteArray&)> sendOffer_;
     // The owning backend destroys this member before its LogosModuleContext
