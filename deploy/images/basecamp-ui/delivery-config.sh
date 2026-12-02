@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # delivery-config.sh — sourced by entrypoint.sh. chat_module v0.4.0 creates its
 # Delivery node from the JSON file LOGOS_CHAT_DELIVERY_CONFIG_PATH names,
 # passed to delivery_module's createNode as it is, in place of the config its

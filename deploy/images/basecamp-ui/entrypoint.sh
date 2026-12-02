@@ -75,6 +75,7 @@ if [[ -n "${LEZ_MAKER_SIGNER_SOCKET:-}${LEZ_TAKER_SIGNER_SOCKET:-}${LEZ_MAKER_NO
 fi
 
 # chat_module's Delivery network, when the stack names one (delivery-config.sh)
+# shellcheck source=deploy/images/basecamp-ui/delivery-config.sh
 . /usr/local/lib/lez/delivery-config.sh
 lez_delivery_config /tmp/lez-chat
 
