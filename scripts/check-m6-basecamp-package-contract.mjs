@@ -607,6 +607,26 @@ for (const pkg of packages) {
   for (const name of ["openError", "importError", "serveError"]) {
     requirePattern(signerFile, signer, new RegExp(`&${name}\\)[\\s\\S]*?if \\(!${name}\\.ok\\(\\)\\)`), `must check the ${name} of its call`);
   }
+  for (const [file, names] of [
+    ["common/lez_network_host.h", ["error"]],
+    ["common/lez_zcash_host.h", ["configureError", "startError"]],
+  ]) {
+    const hostFile = resolve(basecampRoot, file);
+    const host = read(hostFile, "desk host start");
+    for (const name of names) {
+      requirePattern(hostFile, host, new RegExp(`&${name}\\)[\\s\\S]*?!${name}\\.ok\\(\\)`), `must check the ${name} of its call`);
+    }
+  }
+  for (const [file, fn] of [["network/src/lez_network_backend.cpp", "LezNetworkBackend"], ["zcash/src/lez_zcash_node_backend.cpp", "LezZcashNodeBackend"]]) {
+    const backendFile = resolve(basecampRoot, file);
+    requirePattern(backendFile, read(backendFile, "desk backend"),
+      new RegExp(`void ${fn}::startNode\\(\\)[\\s\\S]*?&refused\\);[\\s\\S]*?QTimer::singleShot\\(2000, this, \\[this\\] \\{ startNode\\(\\); \\}\\)`),
+      "must start its node again when a call is refused");
+  }
+  const swapNodeFile = resolve(repositoryRoot, "modules/lez-swap-node/src/lez_swap_node_impl.cpp");
+  requirePattern(swapNodeFile, read(swapNodeFile, "swap node signer"),
+    /sign_public_transaction_message\(account, message, &error\)[\s\S]*?answer->set_value\(error\.ok\(\) \? signature : std::string\(\)\)/,
+    "must answer a refused signing call as unsigned, never with its default");
   const nodeFile = resolve(basecampRoot, "common/lez_role_node.h");
   const node = read(nodeFile, "role Node start");
   for (const name of ["launcherError", "startError"]) {

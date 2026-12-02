@@ -11,5 +11,8 @@ public:
     void onContextReady() override;
 
 private:
+    void startNode();
+    static constexpr int kStartAttempts = 60;
+    int startAttempts_ = 0;
     QString status_;
 };

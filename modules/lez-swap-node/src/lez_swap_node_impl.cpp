@@ -849,7 +849,12 @@ int64_t LezSwapNodeImpl::serve_signer(const std::string& socket_path, const std:
         const bool posted = QMetaObject::invokeMethod(
             QCoreApplication::instance(),
             [this, account, message, alive, answer] {
-                answer->set_value(*alive ? modules().lez_core.sign_public_transaction_message(account, message) : std::string());
+                // A refused call answers empty, never a signature; the
+                // socket then answers an error.
+                logos::CallError error;
+                std::string signature =
+                    *alive ? modules().lez_core.sign_public_transaction_message(account, message, &error) : std::string();
+                answer->set_value(error.ok() ? signature : std::string());
             },
             Qt::QueuedConnection);
         if (!posted || signature.wait_for(SIGN_TIMEOUT) != std::future_status::ready) return std::string();

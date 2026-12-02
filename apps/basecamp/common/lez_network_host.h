@@ -27,16 +27,22 @@ inline QString report(const QJsonObject& status)
     return line;
 }
 
+// `refused` (when given) is set when Basecamp refused the call, which the
+// caller tries again (a module backend's first calls can be refused while
+// Basecamp registers it).
 template <typename Chain>
-QString start(Chain& chain)
+QString start(Chain& chain, bool* refused = nullptr)
 {
     QJsonObject status;
     const QString config = qEnvironmentVariable("LEZ_NETWORK_NODE_CONFIG");
     if (!config.isEmpty()) {
-        const auto result = chain.start(config, qEnvironmentVariable("LEZ_NETWORK_NODE_DEPLOYMENT"));
+        logos::CallError error;
+        const auto result = chain.start(config, qEnvironmentVariable("LEZ_NETWORK_NODE_DEPLOYMENT"), &error);
+        if (!error.ok() && refused) *refused = true;
         status.insert(QStringLiteral("network_node"),
-                      result.success ? QStringLiteral("started")
-                                     : QStringLiteral("not started: ") + result.template getError<QString>());
+                      !error.ok()      ? QStringLiteral("not started: the call was refused")
+                      : result.success ? QStringLiteral("started")
+                                       : QStringLiteral("not started: ") + result.template getError<QString>());
     }
     if (status.isEmpty()) status.insert(QStringLiteral("hosts"), QStringLiteral("nothing configured"));
     return report(status);
