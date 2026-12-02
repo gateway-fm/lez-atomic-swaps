@@ -74,7 +74,7 @@ install -m 0644 market-bootstrap.env /etc/lez/market-bootstrap.env
 install -d -m 0755 /etc/lez/maker/identity
 install -o lez-swap -g lez-swap -m 0400 identity.json /etc/lez/maker/identity/
 install -o lez-swap -g lez-swap -m 0400 <core datadir>/.cookie /etc/lez/maker/btc-rpc-cookie
-cp /etc/lez/maker/env.example /etc/lez/maker/env   # then set the wallet and LEZ_V02_CHANNEL_ID
+cp /etc/lez/maker/env.example /etc/lez/maker/env   # then set the wallet and LEZ_CHANNEL_ID
 ```
 
 `market-bootstrap.env` holds the LEZ escrow program id and genesis hash; the Core cookie copy
