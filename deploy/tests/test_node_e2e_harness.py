@@ -2134,3 +2134,89 @@ class ZebraCookie(unittest.TestCase):
             self.assertEqual(e2e.zebra('getblockcount'), 7)
         self.assertEqual(len(sent), 2)
         self.assertNotEqual(sent[0], sent[1])
+
+
+class LezFeesAndBudgets(unittest.TestCase):
+    """LEZ v0.4.1 charges each user transaction's fee to its payer, reverted
+    ones too, and a FundNative pays each aggregate account its fee budget
+    (ADR 0221, ADR 0223): the settlement balance adds both back, so a swap's
+    lot moves it to the unit."""
+    ESCROW = 'EscrowProgram1111111111111111111'
+    NATIVE = '1' * 32
+
+    def transaction(self, payer, tag, to_account='escrowPda', actors=()):
+        return {'Public': {'hash': 'h', 'message': {
+            'fee': {'payer': payer, 'gas_limit': 100_000, 'tip': 0, 'max_fee': 6_531_072},
+            'nonces': [[payer, 0]],
+            'public_context': {'actors': [{'actor': {'account_id': a, 'program_account_id': p}, 'authority': 'None'}
+                                          for a, p in actors]},
+            'root': {'to': {'account_id': to_account, 'program_account_id': self.ESCROW}, 'message': [tag, 9, 9]}}}}
+
+    @staticmethod
+    def receipt(success=True, fee_base=500_000, tip=7, refund=300_000):
+        return {'success': success, 'fee': {'gas_exec': 1, 'gas_stor': 1, 'fee_base': fee_base, 'tip': tip,
+                                            'refund': refund}}
+
+    def block(self, block_id, pairs, trailing=1):
+        transactions = [t for t, _ in pairs] + [{'Public': {'message': {'fee': None}}}] * trailing
+        return {'header': {'block_id': block_id}, 'body': {'transactions': transactions,
+                                                            'receipts': [r for _, r in pairs]}}
+
+    def test_the_budget_constant_is_the_escrows(self):
+        source = (SCRIPTS.parents[1] / 'lez/escrow/program/src/lib.rs').read_text()
+        const = lambda name: int(re.search(rf'pub const {name}: u\d+ = ([\d_]+);', source).group(1).replace('_', ''))
+        self.assertEqual(e2e.LEZ_ESCROW_GAS_LIMIT, const('ESCROW_GAS_LIMIT'))
+        self.assertEqual(e2e.LEZ_ESCROW_TRANSACTION_BYTES_BOUND, const('ESCROW_TRANSACTION_BYTES_BOUND'))
+        self.assertEqual(e2e.LEZ_FEE_PRICE_CEILING, const('FEE_PRICE_CEILING'))
+        self.assertIn('pub const WITNESSED_FEE_BUDGET: u128 = max_fee_for(ESCROW_GAS_LIMIT);', source)
+        self.assertIn('assert_eq!(tag(&Message::FundNative { swap_id: SWAP_ID }), 2);',
+                      (SCRIPTS.parents[1] / 'lez/escrow/program/src/tests.rs').read_text())
+
+    def test_fees_go_to_their_payer_reverted_ones_too(self):
+        block = self.block(5, [(self.transaction('taker', 6), self.receipt()),
+                               (self.transaction('maker', 3), self.receipt(success=False, fee_base=100_000, tip=0))])
+        self.assertEqual(e2e.lez_block_spending(block), {'taker': 500_007, 'maker': 100_000})
+
+    def test_an_applied_funding_pays_each_aggregate_its_budget(self):
+        budget = e2e.LEZ_WITNESSED_FEE_BUDGET
+        self.assertEqual(budget, (100_000 + 2_048) * 64)
+        actors = [('taker', self.NATIVE), ('escrowPda', self.ESCROW), ('escrowPda', self.NATIVE),
+                  ('claimAggregate', self.NATIVE), ('refundAggregate', self.NATIVE)]
+        fund = self.transaction('taker', e2e.LEZ_ESCROW_FUND_NATIVE_TAG, actors=actors)
+        self.assertEqual(e2e.lez_block_spending(self.block(1, [(fund, self.receipt(fee_base=10, tip=0))])),
+                         {'taker': 10 + 2 * budget})
+        # reverted: the fee only; another message to the escrow: no budget
+        self.assertEqual(e2e.lez_block_spending(self.block(1, [(fund, self.receipt(False, fee_base=10, tip=0))])),
+                         {'taker': 10})
+        claim = self.transaction('taker', 3, actors=actors)
+        self.assertEqual(e2e.lez_block_spending(self.block(1, [(claim, self.receipt(fee_base=10, tip=0))])),
+                         {'taker': 10})
+
+    def test_the_ledger_reads_each_block_once_and_restarts_on_a_new_chain(self):
+        calls = []
+        def indexer(method, params):
+            calls.append((method, params))
+            before, limit = params
+            return [self.block(i, [(self.transaction('taker', 6), self.receipt(fee_base=1, tip=0))])
+                    for i in range(before - 1, before - 1 - limit, -1)]
+        with patch.object(e2e, 'lez_indexer', indexer), patch.object(e2e, 'LEZ_BLOCKS_PER_READ', 4), \
+                patch.dict(e2e._lez_spent, {'through': 0, 'by_account': {}}):
+            self.assertEqual(e2e.lez_spent_through(6), {'taker': 6})
+            self.assertEqual(calls, [('getBlocks', [5, 4]), ('getBlocks', [7, 2])])
+            self.assertEqual(e2e.lez_spent_through(7), {'taker': 7})
+            self.assertEqual(calls[-1], ('getBlocks', [8, 1]))
+            self.assertEqual(e2e.lez_spent_through(3), {'taker': 3})  # a chain shorter than the last: a new one
+
+    def test_a_gap_in_the_blocks_is_refused(self):
+        def indexer(method, params):
+            return [self.block(i, []) for i in (3, 1)]
+        with patch.object(e2e, 'lez_indexer', indexer), patch.dict(e2e._lez_spent, {'through': 0, 'by_account': {}}), \
+                self.assertRaisesRegex(e2e.Failure, 'served blocks'):
+            e2e.lez_spent_through(3)
+
+    def test_the_settlement_balance_adds_back_what_the_account_paid(self):
+        replies = iter([40, {'nonce': 2, 'data': {'actor_states': {}}}, 40])
+        with patch.object(e2e, 'lez_indexer', lambda method, params: next(replies)), \
+                patch.object(e2e, 'lez_native_balance_and_nonce', lambda account: (1_000, 2)), \
+                patch.object(e2e, 'lez_spent_through', lambda block: {'acct': 250} if block == 40 else {}):
+            self.assertEqual(e2e.lez_settlement_balance('acct'), 1_250)

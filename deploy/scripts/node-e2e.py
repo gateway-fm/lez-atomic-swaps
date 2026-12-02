@@ -1679,9 +1679,8 @@ def node_balances(role: str) -> dict:
 # What each party holds, read from the chains rather than from the Nodes: its Node's
 # Core wallet (getbalances, trusted + pending + immature, so that a coinbase maturing
 # during the test moves nothing) and its LEZ account's finalized balance at the
-# indexer. Fees are Bitcoin's alone: LEZ v0.2 charges no transaction fee (the
-# sequencer pays Bedrock), and a Taker's LEZ lock and refund came back to the unit
-# (regression-m2-2026-11-11, refund-then-maker-lock-lez.json). A party that sends
+# indexer, with the LEZ fees and fee budgets it paid added back
+# (lez_settlement_balance): LEZ to the unit. A party that sends
 # Bitcoin pays at most two transactions' fees in one swap (a lock and its refund,
 # or a claim): BTC_FEE_TOLERANCE_SAT is two transactions of at most 400 vB at the
 # lock fee cap of 25 sat/vB (LEZ_BTC_LOCK_FEE_MAX_SAT_PER_VB); a lock and its refund
@@ -1697,7 +1696,7 @@ def wallet_total_sat(wallet: str) -> int:
 def party_balances() -> dict:
     """{role: {"btc_sat", "lez_units"}} for both parties, from the chains."""
     return {role: {"btc_sat": wallet_total_sat(node_bitcoin_wallet(role)),
-                   "lez_units": lez_account_balance(lez_owner_account(role))}
+                   "lez_units": lez_settlement_balance(lez_owner_account(role))}
             for role in ("maker", "taker")}
 
 
@@ -4142,6 +4141,95 @@ def lez_account_balance(account_id: str) -> int:
         return lez_native_balance_and_nonce(json.load(response)["result"])[0]
 
 
+# What an account pays LEZ itself, beside what it sends: LEZ v0.4.1 charges
+# every user transaction its fee (fee_base + tip of its receipt) to the payer
+# its FeeDeclaration names, a reverted one too (ADR 0221, ADR 0223), and an
+# escrow's FundNative pays each aggregate claim account of the escrow its fee
+# budget (lez_escrow::WITNESSED_FEE_BUDGET, ADR 0223): one for a Bitcoin swap,
+# the claim and the refund aggregate for a Monero swap, none for Zcash. The
+# settlement checks compare balances with both added back
+# (lez_settlement_balance), so a swap's lot moves them to the unit.
+LEZ_ESCROW_GAS_LIMIT = 100_000                 # lez_escrow::ESCROW_GAS_LIMIT
+LEZ_ESCROW_TRANSACTION_BYTES_BOUND = 2_048     # lez_escrow::ESCROW_TRANSACTION_BYTES_BOUND
+LEZ_FEE_PRICE_CEILING = 64                     # lez_escrow::FEE_PRICE_CEILING
+LEZ_WITNESSED_FEE_BUDGET = (LEZ_ESCROW_GAS_LIMIT + LEZ_ESCROW_TRANSACTION_BYTES_BOUND) * LEZ_FEE_PRICE_CEILING
+LEZ_ESCROW_FUND_NATIVE_TAG = 2                 # lez_escrow::Message::FundNative's borsh tag
+LEZ_BLOCKS_PER_READ = 500
+_lez_spent = {"through": 0, "by_account": {}}
+
+
+def lez_indexer(method: str, params: list):
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
+    request = urllib.request.Request(STACK_INDEXER_URL, data=body, headers={"content-type": "application/json"})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        reply = json.load(response)
+    if "error" in reply:
+        raise Failure(f"the LEZ indexer's {method} failed: {json.dumps(reply['error'])[:200]}")
+    return reply.get("result")
+
+
+def lez_block_spending(block: dict) -> dict:
+    """{account: units} one finalized block's user transactions took from their
+    payers beside what they sent: each fee (its receipt's fee_base + tip), and
+    for a FundNative that was applied, the fee budget of every aggregate account
+    it pays (the native-balance actors it declares beside its payer's and the
+    escrow's own)."""
+    body = block.get("body") or {}
+    spent: dict = {}
+    for transaction, receipt in zip(body.get("transactions") or [], body.get("receipts") or []):
+        public = transaction.get("Public") if isinstance(transaction, dict) else None
+        message = (public or {}).get("message") or {}
+        payer = (message.get("fee") or {}).get("payer")
+        if not payer:
+            continue
+        fee = receipt.get("fee") or {}
+        units = int(fee.get("fee_base", 0)) + int(fee.get("tip", 0))
+        root = message.get("root") or {}
+        to = root.get("to") or {}
+        data = root.get("message") or []
+        if (receipt.get("success") and data and data[0] == LEZ_ESCROW_FUND_NATIVE_TAG
+                and to.get("program_account_id") not in (None, NATIVE_TOKEN_PROGRAM)):
+            budgets = {entry["actor"]["account_id"] for entry in (message.get("public_context") or {}).get("actors") or []
+                       if entry["actor"].get("program_account_id") == NATIVE_TOKEN_PROGRAM
+                       and entry["actor"]["account_id"] not in (payer, to.get("account_id"))}
+            units += LEZ_WITNESSED_FEE_BUDGET * len(budgets)
+        if units:
+            spent[payer] = spent.get(payer, 0) + units
+    return spent
+
+
+def lez_spent_through(block_id: int) -> dict:
+    """{account: units} the chain's finalized blocks 1..block_id took from each
+    payer beside what it sent (lez_block_spending), read once per block."""
+    if block_id < _lez_spent["through"]:
+        _lez_spent.update(through=0, by_account={})  # a new chain
+    low = _lez_spent["through"] + 1
+    while low <= block_id:
+        high = min(block_id, low + LEZ_BLOCKS_PER_READ - 1)
+        blocks = lez_indexer("getBlocks", [high + 1, high - low + 1]) or []
+        ids = sorted(int(block["header"]["block_id"]) for block in blocks)
+        if ids != list(range(low, high + 1)):
+            raise Failure(f"the LEZ indexer served blocks {ids[:1]}..{ids[-1:]} for {low}..{high}")
+        for block in blocks:
+            for account, units in lez_block_spending(block).items():
+                _lez_spent["by_account"][account] = _lez_spent["by_account"].get(account, 0) + units
+        _lez_spent["through"] = high
+        low = high + 1
+    return _lez_spent["by_account"]
+
+
+def lez_settlement_balance(account_id: str) -> int:
+    """The account's finalized LEZ balance with what it paid LEZ itself added
+    back (lez_spent_through): what it holds less what it sent plus what it
+    received. A swap's lot moves it to the unit whatever its fees were."""
+    for _ in range(10):
+        final = lez_indexer("getLastFinalizedBlockId", [])
+        balance = lez_native_balance_and_nonce(lez_indexer("getAccount", [account_id]))[0]
+        if lez_indexer("getLastFinalizedBlockId", []) == final:
+            return balance + lez_spent_through(int(final)).get(account_id, 0)
+    raise Failure("LEZ finality moved under every read of a balance")
+
+
 def zec_status(config: str) -> dict | None:
     """One `status` of the Taker's ZEC actor (durable phase, no chain access)."""
     result = subprocess.run(node_command("taker", ["/usr/local/bin/lez-zec-taker-actor",
@@ -5712,7 +5800,7 @@ ZEC_KILL_POINTS = (
 
 
 def lez_balances() -> dict:
-    return {role: lez_account_balance(lez_owner_account(role)) for role in ("maker", "taker")}
+    return {role: lez_settlement_balance(lez_owner_account(role)) for role in ("maker", "taker")}
 
 
 def assert_lez_settled(before: dict, taker_state: str, maker_phase_end: str, surplus: dict | None = None) -> dict:
@@ -6828,7 +6916,7 @@ def scenario_zec_refund_then_maker_lock(stamp: str) -> dict:
         return {**result, "refund_admitted_before_maker_lock": True}
     log("  the Taker Node funds Zcash; the Taker's view of LEZ is cut before the Maker locks")
     lez_accounts = {role: lez_owner_account(role) for role in ("maker", "taker")}
-    lez_before = {role: lez_account_balance(account) for role, account in lez_accounts.items()}
+    lez_before = {role: lez_settlement_balance(account) for role, account in lez_accounts.items()}
     zec_poll_until("the Taker's Zcash funding in zebra's mempool", 900, lambda: bool(zec_mempool()))
     zec_cut_routes("taker", "indexer", "sequencer")
     admission = None
@@ -6874,7 +6962,7 @@ def scenario_zec_refund_then_maker_lock(stamp: str) -> dict:
     log(f"  Taker's Zcash refund {refund_tx[0][:12]} in zebra block {refund_tx[1]}; Taker {taker['state']}, Maker {maker_terminal}")
     if maker_terminal not in {"refunded", "maker_leg_refunded", "taker_leg_refunded"}:
         raise Failure(f"the Maker ended in {maker_terminal}, not a refunded phase")
-    lez_after = {role: lez_account_balance(account) for role, account in lez_accounts.items()}
+    lez_after = {role: lez_settlement_balance(account) for role, account in lez_accounts.items()}
     log(f"  LEZ accounts {lez_before} → {lez_after}")
     if lez_after != lez_before:
         raise Failure(f"the LEZ accounts did not end where they started after both refunds: {lez_before} → {lez_after}")
@@ -7213,7 +7301,7 @@ def scenario_zec_maker_early_claim(stamp: str) -> dict:
     if corridor["profile"] != "deterministic-local-devnet-v8":
         raise Failure(f"the swap would be agreed under {corridor['profile']}, not deterministic-local-devnet-v8")
     lez_accounts = {role: lez_owner_account(role) for role in ("maker", "taker")}
-    lez_before = {role: lez_account_balance(account) for role, account in lez_accounts.items()}
+    lez_before = {role: lez_settlement_balance(account) for role, account in lez_accounts.items()}
     log(f"  LEZ accounts before the take: {lez_before}")
     swap_id = zec_take_or_resume(corridor["offer_id"], stamp)
     config = zec_taker_actor_config(corridor["receipt_output"])
@@ -7320,7 +7408,7 @@ def scenario_zec_maker_early_claim(stamp: str) -> dict:
     log(f"  zebra: the provisioned coinbase outpoint {outpoint[0][:12]}:{outpoint[1]} is still unspent; Maker ended {phase}")
     if phase not in {"refunded", "taker_leg_refunded"}:
         raise Failure(f"the Maker ended in {phase}, not a refunded phase")
-    lez_after = {role: lez_account_balance(account) for role, account in lez_accounts.items()}
+    lez_after = {role: lez_settlement_balance(account) for role, account in lez_accounts.items()}
     log(f"  LEZ accounts {lez_before} → {lez_after}")
     if lez_after != lez_before:
         raise Failure(f"the LEZ accounts did not end where they started: {lez_before} → {lez_after}")
