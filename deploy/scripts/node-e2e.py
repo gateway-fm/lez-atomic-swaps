@@ -4141,21 +4141,43 @@ def lez_account_balance(account_id: str) -> int:
         return lez_native_balance_and_nonce(json.load(response)["result"])[0]
 
 
-# What an account pays LEZ itself, beside what it sends: LEZ v0.4.1 charges
-# every user transaction its fee (fee_base + tip of its receipt) to the payer
-# its FeeDeclaration names, a reverted one too (ADR 0221, ADR 0223), and an
-# escrow's FundNative pays each aggregate claim account of the escrow its fee
-# budget (lez_escrow::WITNESSED_FEE_BUDGET, ADR 0223): one for a Bitcoin swap,
-# the claim and the refund aggregate for a Monero swap, none for Zcash. The
-# settlement checks compare balances with both added back
-# (lez_settlement_balance), so a swap's lot moves them to the unit.
+# What a role account pays LEZ itself for a swap, beside the lot: LEZ v0.4.1
+# debits every user transaction's fee from the payer its FeeDeclaration names,
+# a reverted one too (ADR 0221, ADR 0223): the receipt's fee_base + tip (the
+# reserve's rest, its `refund`, goes back to the payer: lez/chain_state
+# apply.rs, Phase 3). And an escrow's FundNative pays each aggregate account of
+# the escrow's claim authority its fee budget (ClaimAuthority::fee_budgets:
+# one for Bitcoin, the claim and the refund aggregate for Monero, none for
+# Zcash; WITNESSED_FEE_BUDGET each). The settlement checks compare balances
+# with exactly these added back (lez_settlement_balance), so the lot still
+# moves them to the unit, and any other debit (a transfer, the fee of a
+# transaction that is not the escrow's) still fails them. Each funding's
+# budgets are checked against the escrow's state at its block, and each
+# aggregate account must have received exactly its budget in that block.
 LEZ_ESCROW_GAS_LIMIT = 100_000                 # lez_escrow::ESCROW_GAS_LIMIT
 LEZ_ESCROW_TRANSACTION_BYTES_BOUND = 2_048     # lez_escrow::ESCROW_TRANSACTION_BYTES_BOUND
 LEZ_FEE_PRICE_CEILING = 64                     # lez_escrow::FEE_PRICE_CEILING
 LEZ_WITNESSED_FEE_BUDGET = (LEZ_ESCROW_GAS_LIMIT + LEZ_ESCROW_TRANSACTION_BYTES_BOUND) * LEZ_FEE_PRICE_CEILING
 LEZ_ESCROW_FUND_NATIVE_TAG = 2                 # lez_escrow::Message::FundNative's borsh tag
 LEZ_BLOCKS_PER_READ = 500
-_lez_spent = {"through": 0, "by_account": {}}
+# through: the last block read; by_account: {payer: units} since the first read
+# (the baseline: only differences between two readings mean anything);
+# fundings: {payer: [(block, escrow, {aggregate: None})]} not yet checked
+_lez_spent: dict = {"through": None, "by_account": {}, "fundings": {}}
+_B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+
+
+def b58encode(raw: bytes) -> str:
+    number = int.from_bytes(raw, "big")
+    text = ""
+    while number:
+        number, digit = divmod(number, 58)
+        text = _B58[digit] + text
+    return "1" * (len(raw) - len(raw.lstrip(b"\0"))) + text
+
+
+def lez_escrow_program_base58() -> str:
+    return b58encode(bytes.fromhex(escrow_program_id()))
 
 
 def lez_indexer(method: str, params: list):
@@ -4168,41 +4190,87 @@ def lez_indexer(method: str, params: list):
     return reply.get("result")
 
 
-def lez_block_spending(block: dict) -> dict:
-    """{account: units} one finalized block's user transactions took from their
-    payers beside what they sent: each fee (its receipt's fee_base + tip), and
-    for a FundNative that was applied, the fee budget of every aggregate account
-    it pays (the native-balance actors it declares beside its payer's and the
-    escrow's own)."""
+def lez_block_spending(block: dict, escrow_program: str) -> tuple[dict, list]:
+    """What one finalized block's transactions to the escrow program took from
+    their payers beside what they sent: ({payer: fee units}, [(payer, escrow,
+    [aggregate accounts])] for each applied FundNative, whose budgets
+    lez_check_funding checks and adds). A transaction to anything else adds
+    nothing."""
     body = block.get("body") or {}
-    spent: dict = {}
+    fees: dict = {}
+    fundings = []
     for transaction, receipt in zip(body.get("transactions") or [], body.get("receipts") or []):
-        public = transaction.get("Public") if isinstance(transaction, dict) else None
-        message = (public or {}).get("message") or {}
+        message = ((transaction.get("Public") if isinstance(transaction, dict) else None) or {}).get("message") or {}
         payer = (message.get("fee") or {}).get("payer")
-        if not payer:
-            continue
-        fee = receipt.get("fee") or {}
-        units = int(fee.get("fee_base", 0)) + int(fee.get("tip", 0))
         root = message.get("root") or {}
         to = root.get("to") or {}
+        if not payer or to.get("program_account_id") != escrow_program:
+            continue
+        fee = receipt.get("fee") or {}
+        fees[payer] = fees.get(payer, 0) + int(fee.get("fee_base", 0)) + int(fee.get("tip", 0))
         data = root.get("message") or []
-        if (receipt.get("success") and data and data[0] == LEZ_ESCROW_FUND_NATIVE_TAG
-                and to.get("program_account_id") not in (None, NATIVE_TOKEN_PROGRAM)):
-            budgets = {entry["actor"]["account_id"] for entry in (message.get("public_context") or {}).get("actors") or []
-                       if entry["actor"].get("program_account_id") == NATIVE_TOKEN_PROGRAM
-                       and entry["actor"]["account_id"] not in (payer, to.get("account_id"))}
-            units += LEZ_WITNESSED_FEE_BUDGET * len(budgets)
-        if units:
-            spent[payer] = spent.get(payer, 0) + units
-    return spent
+        if receipt.get("success") and data and data[0] == LEZ_ESCROW_FUND_NATIVE_TAG:
+            aggregates = sorted({entry["actor"]["account_id"]
+                                 for entry in (message.get("public_context") or {}).get("actors") or []
+                                 if entry["actor"].get("program_account_id") == NATIVE_TOKEN_PROGRAM
+                                 and entry["actor"]["account_id"] not in (payer, to["account_id"])})
+            fundings.append((payer, to["account_id"], aggregates))
+    return fees, fundings
+
+
+def lez_escrow_fee_budgets(state: bytes) -> dict:
+    """ClaimAuthority::fee_budgets() of a borsh EscrowState: {account (base58):
+    budget}, the zero ones left out (lez/escrow/program/src/lib.rs)."""
+    at = 1 + 32 + 32  # version, swap_id, terms_hash
+    tag = state[at]
+    at += 1
+    u128 = lambda offset: int.from_bytes(state[offset:offset + 16], "little")
+    if tag == 0:      # Sha256Preimage { secret_digest }
+        budgets = []
+    elif tag == 1:    # AggregateWitness { x_only_public_key, account_id, fee_budget }
+        budgets = [(state[at + 32:at + 64], u128(at + 64))]
+    elif tag == 2:    # XmrDualAdaptor { claim key, claim account, refund key, refund account, 4 x 32, punish_at, 2 budgets }
+        tail = at + 8 * 32 + 8
+        budgets = [(state[at + 32:at + 64], u128(tail)), (state[at + 96:at + 128], u128(tail + 16))]
+    else:
+        raise Failure(f"an escrow state with claim authority tag {tag}")
+    return {b58encode(account): budget for account, budget in budgets if budget}
+
+
+def lez_account_at(account_id: str, block_id: int) -> dict | None:
+    return lez_indexer("getAccountAtBlock", [account_id, block_id])
+
+
+def lez_check_funding(block_id: int, escrow: str, aggregates: list, escrow_program: str) -> int:
+    """The fee budgets one applied FundNative paid: exactly the escrow state's
+    ClaimAuthority::fee_budgets(), to the aggregate accounts it declares, each
+    received in full in that block. Returns their sum."""
+    account = lez_account_at(escrow, block_id) or {}
+    state = ((account.get("data") or {}).get("actor_states") or {}).get(escrow_program)
+    if state is None:
+        raise Failure(f"no escrow state on {escrow} at block {block_id}")
+    budgets = lez_escrow_fee_budgets(base64.b64decode(state) if isinstance(state, str) else bytes(state))
+    if sorted(budgets) != aggregates:
+        raise Failure(f"the funding of {escrow} at block {block_id} paid {aggregates}, "
+                      f"its claim authority's budgets go to {sorted(budgets)}")
+    for aggregate, budget in budgets.items():
+        if budget != LEZ_WITNESSED_FEE_BUDGET:
+            raise Failure(f"the escrow {escrow} carries a fee budget of {budget}, not {LEZ_WITNESSED_FEE_BUDGET}")
+        received = (lez_native_balance_and_nonce(lez_account_at(aggregate, block_id))[0]
+                    - lez_native_balance_and_nonce(lez_account_at(aggregate, block_id - 1))[0])
+        if received != budget:
+            raise Failure(f"the aggregate account {aggregate} received {received} at block {block_id}, "
+                          f"its fee budget is {budget}")
+    return sum(budgets.values())
 
 
 def lez_spent_through(block_id: int) -> dict:
-    """{account: units} the chain's finalized blocks 1..block_id took from each
-    payer beside what it sent (lez_block_spending), read once per block."""
-    if block_id < _lez_spent["through"]:
-        _lez_spent.update(through=0, by_account={})  # a new chain
+    """{account: units} the escrow transactions of blocks after the first
+    reading through block_id took from each payer beside what they sent:
+    their fees, and (lazily, lez_settlement_balance) checked funding budgets."""
+    escrow_program = lez_escrow_program_base58()
+    if _lez_spent["through"] is None or block_id < _lez_spent["through"]:
+        _lez_spent.update(through=block_id, by_account={}, fundings={})  # the baseline (or a new chain)
     low = _lez_spent["through"] + 1
     while low <= block_id:
         high = min(block_id, low + LEZ_BLOCKS_PER_READ - 1)
@@ -4211,23 +4279,34 @@ def lez_spent_through(block_id: int) -> dict:
         if ids != list(range(low, high + 1)):
             raise Failure(f"the LEZ indexer served blocks {ids[:1]}..{ids[-1:]} for {low}..{high}")
         for block in blocks:
-            for account, units in lez_block_spending(block).items():
+            fees, fundings = lez_block_spending(block, escrow_program)
+            for account, units in fees.items():
                 _lez_spent["by_account"][account] = _lez_spent["by_account"].get(account, 0) + units
+            for payer, escrow, aggregates in fundings:
+                _lez_spent["fundings"].setdefault(payer, []).append(
+                    (int(block["header"]["block_id"]), escrow, aggregates))
         _lez_spent["through"] = high
         low = high + 1
     return _lez_spent["by_account"]
 
 
 def lez_settlement_balance(account_id: str) -> int:
-    """The account's finalized LEZ balance with what it paid LEZ itself added
-    back (lez_spent_through): what it holds less what it sent plus what it
-    received. A swap's lot moves it to the unit whatever its fees were."""
+    """The account's finalized LEZ balance with exactly what it paid for its
+    escrow transactions added back (lez_spent_through: fees; the fee budgets of
+    its fundings, each checked by lez_check_funding). Compared between two
+    readings, the difference is what it sent and received."""
     for _ in range(10):
         final = lez_indexer("getLastFinalizedBlockId", [])
         balance = lez_native_balance_and_nonce(lez_indexer("getAccount", [account_id]))[0]
         if lez_indexer("getLastFinalizedBlockId", []) == final:
-            return balance + lez_spent_through(int(final)).get(account_id, 0)
-    raise Failure("LEZ finality moved under every read of a balance")
+            break
+    else:
+        raise Failure("LEZ finality moved under every read of a balance")
+    spent = lez_spent_through(int(final))
+    escrow_program = lez_escrow_program_base58()
+    for block_id, escrow, aggregates in _lez_spent["fundings"].pop(account_id, []):
+        spent[account_id] = spent.get(account_id, 0) + lez_check_funding(block_id, escrow, aggregates, escrow_program)
+    return balance + spent.get(account_id, 0)
 
 
 def zec_status(config: str) -> dict | None:

@@ -4,6 +4,7 @@ evidence, the off-chain cut's commands, the settlement arithmetic.
 Docker, bitcoin-cli and the Nodes are never called: the module is loaded and
 its pure helpers are driven with fakes.
 """
+import base64
 import datetime
 import importlib.util
 import inspect
@@ -2137,30 +2138,55 @@ class ZebraCookie(unittest.TestCase):
 
 
 class LezFeesAndBudgets(unittest.TestCase):
-    """LEZ v0.4.1 charges each user transaction's fee to its payer, reverted
-    ones too, and a FundNative pays each aggregate account its fee budget
-    (ADR 0221, ADR 0223): the settlement balance adds both back, so a swap's
-    lot moves it to the unit."""
-    ESCROW = 'EscrowProgram1111111111111111111'
+    """LEZ v0.4.1 debits each user transaction's fee (fee_base + tip) from its
+    payer, reverted ones too, and a FundNative pays each aggregate account of
+    the escrow's claim authority its fee budget (ADR 0221, ADR 0223). The
+    settlement balance adds back exactly these, for transactions to the escrow
+    program only, so a swap's lot still moves it to the unit."""
+    PROGRAM = bytes(range(1, 33))
     NATIVE = '1' * 32
 
-    def transaction(self, payer, tag, to_account='escrowPda', actors=()):
+    def setUp(self):
+        self.escrow_program = e2e.b58encode(self.PROGRAM)
+        patcher = patch.object(e2e, 'escrow_program_id', lambda: self.PROGRAM.hex())
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def transaction(self, payer, tag, to_account='escrowPda', actors=(), program=None):
         return {'Public': {'hash': 'h', 'message': {
             'fee': {'payer': payer, 'gas_limit': 100_000, 'tip': 0, 'max_fee': 6_531_072},
             'nonces': [[payer, 0]],
             'public_context': {'actors': [{'actor': {'account_id': a, 'program_account_id': p}, 'authority': 'None'}
                                           for a, p in actors]},
-            'root': {'to': {'account_id': to_account, 'program_account_id': self.ESCROW}, 'message': [tag, 9, 9]}}}}
+            'root': {'to': {'account_id': to_account, 'program_account_id': program or self.escrow_program},
+                     'message': [tag, 9, 9]}}}}
 
     @staticmethod
     def receipt(success=True, fee_base=500_000, tip=7, refund=300_000):
         return {'success': success, 'fee': {'gas_exec': 1, 'gas_stor': 1, 'fee_base': fee_base, 'tip': tip,
                                             'refund': refund}}
 
-    def block(self, block_id, pairs, trailing=1):
+    @staticmethod
+    def block(block_id, pairs, trailing=1):
         transactions = [t for t, _ in pairs] + [{'Public': {'message': {'fee': None}}}] * trailing
         return {'header': {'block_id': block_id}, 'body': {'transactions': transactions,
                                                             'receipts': [r for _, r in pairs]}}
+
+    def fund_actors(self, *aggregates):
+        return [('taker', self.NATIVE), ('escrowPda', self.escrow_program), ('escrowPda', self.NATIVE),
+                *((a, self.NATIVE) for a in aggregates)]
+
+    @staticmethod
+    def escrow_state(tag, budgets=()):
+        head = bytes([1]) + bytes(32) + bytes(32) + bytes([tag])
+        if tag == 0:
+            return head + bytes(32)
+        if tag == 1:
+            (account, budget), = budgets
+            return head + bytes(32) + account + budget.to_bytes(16, 'little') + bytes(80)
+        (claim, claim_budget), (refund, refund_budget) = budgets
+        return (head + bytes(32) + claim + bytes(32) + refund + bytes(4 * 32) + (900).to_bytes(8, 'little')
+                + claim_budget.to_bytes(16, 'little') + refund_budget.to_bytes(16, 'little') + bytes(80))
 
     def test_the_budget_constant_is_the_escrows(self):
         source = (SCRIPTS.parents[1] / 'lez/escrow/program/src/lib.rs').read_text()
@@ -2172,51 +2198,116 @@ class LezFeesAndBudgets(unittest.TestCase):
         self.assertIn('assert_eq!(tag(&Message::FundNative { swap_id: SWAP_ID }), 2);',
                       (SCRIPTS.parents[1] / 'lez/escrow/program/src/tests.rs').read_text())
 
-    def test_fees_go_to_their_payer_reverted_ones_too(self):
-        block = self.block(5, [(self.transaction('taker', 6), self.receipt()),
-                               (self.transaction('maker', 3), self.receipt(success=False, fee_base=100_000, tip=0))])
-        self.assertEqual(e2e.lez_block_spending(block), {'taker': 500_007, 'maker': 100_000})
+    def test_base58_is_bitcoins_alphabet(self):
+        self.assertEqual(e2e.b58encode(bytes(32)), '1' * 32)
+        self.assertEqual(e2e.b58encode(b'\0\x01'), '12')
+        self.assertEqual(e2e.b58encode(bytes.fromhex('00000000000000000000000000000000000000000000000000000000000000ff')),
+                         '1' * 31 + '5Q')
 
-    def test_an_applied_funding_pays_each_aggregate_its_budget(self):
+    def test_fees_of_escrow_transactions_go_to_their_payer_reverted_ones_too(self):
+        block = self.block(5, [(self.transaction('taker', 6), self.receipt()),
+                               (self.transaction('maker', 3), self.receipt(success=False, fee_base=100_000, tip=0)),
+                               # not the escrow's: a native transfer's fee is not added back
+                               (self.transaction('maker', 0, program=self.NATIVE), self.receipt())])
+        self.assertEqual(e2e.lez_block_spending(block, self.escrow_program), ({'taker': 500_007, 'maker': 100_000}, []))
+
+    def test_an_applied_funding_names_its_aggregates(self):
+        fund = self.transaction('taker', e2e.LEZ_ESCROW_FUND_NATIVE_TAG, actors=self.fund_actors('claimAgg', 'refundAgg'))
+        self.assertEqual(e2e.lez_block_spending(self.block(1, [(fund, self.receipt(fee_base=10, tip=0))]),
+                                                self.escrow_program),
+                         ({'taker': 10}, [('taker', 'escrowPda', ['claimAgg', 'refundAgg'])]))
+        self.assertEqual(e2e.lez_block_spending(self.block(1, [(fund, self.receipt(False, fee_base=10, tip=0))]),
+                                                self.escrow_program), ({'taker': 10}, []))
+
+    def accounts(self, state, received):
+        """getAccountAtBlock: the escrow's state at block 9, the aggregates' balances at 8 and 9."""
+        def at(account, block_id):
+            if account == 'escrowPda':
+                return {'nonce': 0, 'data': {'actor_states': {self.escrow_program: base64.b64encode(state).decode()}}}
+            units = 1_000 + (received[account] if block_id == 9 else 0)
+            return {'nonce': 0, 'data': {'actor_states': {self.NATIVE: base64.b64encode(units.to_bytes(16, 'little')).decode()}}}
+        return at
+
+    def check(self, state, aggregates, received):
+        with patch.object(e2e, 'lez_account_at', self.accounts(state, received)):
+            return e2e.lez_check_funding(9, 'escrowPda', aggregates, self.escrow_program)
+
+    def test_a_funding_pays_exactly_the_claim_authoritys_budgets(self):
         budget = e2e.LEZ_WITNESSED_FEE_BUDGET
         self.assertEqual(budget, (100_000 + 2_048) * 64)
-        actors = [('taker', self.NATIVE), ('escrowPda', self.ESCROW), ('escrowPda', self.NATIVE),
-                  ('claimAggregate', self.NATIVE), ('refundAggregate', self.NATIVE)]
-        fund = self.transaction('taker', e2e.LEZ_ESCROW_FUND_NATIVE_TAG, actors=actors)
-        self.assertEqual(e2e.lez_block_spending(self.block(1, [(fund, self.receipt(fee_base=10, tip=0))])),
-                         {'taker': 10 + 2 * budget})
-        # reverted: the fee only; another message to the escrow: no budget
-        self.assertEqual(e2e.lez_block_spending(self.block(1, [(fund, self.receipt(False, fee_base=10, tip=0))])),
-                         {'taker': 10})
-        claim = self.transaction('taker', 3, actors=actors)
-        self.assertEqual(e2e.lez_block_spending(self.block(1, [(claim, self.receipt(fee_base=10, tip=0))])),
-                         {'taker': 10})
+        claim, refund = bytes([7] * 32), bytes([8] * 32)
+        c, r = e2e.b58encode(claim), e2e.b58encode(refund)
+        xmr = self.escrow_state(2, [(claim, budget), (refund, budget)])
+        self.assertEqual(self.check(xmr, sorted([c, r]), {c: budget, r: budget}), 2 * budget)
+        btc = self.escrow_state(1, [(claim, budget)])
+        self.assertEqual(self.check(btc, [c], {c: budget}), budget)
+        self.assertEqual(self.check(self.escrow_state(0), [], {}), 0)
+        # one unit missing on an aggregate, an aggregate the state does not name, another budget
+        for state, aggregates, received, why in (
+                (xmr, sorted([c, r]), {c: budget, r: budget - 1}, 'received'),
+                (btc, sorted([c, r]), {c: budget, r: budget}, 'budgets go to'),
+                (self.escrow_state(1, [(claim, budget + 1)]), [c], {c: budget + 1}, 'carries a fee budget')):
+            with self.subTest(why), self.assertRaisesRegex(e2e.Failure, why):
+                self.check(state, aggregates, received)
 
-    def test_the_ledger_reads_each_block_once_and_restarts_on_a_new_chain(self):
+    def test_the_ledger_starts_at_its_first_reading_and_reads_each_block_once(self):
         calls = []
         def indexer(method, params):
-            calls.append((method, params))
+            calls.append(params)
             before, limit = params
             return [self.block(i, [(self.transaction('taker', 6), self.receipt(fee_base=1, tip=0))])
                     for i in range(before - 1, before - 1 - limit, -1)]
         with patch.object(e2e, 'lez_indexer', indexer), patch.object(e2e, 'LEZ_BLOCKS_PER_READ', 4), \
-                patch.dict(e2e._lez_spent, {'through': 0, 'by_account': {}}):
-            self.assertEqual(e2e.lez_spent_through(6), {'taker': 6})
-            self.assertEqual(calls, [('getBlocks', [5, 4]), ('getBlocks', [7, 2])])
-            self.assertEqual(e2e.lez_spent_through(7), {'taker': 7})
-            self.assertEqual(calls[-1], ('getBlocks', [8, 1]))
-            self.assertEqual(e2e.lez_spent_through(3), {'taker': 3})  # a chain shorter than the last: a new one
+                patch.dict(e2e._lez_spent, {'through': None, 'by_account': {}, 'fundings': {}}):
+            self.assertEqual(e2e.lez_spent_through(100), {})  # the baseline
+            self.assertEqual(e2e.lez_spent_through(106), {'taker': 6})
+            self.assertEqual(calls, [[105, 4], [107, 2]])
+            self.assertEqual(e2e.lez_spent_through(107), {'taker': 7})
+            self.assertEqual(e2e.lez_spent_through(3), {})  # a chain shorter than the last: a new baseline
 
     def test_a_gap_in_the_blocks_is_refused(self):
-        def indexer(method, params):
-            return [self.block(i, []) for i in (3, 1)]
-        with patch.object(e2e, 'lez_indexer', indexer), patch.dict(e2e._lez_spent, {'through': 0, 'by_account': {}}), \
+        with patch.object(e2e, 'lez_indexer', lambda method, params: [self.block(i, []) for i in (3, 1)]), \
+                patch.dict(e2e._lez_spent, {'through': 0, 'by_account': {}, 'fundings': {}}), \
                 self.assertRaisesRegex(e2e.Failure, 'served blocks'):
             e2e.lez_spent_through(3)
 
-    def test_the_settlement_balance_adds_back_what_the_account_paid(self):
-        replies = iter([40, {'nonce': 2, 'data': {'actor_states': {}}}, 40])
-        with patch.object(e2e, 'lez_indexer', lambda method, params: next(replies)), \
-                patch.object(e2e, 'lez_native_balance_and_nonce', lambda account: (1_000, 2)), \
-                patch.object(e2e, 'lez_spent_through', lambda block: {'acct': 250} if block == 40 else {}):
-            self.assertEqual(e2e.lez_settlement_balance('acct'), 1_250)
+    def settle(self, balances, spent, fundings=()):
+        """assert_lez_settled on a Taker selling LEZ: before 10_000 each, after
+        `balances` with `spent` (fees) and `fundings` (budgets) added back."""
+        state = {'through': 50, 'by_account': {}, 'fundings': {}}
+        reads = iter([{'maker': 10_000, 'taker': 10_000}, balances])
+        def indexer(method, params):
+            if method == 'getLastFinalizedBlockId':
+                return 50
+            return {'account': params[0]}
+        def ledger(block_id):
+            state['by_account'].update(spent if state.get('after') else {})
+            return state['by_account']
+        current = {}
+        def native(account):
+            return current[account['account']], 0
+        with patch.object(e2e, 'lez_indexer', indexer), patch.object(e2e, 'lez_spent_through', ledger), \
+                patch.object(e2e, 'lez_native_balance_and_nonce', native), patch.dict(e2e._lez_spent, state), \
+                patch.object(e2e, 'lez_owner_account', lambda role: role), \
+                patch.object(e2e, 'lez_check_funding', lambda block, escrow, aggregates, program: e2e.LEZ_WITNESSED_FEE_BUDGET * len(aggregates)), \
+                patch.object(e2e, 'REVERSE', True), patch.object(e2e, 'LEZ_UNITS', 1_000), \
+                patch.object(e2e, 'lez_rpc_number', lambda *_: None), patch.object(e2e, 'log', lambda *_: None):
+            current.update(next(reads))
+            before = e2e.lez_balances()
+            current.update(next(reads))
+            state['after'] = True
+            e2e._lez_spent['fundings'].update({'taker': [(40, 'escrowPda', list(fundings))]})
+            return e2e.assert_lez_settled(before, 'completed', 'completed', {})
+
+    def test_the_lot_still_moves_to_the_unit(self):
+        budget = e2e.LEZ_WITNESSED_FEE_BUDGET
+        paid = 1_000 + 2 * budget + 777
+        self.assertEqual(self.settle({'maker': 11_000, 'taker': 10_000 - paid}, {'taker': 777}, ['c', 'r'])['lez_deltas'],
+                         {'maker': 1_000, 'taker': -1_000})
+        # one unit missing, an unrelated debit, a budget that was not paid by a funding
+        for balances, spent, fundings in (({'maker': 10_999, 'taker': 10_000 - paid}, {'taker': 777}, ['c', 'r']),
+                                          ({'maker': 11_000, 'taker': 10_000 - paid - 1}, {'taker': 777}, ['c', 'r']),
+                                          ({'maker': 11_000, 'taker': 10_000 - paid}, {'taker': 777}, ['c'])):
+            with self.subTest(balances=balances, fundings=fundings), \
+                    self.assertRaisesRegex(e2e.Failure, 'LEZ balances moved'):
+                self.settle(balances, spent, fundings)
