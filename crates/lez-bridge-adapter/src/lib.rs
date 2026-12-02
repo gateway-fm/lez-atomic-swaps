@@ -2647,8 +2647,10 @@ fn validate_refund_found<E: std::error::Error + 'static>(
     let escrow_program = Hex32::from_bytes(*agreement.lez_terms().escrow_program_id());
     let same_height_wrong_hash = transaction.position.height == response.clock_after.height
         && transaction.position.block_hash != response.clock_after.block_hash;
+    // LEZ v0.4.1: the refund's one signer pays its fee; RefundNative is
+    // anyone's to send (it pays the depositor), so the signer is not fixed.
     if !transaction.is_public
-        || !transaction.signer_account_ids.as_slice().is_empty()
+        || transaction.signer_account_ids.as_slice().len() != 1
         || found.instruction.program_id != escrow_program
         || found.instruction.ordered_account_ids != expected_accounts
         || found.instruction.swap_id != terms.swap_id()

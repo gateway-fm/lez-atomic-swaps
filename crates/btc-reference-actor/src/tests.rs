@@ -8159,7 +8159,8 @@ impl FixedLezRefundPort {
                 self.transaction.transaction_id,
                 self.transaction.exact_bytes.clone(),
                 ChainPosition::new(block_hash, block_height, 0),
-                AccountIds::new(Vec::new()).expect("permissionless refund has no signers"),
+                // LEZ v0.4.1: the one account that sent it and paid its fee
+                AccountIds::new(vec![Hex32::from_bytes([0x5e; 32])]).expect("the refund's sender"),
                 true,
                 true,
             ),

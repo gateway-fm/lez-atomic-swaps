@@ -7439,13 +7439,17 @@ fn validate_lez_refund_found(
     // and does not belong here: it stranded a completed, irreversible refund
     // until the ~1h-lagging finalized clock passed the window end, looping
     // `refund_found#4` forever (public testnet, swap de229f88).
+    // On LEZ v0.4.1 every public transaction is signed by the account that
+    // pays its fee; RefundNative is anyone's to send (it pays the depositor),
+    // so a refund has exactly one signer, whoever it is. (On v0.2 it had
+    // none.)
     if account_state != Some(EscrowState::Refunded)
         || transaction.position.height < window.start_height()
         || transaction.position.height > end
         || transaction.position.height > response.clock_after.height
         || same_height_wrong_hash
         || !transaction.is_public
-        || !transaction.signer_account_ids.as_slice().is_empty()
+        || transaction.signer_account_ids.as_slice().len() != 1
         || found.instruction.program_id != request.runtime.escrow_program_id
         || found.instruction.swap_id != terms.swap_id()
         || found.instruction.ordered_account_ids.as_slice() != expected_accounts

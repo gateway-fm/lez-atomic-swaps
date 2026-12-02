@@ -2344,6 +2344,7 @@ enum RefundMutation {
     RefundBytes,
     NonPublic,
     Signer,
+    NoSigner,
     Program,
     Accounts,
     SwapId,
@@ -2354,7 +2355,7 @@ enum RefundMutation {
     DepthOverflow,
 }
 
-const ALL_REFUND_MUTATIONS: [RefundMutation; 20] = [
+const ALL_REFUND_MUTATIONS: [RefundMutation; 21] = [
     RefundMutation::ResponseContext,
     RefundMutation::ClockHash,
     RefundMutation::ClockHeight,
@@ -2367,6 +2368,7 @@ const ALL_REFUND_MUTATIONS: [RefundMutation; 20] = [
     RefundMutation::RefundBytes,
     RefundMutation::NonPublic,
     RefundMutation::Signer,
+    RefundMutation::NoSigner,
     RefundMutation::Program,
     RefundMutation::Accounts,
     RefundMutation::SwapId,
@@ -2575,7 +2577,8 @@ fn refund_found_observation(
                 TransactionId::from_bytes([0x33; 32]),
                 ExactTransactionBytes::new(vec![0xee, 0xff]).expect("refund bytes"),
                 ChainPosition::new(Hex32::from_bytes([0x82; 32]), 11, 0),
-                AccountIds::new(Vec::new()).expect("empty official witness set"),
+                // LEZ v0.4.1: the one account that sent it and paid its fee
+                AccountIds::new(vec![Hex32::from_bytes([0x5e; 32])]).expect("the refund's sender"),
                 true,
                 true,
             ),
@@ -2636,8 +2639,14 @@ fn mutate_refund_observation(response: &mut ObserveNativeRefundResult, mutation:
         }
         RefundMutation::NonPublic => refund.transaction.is_public = false,
         RefundMutation::Signer => {
-            refund.transaction.signer_account_ids =
-                AccountIds::new(vec![Hex32::from_bytes([0x96; 32])]).expect("signer");
+            refund.transaction.signer_account_ids = AccountIds::new(vec![
+                Hex32::from_bytes([0x5e; 32]),
+                Hex32::from_bytes([0x96; 32]),
+            ])
+            .expect("signers");
+        }
+        RefundMutation::NoSigner => {
+            refund.transaction.signer_account_ids = AccountIds::new(Vec::new()).expect("no signer");
         }
         RefundMutation::Program => {
             refund.instruction.program_id = Hex32::from_bytes([0x97; 32]);
