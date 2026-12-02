@@ -125,8 +125,8 @@ balances() {
     sat="$("${btc_cli[@]}" -rpcwallet="$wallet" getbalances \
       | jq '.mine | [.trusted, .untrusted_pending, .immature] | map(. * 100000000 | round) | add')"
     lez="$(curl -fsS "http://127.0.0.1:$indexer_port/" -H 'content-type: application/json' \
-      --data "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"getAccount\",\"params\":[\"$account\"]}" \
-      | jq .result.balance)"
+      --data "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"getAccountSummary\",\"params\":[\"$account\"]}" \
+      | jq '.result.balance // 0')"
     zat="$(python3 -I - "$payload/stack/$role/zcash.key" "$payload/stack/zebra-cookie" "$zebra_port" <<'PY'
 import base64, hashlib, json, sys, urllib.request
 # The role's transparent Zcash address (regtest P2PKH, prefix 1d25) and Zebra's balance of it.

@@ -4108,12 +4108,38 @@ def zec_drive_exit(config: str) -> tuple[int, str]:
     return result.returncode, result.stderr
 
 
+NATIVE_TOKEN_PROGRAM = "1" * 32  # the native token program's account id, [0; 32] in Base58
+
+
+def lez_native_balance_and_nonce(account: dict | None) -> tuple[int, int]:
+    """The native balance and nonce of an account as LEZ v0.4.1's getAccount
+    (sequencer or indexer) or getAccountAtBlock returns it: {"nonce": n,
+    "data": {"actor_states": {<program>: <state>}}}, the state a byte array
+    (sequencer) or base64 (indexer). The native balance is the 16-byte
+    little-endian state under the native token program; none is 0, and an
+    account the chain does not know (null) is (0, 0)."""
+    if account is None:
+        return 0, 0
+    if not isinstance(account, dict) or "data" not in account or "nonce" not in account:
+        raise Failure(f"not a LEZ v0.4.1 account: {json.dumps(account)[:160]}")
+    state = account["data"].get("actor_states", {}).get(NATIVE_TOKEN_PROGRAM)
+    if state is None:
+        raw = b""
+    elif isinstance(state, str):
+        raw = base64.b64decode(state)
+    else:
+        raw = bytes(state)
+    if len(raw) not in (0, 16):
+        raise Failure(f"the native actor state is {len(raw)} bytes, not 16")
+    return int.from_bytes(raw, "little"), int(account["nonce"])
+
+
 def lez_account_balance(account_id: str) -> int:
-    """The LEZ indexer's balance of an account, over its published loopback port."""
+    """The LEZ indexer's native balance of an account, over its published loopback port."""
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "getAccount", "params": [account_id]}).encode()
     request = urllib.request.Request(STACK_INDEXER_URL, data=body, headers={"content-type": "application/json"})
     with urllib.request.urlopen(request, timeout=30) as response:
-        return int(json.load(response)["result"]["balance"])
+        return lez_native_balance_and_nonce(json.load(response)["result"])[0]
 
 
 def zec_status(config: str) -> dict | None:
@@ -8168,7 +8194,7 @@ def lez_account_nonce(account_id: str) -> int:
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "getAccount", "params": [account_id]}).encode()
     request = urllib.request.Request(STACK_INDEXER_URL, data=body, headers={"content-type": "application/json"})
     with urllib.request.urlopen(request, timeout=30) as response:
-        return int(json.load(response)["result"]["nonce"])
+        return lez_native_balance_and_nonce(json.load(response)["result"])[1]
 
 
 def scenario_xmr_punish(stamp: str) -> dict:
