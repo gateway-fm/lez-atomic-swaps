@@ -1419,9 +1419,10 @@ CREDIT_PROBE = 'lez-custody-credit-probe'
 def credit_evidence(**changes):
     before = {'sequencer_tip': 10, 'status': 'Funded', 'custody_balance': 1_000, 'sender_balance': 100_000}
     after = {'sequencer_tip': 12, 'status': 'Funded', 'custody_balance': 1_001, 'sender_balance': 99_999}
-    evidence = {'schema': 'lez_custody_credit_probe_v2', 'test_only': True, 'custody_account': 'cc' * 32,
+    evidence = {'schema': 'lez_custody_credit_probe_v2', 'test_only': True, 'escrow_account': 'cc' * 32,
                 'escrow_amount': 1_000, 'credit_amount': 1, 'sender_is_party': False, 'credit_landed': True,
-                'included': True, 'included_in_block': 12, 'transaction_id': 'ee' * 32,
+                'inclusion': {'outcome': 'succeeded', 'block_id': 12, 'fee_paid': 400_000},
+                'transaction_id': 'ee' * 32,
                 'submission': {'decision': 'accepted', 'error_code': None, 'error_message': None},
                 'before': before, 'after': after}
     evidence.update(changes)
@@ -1921,14 +1922,31 @@ class CustodyCredit(unittest.TestCase):
         with self.assertRaisesRegex(e2e.Failure, 'no evidence'):
             e2e.parse_custody_credit_evidence(1, '', 1)
 
-    def test_the_surplus_goes_to_the_claimant_on_a_claim_and_the_depositor_on_a_refund(self):
+    def test_the_credit_reaches_no_party_on_lez_v0_4(self):
+        # ADR 0221: every ending moves exactly the recorded amount
         self.assertEqual(e2e.custody_credit_surplus('completed'), {})
         self.record('taker')
-        self.assertEqual(e2e.custody_credit_surplus('completed'), {'maker': 1})
-        self.assertEqual(e2e.custody_credit_surplus('refunded'), {'taker': 1})
+        self.assertEqual(e2e.custody_credit_surplus('completed'), {})
+        self.assertEqual(e2e.custody_credit_surplus('refunded'), {})
         self.record('maker', units=3)
-        self.assertEqual(e2e.custody_credit_surplus('completed'), {'taker': 3})
-        self.assertEqual(e2e.custody_credit_surplus('refunded'), {'maker': 3})
+        self.assertEqual(e2e.custody_credit_surplus('completed'), {})
+
+    def test_the_credit_stays_on_the_escrow_account(self):
+        evidence = credit_evidence(escrow_account='00' * 31 + 'ff', credit_amount=1)
+        read = []
+        def balance(account):
+            read.append(account)
+            return held
+        for held, ok in ((1, True), (0, False), (1_001, False), (2, False)):
+            with self.subTest(held=held), patch.object(e2e, 'lez_account_balance', balance), \
+                    patch.object(e2e, 'lez_rpc_number', lambda *_: None), patch.object(e2e, 'log', lambda *_: None):
+                if ok:
+                    self.assertEqual(e2e.assert_custody_credit_stays(evidence),
+                                     {'custody_account': '1' * 31 + '5Q', 'custody_after_ending': 1})
+                else:
+                    with self.assertRaisesRegex(e2e.Failure, 'stays there and nothing else'):
+                        e2e.assert_custody_credit_stays(evidence)
+        self.assertEqual(set(read), {'1' * 31 + '5Q'})
 
     def test_a_failed_credit_fails_the_settlement_check(self):
         self.record('taker', error=e2e.Failure('no funded native escrow'))
@@ -1943,17 +1961,19 @@ class CustodyCredit(unittest.TestCase):
             return e2e.assert_lez_settled(before, taker_state, 'completed' if taker_state == 'completed' else 'refunded',
                                           surplus)
 
-    def test_the_settlement_allows_exactly_the_credit_to_exactly_the_recipient(self):
-        # selling LEZ, the Taker deposits: a claim pays the Maker the lot and the credit
+    def test_with_a_credit_the_settlement_moves_the_lot_alone(self):
+        # selling LEZ, the Taker deposits: a claim pays the Maker the lot, not the credit
         self.record('taker')
-        self.assertEqual(self.settle({'maker': 11_001, 'taker': 9_000})['lez_deltas'], {'maker': 1_001, 'taker': -1_000})
-        for after in ({'maker': 11_000, 'taker': 9_000}, {'maker': 11_002, 'taker': 9_000},
+        self.assertEqual(self.settle({'maker': 11_000, 'taker': 9_000})['lez_deltas'], {'maker': 1_000, 'taker': -1_000})
+        for after in ({'maker': 11_001, 'taker': 9_000}, {'maker': 10_999, 'taker': 9_000},
                       {'maker': 11_000, 'taker': 9_001}):
             with self.subTest(after), self.assertRaisesRegex(e2e.Failure, 'LEZ balances moved'):
                 self.settle(after)
-        # a refund returns the lot and the credit to the Taker
-        self.assertEqual(self.settle({'maker': 10_000, 'taker': 10_001}, 'refunded')['lez_deltas'],
-                         {'maker': 0, 'taker': 1})
+        # a refund returns the lot to the Taker, not the credit
+        self.assertEqual(self.settle({'maker': 10_000, 'taker': 10_000}, 'refunded')['lez_deltas'],
+                         {'maker': 0, 'taker': 0})
+        with self.assertRaisesRegex(e2e.Failure, 'LEZ balances moved'):
+            self.settle({'maker': 10_000, 'taker': 10_001}, 'refunded')
 
     def test_without_a_credit_the_settlement_stays_exact(self):
         self.assertEqual(self.settle({'maker': 11_000, 'taker': 9_000})['lez_deltas'], {'maker': 1_000, 'taker': -1_000})

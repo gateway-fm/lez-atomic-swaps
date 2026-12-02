@@ -371,15 +371,19 @@ Maker image carries beside the claim probe, runs in a throwaway container
 from the Maker's image in the stack sequencer's network namespace, waits for
 the swap's escrow to be funded and then sends one unit to its custody from
 `heartbeat-echo-02` (funded at genesis, held by neither party; its key reaches
-the probe on stdin). The swap must end as its scenario says, and
-`assert_lez_settled` allows exactly that unit more to the ending's recipient:
-the claimant on a claim, the depositor on a refund. `regress.sh full` runs
-all six tests.
+the probe on stdin). The swap must end as its scenario says,
+`assert_lez_settled` allows nothing more to the ending's recipient than the
+lot, and the escrow account must hold exactly the unit after the ending: on
+LEZ v0.4.1 every ending moves exactly the recorded amount and a credit stays
+on the escrow account
+([ADR 0221](../docs/architecture/0221-one-escrow-actor-per-swap-with-its-custody.md);
+on LEZ v0.2 the ending swept the custody and the recipient got the unit too).
+`regress.sh full` runs all six tests.
 
 | Scenario | What it proves |
 |---|---|
-| `btc-custody-credit` (both directions) | `happy` with the credit: the swap completes, the LEZ claimant gets the lot and the unit |
-| `btc-custody-credit-refund` (TakerSellsLez) | `taker-refund` with the credit: the Taker refunds its LEZ and gets the unit too |
+| `btc-custody-credit` (both directions) | `happy` with the credit: the swap completes, the LEZ claimant gets the lot, the unit stays on the escrow account |
+| `btc-custody-credit-refund` (TakerSellsLez) | `taker-refund` with the credit: the Taker refunds its LEZ, the unit stays on the escrow account |
 | `zec-custody-credit` (both directions) | `zec-happy` with the credit, as `btc-custody-credit` |
 | `zec-custody-credit-refund` (TakerSellsLez) | `zec-taker-refund` with the credit, as `btc-custody-credit-refund` |
 
@@ -874,18 +878,20 @@ unchanged while `lez-custody-credit-probe`, a test-only tool the devnet
 Maker image carries beside the claim probe, waits in the Maker's container
 for the swap's escrow to be funded and then sends one unit to its custody
 from `heartbeat-echo-02` (funded at genesis, held by neither party). The swap
-must end as its scenario says, and `assert_lez_settled` allows exactly that
-unit more to the ending's recipient: the claimant on a claim, the depositor
-on a refund. `regress.sh full` runs all six.
+must end as its scenario says, the ending's recipient gets the lot and
+nothing more, and the escrow account holds exactly the unit after the ending
+([ADR 0221](../docs/architecture/0221-one-escrow-actor-per-swap-with-its-custody.md):
+on LEZ v0.4.1 a credit stays on the escrow account; on v0.2 the ending swept
+it to the recipient). `regress.sh full` runs all eight.
 
 | Scenario | What it proves |
 |---|---|
-| `btc-custody-credit` (both directions) | `happy` with the credit: the swap completes, the LEZ claimant gets the lot and the unit |
-| `btc-custody-credit-refund` (TakerSellsLez) | `taker-refund` with the credit: the Taker refunds its LEZ and gets the unit too |
+| `btc-custody-credit` (both directions) | `happy` with the credit: the swap completes, the LEZ claimant gets the lot, the unit stays on the escrow account |
+| `btc-custody-credit-refund` (TakerSellsLez) | `taker-refund` with the credit: the Taker refunds its LEZ, the unit stays on the escrow account |
 | `zec-custody-credit` (both directions) | `zec-happy` with the credit, as `btc-custody-credit` |
 | `zec-custody-credit-refund` (TakerSellsLez) | `zec-taker-refund` with the credit, as `btc-custody-credit-refund` |
-| `xmr-custody-credit` | `xmr-happy` with the credit: the Maker's LEZ claim (tag 15) takes the lot and the unit, the Taker sweeps its Monero |
-| `xmr-custody-credit-refund` | `xmr-taker-refund` with the credit: the Taker's refund (tag 16) returns the lot and the unit, the Maker sweeps its Monero back |
+| `xmr-custody-credit` | `xmr-happy` with the credit: the Maker's LEZ claim (tag 15) takes the lot, the unit stays on the escrow account, the Taker sweeps its Monero |
+| `xmr-custody-credit-refund` | `xmr-taker-refund` with the credit: the Taker's refund (tag 16) returns the lot, the unit stays on the escrow account, the Maker sweeps its Monero back |
 
 In the full regression of 2026-11-15 they ran across lanes 1 to 3
 (`docs/evidence/regression-m4-2026-11-15/`), on x86_64 (linux/amd64), as did

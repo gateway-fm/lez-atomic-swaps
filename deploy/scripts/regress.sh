@@ -149,8 +149,9 @@ tier_tests() { # tier_tests <tier>
       echo "node:btc:maker-price-module-stale:TakerSellsForeign"
       for d in "${directions[@]}"; do echo "node:zec:zec-kill-maker-refund:$d"; echo "node:zec:zec-kill-taker-refund:$d"; done
       # last: each makes its own chain, one no other test can run on
-      # a stranger's credit to a funded escrow's custody (TM-0032): the swap still settles,
-      # the ending's recipient gets the lot and the credit; refunds refund the Taker's LEZ
+      # a stranger's credit to a funded escrow's custody (TM-0032): the swap still settles, the
+      # ending's recipient gets the lot, the credit stays on the escrow account (ADR 0221); refunds
+      # refund the Taker's LEZ
       for d in "${directions[@]}"; do echo "node:btc:btc-custody-credit:$d"; echo "node:zec:zec-custody-credit:$d"; done
       echo "node:btc:btc-custody-credit-refund:TakerSellsLez"; echo "node:zec:zec-custody-credit-refund:TakerSellsLez"
       for s in xmr-custody-credit xmr-custody-credit-refund; do echo "node:xmr:$s:TakerSellsLez"; done

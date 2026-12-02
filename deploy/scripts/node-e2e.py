@@ -84,9 +84,10 @@ agree the swap at take time (zec_reserve_v1), each with its own keys. Then
       xmr-custody-credit, and each one's -refund variant (TakerSellsLez): the pair's
                                          happy (or Taker refund) scenario while a stranger
                                          (heartbeat-echo-02) sends one LEZ unit to the
-                                         funded escrow's custody; the swap still settles
-                                         and the ending's recipient gets the lot and the
-                                         unit (TM-0032)
+                                         funded escrow's custody; the swap still settles,
+                                         the ending's recipient gets the lot only and the
+                                         unit stays on the escrow account (TM-0032,
+                                         ADR 0221)
     node-e2e.py --pair Zcash zec-kill-maker-claim (TakerSellsLez): the Maker killed
                                          with its LEZ claim held in its sidecar, at its
                                          preparation and in flight; both swaps complete
@@ -10246,9 +10247,11 @@ def scenario_zec_activate_after_expiry(stamp: str) -> dict:
 # the Maker's container for the swap's escrow to be funded and then credits
 # its custody from the heartbeat's recipient account (heartbeat-echo-02: funded
 # at genesis, only ever paid to, held by neither party). The swap must still
-# settle, and the ending's recipient gets the lot and the credit: the claimant
-# on a claim, the depositor on a refund. assert_lez_settled allows exactly that
-# surplus, to exactly that party, while a credit is recorded.
+# settle, the ending's recipient gets the lot and nothing more, and the credit
+# stays on the escrow account: on LEZ v0.4.1 every ending moves exactly the
+# recorded amount out (ADR 0221; on v0.2 the ending swept the custody and the
+# recipient got the credit too). assert_lez_settled allows no surplus, and
+# with_custody_credit reads the escrow account's balance after the ending.
 CUSTODY_CREDIT_PROBE = "/usr/local/bin/lez-custody-credit-probe"
 CUSTODY_CREDIT_UNITS = 1
 CUSTODY_CREDIT_WALLET = "heartbeat-echo-02"
@@ -10366,8 +10369,8 @@ def run_custody_credit_probe(depositor: str, units: int, timeout: int) -> dict:
     for line in result.stderr.strip().splitlines():
         log(f"    probe stderr: {line}")
     evidence = parse_custody_credit_evidence(result.returncode, result.stdout, units)
-    log(f"  custody credit: {units} unit(s) to {evidence['custody_account'][:12]}… in block "
-        f"{evidence['included_in_block']}; custody {evidence['before']['custody_balance']} → "
+    log(f"  custody credit: {units} unit(s) to {evidence['escrow_account'][:12]}… in block "
+        f"{evidence['inclusion']['block_id']}; custody {evidence['before']['custody_balance']} → "
         f"{evidence['after']['custody_balance']} (lot {evidence['escrow_amount']}), escrow {evidence['after']['status']}")
     return evidence
 
@@ -10401,20 +10404,37 @@ def custody_credit_evidence() -> dict | None:
 
 
 def custody_credit_surplus(outcome: str) -> dict:
-    """{role: units} the recorded credit adds to a `outcome` swap's LEZ
-    deltas: the claimant's on a completed swap, the depositor's on a refunded
-    one; {} when no credit is recorded."""
-    if custody_credit_evidence() is None:
-        return {}
-    depositor = CUSTODY_CREDIT["depositor"]
-    recipient = depositor if outcome == "refunded" else ("maker" if depositor == "taker" else "taker")
-    return {recipient: CUSTODY_CREDIT["units"]}
+    """{role: units} a recorded credit adds to a `outcome` swap's LEZ deltas:
+    none, on LEZ v0.4.1 (ADR 0221): every ending moves exactly the recorded
+    amount, and the credit stays on the escrow account
+    (assert_custody_credit_stays)."""
+    if outcome not in {"completed", "refunded"}:
+        raise ValueError(outcome)
+    custody_credit_evidence()  # a credit that failed fails the settlement check
+    return {}
+
+
+def assert_custody_credit_stays(evidence: dict) -> dict:
+    """After the ending, the escrow account holds exactly the stranger's
+    credit: the lot left, the credit did not (finalized, at the indexer).
+    The probe names the escrow account in hex; the indexer takes Base58."""
+    account = b58encode(bytes.fromhex(evidence["escrow_account"]))
+    tip = lez_rpc_number(STACK_SEQUENCER_URL, "getLastBlockId")
+    if isinstance(tip, int):
+        wait_lez_final_through(tip, timing_profile(), "the swap's ending")
+    held = lez_account_balance(account)
+    if held != evidence["credit_amount"]:
+        raise Failure(f"the escrow account {account} holds {held} after the ending; the stranger's credit of "
+                      f"{evidence['credit_amount']} stays there and nothing else (ADR 0221)")
+    log(f"  the escrow account {account[:12]}… still holds the stranger's {held} unit(s) after the ending")
+    return {"custody_account": account, "custody_after_ending": held}
 
 
 def with_custody_credit(scenario, refund: bool):
     """`scenario` with a stranger's credit to the swap's custody once its
     escrow is funded; the swap must still end completed (or, with `refund`,
-    refunded), and the ending's recipient must get the lot and the credit."""
+    refunded), the ending's recipient must get the lot, and the credit must
+    stay on the escrow account (ADR 0221)."""
     def run_credited(stamp: str) -> dict:
         if refund and not REVERSE:
             raise Failure("a custody-credit refund scenario refunds the Taker's LEZ: run it with --direction TakerSellsLez")
@@ -10429,9 +10449,10 @@ def with_custody_credit(scenario, refund: bool):
             if taker_state != want:
                 raise Failure(f"the credited swap ended {taker_state} on the Taker, {want} expected")
             lez = assert_lez_settled(before, taker_state, maker_phase(swap_id))
+            stays = assert_custody_credit_stays(evidence)
         finally:
             CUSTODY_CREDIT.clear()
-        return {**result, "custody_credit": evidence, "custody_credit_lez": lez}
+        return {**result, "custody_credit": evidence, "custody_credit_lez": lez, "custody_credit_stays": stays}
     return run_credited
 
 
