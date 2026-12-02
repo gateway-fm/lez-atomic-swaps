@@ -129,8 +129,20 @@ class GenesisLeavesTheDeferredWalletOut(Workspace):
         self.assertEqual(keys[self.key('funder-01')], 10 ** 13)
         self.assertIn('taker-zurich-01: funded with nothing at genesis', run.stdout)
         env = (self.runtime / 'runtime.env').read_text()
-        self.assertIn('LEZ_GENESIS_DEFERRED_FUNDING=taker-zurich-01 maker-basel-02\n', env)
+        self.assertIn('LEZ_GENESIS_DEFERRED_FUNDING=taker-zurich-01,maker-basel-02\n', env)
         self.assertNotIn('LEZ_BOOTSTRAP_DEFER_FUNDING=', env)
+
+    def test_two_deferred_wallets_leave_a_runtime_env_bash_can_source(self):
+        # regress.sh's balance-refusal chain defers two wallets; up.sh, lanes.sh
+        # and the harness source runtime.env with bash
+        self.gen_config(LEZ_BOOTSTRAP_DEFER_FUNDING='taker-zurich-01 maker-basel-02')
+        first = self.funded_keys()
+        sourced = subprocess.run(['bash', '-c', 'set -ea; source "$1"; printf %s "$LEZ_GENESIS_DEFERRED_FUNDING"',
+                                  'bash', str(self.runtime / 'runtime.env')], capture_output=True, text=True)
+        self.assertEqual((sourced.returncode, sourced.stderr), (0, ''))
+        self.assertEqual(sourced.stdout, 'taker-zurich-01,maker-basel-02')
+        self.gen_config()
+        self.assertEqual(self.funded_keys(), first)
 
     def test_a_standing_chain_keeps_what_its_genesis_deferred(self):
         self.gen_config(LEZ_BOOTSTRAP_DEFER_FUNDING='taker-zurich-01')

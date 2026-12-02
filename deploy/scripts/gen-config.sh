@@ -53,11 +53,12 @@ genesis_actions="[]"
 # allocation (market-bootstrap.sh). What the chain's genesis deferred is
 # recorded in runtime.env as LEZ_GENESIS_DEFERRED_FUNDING (another name: the
 # harness exports runtime.env, and the bootstrap must not read the record as
-# an instruction to keep deferring) and dropped with the chain.
+# an instruction to keep deferring), its names separated by commas (bash
+# sources runtime.env: a space would end the value), and dropped with the chain.
 defer_funding="${LEZ_BOOTSTRAP_DEFER_FUNDING-}"
 # (a standing chain keeps what its genesis deferred, whatever this run is given)
 if [[ -s "$RUNTIME/runtime.env" ]] && grep -q '^LEZ_GENESIS_TIME=' "$RUNTIME/runtime.env"; then
-  defer_funding="$(sed -n 's/^LEZ_GENESIS_DEFERRED_FUNDING=//p' "$RUNTIME/runtime.env" | head -1)"
+  defer_funding="$(sed -n 's/^LEZ_GENESIS_DEFERRED_FUNDING=//p' "$RUNTIME/runtime.env" | head -1 | tr ',' ' ')"
 fi
 defer_pattern='^[a-z0-9 -]*$'
 [[ "$defer_funding" =~ $defer_pattern ]] || { echo "LEZ_BOOTSTRAP_DEFER_FUNDING must name wallets separated by spaces" >&2; exit 1; }
@@ -861,7 +862,7 @@ printf '%s\n' \
   "LEZ_NODE_FINALITY_STALL_SECONDS=$node_finality_stall" \
   "LEZ_GENESIS_TIME=$genesis_time" \
   "LEZ_GENESIS_SALT=$genesis_salt" \
-  "LEZ_GENESIS_DEFERRED_FUNDING=$defer_funding" \
+  "LEZ_GENESIS_DEFERRED_FUNDING=$(tr -s ' ' ',' <<<"$defer_funding" | sed 's/^,//; s/,$//')" \
   "LEZ_CHANNEL_ID=$channel_id" \
   "LEZ_SEQUENCER_FUNDING_PUBLIC_KEY=$sequencer_note_owner" \
   "BTC_RPC_USER=lezrpc" \
