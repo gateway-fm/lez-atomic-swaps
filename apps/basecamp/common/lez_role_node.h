@@ -46,14 +46,20 @@ bool start(Payload& payload, LezSwapNode& supervisor, const QString& role)
     QString launcher = setting("LAUNCHER");
     if (launcher.isEmpty()) return true;
     if (launcher == QLatin1String("package")) {
-        launcher = text(payload.launcher());
+        // A refused call answers an empty launcher: checked, and tried again.
+        logos::CallError launcherError;
+        launcher = text(payload.launcher(&launcherError));
+        if (!launcherError.ok()) return false;
         if (launcher.isEmpty()) {
             qWarning("lez_role_node: the %s Node package has no launcher (is lez_%s_node installed?)",
                      qPrintable(role), qPrintable(role));
             return false;
         }
     }
-    const int started = supervisor.start_node(role, launcher, setting("LOG"), setting("HOLD"));
+    logos::CallError startError;
+    const int started = static_cast<int>(
+        supervisor.start_node(role, launcher, setting("LOG"), setting("HOLD"), &startError));
+    if (!startError.ok()) return false;
     if (started != 0) qWarning("lez_role_node: %s Node not started (%d)", qPrintable(role), started);
     return started == 0;
 }

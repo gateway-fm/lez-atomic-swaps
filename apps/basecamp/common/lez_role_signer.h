@@ -88,14 +88,31 @@ bool start(LezCore& wallet, LezSwapNode& node, const QString& role)
     // wallet reaches the sequencer by RPC (`force_rpc`), not through a
     // sequencer hosted in lez_core.
     const QString password;
+    // A call Basecamp refused (or that never reached the module) answers its
+    // type's default, 0, which reads as success: each call's error is checked.
+    logos::CallError openError;
+    logos::CallError importError;
+    logos::CallError serveError;
     int opened = 0;
     if (QFile::exists(storage)) {
-        opened = wallet.open(config, storage, password, true);
+        opened = static_cast<int>(wallet.open(config, storage, password, true, &openError));
     } else {
-        opened = blank(wallet.create_new(config, storage, password, true)) ? 1 : 0;
+        opened = blank(wallet.create_new(config, storage, password, true, &openError)) ? 1 : 0;
     }
-    const int imported = wallet.import_public_account(keyHex);
-    const int serving = imported == 0 ? node.serve_signer(socket, account) : -1;
+    if (!openError.ok()) {
+        report(QStringLiteral("not started: the wallet call failed, trying again"));
+        return false;
+    }
+    const int imported = static_cast<int>(wallet.import_public_account(keyHex, &importError));
+    if (!importError.ok()) {
+        report(QStringLiteral("not started: the import call failed, trying again"));
+        return false;
+    }
+    const int serving = imported == 0 ? static_cast<int>(node.serve_signer(socket, account, &serveError)) : -1;
+    if (!serveError.ok()) {
+        report(QStringLiteral("not started: the signer call failed, trying again"));
+        return false;
+    }
     report(serving == 0 ? QStringLiteral("serving ") + account
                         : QStringLiteral("not started: wallet %1, import %2, serve %3")
                               .arg(opened).arg(imported).arg(serving));

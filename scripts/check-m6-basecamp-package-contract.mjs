@@ -599,6 +599,21 @@ for (const pkg of packages) {
   );
 }
 
+// A call Basecamp refused answers its type's default (0, ""), which reads as
+// success: the role desks' signer and Node starts check each call's error.
+{
+  const signerFile = resolve(basecampRoot, "common/lez_role_signer.h");
+  const signer = read(signerFile, "role signer start");
+  for (const name of ["openError", "importError", "serveError"]) {
+    requirePattern(signerFile, signer, new RegExp(`&${name}\\)[\\s\\S]*?if \\(!${name}\\.ok\\(\\)\\)`), `must check the ${name} of its call`);
+  }
+  const nodeFile = resolve(basecampRoot, "common/lez_role_node.h");
+  const node = read(nodeFile, "role Node start");
+  for (const name of ["launcherError", "startError"]) {
+    requirePattern(nodeFile, node, new RegExp(`&${name}\\)[\\s\\S]*?if \\(!${name}\\.ok\\(\\)\\) return false`), `must check the ${name} of its call`);
+  }
+}
+
 // Every desk, the two role desks and the LEZ Network and Zcash Node desks:
 // Basecamp 0.4.0 starts an installed app's backend only as the core module
 // `<desk>_backend` ("backend": "module", ADR 0227), and the package builder
