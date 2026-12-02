@@ -124,14 +124,36 @@ Basecamp and the Logos transport:
 
 - The desks run on Basecamp 0.4.0, each desk's backend as a core module
   ([ADR 0227](../docs/architecture/0227-the-desks-run-on-basecamp-0-4-with-module-backends.md)).
-- chat_module 0.4.0 publishes its account to a contact registry when it
-  starts, and Logos's is public. The devnet names a loopback registry
-  nothing listens on, so nothing is published and the desks' Chat fails to
-  start
+- chat_module 0.4.0 publishes its account and key package to a contact
+  registry when it starts, and Logos's is public. On the direct transport,
+  which does not use Chat, the devnet names a loopback registry nothing
+  listens on, so nothing is published and the desks' Chat fails to start
   ([ADR 0229](../docs/architecture/0229-the-devnet-publishes-nothing-to-the-chat-contact-registry.md)).
-  The direct transport does not use Chat. The Logos transport
-  (`compose.logos.yaml`: offers over Delivery, a take's rounds over Chat)
-  needs a reachable registry and has not run on LEZ v0.4.1.
+- The Logos transport (`compose.logos.yaml`: offers over Delivery, a take's
+  rounds over Chat) runs against a registry of the devnet's own
+  (`deploy/scripts/chat-registry.py`,
+  [ADR 0230](../docs/architecture/0230-the-logos-transport-uses-a-devnet-contact-registry.md)):
+  a store that checks no signature and keeps nothing across a restart; the
+  Chat clients verify what they read. Its runs do not show that Logos's
+  public registry accepts what the desks publish.
+- Basecamp 0.4.0 can refuse a desk backend's first calls while it registers
+  the backend ("token not recognized"), in the call's error or in its
+  result. The desks try a refused call again every two seconds for two
+  minutes (Chat's init, the Zcash node's configure and start, the LEZ
+  network node's start) and then report it refused.
+- Delivery 0.4.0 does not log its node's peer id. The Maker desk logs the one
+  `delivery_module` reports and shows it in its Chat status; a Taker on
+  another host is given it out of band, as before.
+
+The Nodes' manual actions:
+
+- An operator's refund request (`lez-maker-cli`) that is queued while the
+  Maker's own recovery attempt is in flight, and that attempt ends the swap
+  refunded, is reported as failed although the swap refunded as asked. This
+  is the 0.5.0 behaviour, pinned by the swap store's tests
+  (`request_during_a_lease_survives_resolution_with_the_attempts_older_clock`).
+  On LEZ v0.4.1 the Maker's own refund usually completes within a minute of
+  its refund time, so a request made after it is likely to read so.
 
 - A long-running devnet chain can stop answering: after about eight hours on
   the lez04 devnet the sequencer's JSON-RPC answered nothing but its health
