@@ -38,9 +38,13 @@ QString start(Chain& chain, bool* refused = nullptr)
     if (!config.isEmpty()) {
         logos::CallError error;
         const auto result = chain.start(config, qEnvironmentVariable("LEZ_NETWORK_NODE_DEPLOYMENT"), &error);
-        if (!error.ok() && refused) *refused = true;
+        // A LogosResult call can carry Basecamp's refusal as its error rather
+        // than in its CallError (lez_zcash_host::refusedResult).
+        const bool wasRefused = !error.ok()
+            || (!result.success && result.template getError<QString>().contains(QLatin1String("token not recognized")));
+        if (wasRefused && refused) *refused = true;
         status.insert(QStringLiteral("network_node"),
-                      !error.ok()      ? QStringLiteral("not started: the call was refused")
+                      wasRefused       ? QStringLiteral("not started: the call was refused")
                       : result.success ? QStringLiteral("started")
                                        : QStringLiteral("not started: ") + result.template getError<QString>());
     }

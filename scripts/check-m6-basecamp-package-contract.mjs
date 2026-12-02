@@ -617,6 +617,15 @@ for (const pkg of packages) {
       requirePattern(hostFile, host, new RegExp(`&${name}\\)[\\s\\S]*?!${name}\\.ok\\(\\)`), `must check the ${name} of its call`);
     }
   }
+  // ... and a LogosResult call can carry the refusal as its result's error
+  // ("token not recognized"), which is a refusal too
+  for (const [file, pattern] of [
+    ["common/lez_zcash_host.h", /!configured\.success && refusedResult\([\s\S]*?!started\.success && refusedResult\(/],
+    ["common/lez_network_host.h", /!result\.success && result\.template getError<QString>\(\)\.contains\(QLatin1String\("token not recognized"\)\)/],
+  ]) {
+    const hostFile = resolve(basecampRoot, file);
+    requirePattern(hostFile, read(hostFile, "desk host start"), pattern, "must read a refusal carried in a call's result as a refusal");
+  }
   for (const [file, fn] of [["network/src/lez_network_backend.cpp", "LezNetworkBackend"], ["zcash/src/lez_zcash_node_backend.cpp", "LezZcashNodeBackend"]]) {
     const backendFile = resolve(basecampRoot, file);
     requirePattern(backendFile, read(backendFile, "desk backend"),
