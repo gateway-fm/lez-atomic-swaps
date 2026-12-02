@@ -966,6 +966,12 @@ transport() { # transport <logos|local>: both Basecamps recreated on that transp
     logos_dir="$LEZ_LANE_RUNTIME/evidence/logos/$(date -u +%Y%m%dT%H%M%SZ)-$pair-$direction"
     mkdir -p "$logos_dir"
   fi
+  if [[ "$1" == logos ]]; then
+    # Chat's contact registry, which both Basecamps' chat_module init needs
+    # (compose.yaml chat-registry, ADR 0230); healthy before either starts.
+    output="$(docker compose "${args[@]}" --profile logos up -d --no-build --no-deps --wait chat-registry </dev/null 2>&1)" ||
+      fail "starting the devnet's Chat contact registry: $(tail -n 5 <<<"$output")"
+  fi
   log "both Basecamps recreated on the $1 transport"
   output="$(docker compose "${args[@]}" up -d --no-build --force-recreate --no-deps maker-node </dev/null 2>&1)" ||
     fail "recreating the Maker's Basecamp on the $1 transport: $(tail -n 5 <<<"$output")"

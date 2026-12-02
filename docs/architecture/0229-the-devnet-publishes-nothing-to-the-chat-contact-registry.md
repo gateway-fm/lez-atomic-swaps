@@ -1,6 +1,7 @@
 # ADR 0229 — The devnet publishes nothing to Chat's contact registry
 
-Status: Accepted, 2026-12-01.
+Status: Accepted, 2026-12-01. Point 4 amended by
+[ADR 0230](0230-the-logos-transport-uses-a-devnet-contact-registry.md), 2026-12-02.
 
 ```mermaid
 flowchart LR
@@ -36,7 +37,8 @@ desks' Logos Chat bridge calls `init()` whenever a desk opens.
    without Chat, so the devnet's Node and desk tests run on it unchanged.
 4. The **Logos transport** (`compose.logos.yaml`: offers over Delivery, the
    take's rounds over Chat) needs a reachable contact registry. It is not run
-   on LEZ v0.4.1.
+   on LEZ v0.4.1. *Amended by ADR 0230:* the Logos transport names a registry
+   of the devnet's own, `compose.yaml`'s `chat-registry`.
 
 ## Alternatives rejected
 
@@ -51,4 +53,5 @@ desks' Logos Chat bridge calls `init()` whenever a desk opens.
 - On the devnet a desk's Chat status reads as failed. The swap flow is the
   same as before.
 - The Logos transport stays unverified on LEZ v0.4.1 until a registry that may
-  be written is available (submission/LIMITATIONS.md, "LEZ v0.4.1").
+  be written is available (submission/LIMITATIONS.md, "LEZ v0.4.1"). *Since
+  ADR 0230 it runs against the devnet's own registry.*

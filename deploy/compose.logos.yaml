@@ -24,10 +24,13 @@ services:
       LEZ_TRANSPORT: logos
       LEZ_LOGOS_CHAT_GATEWAY_SOCKET: /run/lez/maker/logos-chat-control.sock
       LEZ_LOGOS_DELIVERY_CONFIG: '{"mode":"Core","messagingOverrides":{"log-level":"ERROR","cluster-id":${LEZ_LOGOS_CLUSTER_ID:-7341},"num-shards-in-network":8,"listen-address":"0.0.0.0","tcp-port":60000}}'
+      # the devnet's contact registry (compose.yaml chat-registry, ADR 0230)
+      LOGOS_CHAT_CONTACT_REGISTRY_URL: http://${LEZ_CONTAINER_PREFIX:-${LEZ_STACK_PREFIX:-lez}}-chat-registry:7400
 
   taker-node:
     environment:
       LEZ_TRANSPORT: logos
+      LOGOS_CHAT_CONTACT_REGISTRY_URL: http://${LEZ_CONTAINER_PREFIX:-${LEZ_STACK_PREFIX:-lez}}-chat-registry:7400
       LEZ_LOGOS_CHAT_GATEWAY_SOCKET: /run/lez/taker/logos-chat-control.sock
       LEZ_MAKER_DELIVERY_IDENTITY: ${LEZ_MAKER_DELIVERY_IDENTITY:-}
       LEZ_LOGOS_DELIVERY_CONFIG: '{"mode":"Core","messagingOverrides":{"log-level":"ERROR","cluster-id":${LEZ_LOGOS_CLUSTER_ID:-7341},"num-shards-in-network":8,"entry-node":["${LEZ_MAKER_DELIVERY_PEER:-}"]}}'

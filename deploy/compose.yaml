@@ -736,6 +736,36 @@ services:
     image: ${LEZ_IMAGE_PREFIX:-lez}-basecamp-ui:${LEZ_IMAGE_TAG:-local}
     scale: 0
 
+  # ─── Chat's contact registry for the Logos transport (profile "logos") ──
+  # chat_module 0.4.0 publishes its account and key package to a contact
+  # registry at init and resolves its peer from it. compose.logos.yaml points
+  # both Basecamps here, by this container's name (one registry per lane);
+  # the direct transport names none that listens (ADR 0229, ADR 0230).
+  # scripts/chat-registry.py is a store: the clients verify what they read.
+  # It runs in the Maker's image only because that image has python3; it
+  # mounts nothing of the Maker and holds nothing that outlives it.
+  chat-registry:
+    image: ${LEZ_IMAGE_PREFIX:-lez}-maker-node:${LEZ_IMAGE_TAG:-local}
+    container_name: ${LEZ_CONTAINER_PREFIX:-${LEZ_STACK_PREFIX:-lez}}-chat-registry
+    profiles: [logos]
+    entrypoint: ["python3", "-I", "/registry/chat-registry.py", "--port", "7400"]
+    volumes:
+      - ./scripts/chat-registry.py:/registry/chat-registry.py:ro
+    healthcheck:
+      test: ["CMD", "python3", "-I", "-c", "import urllib.request as u, urllib.error as e\ntry: u.urlopen('http://127.0.0.1:7400/v0/keypackage/' + '0' * 64, timeout=3)\nexcept e.HTTPError as x: raise SystemExit(x.code != 404)"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks: [chains]
+    user: "65532:65532"
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    pids_limit: 64
+    mem_limit: 256m
+    restart: "no"
+    logging: *default-logging
+
   # ─── one-shot tools (profile "tools", never a running service) ──────────
   # `docker compose --profile tools run --rm tools '<command>'`: the escrow
   # deployer and its verification in the one-time market bootstrap

@@ -70,6 +70,7 @@ here.
 | [0227](0227-the-desks-run-on-basecamp-0-4-with-module-backends.md) | The four desks run on Basecamp 0.4.0 (protocol 0.9.0); each desk's backend is the core module `<desk>_backend` built by the module builder Basecamp 0.4.0 builds its apps with (`c1572d8f`), not a ui-host backend |
 | [0228](0228-packages-are-installed-as-basecamp-0-4-verifies-them.md) | The images install each package as Basecamp 0.4.0's package manager does and verifies: variant files, `assets/`, the manifest as packaged and the variant name; the bare-name dependency rewrite for Basecamp 0.2.0 is removed |
 | [0229](0229-the-devnet-publishes-nothing-to-the-chat-contact-registry.md) | Every Basecamp of the devnet names a loopback Chat contact registry nothing listens on, so chat_module 0.4.0 publishes nothing outside the devnet; Chat init fails, the direct transport does not use Chat, and the Logos transport is not run on LEZ v0.4.1 |
+| [0230](0230-the-logos-transport-uses-a-devnet-contact-registry.md) | The Logos transport's Basecamps use a contact registry of the devnet's own (`chat-registry`, a store; the clients verify what they read), so its three regression tests run on LEZ v0.4.1; the direct transport keeps ADR 0229's loopback address |
 
 The [system architecture](system-architecture.md) and
 [deployment/RPC map](deployment-components-and-rpcs.md) are the detailed M3

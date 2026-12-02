@@ -101,7 +101,7 @@ lane_stop() {
 lane_down() {
   local flags=(--remove-orphans)
   (( wipe == 0 )) || flags+=(-v)
-  docker compose "${lane_compose[@]}" --profile monero down "${flags[@]}" >/dev/null 2>&1 || return 1
+  docker compose "${lane_compose[@]}" --profile monero --profile logos down "${flags[@]}" >/dev/null 2>&1 || return 1
   (( wipe == 0 )) || rm -rf "$LEZ_LANE_RUNTIME"
   if (( wipe )); then log "lane $LEZ_LANE down, volumes and files wiped"; else log "lane $LEZ_LANE down"; fi
 }
