@@ -6681,7 +6681,7 @@ def zec_refund_kills_settled(kill_role: str | None, killed: list, before: dict |
     return {"role": kill_role, "kill": killed, **assert_lez_settled(before, taker_state, maker_terminal)}
 
 
-def scenario_zec_maker_refund_foreign(stamp: str, kill_role: str | None = None) -> dict:
+def scenario_zec_maker_refund_foreign(stamp: str, kill_role: str | None = None, request_early: bool = False) -> dict:
     """TakerSellsForeign: the Taker funds the Zcash HTLC, the Maker locks LEZ,
     the Taker's LEZ claim is offered and never pressed; at the agreement's LEZ
     refund time the Maker refunds its LEZ escrow (the queued recovery, as the
@@ -6702,7 +6702,16 @@ def scenario_zec_maker_refund_foreign(stamp: str, kill_role: str | None = None) 
     log(f"  Taker's Zcash funding {funding[0]} is in zebra block {funding[1]}; the Taker never claims")
     killed = [kill_at(kill_role, swap_id, ZEC_REFUND_KILL_POINTS[0], {"claim_available"})] if kill_role else []
     opens = stamp_time(corridor["run_id"]) + corridor["lez_refund_delay_seconds"]
-    wait_until(opens + 15, "for the agreement's LEZ refund time (the profile's delay after provisioning)")
+    if request_early:
+        # zec-maker-cli-refund: the Maker's supervisor recovers its LEZ on its
+        # own once the actor's next action is refund_lez, and one Zcash attempt
+        # can stay leased for minutes; asked before the LEZ refund time, the
+        # request is carried by every attempt from then on and is the one that
+        # refunds (as maker-cli-refund, MAKER_CLI_REFUND_LEAD_SECONDS)
+        wait_until(opens - MAKER_CLI_REFUND_LEAD_SECONDS,
+                   f"until {MAKER_CLI_REFUND_LEAD_SECONDS}s before the agreement's LEZ refund time")
+    else:
+        wait_until(opens + 15, "for the agreement's LEZ refund time (the profile's delay after provisioning)")
     if maker_view(swap_id).get("schedule_state") != "terminal":
         try:
             result = maker_action_with_fresh_generation("maker_actor_refund_v1", swap_id, f"e2e-zec-maker-refund-{stamp}")
@@ -9942,7 +9951,7 @@ def scenario_zec_maker_cli_refund(stamp: str) -> dict:
                       "Maker Node refunds its Zcash by itself and no refund is requested")
 
     def refund_through_the_cli(stamp: str) -> dict:
-        summary = scenario_zec_maker_refund(stamp)
+        summary = scenario_zec_maker_refund_foreign(stamp, request_early=True)
         read = maker_cli_action_evidence(summary["swap_id"], f"e2e-zec-maker-refund-{stamp}", "refund",
                                          MAKER_REFUNDED_PHASES)
         return {**summary, "maker_cli": read}

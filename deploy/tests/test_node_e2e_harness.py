@@ -2467,6 +2467,12 @@ class MakerRefundBetweenAttempts(unittest.TestCase):
         with self.assertRaisesRegex(e2e.Failure, 'ended .* on its own \\(refunded\\) before the refund request'):
             self.run_with(views, [])
 
+    def test_the_zcash_cli_refund_is_asked_before_the_lez_refund_time(self):
+        source = inspect.getsource(e2e.scenario_zec_maker_cli_refund)
+        self.assertIn('scenario_zec_maker_refund_foreign(stamp, request_early=True)', source)
+        refund = inspect.getsource(e2e.scenario_zec_maker_refund_foreign)
+        self.assertIn('wait_until(opens - MAKER_CLI_REFUND_LEAD_SECONDS', refund)
+
     def test_the_cli_refund_is_asked_before_the_deadline(self):
         # the actor recovers on its own from its refund deadline: asked before
         # it, the CLI's request is the one that refunds
