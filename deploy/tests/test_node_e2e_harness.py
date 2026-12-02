@@ -2462,3 +2462,19 @@ class MakerRefundBetweenAttempts(unittest.TestCase):
                 patch.object(e2e, 'rpc', lambda role, method, params, **_: sent.append(method) or {'result': {}}):
             e2e.maker_action_with_fresh_generation('maker_actor_claim_v1', 'aa' * 32, 'req-2')
         self.assertEqual(sent, ['maker_actor_claim_v1'])
+
+    def test_a_swap_the_actor_ended_on_its_own_fails_loudly(self):
+        views = [{'schedule_state': 'leased', 'lease_generation': 61},
+                 {'schedule_state': 'terminal', 'lease_generation': 61,
+                  'progress': {'observation': {'phase': 'refunded'}}}]
+        with self.assertRaisesRegex(e2e.Failure, 'ended .* on its own \\(refunded\\) before the refund request'):
+            self.run_with(views, [])
+
+    def test_the_cli_refund_is_asked_before_the_deadline(self):
+        # the actor recovers on its own from its refund deadline: asked before
+        # it, the CLI's request is the one that refunds
+        source = inspect.getsource(e2e.scenario_maker_cli_refund)
+        self.assertIn('scenario_maker_refund(stamp, request_early=True)', source)
+        refund = inspect.getsource(e2e.scenario_maker_refund)
+        self.assertIn('wait_until(started + earlier - MAKER_CLI_REFUND_LEAD_SECONDS', refund)
+        self.assertGreater(e2e.MAKER_CLI_REFUND_LEAD_SECONDS, 0)

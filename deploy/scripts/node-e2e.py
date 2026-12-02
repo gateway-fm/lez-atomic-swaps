@@ -2751,7 +2751,7 @@ def scenario_maker_cli_refund(stamp: str) -> dict:
     fit a refunded swap."""
     def refund_through_the_cli(stamp: str) -> dict:
         before = party_balances()
-        summary = scenario_maker_refund(stamp)
+        summary = scenario_maker_refund(stamp, request_early=True)
         swap_id = summary["swap_id"]
         read = maker_cli_action_evidence(swap_id, f"e2e-maker-refund-{stamp}", "refund", MAKER_REFUNDED_PHASES)
         settled = assert_settled_consistently(before, taker_view(swap_id)["state"], read["phase"])
@@ -3377,6 +3377,10 @@ def maker_view_unleased(swap_id: str) -> dict:
     wait = Wait(f"the Maker's attempt on {swap_id[:12]} to end", MAKER_UNLEASED_WAIT_SECONDS)
     while wait.running():
         view = maker_view(swap_id)
+        if view.get("schedule_state") == "terminal":
+            raise Failure(f"the Maker's actor ended {swap_id[:12]} on its own "
+                          f"({((view.get('progress') or {}).get('observation') or {}).get('phase')}) before the "
+                          "refund request: the request would not be the one that refunds")
         if view.get("schedule_state") != "leased":
             return view
         wait.note(view.get("lease_generation"), lambda: f"maker leased at generation {view.get('lease_generation')}")
@@ -3408,7 +3412,15 @@ def maker_action_with_fresh_generation(method: str, swap_id: str, request_id: st
     raise Failure(f"maker {method} kept refusing a stale generation after {attempts} attempts: {json.dumps(last)[:200]}")
 
 
-def scenario_maker_refund(stamp: str, kill_role: str | None = None) -> dict:
+# How long before its refund deadline the operator CLI asks the Maker for its
+# refund (maker-cli-refund): the actor recovers on its own from that deadline,
+# so a request asked after it can lose to an attempt of its own that ends the
+# swap first (the store then marks the request failed). Asked before it, no
+# attempt can end the swap, and every attempt from the request on carries it.
+MAKER_CLI_REFUND_LEAD_SECONDS = 30
+
+
+def scenario_maker_refund(stamp: str, kill_role: str | None = None, request_early: bool = False) -> dict:
     """The Taker never claims; the Maker refunds its leg at its refund time, the
     Taker its own at the later one. With `kill_role` (kill-<role>'s refund
     swap) that role's container is killed while both legs wait for the refund
@@ -3430,7 +3442,13 @@ def scenario_maker_refund(stamp: str, kill_role: str | None = None) -> dict:
     killed = [kill_at(kill_role, swap_id, "both legs locked, refund times running", {"claim_available"})] \
         if kill_role else []
     log(f"  Maker locked; the Taker never claims. Waiting for the Maker's refund deadline ({earlier}s after the take)")
-    wait_until(started + earlier + 30, "for the Maker's refund deadline")
+    if request_early:
+        # the request goes in before the deadline: no attempt of the actor's own
+        # can have refunded yet, and the request is the one that refunds
+        wait_until(started + earlier - MAKER_CLI_REFUND_LEAD_SECONDS,
+                   f"until {MAKER_CLI_REFUND_LEAD_SECONDS}s before the Maker's refund deadline")
+    else:
+        wait_until(started + earlier + 30, "for the Maker's refund deadline")
     result = maker_action_with_fresh_generation("maker_actor_refund_v1", swap_id, f"e2e-maker-refund-{stamp}")
     log(f"  Maker refund queued: {json.dumps(result)[:160]}")
     # The Maker asserts the absent lock only once its whole LEZ discovery window
