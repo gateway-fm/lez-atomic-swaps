@@ -2289,6 +2289,21 @@ class LezFeesAndBudgets(unittest.TestCase):
                                                                      (3, ['taker'], self.NATIVE, 42)])
             self.assertEqual(e2e._lez_spent['by_account'], {})
 
+    def test_the_thefts_are_exactly_the_hooks_transfers(self):
+        native = self.NATIVE
+        theft = lambda block: (block, ['taker'], native, 4_432)
+        for others, ok in (([theft(b) for b in range(3, 9)], True),
+                           ([theft(b) for b in range(3, 8)], False),                  # five
+                           ([theft(b) for b in range(3, 9)] + [(9, ['x'], native, 1)], False),  # one more elsewhere
+                           ([theft(b) for b in range(3, 8)] + [(9, ['taker'], 'P' * 32, 1)], False)):
+            with self.subTest(len(others)), patch.object(e2e, 'lez_other_transactions', lambda *a: others), \
+                    patch.object(e2e, 'log', lambda *_: None):
+                if ok:
+                    self.assertEqual(e2e.lez_theft_transfers('maker', 'taker', 2, 6), 6 * 4_432)
+                else:
+                    with self.assertRaisesRegex(e2e.Failure, '6 native transfers to taker'):
+                        e2e.lez_theft_transfers('maker', 'taker', 2, 6)
+
     def test_an_applied_funding_names_its_aggregates(self):
         fund = self.transaction('taker', e2e.LEZ_ESCROW_FUND_NATIVE_TAG, actors=self.fund_actors('claimAgg', 'refundAgg'))
         self.assertEqual(e2e.lez_block_spending(self.block(1, [(fund, self.receipt(fee_base=10, tip=0))]),

@@ -4351,6 +4351,21 @@ def lez_other_transactions(account_id: str, after_block: int) -> list:
     return sorted(t for t in _lez_spent["others"].get(account_id, []) if t[0] > after_block)
 
 
+def lez_theft_transfers(payer: str, recipient: str, after_block: int, count: int) -> int:
+    """A test hook's nonce thefts (zec-maker-claim-collision, xmr-punish-replans):
+    exactly `count` native transfers from `payer` to `recipient` after
+    `after_block`, and no other transaction of `payer` outside the escrow.
+    Returns the LEZ fees they cost `payer`."""
+    thefts = lez_other_transactions(payer, after_block)
+    if len(thefts) != count or any(to != [recipient] or program != NATIVE_TOKEN_PROGRAM
+                                   for _, to, program, _ in thefts):
+        raise Failure(f"{payer} sent {[(to, program) for _, to, program, _ in thefts]} beside its escrow "
+                      f"transactions; {count} native transfers to {recipient} were expected")
+    fees = sum(fee for *_, fee in thefts)
+    log(f"  the {count} thefts cost {payer[:12]}… {fees} in LEZ fees")
+    return fees
+
+
 def lez_settlement_balance(account_id: str) -> int:
     """The account's finalized LEZ balance with exactly what it paid for its
     escrow transactions added back (lez_spent_through: fees; the fee budgets of
@@ -8767,6 +8782,7 @@ def scenario_xmr_punish_replans(stamp: str) -> dict:
     xmr_require_test_hooks("maker")
     maker_owner = lez_owner_account("maker")
     before = xmr_before()
+    before_block = _lez_spent["through"]
     slots_before = xmr_punish_supersessions()
     nonce = lez_account_nonce(maker_owner)
     offer_id = f"offer-e2e-xmr-{stamp}"
@@ -8791,14 +8807,21 @@ def scenario_xmr_punish_replans(stamp: str) -> dict:
         raise Failure(f"the punishment was re-planned {slots} times, at least {XMR_PUNISH_NONCE_THEFTS} expected")
     if moved < XMR_PUNISH_NONCE_THEFTS + 1:
         raise Failure(f"the Maker's owner signed {moved} transactions, the thefts and the punishment expected")
+    # the balances are the indexer's, finalized only: the punishment and the
+    # thefts final first. Each theft is a native transfer of one unit to the
+    # Taker whose fee the Maker paid (LEZ v0.4.1): exactly six, nothing else.
+    tip = lez_rpc_number(STACK_SEQUENCER_URL, "getLastBlockId")
+    if isinstance(tip, int):
+        wait_lez_final_through(tip, timing_profile(), "the punishment")
+    theft_fees = lez_theft_transfers(maker_owner, lez_owner_account("taker"), before_block, XMR_PUNISH_NONCE_THEFTS)
     deltas = {role: balance - before["lez"][role] for role, balance in lez_balances().items()}
     lot = {role: amounts["lez_units"] for role, amounts in
            expected_settlement("completed", REVERSE, FOREIGN_UNITS, LEZ_UNITS).items()}
-    want = {role: lot[role] + (XMR_PUNISH_NONCE_THEFTS if lot[role] < 0 else -XMR_PUNISH_NONCE_THEFTS)
+    want = {role: lot[role] + (XMR_PUNISH_NONCE_THEFTS if lot[role] < 0 else -XMR_PUNISH_NONCE_THEFTS - theft_fees)
             for role in lot}
     if deltas != want:
         raise Failure(f"the LEZ balances moved {deltas}; the lot to the Maker less the "
-                      f"{XMR_PUNISH_NONCE_THEFTS} stolen units expected: {want}")
+                      f"{XMR_PUNISH_NONCE_THEFTS} stolen units and their fees expected: {want}")
     return {"swap_id": swap_id, "offer_id": offer_id, "windows": windows, "maker_terminal_phase": phase,
             "punish_replans": slots, "maker_owner_transactions": moved, "lez_deltas": deltas}
 
@@ -9837,14 +9860,7 @@ def scenario_zec_maker_claim_collision(stamp: str) -> dict:
     # Each theft paid one unit from the Maker's account to the escrow's
     # depositor, the Taker, in a native transfer whose fee the Maker paid
     # (LEZ v0.4.1): exactly ZEC_CLAIM_NONCE_THEFTS of them, nothing else.
-    taker_owner = lez_owner_account("taker")
-    thefts = lez_other_transactions(maker_owner, before_block)
-    if len(thefts) != ZEC_CLAIM_NONCE_THEFTS or any(to != [taker_owner] or program != NATIVE_TOKEN_PROGRAM
-                                                    for _, to, program, _ in thefts):
-        raise Failure(f"the Maker's account sent {[(to, program) for _, to, program, _ in thefts]} beside its escrow "
-                      f"transactions; {ZEC_CLAIM_NONCE_THEFTS} transfers to the Taker's {taker_owner} were expected")
-    theft_fees = sum(fee for *_, fee in thefts)
-    log(f"  the {len(thefts)} thefts cost the Maker {theft_fees} in LEZ fees")
+    theft_fees = lez_theft_transfers(maker_owner, lez_owner_account("taker"), before_block, ZEC_CLAIM_NONCE_THEFTS)
     settled = assert_lez_settled(before, taker_view(swap_id)["state"], maker_phase(swap_id),
                                  surplus={"maker": -ZEC_CLAIM_NONCE_THEFTS - theft_fees,
                                           "taker": ZEC_CLAIM_NONCE_THEFTS})
