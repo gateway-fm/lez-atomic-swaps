@@ -13,7 +13,9 @@
 # While it runs, the finalized height is read every 30 s; when it has stood
 # still for LEZ_REGRESS_FLAT_SECONDS (60; it moves every ~2 s) the chain is frozen, the test is
 # stopped at once, and it runs again on a new chain, LEZ_REGRESS_TRIES (4) times
-# at most. A test that fails while finality moves has failed: it is not retried.
+# at most. A sequencer that has not answered its tip for as long is a frozen
+# chain too, whether finality moves or not. A test that fails while finality
+# moves and the sequencer answers has failed: it is not retried.
 # A chain whose storage gas price has drifted to LEZ_REGRESS_MAX_STORAGE_PRICE
 # (6000, about five days of chain time) is worn: the next test starts on a new
 # chain before it can freeze.
@@ -229,6 +231,12 @@ tip() {
     --data '{"jsonrpc":"2.0","id":1,"method":"getLastBlockId","params":[]}' \
     "http://127.0.0.1:$stack_sequencer_port/" 2>/dev/null | sed -n 's/.*"result":\([0-9][0-9]*\).*/\1/p'
 }
+# sequencer_answers: the sequencer answers its tip within 10 s. A devnet whose
+# sequencer RPC hangs while it still produces blocks (seen after ~8 h: 1569
+# Bedrock inscriptions pending, every state read waiting) can keep finality
+# moving; no test can run on it, so it counts as frozen (README, "a frozen
+# devnet").
+sequencer_answers() { [[ -n "$(tip)" ]]; }
 chain_state() { # chain_state: "LEZ finalized N, tip M" for the log
   local f t; f="$(finalized)"; t="$(tip)"
   echo "LEZ finalized ${f:-?}, tip ${t:-?}"
@@ -277,14 +285,21 @@ fresh_chain() { # fresh_chain [ENV=VALUE...]: up.sh --fresh-lez checks the new c
 watched() {
   local test="$1" logfile="$2"; shift 2
   host_setsid "$@" >"$logfile" 2>&1 </dev/null &
-  local pid=$! last flat_since now
-  last="$(finalized)"; flat_since="$(date +%s)"
+  local pid=$! last flat_since now answered
+  last="$(finalized)"; flat_since="$(date +%s)"; answered="$flat_since"
   while kill -0 "$pid" 2>/dev/null; do
     # a second's granularity: the next test starts as soon as this one ends
     for _ in $(seq 30); do sleep 1; kill -0 "$pid" 2>/dev/null || break 2; done
     now="$(finalized)"
     chain_sample "$test" "$now"
     if [[ -n "$now" && "$now" != "$last" ]]; then last="$now"; flat_since="$(date +%s)"; fi
+    if sequencer_answers; then answered="$(date +%s)"; fi
+    if (( $(date +%s) - answered >= flat_limit )); then
+      log "    the sequencer has not answered for ${flat_limit} s (finality ${last:-nothing}): the chain is frozen, stopping the test"
+      kill -TERM -- "-$pid" 2>/dev/null; sleep 20; kill -KILL -- "-$pid" 2>/dev/null
+      wait "$pid" 2>/dev/null
+      return 99
+    fi
     if (( $(date +%s) - flat_since >= flat_limit )); then
       log "    finality has stood at ${last:-nothing} for ${flat_limit} s (sequencer tip $(tip || true)): the chain is frozen, stopping the test"
       kill -TERM -- "-$pid" 2>/dev/null; sleep 20; kill -KILL -- "-$pid" 2>/dev/null
@@ -375,6 +390,8 @@ run_test() { # run_test <kind:pair:scenario:direction>
       fresh_chain || return 2; deferred_chain=0
     elif ! moving 30; then
       log "    finality is not moving before $1"; fresh_chain || return 2
+    elif ! sequencer_answers; then
+      log "    the sequencer does not answer before $1"; fresh_chain || return 2
     else
       price="$(storage_price)"
       if [[ -n "$price" ]] && (( price >= max_storage_price )); then
@@ -391,7 +408,7 @@ run_test() { # run_test <kind:pair:scenario:direction>
     watched "$1" "$logfile" env LEZ_E2E_SKIP_FINALITY_PREFLIGHT=1 timeout -k 30 "${LEZ_REGRESS_TEST_TIMEOUT:-3600}" \
       $(command_of "$kind" "$pair" "$scenario" "$direction"); rc=$?
     case "$rc" in 0) verdict=PASSED ;; 99) verdict=FROZEN ;; 98) verdict=NOT-EXERCISED ;; 124|137) verdict=TIMEOUT ;; *) verdict=FAILED ;; esac
-    if [[ "$verdict" == FAILED || "$verdict" == TIMEOUT ]] && ! moving 30; then verdict=FROZEN; fi
+    if [[ "$verdict" == FAILED || "$verdict" == TIMEOUT ]] && { ! moving 30 || ! sequencer_answers; }; then verdict=FROZEN; fi
     keep_node_logs "$verdict" "$logfile"
     # what the harness spent before the scenario started (finality probe, a new
     # chain, reset-swaps.sh) apart from the scenario itself (its preflights included)
@@ -476,12 +493,17 @@ keep_lane() { # keep_lane <lane>: the lane's exported summaries and evidence
 # (storage_price) is marked in $out/worn: no test starts on it, and once every
 # lane is idle a new chain replaces it.
 chain_watch() {
-  local last now since price sampled=0
-  last="$(finalized)"; since="$(date +%s)"
+  local last now since price sampled=0 answered
+  last="$(finalized)"; since="$(date +%s)"; answered="$since"
   while true; do
     sleep "$poll"; now="$(finalized)"
     if (( $(date +%s) - sampled >= 30 )); then chain_sample lanes "$now"; sampled="$(date +%s)"; fi
     if [[ -n "$now" && "$now" != "$last" ]]; then last="$now"; since="$(date +%s)"; fi
+    if sequencer_answers; then answered="$(date +%s)"; fi
+    if (( $(date +%s) - answered >= flat_limit )); then
+      log "    the sequencer has not answered for ${flat_limit} s (finality ${last:-nothing}): the chain is frozen, every lane's test is void"
+      return 0
+    fi
     if [[ ! -e "$out/worn" ]]; then
       price="$(storage_price)"
       if [[ -n "$price" ]] && (( price >= max_storage_price )); then
@@ -515,7 +537,8 @@ lane_job() {
   wait "$!"; rc=$?
   case "$rc" in 0) verdict=PASSED ;; 98) verdict=NOT-EXERCISED ;; 124|137) verdict=TIMEOUT ;; *) verdict=FAILED ;; esac
   if [[ -e "$dir/void" ]]; then verdict=FROZEN
-  elif [[ "$verdict" != PASSED && "$verdict" != NOT-EXERCISED ]] && ! moving "${LEZ_REGRESS_MOVING_WINDOW:-30}"; then verdict=FROZEN; fi
+  elif [[ "$verdict" != PASSED && "$verdict" != NOT-EXERCISED ]] &&
+       { ! moving "${LEZ_REGRESS_MOVING_WINDOW:-30}" || ! sequencer_answers; }; then verdict=FROZEN; fi
   keep_node_logs "$verdict" "$logfile"
   [[ "$kind" != ui ]] || keep_video "$scenario" "$direction" "$try" "$verdict" "$started"
   printf '%s\t%s\n' "$verdict" "$(( $(date +%s) - started ))" >"$dir/verdict"
@@ -538,7 +561,7 @@ lanes_main() {
     { log "lanes 2..$lane_count did not come up (logs/lanes-up.log)"; failed=("${tests[@]}"); return 2; }
   rm -f "$out/worn"
   local price; price="$(storage_price)"
-  if ! moving "${LEZ_REGRESS_MOVING_WINDOW:-30}" || { [[ -n "$price" ]] && (( price >= max_storage_price )); }; then
+  if ! moving "${LEZ_REGRESS_MOVING_WINDOW:-30}" || ! sequencer_answers || { [[ -n "$price" ]] && (( price >= max_storage_price )); }; then
     log "    the chain is frozen or worn (storage gas price ${price:-?})"; fresh_chain || { failed=("${tests[@]}"); return 2; }
     for (( k = 1; k <= lane_count; k++ )); do fresh[$k]=1; done
   fi

@@ -133,6 +133,13 @@ Basecamp and the Logos transport:
   (`compose.logos.yaml`: offers over Delivery, a take's rounds over Chat)
   needs a reachable registry and has not run on LEZ v0.4.1.
 
+- A long-running devnet chain can stop answering: after about eight hours on
+  the lez04 devnet the sequencer's JSON-RPC answered nothing but its health
+  check while blocks were still produced, with 1569 Bedrock inscriptions
+  pending at its restart. The regression treats this as a frozen chain and
+  starts a new one (deploy/README.md, "a frozen devnet"); the cause is not
+  known.
+
 Fees and reverted transactions:
 
 - Every LEZ transaction pays a fee, and its payer must sign it. Escrow

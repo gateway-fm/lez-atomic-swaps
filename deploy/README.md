@@ -199,6 +199,14 @@ comes, or when the market bootstrap cannot finish; six chains at most
 (`LEZ_REGRESS_FLAT_SECONDS`), the heartbeat after 60 s, and `node-e2e.py` checks that
 finality advances before each scenario.
 
+A chain can also freeze with finality moving. On the lez04 devnet (LEZ v0.4.1,
+2026-12-02), after about eight hours the sequencer still produced and published
+blocks, but its JSON-RPC answered nothing but `checkHealth`: `getLastBlockId`,
+`getZoneId` and `getChannelId` timed out, the market bootstrap waited on them,
+and after a restart the sequencer reported 1569 Bedrock inscriptions pending.
+`regress.sh` therefore also calls a chain frozen when the sequencer has not
+answered `getLastBlockId` for `LEZ_REGRESS_FLAT_SECONDS`, and starts a new one.
+
 The block explorers are off by default (Compose profile `explorers`):
 `LEZ_EXPLORERS=1 ./scripts/up.sh` starts them with the stack, `verify-all.sh`
 starts them for its explorer checks, and
