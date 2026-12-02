@@ -29,8 +29,8 @@ use crate::{
     finalized_claim_observation::{
         FinalizedEscrow, FinalizedIndexerApi, IncludedTransaction, Matches, NATIVE_PROGRAM,
         ObservationError, Scan, account, block_clock, escrow_message_to, exact_public, hex,
-        read_escrow_at_block, read_finalized_block, read_finalized_run, require_genesis,
-        sole_nonce, witnessed_state,
+        read_escrow_at_block, read_finalized_block, read_finalized_run, receipted_public,
+        require_genesis, sole_nonce, witnessed_state,
     },
     transactions::EscrowAddress,
 };
@@ -327,7 +327,7 @@ impl FinalizedWitnessedRefundObserver {
                         .map_err(|_| ObservationError::InvalidObservation)?;
                     continue;
                 }
-                let IndexedTransaction::Public(public) = transaction else {
+                let Some(public) = receipted_public(block, index, transaction) else {
                     continue;
                 };
                 let included = IncludedTransaction::read(block, index, public)?;

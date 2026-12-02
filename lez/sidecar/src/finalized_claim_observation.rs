@@ -813,6 +813,26 @@ pub(crate) struct IncludedTransaction {
     pub(crate) index: u32,
 }
 
+/// The public transaction at `index` of `block` when it carries a receipt,
+/// for a scan that discovers transactions by what they do.
+///
+/// LEZ v0.4.1 ends every block with its fee and clock transactions, which
+/// have no receipt: the indexer's `receipts` run parallel to the block's user
+/// transactions only. No role or aggregate transaction is among the trailing
+/// ones; read as a user transaction, a trailing one fails for want of its
+/// receipt and would fail the whole scan. A transaction a request names by
+/// its id is still read wherever it stands, and refused without a receipt.
+pub(crate) fn receipted_public<'a>(
+    block: &'a Block,
+    index: usize,
+    transaction: &'a IndexedTransaction,
+) -> Option<&'a IndexedPublicTransaction> {
+    match transaction {
+        IndexedTransaction::Public(public) if index < block.body.receipts.len() => Some(public),
+        _ => None,
+    }
+}
+
 impl IncludedTransaction {
     /// The transaction at `index` of `block`, which the indexer lists under
     /// `indexed.hash`.
@@ -1293,7 +1313,7 @@ impl FinalizedWitnessedClaimObserver {
                         }
                     }
                     FinalizedWitnessedClaimObservationTarget::DiscoverByTerms => {
-                        let IndexedTransaction::Public(public) = transaction else {
+                        let Some(public) = receipted_public(block, index, transaction) else {
                             continue;
                         };
                         let included = IncludedTransaction::read(block, index, public)?;
@@ -1515,7 +1535,7 @@ impl FinalizedWitnessedInitializationObserver {
                         return Err(ObservationError::InvalidObservation);
                     }
                     matches.add(included)?;
-                } else if let IndexedTransaction::Public(public) = transaction {
+                } else if let Some(public) = receipted_public(block, index, transaction) {
                     let included = IncludedTransaction::read(block, index, public)?;
                     if included.succeeded
                         && matches!(
@@ -1743,7 +1763,7 @@ impl FinalizedWitnessedFundingObserver {
                         }
                     }
                     FinalizedWitnessedFundingObservationTarget::DiscoverByTerms => {
-                        let IndexedTransaction::Public(public) = transaction else {
+                        let Some(public) = receipted_public(block, index, transaction) else {
                             continue;
                         };
                         let included = IncludedTransaction::read(block, index, public)?;

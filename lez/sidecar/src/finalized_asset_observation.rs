@@ -45,7 +45,7 @@ use crate::{
     finalized_claim_observation::{
         FinalizedIndexerApi, IncludedTransaction, Matches, ObservationError, Scan,
         StableFinalizedWindow, account, escrow_message_to, exact_public, hex, is_role_signed,
-        read_escrow_at_block, read_fixed_finalized_window, require_genesis,
+        read_escrow_at_block, read_fixed_finalized_window, receipted_public, require_genesis,
         validate_witnessed_party, witnessed_address, witnessed_claim_message,
         witnessed_claim_signature, witnessed_escrow_facts, witnessed_funding,
         witnessed_initialization,
@@ -641,7 +641,7 @@ impl FinalizedAssetObserver {
                     }
                     included
                 } else {
-                    let IndexedTransaction::Public(public) = transaction else {
+                    let Some(public) = receipted_public(block, index, transaction) else {
                         continue;
                     };
                     let included = IncludedTransaction::read(block, index, public)?;

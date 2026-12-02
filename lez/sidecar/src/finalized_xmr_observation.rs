@@ -33,7 +33,8 @@ use crate::{
     finalized_claim_observation::{
         FinalizedEscrow, FinalizedIndexerApi, IncludedTransaction, Matches, ObservationError,
         Scan as Matched, account, block_clock, escrow_message_to, is_role_signed,
-        read_escrow_at_block, read_finalized_block, read_finalized_run, require_genesis,
+        read_escrow_at_block, read_finalized_block, read_finalized_run, receipted_public,
+        require_genesis,
     },
     native_prepare::xmr_claim_partial_matches_terms,
     transactions::{EscrowAddress, aggregate_signed_digest, aggregate_witness, message_hash},
@@ -367,7 +368,7 @@ impl FinalizedNativeXmrEffectObserver {
                         })?;
                     }
                     FinalizedNativeXmrTransactionTargetV3::DiscoverByTerms {} => {
-                        let IndexedTransaction::Public(public) = indexed else {
+                        let Some(public) = receipted_public(block, index, indexed) else {
                             continue;
                         };
                         let included = IncludedTransaction::read(block, index, public)

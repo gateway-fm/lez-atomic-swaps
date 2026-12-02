@@ -395,6 +395,28 @@ async fn unique_funding_is_discovered_from_terms_without_peer_transaction_id() {
 }
 
 #[tokio::test]
+async fn discovery_skips_the_trailing_transactions_without_receipts() {
+    // LEZ v0.4.1's indexer lists every block's fee and clock transactions
+    // after its user transactions, with no receipt (the lez04 devnet: two per
+    // block, `receipts` shorter by two). Discovery reads only the receipted ones.
+    let fixture = fixture();
+    let indexer = fixture.indexer();
+    for block_id in [FUNDING_BLOCK, FINALIZED_TIP] {
+        indexer.append_unreceipted(block_id, &fixture.initialization);
+        indexer.append_unreceipted(block_id, &fixture.initialization);
+    }
+    let result = fixture
+        .observer(indexer)
+        .observe(&fixture.peerless())
+        .await
+        .unwrap();
+    assert_eq!(
+        result.funding.transaction.transaction_id,
+        fixture.funding_id()
+    );
+}
+
+#[tokio::test]
 async fn classifier_distinguishes_exact_funding_from_affirmative_stable_absence() {
     let fixture = fixture();
     let found = fixture
