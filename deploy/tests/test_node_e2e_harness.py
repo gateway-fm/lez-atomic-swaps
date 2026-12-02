@@ -2104,6 +2104,63 @@ class RuntimePaths(unittest.TestCase):
                 e2e.configured_file('LEZ_ZEBRA_API_KEY_FILE')
 
 
+class ZecSurvivor(unittest.TestCase):
+    """LEZ v0.4.1's Maker claims from the preimage in the mempool claim and can
+    complete before the scenario mines: the claim is then mined with the Taker
+    still down, and a claim that blocks leave out still fails."""
+
+    def run_survivor(self, included):
+        claim = 'c1' * 32
+        chain = {'mempool': [claim], 'confirmed': {}}
+        events = []
+
+        def zebra(method, params=None):
+            if method == 'getrawmempool':
+                return list(chain['mempool'])
+            if method == 'getrawtransaction':
+                return {'confirmations': chain['confirmed'].get(params[0], 0)}
+            raise AssertionError(method)
+
+        def mine(blocks, why):
+            events.append('mine')
+            if included:
+                for txid in chain['mempool']:
+                    chain['confirmed'][txid] = 1
+                chain['mempool'] = []
+
+        patches = {
+            'zec_provision': lambda: {'offer_id': 'o', 'run_id': 'r', 'receipt_output': {}},
+            'zec_take_or_resume': lambda offer, stamp: 'zec-1',
+            'zec_taker_actor_config': lambda receipt: {},
+            'zec_wait_until': lambda *a, **k: {'progress_generation': 2},
+            'call': lambda *a, **k: {},
+            'zec_taker_sells_lez': lambda: True,
+            'ZEC_PUBLIC': False,
+            'zec_poll_until': lambda *a, **k: None,
+            'zec_mempool': lambda: list(chain['mempool']),
+            'zec_taker_claims': lambda: 'Zcash',
+            'node_stop': lambda role: events.append('stop'),
+            'node_start': lambda role: events.append('start'),
+            'wait_healthy': lambda role: None,
+            'maker_phase': lambda swap: 'completed',
+            'zebra': zebra,
+            'zebra_mine': mine,
+            'wait_completed': lambda *a, **k: None,
+            'log': lambda *a, **k: None,
+        }
+        with patch.multiple(e2e, **patches), patch.object(e2e.time, 'sleep'):
+            return e2e.scenario_zec_survivor('s'), events
+
+    def test_a_maker_done_before_any_block_has_the_claim_mined_with_the_taker_down(self):
+        result, events = self.run_survivor(included=True)
+        self.assertTrue(result['claim_confirmed_while_stopped'])
+        self.assertEqual(events, ['stop', 'mine', 'start'])
+
+    def test_a_claim_the_blocks_leave_out_fails(self):
+        with self.assertRaisesRegex(e2e.Failure, 'still unconfirmed after 3 more block'):
+            self.run_survivor(included=False)
+
+
 if __name__ == '__main__':
     unittest.main()
 

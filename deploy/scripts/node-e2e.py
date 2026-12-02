@@ -6046,10 +6046,13 @@ def scenario_zec_kill_walk(stamp: str, role: str) -> dict:
     return {"role": role, "points": walked}
 
 
+ZEC_SURVIVOR_CLAIM_BLOCKS = 3
+
+
 def scenario_zec_survivor(stamp: str) -> dict:
     """ZEC analogue of `survivor`: the Taker Node stopped right after its Zcash
-    claim was broadcast; the Maker completes alone (its follow-up observes the
-    claim once zebra includes it — zebra is mined from here, as always); the
+    claim was broadcast; the Maker completes alone (from the claim's preimage,
+    in the mempool or once zebra includes it — zebra is mined from here); the
     Taker Node restarted and its supervisor carrying the actor to completed.
 
     Selling LEZ the claim is the Taker's revealing Zcash transaction, and
@@ -6089,9 +6092,19 @@ def scenario_zec_survivor(stamp: str) -> dict:
         else:
             raise wait.failure()
         if held:
-            confirmations = int((zebra("getrawtransaction", [held[0], 1]) or {}).get("confirmations") or 0)
+            # The Maker claims LEZ from the preimage in the mempool claim, so it
+            # can complete before the loop above has mined at all (on LEZ v0.4.1
+            # it does within seconds). The claim is mined here, the Taker still
+            # down; a claim that ZEC_SURVIVOR_CLAIM_BLOCKS blocks leave out fails.
+            confirmations = 0
+            for mined in range(ZEC_SURVIVOR_CLAIM_BLOCKS + 1):
+                confirmations = int((zebra("getrawtransaction", [held[0], 1]) or {}).get("confirmations") or 0)
+                if confirmations >= 1 or mined == ZEC_SURVIVOR_CLAIM_BLOCKS:
+                    break
+                zebra_mine(1, f"the Maker completed; the Taker's claim {held[0][:12]} waits in the mempool")
             if confirmations < 1:
-                raise Failure(f"the Maker completed but the Taker's claim {held[0][:12]} is still unconfirmed")
+                raise Failure(f"the Maker completed but the Taker's claim {held[0][:12]} is still unconfirmed "
+                              f"after {ZEC_SURVIVOR_CLAIM_BLOCKS} more block(s)")
             confirmed_while_stopped = True
             log(f"  the Taker's claim {held[0][:12]} confirmed ({confirmations}) while the Taker Node was down")
     finally:
