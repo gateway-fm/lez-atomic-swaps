@@ -187,7 +187,7 @@ jobs:
         with:
           persist-credentials: false
           submodules: true
-      - uses: cachix/install-nix-action@bb0495a1086c46893eee56f32fd192dfe4a15bb9 # v32.0.0
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
       # risc0 (in lez_core) compiles Metal kernels. Xcode 26 ships the Metal
       # compiler as a separate component; the flake patch
       # (builder/patches/logos-execution-zone-module/0001-lez-darwin-metal-*)
