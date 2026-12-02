@@ -410,7 +410,7 @@ class ComposeServices(unittest.TestCase):
         self.assertIn('GET /cryptarchia/info HTTP/1.1\\r\\nHost: bedrock\\r\\n', health)
         # the desk calls the same start() where a Basecamp speaks the module's protocol
         host = (DEPLOY.parent / 'apps/basecamp/common/lez_network_host.h').read_text()
-        self.assertIn('chain.start(config, qEnvironmentVariable("LEZ_NETWORK_NODE_DEPLOYMENT"))', host)
+        self.assertIn('chain.start(config, qEnvironmentVariable("LEZ_NETWORK_NODE_DEPLOYMENT"), &error)', host)
 
     def test_the_indexer_is_upstreams_service_on_the_stacks_indexer_port(self):
         indexer = service(COMPOSE, 'indexer')
