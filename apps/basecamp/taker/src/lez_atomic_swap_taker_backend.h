@@ -47,4 +47,9 @@ private:
     LocalJsonRpcClient slowRpc_;
     QSet<QString> lockedSwaps_;
     std::unique_ptr<LogosChatBridge> chat_;
+    void startRole();
+    static constexpr int kStartAttempts = 60;
+    bool signerStarted_ = false;
+    bool nodeStarted_ = false;
+    int startAttempts_ = 0;
 };

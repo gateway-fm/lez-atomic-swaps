@@ -5,6 +5,7 @@
 #include "lez_role_signer.h"
 
 #include <QJsonArray>
+#include <QTimer>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
@@ -67,12 +68,24 @@ LezAtomicSwapMakerBackend::~LezAtomicSwapMakerBackend() = default;
 
 void LezAtomicSwapMakerBackend::onContextReady()
 {
-    // The Maker's LEZ signer, in Basecamp's lez_core (lez_role_signer.h).
-    lez_role_signer::start(modules().lez_core, modules().lez_swap_node, QStringLiteral("maker"));
-    // The Maker Node, from its installed package (lez_maker_node), launched and
-    // supervised by Basecamp's lez_swap_node (lez_role_node.h).
-    lez_role_node::start(modules().lez_maker_node, modules().lez_swap_node, QStringLiteral("maker"));
+    startRole();
     chat_->initialise(modules().chat_module, modules().delivery_module);
+}
+
+void LezAtomicSwapMakerBackend::startRole()
+{
+    // The Maker's LEZ signer, in Basecamp's lez_core (lez_role_signer.h), and
+    // the Maker Node, from its installed package (lez_maker_node), launched
+    // and supervised by Basecamp's lez_swap_node (lez_role_node.h). Basecamp
+    // 0.4.0 can refuse a module backend's first calls ("auth token not
+    // recognized") while it registers the backend: a step whose call failed
+    // is tried again every two seconds, for two minutes.
+    if (!signerStarted_)
+        signerStarted_ = lez_role_signer::start(modules().lez_core, modules().lez_swap_node, QStringLiteral("maker"));
+    if (!nodeStarted_)
+        nodeStarted_ = lez_role_node::start(modules().lez_maker_node, modules().lez_swap_node, QStringLiteral("maker"));
+    if ((!signerStarted_ || !nodeStarted_) && ++startAttempts_ < kStartAttempts)
+        QTimer::singleShot(2000, this, [this] { startRole(); });
 }
 
 QString LezAtomicSwapMakerBackend::health()

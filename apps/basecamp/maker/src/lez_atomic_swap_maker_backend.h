@@ -36,4 +36,9 @@ private:
     // Same socket, with the budget a market snapshot needs on a Node with history.
     LocalJsonRpcClient snapshotRpc_;
     std::unique_ptr<LogosChatBridge> chat_;
+    void startRole();
+    static constexpr int kStartAttempts = 60;
+    bool signerStarted_ = false;
+    bool nodeStarted_ = false;
+    int startAttempts_ = 0;
 };

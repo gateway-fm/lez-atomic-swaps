@@ -29,12 +29,16 @@ namespace lez_role_signer {
 inline bool blank(const QString& text) { return text.isEmpty(); }
 inline bool blank(const std::string& text) { return text.empty(); }
 
+// Returns false when a call to lez_core or lez_swap_node failed and the start
+// should be tried again (Basecamp 0.4.0 may refuse a module backend's first
+// calls while its token is still being registered); true when the signer is
+// serving or there is nothing to retry (not configured, or misconfigured).
 template <typename LezCore, typename LezSwapNode>
-void start(LezCore& wallet, LezSwapNode& node, const QString& role)
+bool start(LezCore& wallet, LezSwapNode& node, const QString& role)
 {
     const QString prefix = QStringLiteral("LEZ_") + role.toUpper() + QStringLiteral("_SIGNER_");
     const QString socket = qEnvironmentVariable((prefix + QStringLiteral("SOCKET")).toUtf8().constData());
-    if (socket.isEmpty()) return;
+    if (socket.isEmpty()) return true;
     QFile status(socket + QStringLiteral(".status"));
     const auto report = [&status](const QString& line) {
         if (status.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
@@ -55,7 +59,7 @@ void start(LezCore& wallet, LezSwapNode& node, const QString& role)
     QFile key(identity + QStringLiteral("/lez-signer.key"));
     if (directory.isEmpty() || sequencer.isEmpty() || account.size() != 64 || !key.open(QIODevice::ReadOnly)) {
         report(QStringLiteral("not started: incomplete signer configuration"));
-        return;
+        return true;
     }
     const QString keyHex = QString::fromUtf8(key.readAll()).trimmed();
     key.close();
@@ -95,6 +99,7 @@ void start(LezCore& wallet, LezSwapNode& node, const QString& role)
     report(serving == 0 ? QStringLiteral("serving ") + account
                         : QStringLiteral("not started: wallet %1, import %2, serve %3")
                               .arg(opened).arg(imported).arg(serving));
+    return serving == 0;
 }
 
 } // namespace lez_role_signer

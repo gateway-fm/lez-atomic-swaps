@@ -475,6 +475,11 @@ for (const pkg of packages) {
     /SimpleSource[\s\S]*LogosModuleContext/,
     "must inherit the generated QtRO source and LogosModuleContext (its backend is a core module)",
   );
+  // Basecamp 0.4.0 can refuse a module backend's first calls while it
+  // registers the backend's token: the signer and Node start is tried again.
+  requirePattern(backendSource, source,
+    /void \w+::startRole\(\)[\s\S]*?signerStarted_ = lez_role_signer::start[\s\S]*?nodeStarted_ = lez_role_node::start[\s\S]*?QTimer::singleShot\(2000, this, \[this\] \{ startRole\(\); \}\)/,
+    "must try the signer and Node start again when a call is refused");
   requirePattern(backendSource, source, /modules\(\)\.chat_module/, "must use the generated Chat module wrapper");
   requirePattern(backendSource, source, /modules\(\)\.delivery_module/, "must use the generated Delivery module wrapper");
   requirePattern(
