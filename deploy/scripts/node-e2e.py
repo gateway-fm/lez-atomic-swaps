@@ -4134,6 +4134,16 @@ def lez_native_balance_and_nonce(account: dict | None) -> tuple[int, int]:
     return int.from_bytes(raw, "little"), int(account["nonce"])
 
 
+def probe_inclusion(evidence: dict) -> str:
+    """A probe's (lez-escrow-claim-probe, lez-custody-credit-probe) inclusion,
+    as LEZ v0.4.1 classifies it by the receipt: `not_found`, `succeeded`, or
+    `reverted` (included and charged, its action not applied)."""
+    inclusion = evidence["inclusion"]
+    if inclusion["outcome"] == "not_found":
+        return "not included"
+    return f"included in block {inclusion['block_id']}, {inclusion['outcome']}"
+
+
 def lez_account_balance(account_id: str) -> int:
     """The LEZ indexer's native balance of an account, over its published loopback port."""
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "getAccount", "params": [account_id]}).encode()
@@ -7231,7 +7241,7 @@ def zec_escrow_claim_probe(label: str, onchain_swap_id: str, program_id: str, pr
     before, after, submission = evidence["before"], evidence["after"], evidence["submission"]
     log(f"  {label}: sequencer {submission['decision']}"
         f"{' (' + str(submission['error_code']) + ': ' + str(submission['error_message']) + ')' if submission['error_code'] is not None else ''}, "
-        f"{'included in block ' + str(evidence['included_in_block']) if evidence['included'] else 'not included'} "
+        f"{probe_inclusion(evidence)} "
         f"after {evidence['observed_seconds']} s; escrow {before['status']} → {after['status']}, custody "
         f"{before['custody_balance']} → {after['custody_balance']}, Maker's LEZ {before['claimant_balance']} → "
         f"{after['claimant_balance']}")
@@ -7522,7 +7532,7 @@ def scenario_zec_maker_early_claim(stamp: str) -> dict:
                              "preimage_files": [], "digest_files": digest_files},
             "taker_control_preimage_files": control_hits,
             "claim_probes": {label: {key: evidence[key] for key in
-                                     ("transaction_id", "submission", "included", "included_in_block", "before",
+                                     ("transaction_id", "submission", "inclusion", "before",
                                       "after", "escrow_kept_custody", "submitted_before_refund_at")}
                              for label, evidence in probes.items()},
             "taker_terminal_state": taker["state"], "maker_terminal_phase": phase,
@@ -8604,7 +8614,7 @@ def xmr_escrow_probe(effect: str, swap_id: str, expect_moved: bool, why: str) ->
         log(f"    {line}")
     before, after = evidence["before"], evidence["after"]
     log(f"  {effect} {why}: sequencer {evidence['submission']['decision']}, "
-        f"{'included in block ' + str(evidence['included_in_block']) if evidence['included'] else 'not included'}; "
+        f"{probe_inclusion(evidence)}; "
         f"escrow {before['status']} → {after['status']}, custody {before['custody_balance']} → "
         f"{after['custody_balance']}")
     moved = not evidence["escrow_kept_custody"]
@@ -8843,7 +8853,9 @@ def scenario_xmr_unfunded_punish(stamp: str) -> dict:
         log(f"  the Taker, back up, reads {view['state']} ({view.get('attention_reason')})")
         # the balances are the indexer's, finalized only; the probe saw its
         # punishment included, a block or two before it is final
-        wait_lez_final_through(paid["included_in_block"], timing_profile(), "the punishment")
+        if paid["inclusion"]["outcome"] != "succeeded":
+            raise Failure(f"the punishment moved the escrow but its transaction reads {probe_inclusion(paid)}")
+        wait_lez_final_through(paid["inclusion"]["block_id"], timing_profile(), "the punishment")
         punished = {role: balance - before["lez"][role] for role, balance in lez_balances().items()}
         want = {role: amounts["lez_units"] for role, amounts in
                 expected_settlement("completed", REVERSE, FOREIGN_UNITS, LEZ_UNITS).items()}

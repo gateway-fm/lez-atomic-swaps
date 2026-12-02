@@ -692,7 +692,8 @@ def probe_evidence(**changes):
                 'claimant_balance': 7, 'claimant_nonce': 1}
     evidence = {'schema': 'lez_escrow_claim_probe_v2', 'test_only': True, 'stored_secret_digest': 'dd' * 32,
                 'presented_preimage_matches_digest': False, 'submitted_before_refund_at': True,
-                'transaction_id': 'ee' * 32, 'included': False, 'included_in_block': None, 'observed_seconds': 30,
+                'transaction_id': 'ee' * 32, 'observed_seconds': 30,
+                'inclusion': {'outcome': 'reverted', 'block_id': 11, 'fee_paid': 400_000},
                 'submission': {'decision': 'accepted', 'error_code': None, 'error_message': None},
                 'before': dict(snapshot), 'after': dict(snapshot), 'escrow_kept_custody': True}
     evidence.update(changes)
@@ -1366,7 +1367,7 @@ class MakerEarlyClaim(unittest.TestCase):
                 e2e.zec_swap_directory('maker', 'zec-swap-1')
 
     def test_a_claim_the_escrow_paid_fails_the_scenario(self):
-        paid = probe_evidence(escrow_kept_custody=False, included=True, included_in_block=11,
+        paid = probe_evidence(escrow_kept_custody=False, inclusion={'outcome': 'succeeded', 'block_id': 11, 'fee_paid': 1},
                               after={'status': 'Claimed', 'custody_balance': 0, 'claimant_balance': 50_007,
                                      'sequencer_tip': 11, 'tip_timestamp_ms': 2_000, 'claimant_nonce': 2})
         with self.assertRaisesRegex(e2e.Failure, 'TM-0030'):
@@ -1406,7 +1407,8 @@ def xmr_probe_evidence(**changes):
     evidence = {'schema': 'lez_escrow_claim_probe_v2', 'test_only': True, 'effect': 'xmr-punish',
                 'stored_secret_digest': None, 'presented_preimage_matches_digest': False,
                 'submitted_before_refund_at': True, 'punish_at_ms': 5_000, 'submitted_before_punish_at': True,
-                'transaction_id': 'ee' * 32, 'included': False, 'included_in_block': None, 'observed_seconds': 30,
+                'transaction_id': 'ee' * 32, 'observed_seconds': 30,
+                'inclusion': {'outcome': 'reverted', 'block_id': 11, 'fee_paid': 400_000},
                 'submission': {'decision': 'accepted', 'error_code': None, 'error_message': None},
                 'before': dict(snapshot), 'after': dict(snapshot), 'escrow_kept_custody': True}
     evidence.update(changes)
@@ -1489,7 +1491,7 @@ class XmrOwnRefundAndAdversaries(unittest.TestCase):
                                    lez_finalized_time_ms=lambda: 0, wait_lez_time=quiet, node_stop=quiet,
                                    node_start=quiet, wait_healthy=quiet,
                                    taker_view=lambda swap: {'state': 'claim_available'},
-                                   xmr_escrow_probe=lambda *a, **k: {'included_in_block': 7,
+                                   xmr_escrow_probe=lambda *a, **k: {'inclusion': {'outcome': 'succeeded', 'block_id': 7},
                                                                      'before': {'status': 'Refunded'}},
                                    wait_lez_final_through=lambda height, profile, why: order.append(('final', height)),
                                    timing_profile=lambda: {},
@@ -1581,7 +1583,7 @@ class XmrOwnRefundAndAdversaries(unittest.TestCase):
         self.assertEqual(command[command.index('--sequencer-url') + 1], 'http://127.0.0.1:3040/')
 
     def test_an_escrow_that_moved_or_stayed_against_the_expectation_fails(self):
-        moved = xmr_probe_evidence(escrow_kept_custody=False, included=True, included_in_block=11,
+        moved = xmr_probe_evidence(escrow_kept_custody=False, inclusion={'outcome': 'succeeded', 'block_id': 11, 'fee_paid': 1},
                                    after={'status': 'Claimed', 'custody_balance': 0, 'claimant_balance': 50_007,
                                           'sequencer_tip': 11, 'tip_timestamp_ms': 6_000, 'claimant_nonce': 2})
         with self.assertRaisesRegex(e2e.Failure, 'expected it to stay'):
@@ -2155,6 +2157,21 @@ class ZebraCookie(unittest.TestCase):
             self.assertEqual(e2e.zebra('getblockcount'), 7)
         self.assertEqual(len(sent), 2)
         self.assertNotEqual(sent[0], sent[1])
+
+
+class ProbeInclusion(unittest.TestCase):
+    """The probes' v2 evidence names the inclusion as LEZ v0.4.1 classifies it."""
+
+    def test_each_outcome_reads_as_the_receipt_says(self):
+        self.assertEqual(e2e.probe_inclusion({'inclusion': {'outcome': 'not_found', 'block_id': None}}), 'not included')
+        self.assertEqual(e2e.probe_inclusion({'inclusion': {'outcome': 'reverted', 'block_id': 9}}),
+                         'included in block 9, reverted')
+        self.assertEqual(e2e.probe_inclusion(probe_evidence()), 'included in block 11, reverted')
+
+    def test_the_harness_reads_no_v1_inclusion_field(self):
+        source = (SCRIPTS / 'node-e2e.py').read_text()
+        self.assertNotIn("included_in_block", source)
+        self.assertNotIn("evidence['included']", source)
 
 
 class LezFeesAndBudgets(unittest.TestCase):
