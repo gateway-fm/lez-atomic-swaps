@@ -1,13 +1,13 @@
 name: release-packages
 
-# The eight Logos packages this project publishes to the module catalog, with
-# one platform variant per Linux architecture and, for the seven a party's desk
+# The seven Logos packages this project publishes to the module catalog, with
+# one platform variant per Linux architecture and, for the six a party's desk
 # installs, one for macOS on Apple silicon: the desks lez_atomic_swap_maker,
 # lez_atomic_swap_taker and lez_network, lez_swap_node, the role Node
-# packages lez_maker_node and lez_taker_node, the patched upstream
-# module lez_core, and chat_module: Logos's Chat
-# 0.2.2 release with its Delivery dependency pinned to 0.2.x
-# (package-chat-module.sh, issue #147).
+# packages lez_maker_node and lez_taker_node, and the patched upstream
+# module lez_core. Chat and Delivery are Logos's releases, installed from the
+# official catalog: the desks require the Chat they are built against
+# (chat_module 0.4.0, fetch-chat-module.sh) and the Delivery it requires.
 #
 #   ci-gate   first: a run on a tag ref needs finished, green ci.yml and
 #             public-readiness.yml runs on its commit
@@ -25,8 +25,8 @@ name: release-packages
 #             signed ad hoc, not with a Developer ID, and not notarised.
 #   merge     merges each package's variants with lgx (the builder's
 #             manifests are identical across variants), puts back the
-#             manifest fields lgx merge drops, adds the Chat module cut from
-#             Logos's release (all three variants already), pins the set
+#             manifest fields lgx merge drops, adds Logos's released Chat
+#             module (not published: it sets the desks' requirements), pins the set
 #             once (pin-package-dependencies.sh, so every variant carries the
 #             same requirements), verifies it, and writes what the catalog's
 #             _logos-release.yml publishes for a module: <name>-<version>.lgx
@@ -254,12 +254,12 @@ jobs:
           docker run --rm -v lgx-nix:/nix -v "$PWD:/w" -v "$RUNNER_TEMP/merge.sh:/merge.sh:ro" \
             -e LGX_FLAKE -e NIX_CONFIG "$NIX_IMAGE" sh /merge.sh
           sudo chown -R "$(id -u):$(id -g)" _merged
-      # Logos's chat_module 0.2.2 release asset (checked against its sha256),
-      # its Delivery dependency pinned to the desks' 0.2.x: the desks require
-      # this version exactly, so no install plans the official Chat with its
-      # bare delivery_module, which plans Delivery 0.3.3 (issue #147)
+      # Logos's chat_module 0.4.0 release asset (checked against its sha256),
+      # the Chat the desks are built against: it enters the set so the desks
+      # require `~0.4.0` of it and, of Delivery, the requirement it declares;
+      # the catalog does not publish it
       - name: chat_module
-        run: deploy/scripts/package-chat-module.sh --out "$RUNNER_TEMP/chat_module.lgx"
+        run: deploy/scripts/fetch-chat-module.sh --out "$RUNNER_TEMP/chat_module.lgx"
       # lgx merge drops the manifest fields its model does not know
       # (display_name: the desks would show their package names in Basecamp)
       - name: Restore the merged manifests
@@ -285,7 +285,7 @@ jobs:
           cat >"$RUNNER_TEMP/verify.sh" <<'SH'
           set -eu
           nix --extra-experimental-features "nix-command flakes" build "$LGX_FLAKE" --out-link /tmp/lgx-tool
-          for name in lez_atomic_swap_maker lez_atomic_swap_taker lez_network lez_swap_node lez_maker_node lez_taker_node lez_core chat_module; do
+          for name in lez_atomic_swap_maker lez_atomic_swap_taker lez_network lez_swap_node lez_maker_node lez_taker_node lez_core; do
             /tmp/lgx-tool/bin/lgx verify "/w/_pinned/$name.lgx"
             /tmp/lgx-tool/bin/lgx manifest "/w/_pinned/$name.lgx" --json > "/w/_pinned/$name.manifest.json"
           done
@@ -293,9 +293,11 @@ jobs:
           docker run --rm -v lgx-nix:/nix -v "$PWD:/w" -v "$RUNNER_TEMP/verify.sh:/verify.sh:ro" \
             -e LGX_FLAKE -e NIX_CONFIG "$NIX_IMAGE" sh /verify.sh
           sudo chown -R "$(id -u):$(id -g)" _pinned
-          chat="$(jq -r .version _pinned/chat_module.manifest.json)"
+          # the Chat of the set (written unchanged) and the Delivery requirement it declares
+          tar -xzOf _pinned/chat_module.lgx manifest.json > _pinned/chat_module.manifest.json
+          chat="~$(jq -r .version _pinned/chat_module.manifest.json)"
           delivery="$(jq -r '.dependencies[] | select(.name == "delivery_module") | .version' _pinned/chat_module.manifest.json)"
-          for name in lez_atomic_swap_maker lez_atomic_swap_taker lez_network lez_swap_node lez_maker_node lez_taker_node lez_core chat_module; do
+          for name in lez_atomic_swap_maker lez_atomic_swap_taker lez_network lez_swap_node lez_maker_node lez_taker_node lez_core; do
             manifest="$(cat "_pinned/$name.manifest.json")"
             case "$name" in lez_network) requested="$LINUX" ;; *) requested="$ALL" ;; esac
             version="$(jq -r .version <<<"$manifest")"
@@ -306,7 +308,7 @@ jobs:
             jq -e '[.dependencies[] | objects | .name] as $n
                    | (.dependencies | all(type == "object")) and ($n | length) == ($n | unique | length)' <<<"$manifest" >/dev/null \
               || { echo "$name: a dependency is bare or listed twice" >&2; exit 1; }
-            # the catalog's Chat exactly, and the Delivery requirement Chat declares
+            # `~` of the set's Chat, and the Delivery requirement Chat declares
             jq -e --arg c "$chat" --arg d "$delivery" '[.dependencies[] | select(.name == "chat_module" and .version != $c),
                    select(.name == "delivery_module" and .version != $d)] == []' <<<"$manifest" >/dev/null \
               || { echo "$name: requires a chat_module other than $chat or a delivery_module other than $delivery" >&2; exit 1; }

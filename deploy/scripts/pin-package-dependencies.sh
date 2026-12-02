@@ -14,10 +14,9 @@
 # set; the requirement is the version of that package in the set:
 #   - exact (`0.8.0-sign.1`) for our own packages, which ship as one set at one
 #     version (AGENTS.md) and are tested only together, and for every package
-#     whose version is a pre-release: the patched upstream module (lez_core)
-#     and the Chat module our catalog publishes
-#     (package-chat-module.sh, chat_module 0.2.2-delivery.1), and zebrad_module,
-#     built from an unreleased commit that kept 0.2.0. A pre-release
+#     whose version is a pre-release: the patched upstream module (lez_core),
+#     and zebrad_module, built from an unreleased commit that kept 0.2.0.
+#     A pre-release
 #     sorts below the official release it is cut from, so a range on it takes
 #     that release instead (`~0.8.0-sign.1` also takes lez_core 0.8.0 and
 #     its patch releases);

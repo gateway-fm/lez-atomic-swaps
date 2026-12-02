@@ -9,10 +9,10 @@ the newest official release as well. pin-package-dependencies.sh is run
 here on a set of small packages laid out as the module builder writes them
 (bare dependency names from metadata.json) and on the set as v0.3.0 pinned it
 (each name twice); stage-basecamp-package.sh then installs each package with
-its manifest as it is, as Basecamp 0.4.0 verifies it. The catalog's set carries the Chat module of
-package-chat-module.sh instead of Logos's release (issue #147): a pre-release
-the desks require exactly, whose Delivery requirement is the desks' own.
-Nothing here needs Docker or the network; the staging test needs jq.
+its manifest as it is, as Basecamp 0.4.0 verifies it. The catalog's set carries Logos's
+chat_module release as fetch-chat-module.sh takes it, the Chat the desks are
+built against: the desks require `~` its version and, of Delivery, what it
+declares. Nothing here needs Docker or the network; the staging test needs jq.
 """
 import hashlib
 import io
@@ -28,7 +28,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PIN = ROOT / 'deploy/scripts/pin-package-dependencies.sh'
 STAGE = ROOT / 'deploy/scripts/stage-basecamp-package.sh'
-CHAT = ROOT / 'deploy/scripts/package-chat-module.sh'
+CHAT = ROOT / 'deploy/scripts/fetch-chat-module.sh'
 
 OURS = {
     'lez_atomic_swap_maker': 'apps/basecamp/maker/metadata.json',
@@ -51,8 +51,6 @@ BLOCKCHAIN_VERSION = re.search(
 # The Logos modules taken as released, at the versions the stack runs.
 OFFICIAL = {'chat_module': ('0.4.0', [{'name': 'delivery_module', 'version': '>=0.4.0'}]),
             'delivery_module': ('0.4.0', []), 'blockchain_module': (BLOCKCHAIN_VERSION, [])}
-# The Chat release the catalog's chat_module is cut from (package-chat-module.sh).
-CATALOG_CHAT = '0.2.2'
 
 
 
@@ -85,24 +83,12 @@ def chat_module(what):
                           capture_output=True, text=True).stdout.strip()
 
 
-def catalog_chat(name, names, versions):
-    """The catalog's Chat module (package-chat-module.sh): Delivery pinned."""
-    if name == 'chat_module':
-        return [{'name': 'delivery_module', 'version': chat_module('delivery-requirement')}]
-    return list(names)
-
-
-def release_set(directory, dependencies_of=None, chat_version=None, delivery_version=None):
+def release_set(directory, dependencies_of=None):
     """The release set's packages, each with the builder's bare names or with
-    dependencies_of(name, names, versions) when given; chat_version replaces
-    the Chat release's version (the catalog's set)."""
+    dependencies_of(name, names, versions) when given."""
     versions = {n: json.loads((ROOT / p).read_text())['version'] for n, p in OURS.items()}
     versions.update({n: lidl_version(p) for n, p in PATCHED.items()})
     versions.update({n: v for n, (v, _) in OFFICIAL.items()})
-    if chat_version:
-        versions['chat_module'] = chat_version
-    if delivery_version:
-        versions['delivery_module'] = delivery_version
     pathlib.Path(directory).mkdir(parents=True, exist_ok=True)
     paths = []
     for name, version in versions.items():
@@ -194,22 +180,14 @@ class PinnedDependencies(unittest.TestCase):
         rows = {r.split('\t')[0]: r.split('\t') for r in (out / 'packages.tsv').read_text().splitlines()[1:]}
         self.assertEqual(rows['lez_swap_node'][3], 'lez_core 0.8.0-sign.1')
 
-    def test_the_catalogs_chat_module_is_required_exactly(self):
-        # issue #147: Logos's chat_module 0.2.2 names a bare delivery_module,
-        # which plans the newest Delivery (0.3.3) beside the desks' 0.2.x
-        version = chat_module('version')
-        self.assertTrue(version.startswith(CATALOG_CHAT + '-'), version)
-        # the catalog's set: Chat v0.2.2's Delivery 0.2.0 beside it
-        versions, paths = release_set(self.tmp / 'in', catalog_chat, chat_version=version, delivery_version='0.2.0')
-        out = self.tmp / 'out'
-        pinned = pin(paths, out)
-        self.check_set(versions, pinned)
-        for desk in ('lez_atomic_swap_maker', 'lez_atomic_swap_taker'):
-            required = {d['name']: d['version'] for d in pinned[desk]['dependencies']}
-            self.assertEqual(required['chat_module'], version, desk)
-            # one Delivery requirement in the whole graph: the desk's is Chat's
-            self.assertEqual(required['delivery_module'], chat_module('delivery-requirement'), desk)
-        self.assertEqual((out / 'chat_module.lgx').read_bytes(), (self.tmp / 'in/chat_module.lgx').read_bytes())
+    def test_the_catalogs_chat_is_the_release_the_desks_are_built_against(self):
+        # the set's Chat is Logos's release at the tag apps/basecamp/flake.lock
+        # pins, and the desks require `~` its version: no cut of Chat of our own
+        lock = json.loads((ROOT / 'apps/basecamp/flake.lock').read_text())
+        ref = lock['nodes'][lock['nodes'][lock['root']]['inputs']['chat_module']]['original']['ref']
+        self.assertEqual(ref, 'v' + chat_module('version'))
+        self.assertEqual(OFFICIAL['chat_module'][0], chat_module('version'))
+        self.assertNotIn('-', chat_module('version'))
 
     def test_ours_take_the_requirement_chat_0_4_declares(self):
         # chat_module 0.4.0 requires delivery_module >=0.4.0; a desk's own
@@ -233,16 +211,46 @@ class PinnedDependencies(unittest.TestCase):
         self.assertNotEqual(run.returncode, 0)
         self.assertIn('delivery_module is required in more than one way', run.stderr)
 
-    def test_the_chat_module_is_cut_from_the_pinned_release_only(self):
+    def chat_package(self, path, sha_of=None, **manifest):
+        """A Chat package and the fetch script, its pinned sha256 set to the
+        package's (or sha_of's), run on it."""
+        write_lgx(path, {'name': 'chat_module', 'version': chat_module('version'),
+                         'dependencies': [{'name': 'delivery_module', 'version': '>=0.4.0'}],
+                         'main': {'linux-arm64': 'chat_module_plugin.so'}, 'hashes': {'root': '0' * 64}, **manifest})
+        digest = hashlib.sha256((sha_of or path).read_bytes()).hexdigest()
+        script = self.tmp / 'repo/deploy/scripts/fetch-chat-module.sh'
+        script.parent.mkdir(parents=True, exist_ok=True)
+        (self.tmp / 'repo/apps/basecamp').mkdir(parents=True, exist_ok=True)
+        shutil.copy(ROOT / 'apps/basecamp/flake.lock', self.tmp / 'repo/apps/basecamp/flake.lock')
+        script.write_text(re.sub(r'^readonly CHAT_MODULE_SHA256=\S+$', f'readonly CHAT_MODULE_SHA256={digest}',
+                                 CHAT.read_text(), flags=re.M))
+        out = self.tmp / 'out' / 'chat_module.lgx'
+        return subprocess.run(['bash', str(script), '--from', str(path), '--out', str(out)],
+                              capture_output=True, text=True), out
+
+    def test_the_chat_module_is_the_pinned_release_unchanged(self):
         self.assertRegex(chat_module('source-sha256'), r'^[0-9a-f]{64}$')
-        fake = self.tmp / 'chat_module-0.2.2.lgx'
-        write_lgx(fake, {'name': 'chat_module', 'version': '0.2.2', 'dependencies': ['delivery_module'],
+        fake = self.tmp / 'chat_module.lgx'
+        write_lgx(fake, {'name': 'chat_module', 'version': chat_module('version'),
+                         'dependencies': [{'name': 'delivery_module', 'version': '>=0.4.0'}],
                          'main': {'linux-arm64': 'chat_module_plugin.so'}})
         run = subprocess.run(['bash', str(CHAT), '--from', str(fake), '--out', str(self.tmp / 'out.lgx')],
                              capture_output=True, text=True)
         self.assertEqual(run.returncode, 65, run.stderr)
-        self.assertIn('not the chat_module 0.2.2 release', run.stderr)
+        self.assertIn(f"not the chat_module {chat_module('version')} release", run.stderr)
         self.assertFalse((self.tmp / 'out.lgx').exists())
+        # a package with the pinned digest is written byte for byte
+        run, out = self.chat_package(self.tmp / 'release.lgx')
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(out.read_bytes(), (self.tmp / 'release.lgx').read_bytes())
+
+    def test_a_chat_with_a_bare_delivery_is_refused(self):
+        # issue #147: a bare delivery_module plans the newest Delivery beside
+        # the desks' requirement
+        run, out = self.chat_package(self.tmp / 'bare.lgx', dependencies=['delivery_module'])
+        self.assertEqual(run.returncode, 1, run.stderr)
+        self.assertIn('with a versioned delivery_module', run.stderr)
+        self.assertFalse(out.exists())
 
     @unittest.skipUnless(shutil.which('jq'), 'jq is required by stage-basecamp-package.sh')
     def test_the_images_install_each_package_as_basecamp_0_4_verifies_it(self):
