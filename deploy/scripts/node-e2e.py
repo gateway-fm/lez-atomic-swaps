@@ -3360,32 +3360,18 @@ def scenario_taker_refund(stamp: str, cut: bool = False) -> dict:
 STALE_GENERATION = "generation is stale"
 
 
-# How long a refund request waits for the Maker's in-flight attempt to end.
-MAKER_UNLEASED_WAIT_SECONDS = 180
-
-
-def maker_view_unleased(swap_id: str) -> dict:
-    """The Maker's view once no attempt of its actor is in flight. The actor
-    recovers on its own from its refund time, and an owner request queued
-    while an attempt runs is attached to the next one: when the attempt in
-    flight ends the swap (refunded), the store marks the request failed
-    (swap-store: manual-refund-during-attempt), and the refund the operator
-    asked for reads "failed" although the swap refunded. Asked for between
-    attempts, the request is the next attempt's and ends with it. A request
-    sent after this read at a generation a new attempt has taken meanwhile is
-    refused as stale and asked again (maker_action_with_fresh_generation)."""
-    wait = Wait(f"the Maker's attempt on {swap_id[:12]} to end", MAKER_UNLEASED_WAIT_SECONDS)
-    while wait.running():
-        view = maker_view(swap_id)
-        if view.get("schedule_state") == "terminal":
-            raise Failure(f"the Maker's actor ended {swap_id[:12]} on its own "
-                          f"({((view.get('progress') or {}).get('observation') or {}).get('phase')}) before the "
-                          "refund request: the request would not be the one that refunds")
-        if view.get("schedule_state") != "leased":
-            return view
-        wait.note(view.get("lease_generation"), lambda: f"maker leased at generation {view.get('lease_generation')}")
-        time.sleep(1)
-    raise wait.failure()
+def maker_view_for_refund(swap_id: str) -> dict:
+    """The Maker's view for a refund request, which must not go to a swap the
+    actor has already ended on its own: that request could not be the one
+    that refunds (maker-cli-refund asks before the deadline so it is). The
+    request is not held back for an attempt in flight: a Zcash Maker keeps
+    one attempt leased for minutes (b5, 2026-12-02)."""
+    view = maker_view(swap_id)
+    if view.get("schedule_state") == "terminal":
+        raise Failure(f"the Maker's actor ended {swap_id[:12]} on its own "
+                      f"({((view.get('progress') or {}).get('observation') or {}).get('phase')}) before the "
+                      "refund request: the request would not be the one that refunds")
+    return view
 
 
 def maker_action_with_fresh_generation(method: str, swap_id: str, request_id: str, attempts: int = 5) -> dict:
@@ -3397,7 +3383,7 @@ def maker_action_with_fresh_generation(method: str, swap_id: str, request_id: st
     bounded number of times. Any other error still fails the scenario."""
     last = None
     for attempt in range(1, attempts + 1):
-        view = maker_view(swap_id) if method != "maker_actor_refund_v1" else maker_view_unleased(swap_id)
+        view = maker_view(swap_id) if method != "maker_actor_refund_v1" else maker_view_for_refund(swap_id)
         reply = rpc("maker", method, {"request_id": request_id, "id": swap_id,
                                       "expected_generation": view["lease_generation"]})
         if "error" not in reply:
