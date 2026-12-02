@@ -2168,6 +2168,27 @@ class ProbeInclusion(unittest.TestCase):
                          'included in block 9, reverted')
         self.assertEqual(e2e.probe_inclusion(probe_evidence()), 'included in block 11, reverted')
 
+    def test_a_refused_effect_is_reverted_and_leaves_the_escrow(self):
+        ok = probe_evidence()  # reverted in block 11, escrow unchanged
+        e2e.require_probe_outcome(ok, moved=False, what='attack')
+        admission = probe_evidence(inclusion={'outcome': 'not_found', 'block_id': None, 'fee_paid': None},
+                                   submission={'decision': 'rejected', 'error_code': -32000, 'error_message': 'no'})
+        e2e.require_probe_outcome(admission, moved=False, what='attack')
+        changed = dict(ok['after'], custody_balance=49_999)
+        for evidence, why in (
+                (probe_evidence(inclusion={'outcome': 'succeeded', 'block_id': 11, 'fee_paid': 1}), 'the escrow took it'),
+                (probe_evidence(inclusion={'outcome': 'not_found', 'block_id': None, 'fee_paid': None}),
+                 'never included'),
+                (probe_evidence(after=changed), 'reverted, yet the escrow went')):
+            with self.subTest(why), self.assertRaisesRegex(e2e.Failure, why):
+                e2e.require_probe_outcome(evidence, moved=False, what='attack')
+
+    def test_an_effect_that_must_move_the_escrow_succeeded(self):
+        e2e.require_probe_outcome(probe_evidence(inclusion={'outcome': 'succeeded', 'block_id': 11, 'fee_paid': 1}),
+                                  moved=True, what='punish')
+        with self.assertRaisesRegex(e2e.Failure, 'moved the escrow but'):
+            e2e.require_probe_outcome(probe_evidence(), moved=True, what='punish')
+
     def test_the_harness_reads_no_v1_inclusion_field(self):
         source = (SCRIPTS / 'node-e2e.py').read_text()
         self.assertNotIn("included_in_block", source)

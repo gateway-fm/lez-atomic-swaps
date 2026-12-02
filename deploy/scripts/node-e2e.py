@@ -4144,6 +4144,32 @@ def probe_inclusion(evidence: dict) -> str:
     return f"included in block {inclusion['block_id']}, {inclusion['outcome']}"
 
 
+def require_probe_outcome(evidence: dict, moved: bool, what: str) -> None:
+    """The v0.4.1 outcome of a probe's escrow effect. An effect the escrow
+    must refuse is included, charged and reverted (ADR 0221, ADR 0223), and
+    leaves the escrow's status and custody as they were; `not_found` only when
+    the sequencer refused it at admission (its decision is not `accepted`),
+    and `succeeded` is the effect taken. An effect that must move the escrow
+    succeeded."""
+    outcome = evidence["inclusion"]["outcome"]
+    decision = evidence["submission"]["decision"]
+    before, after = evidence["before"], evidence["after"]
+    if moved:
+        if outcome != "succeeded":
+            raise Failure(f"{what} moved the escrow but its transaction reads {probe_inclusion(evidence)}")
+        return
+    if outcome == "succeeded":
+        raise Failure(f"{what} was applied ({probe_inclusion(evidence)}): the escrow took it")
+    if outcome == "not_found" and decision == "accepted":
+        raise Failure(f"{what} was accepted by the sequencer and never included: LEZ v0.4.1 includes and reverts a "
+                      "refused effect, so its refusal was not observed")
+    if outcome not in {"reverted", "not_found"}:
+        raise Failure(f"{what}: an inclusion outcome {outcome!r}")
+    if (before["status"], before["custody_balance"]) != (after["status"], after["custody_balance"]):
+        raise Failure(f"{what} reverted, yet the escrow went {before['status']} → {after['status']}, custody "
+                      f"{before['custody_balance']} → {after['custody_balance']}")
+
+
 def lez_account_balance(account_id: str) -> int:
     """The LEZ indexer's native balance of an account, over its published loopback port."""
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "getAccount", "params": [account_id]}).encode()
@@ -7250,6 +7276,7 @@ def zec_escrow_claim_probe(label: str, onchain_swap_id: str, program_id: str, pr
                       "funding Zcash (TM-0030)")
     if result.returncode != 0:
         raise Failure(f"the escrow claim probe ({label}) failed: exit {result.returncode}")
+    require_probe_outcome(evidence, moved=False, what=f"the Maker's claim with {label}")
     if not evidence["submitted_before_refund_at"]:
         raise Failure(f"the claim with {label} went in at or after the escrow's refund time: its refusal "
                       "would be the window's, not the preimage's")
@@ -8624,6 +8651,7 @@ def xmr_escrow_probe(effect: str, swap_id: str, expect_moved: bool, why: str) ->
         raise Failure(f"{effect} {why} {'moved' if moved else 'left'} the escrow "
                       f"({before['status']} → {after['status']}); expected it to "
                       f"{'move' if expect_moved else 'stay'}")
+    require_probe_outcome(evidence, moved=expect_moved, what=f"{effect} {why}")
     return evidence
 
 
@@ -8853,8 +8881,6 @@ def scenario_xmr_unfunded_punish(stamp: str) -> dict:
         log(f"  the Taker, back up, reads {view['state']} ({view.get('attention_reason')})")
         # the balances are the indexer's, finalized only; the probe saw its
         # punishment included, a block or two before it is final
-        if paid["inclusion"]["outcome"] != "succeeded":
-            raise Failure(f"the punishment moved the escrow but its transaction reads {probe_inclusion(paid)}")
         wait_lez_final_through(paid["inclusion"]["block_id"], timing_profile(), "the punishment")
         punished = {role: balance - before["lez"][role] for role, balance in lez_balances().items()}
         want = {role: amounts["lez_units"] for role, amounts in
