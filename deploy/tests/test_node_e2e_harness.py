@@ -689,7 +689,7 @@ PROBE = 'lez-escrow-claim-probe'
 
 def probe_evidence(**changes):
     snapshot = {'sequencer_tip': 10, 'tip_timestamp_ms': 1_000, 'status': 'Funded', 'custody_balance': 50_000,
-                'claimant_balance': 7, 'claimant_nonce': 1}
+                'signer_balance': 7, 'signer_nonce': 1}
     evidence = {'schema': 'lez_escrow_claim_probe_v2', 'test_only': True, 'stored_secret_digest': 'dd' * 32,
                 'presented_preimage_matches_digest': False, 'submitted_before_refund_at': True,
                 'transaction_id': 'ee' * 32, 'observed_seconds': 30,
@@ -1368,8 +1368,8 @@ class MakerEarlyClaim(unittest.TestCase):
 
     def test_a_claim_the_escrow_paid_fails_the_scenario(self):
         paid = probe_evidence(escrow_kept_custody=False, inclusion={'outcome': 'succeeded', 'block_id': 11, 'fee_paid': 1},
-                              after={'status': 'Claimed', 'custody_balance': 0, 'claimant_balance': 50_007,
-                                     'sequencer_tip': 11, 'tip_timestamp_ms': 2_000, 'claimant_nonce': 2})
+                              after={'status': 'Claimed', 'custody_balance': 0, 'signer_balance': 50_007,
+                                     'sequencer_tip': 11, 'tip_timestamp_ms': 2_000, 'signer_nonce': 2})
         with self.assertRaisesRegex(e2e.Failure, 'TM-0030'):
             self.probe(paid, returncode=3)
 
@@ -1403,7 +1403,7 @@ XMR_NEW_SCENARIOS = ('xmr-taker-clock-ahead', 'xmr-punish-replans', 'xmr-maker-c
 
 def xmr_probe_evidence(**changes):
     snapshot = {'sequencer_tip': 10, 'tip_timestamp_ms': 1_000, 'status': 'Funded', 'custody_balance': 50_000,
-                'claimant_balance': 7, 'claimant_nonce': 1}
+                'signer_balance': 7, 'signer_nonce': 1}
     evidence = {'schema': 'lez_escrow_claim_probe_v2', 'test_only': True, 'effect': 'xmr-punish',
                 'stored_secret_digest': None, 'presented_preimage_matches_digest': False,
                 'submitted_before_refund_at': True, 'punish_at_ms': 5_000, 'submitted_before_punish_at': True,
@@ -1584,8 +1584,8 @@ class XmrOwnRefundAndAdversaries(unittest.TestCase):
 
     def test_an_escrow_that_moved_or_stayed_against_the_expectation_fails(self):
         moved = xmr_probe_evidence(escrow_kept_custody=False, inclusion={'outcome': 'succeeded', 'block_id': 11, 'fee_paid': 1},
-                                   after={'status': 'Claimed', 'custody_balance': 0, 'claimant_balance': 50_007,
-                                          'sequencer_tip': 11, 'tip_timestamp_ms': 6_000, 'claimant_nonce': 2})
+                                   after={'status': 'Claimed', 'custody_balance': 0, 'signer_balance': 50_007,
+                                          'sequencer_tip': 11, 'tip_timestamp_ms': 6_000, 'signer_nonce': 2})
         with self.assertRaisesRegex(e2e.Failure, 'expected it to stay'):
             self.probe(moved, returncode=3)
         self.probe(moved, returncode=3, expect_moved=True)
@@ -2188,6 +2188,23 @@ class ProbeInclusion(unittest.TestCase):
                                   moved=True, what='punish')
         with self.assertRaisesRegex(e2e.Failure, 'moved the escrow but'):
             e2e.require_probe_outcome(probe_evidence(), moved=True, what='punish')
+
+    def test_the_fixtures_carry_the_probes_own_fields(self):
+        # the probes' v2 evidence structs (serde deny_unknown_fields): a field
+        # the harness reads must be one the probe writes
+        def fields(binary, struct):
+            source = (SCRIPTS.parents[1] / f'lez/sidecar/src/bin/{binary}.rs').read_text()
+            body = re.search(rf'struct {struct} \{{(.*?)\n\}}', source, re.S).group(1)
+            return set(re.findall(r'^\s+(\w+):', body, re.M))
+        claim = fields('lez-escrow-claim-probe', 'EscrowSnapshot')
+        self.assertEqual(set(probe_evidence()['before']), claim)
+        self.assertEqual(set(xmr_probe_evidence()['before']), claim)
+        self.assertLessEqual(set(probe_evidence()) - {'before', 'after'}, fields('lez-escrow-claim-probe', 'ProbeEvidence'))
+        self.assertLessEqual(set(credit_evidence()), fields('lez-custody-credit-probe', 'ProbeEvidence'))
+        self.assertEqual(set(credit_evidence()['before']), fields('lez-custody-credit-probe', 'Snapshot'))
+        source = (SCRIPTS / 'node-e2e.py').read_text()
+        for gone in ('claimant_balance', 'claimant_nonce', 'custody_account'):
+            self.assertNotIn(f"['{gone}']", source)
 
     def test_the_harness_reads_no_v1_inclusion_field(self):
         source = (SCRIPTS / 'node-e2e.py').read_text()

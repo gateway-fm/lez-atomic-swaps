@@ -7284,8 +7284,8 @@ def zec_escrow_claim_probe(label: str, onchain_swap_id: str, program_id: str, pr
         f"{' (' + str(submission['error_code']) + ': ' + str(submission['error_message']) + ')' if submission['error_code'] is not None else ''}, "
         f"{probe_inclusion(evidence)} "
         f"after {evidence['observed_seconds']} s; escrow {before['status']} → {after['status']}, custody "
-        f"{before['custody_balance']} → {after['custody_balance']}, Maker's LEZ {before['claimant_balance']} → "
-        f"{after['claimant_balance']}")
+        f"{before['custody_balance']} → {after['custody_balance']}, the Maker's (the probe's signer's) LEZ "
+        f"{before['signer_balance']} → {after['signer_balance']}")
     if result.returncode == 3 or not evidence["escrow_kept_custody"]:
         raise Failure(f"the escrow paid the Maker's claim with {label}: the Maker took the Taker's LEZ without "
                       "funding Zcash (TM-0030)")
