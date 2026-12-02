@@ -169,7 +169,7 @@
     {
       "id": "network",
       "lifecycle": "service",
-      "executable": "LogosBasecamp + blockchain_module + lez_indexer_module (LEZ Network desk)",
+      "executable": "LogosBasecamp + blockchain_module (LEZ Network desk)",
       "role": "shared",
       "pair": "lez",
       "sockets": [],
@@ -177,7 +177,21 @@
         {
           "path": "deploy/runtime/bedrock",
           "backup": "recreatable"
-        },
+        }
+      ],
+      "credentials": [],
+      "public_identities": [],
+      "health": "Bedrock node API connect",
+      "depends_on": []
+    },
+    {
+      "id": "indexer",
+      "lifecycle": "service",
+      "executable": "indexer_service",
+      "role": "shared",
+      "pair": "lez",
+      "sockets": [],
+      "state": [
         {
           "path": "deploy/runtime/indexer",
           "backup": "recreatable"
@@ -185,8 +199,10 @@
       ],
       "credentials": [],
       "public_identities": [],
-      "health": "node API connect + getLastFinalizedBlockId",
-      "depends_on": []
+      "health": "getStatus",
+      "depends_on": [
+        "network"
+      ]
     },
     {
       "id": "sequencer",
@@ -357,6 +373,19 @@
       "credentials": [],
       "public_identities": [],
       "health": "none: runs no container",
+      "depends_on": []
+    },
+    {
+      "id": "chat-registry",
+      "lifecycle": "service",
+      "executable": "chat-registry.py (Chat contact registry of the devnet, ADR 0230)",
+      "role": "shared",
+      "pair": "all",
+      "sockets": [],
+      "state": [],
+      "credentials": [],
+      "public_identities": [],
+      "health": "HTTP GET /v0/keypackage/<id> answers (compose profile logos; started for the Logos transport only)",
       "depends_on": []
     }
   ],
