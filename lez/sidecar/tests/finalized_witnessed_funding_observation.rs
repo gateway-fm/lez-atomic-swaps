@@ -397,13 +397,13 @@ async fn unique_funding_is_discovered_from_terms_without_peer_transaction_id() {
 #[tokio::test]
 async fn discovery_skips_the_trailing_transactions_without_receipts() {
     // LEZ v0.4.1's indexer lists every block's fee and clock transactions
-    // after its user transactions, with no receipt (the lez04 devnet: two per
-    // block, `receipts` shorter by two). Discovery reads only the receipted ones.
+    // after its user transactions, with no receipt and no witness entry (the
+    // lez04 devnet: two per block). Discovery skips them.
     let fixture = fixture();
     let indexer = fixture.indexer();
     for block_id in [FUNDING_BLOCK, FINALIZED_TIP] {
-        indexer.append_unreceipted(block_id, &fixture.initialization);
-        indexer.append_unreceipted(block_id, &fixture.initialization);
+        indexer.append_unreceipted(block_id, &fixture.initialization, true);
+        indexer.append_unreceipted(block_id, &fixture.initialization, true);
     }
     let result = fixture
         .observer(indexer)
@@ -414,6 +414,21 @@ async fn discovery_skips_the_trailing_transactions_without_receipts() {
         result.funding.transaction.transaction_id,
         fixture.funding_id()
     );
+}
+
+#[tokio::test]
+async fn discovery_refuses_a_witnessed_transaction_without_its_receipt() {
+    // A user transaction always carries its fee payer's witness: one past
+    // the receipts is not a fee or clock transaction, and is never skipped.
+    let fixture = fixture();
+    let indexer = fixture.indexer();
+    indexer.append_unreceipted(FUNDING_BLOCK, &fixture.initialization, false);
+    let error = fixture
+        .observer(indexer)
+        .classify(&fixture.peerless())
+        .await
+        .unwrap_err();
+    assert_eq!(error, ObservationError::InvalidObservation);
 }
 
 #[tokio::test]

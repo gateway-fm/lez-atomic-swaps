@@ -816,20 +816,35 @@ pub(crate) struct IncludedTransaction {
 /// The public transaction at `index` of `block` when it carries a receipt,
 /// for a scan that discovers transactions by what they do.
 ///
-/// LEZ v0.4.1 ends every block with its fee and clock transactions, which
-/// have no receipt: the indexer's `receipts` run parallel to the block's user
-/// transactions only. No role or aggregate transaction is among the trailing
-/// ones; read as a user transaction, a trailing one fails for want of its
-/// receipt and would fail the whole scan. A transaction a request names by
-/// its id is still read wherever it stands, and refused without a receipt.
+/// LEZ v0.4.1 ends every block with its fee and clock transactions
+/// (`lez/common/src/transaction.rs`: pushed last, with an empty witness
+/// set), which have no receipt: the indexer's `receipts` run parallel to the
+/// block's user transactions only, and every user transaction carries its fee
+/// payer's witness. A transaction past the receipts is skipped only when it
+/// is such a system transaction, a public one with no witness entry; one
+/// that carries a witness, or a privacy-preserving one, without its receipt
+/// fails the scan: a role's transaction is never skipped. A transaction a
+/// request names by its id is read wherever it stands, and refused without a
+/// receipt.
+///
+/// # Errors
+///
+/// [`ObservationError::InvalidObservation`] for a transaction without a
+/// receipt that is not a block's fee or clock transaction.
 pub(crate) fn receipted_public<'a>(
     block: &'a Block,
     index: usize,
     transaction: &'a IndexedTransaction,
-) -> Option<&'a IndexedPublicTransaction> {
+) -> Result<Option<&'a IndexedPublicTransaction>, ObservationError> {
+    if index < block.body.receipts.len() {
+        return Ok(match transaction {
+            IndexedTransaction::Public(public) => Some(public),
+            IndexedTransaction::PrivacyPreserving(_) => None,
+        });
+    }
     match transaction {
-        IndexedTransaction::Public(public) if index < block.body.receipts.len() => Some(public),
-        _ => None,
+        IndexedTransaction::Public(public) if public.witness_set.entries.is_empty() => Ok(None),
+        _ => Err(ObservationError::InvalidObservation),
     }
 }
 
@@ -1313,7 +1328,7 @@ impl FinalizedWitnessedClaimObserver {
                         }
                     }
                     FinalizedWitnessedClaimObservationTarget::DiscoverByTerms => {
-                        let Some(public) = receipted_public(block, index, transaction) else {
+                        let Some(public) = receipted_public(block, index, transaction)? else {
                             continue;
                         };
                         let included = IncludedTransaction::read(block, index, public)?;
@@ -1535,7 +1550,7 @@ impl FinalizedWitnessedInitializationObserver {
                         return Err(ObservationError::InvalidObservation);
                     }
                     matches.add(included)?;
-                } else if let Some(public) = receipted_public(block, index, transaction) {
+                } else if let Some(public) = receipted_public(block, index, transaction)? {
                     let included = IncludedTransaction::read(block, index, public)?;
                     if included.succeeded
                         && matches!(
@@ -1763,7 +1778,7 @@ impl FinalizedWitnessedFundingObserver {
                         }
                     }
                     FinalizedWitnessedFundingObservationTarget::DiscoverByTerms => {
-                        let Some(public) = receipted_public(block, index, transaction) else {
+                        let Some(public) = receipted_public(block, index, transaction)? else {
                             continue;
                         };
                         let included = IncludedTransaction::read(block, index, public)?;

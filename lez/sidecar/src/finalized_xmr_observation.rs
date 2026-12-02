@@ -368,7 +368,9 @@ impl FinalizedNativeXmrEffectObserver {
                         })?;
                     }
                     FinalizedNativeXmrTransactionTargetV3::DiscoverByTerms {} => {
-                        let Some(public) = receipted_public(block, index, indexed) else {
+                        let Some(public) = receipted_public(block, index, indexed)
+                            .map_err(ClassifiedFailure::Runtime)?
+                        else {
                             continue;
                         };
                         let included = IncludedTransaction::read(block, index, public)

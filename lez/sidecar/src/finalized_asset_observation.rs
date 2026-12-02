@@ -641,7 +641,7 @@ impl FinalizedAssetObserver {
                     }
                     included
                 } else {
-                    let Some(public) = receipted_public(block, index, transaction) else {
+                    let Some(public) = receipted_public(block, index, transaction)? else {
                         continue;
                     };
                     let included = IncludedTransaction::read(block, index, public)?;

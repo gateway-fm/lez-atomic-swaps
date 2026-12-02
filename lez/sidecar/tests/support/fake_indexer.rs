@@ -248,16 +248,21 @@ impl FakeIndexer {
         block.body.receipts.push(receipt(success));
     }
 
-    /// Appends `transaction` to block `block_id` without a receipt, as LEZ
-    /// v0.4.1 ends every block with its fee and clock transactions.
-    pub fn append_unreceipted(&self, block_id: u64, transaction: &PublicTransaction) {
+    /// Appends `transaction` to block `block_id` without a receipt; with
+    /// `system`, as LEZ v0.4.1 ends every block with its fee and clock
+    /// transactions: without a witness entry too.
+    pub fn append_unreceipted(&self, block_id: u64, transaction: &PublicTransaction, system: bool) {
+        let mut indexed = indexed_public(transaction);
+        if system {
+            indexed.witness_set.entries.clear();
+        }
         self.chain()
             .blocks
             .get_mut(&block_id)
             .expect("a block of the chain")
             .body
             .transactions
-            .push(Transaction::Public(indexed_public(transaction)));
+            .push(Transaction::Public(indexed));
     }
 
     /// Sets the account in effect from block `block_id` on (`None`: absent).
