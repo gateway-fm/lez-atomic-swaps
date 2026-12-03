@@ -53,19 +53,6 @@
       # The Zcash Node desk: hosts a Zcash node (zebrad_module) in a Basecamp
       # (deploy: the zebra service, the devnet's shared Regtest chain).
       zcashFor = system: packageFor system "zcash";
-      # Qt Remote Objects creates local sockets below TMPDIR. Nix's default
-      # per-build directory can exceed Linux's AF_UNIX path limit before the
-      # module-specific socket name is appended, so keep the official test
-      # harness unchanged while giving it a short private runtime root.
-      withShortRuntimePath = package: package.overrideAttrs (previous: {
-        buildCommand = ''
-          export TMPDIR=/tmp/lez-ui
-          export XDG_RUNTIME_DIR="$TMPDIR"
-          mkdir -p "$TMPDIR"
-          chmod 0700 "$TMPDIR"
-          ${previous.buildCommand}
-        '';
-      });
       systems = builtins.attrNames probe.packages;
     in {
       # `-lgx-portable` is the release package (variant linux-amd64 /
@@ -80,12 +67,10 @@
           lez-maker-ui-lgx = maker.packages.${system}.lgx;
           lez-maker-ui-lgx-portable = maker.packages.${system}.lgx-portable;
           lez-maker-ui-install = maker.packages.${system}.install;
-          lez-maker-ui-integration-test = withShortRuntimePath maker.packages.${system}.integration-test;
           lez-taker-ui = taker.packages.${system}.default;
           lez-taker-ui-lgx = taker.packages.${system}.lgx;
           lez-taker-ui-lgx-portable = taker.packages.${system}.lgx-portable;
           lez-taker-ui-install = taker.packages.${system}.install;
-          lez-taker-ui-integration-test = withShortRuntimePath taker.packages.${system}.integration-test;
           lez-network-ui = network.packages.${system}.default;
           lez-network-ui-lgx = network.packages.${system}.lgx;
           lez-network-ui-lgx-portable = network.packages.${system}.lgx-portable;
@@ -97,18 +82,30 @@
           default = maker.packages.${system}.default;
         };
       }) systems);
+      # The builder Basecamp 0.4.0 builds with (c1572d8f) has no headless
+      # integration-test package any more: its UI tests run against a Basecamp
+      # (`nix run .#maker-ui-tests`, below). The checks build each role's desk
+      # and its release package.
       checks = builtins.listToAttrs (map (system: let maker = makerFor system; taker = takerFor system; in {
         name = system;
         value = {
-          lez-maker-ui = withShortRuntimePath maker.packages.${system}.integration-test;
-          lez-taker-ui = withShortRuntimePath taker.packages.${system}.integration-test;
+          lez-maker-ui = maker.packages.${system}.default;
+          lez-maker-ui-lgx-portable = maker.packages.${system}.lgx-portable;
+          lez-taker-ui = taker.packages.${system}.default;
+          lez-taker-ui-lgx-portable = taker.packages.${system}.lgx-portable;
         };
       }) systems);
+      # `maker-ui-tests` and `taker-ui-tests` run the desk's tests/*.mjs in a
+      # Basecamp (the builder's `ui-tests`: LOGOS_BASECAMP names the Basecamp
+      # flake, github:logos-co/logos-basecamp by default; LOGOS_BASECAMP_DEV a
+      # prebuilt logos-basecamp-dev).
       apps = builtins.listToAttrs (map (system: let maker = makerFor system; taker = takerFor system; in {
         name = system;
         value = {
           maker = maker.apps.${system}.default;
           taker = taker.apps.${system}.default;
+          maker-ui-tests = maker.apps.${system}.ui-tests;
+          taker-ui-tests = taker.apps.${system}.ui-tests;
           default = maker.apps.${system}.default;
         };
       }) systems);

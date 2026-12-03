@@ -189,7 +189,7 @@ for (const value of ["maker", "taker"]) {
   // -lgx-portable is the release package (linux-amd64/linux-arm64) that
   // logosctl installs and from-scratch.sh stages; -lgx and -install are the
   // builder's development builds (`<platform>-dev`).
-  for (const suffix of ["", "-lgx", "-lgx-portable", "-install", "-integration-test"]) {
+  for (const suffix of ["", "-lgx", "-lgx-portable", "-install"]) {
     requirePattern(
       rootFlake,
       flakeSource,
@@ -197,6 +197,17 @@ for (const value of ["maker", "taker"]) {
       `must expose canonical lez-${value}-ui${suffix}`,
     );
   }
+  // builder c1572d8f runs a desk's UI tests against a Basecamp (`ui-tests`);
+  // it has no integration-test package
+  requirePattern(
+    rootFlake,
+    flakeSource,
+    new RegExp(`${value}-ui-tests\\s*=\\s*${value}\\.apps\\.\\$\\{system\\}\\.ui-tests;`),
+    `must expose the ${value} desk's UI tests as an app`,
+  );
+}
+if (/\.integration-test\b/.test(flakeSource)) {
+  report(rootFlake, "must not use the builder's integration-test package (gone since c1572d8f, ADR 0227)");
 }
 requirePattern(
   rootFlake,
@@ -228,14 +239,8 @@ for (const role of ["maker", "taker"]) {
   requirePattern(roleFlake, roleSource, /chat_module\.url\s*=\s*"github:logos-co\/logos-chat-module\/v0\.4\.0"/, "must pin the official Chat module v0.4.0 release");
   requirePattern(roleFlake, roleSource, new RegExp(`logos-module-builder\\.url\\s*=\\s*"github:logos-co\\/logos-module-builder\\/${builderCommit}"`), "must pin the module builder the aggregate flake pins");
 }
-for (const [pattern, message] of [
-  [/withShortRuntimePath/, "must wrap both official UI checks with a short runtime path"],
-  [/export TMPDIR=\/tmp\/lez-ui/, "must keep Qt local sockets below Linux's AF_UNIX path limit"],
-  [/export XDG_RUNTIME_DIR="\$TMPDIR"/, "must give Qt one explicit private runtime directory"],
-  [/chmod 0700 "\$TMPDIR"/, "must keep the UI-test runtime directory owner-private"],
-]) {
-  requirePattern(rootFlake, flakeSource, pattern, message);
-}
+// (The short private TMPDIR the in-build UI checks needed went with them: the
+// builder's ui-tests app runs a Basecamp outside any Nix build.)
 requirePattern(rootFlake, flakeSource, /delivery_module\s*=\s*logos-delivery-module/, "must map the Delivery runtime dependency");
 rejectPattern(
   rootFlake,

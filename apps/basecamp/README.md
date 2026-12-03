@@ -50,9 +50,14 @@ nix build --no-update-lock-file .#lez-maker-ui-lgx -o result-lez-maker-ui-lgx
 nix build --no-update-lock-file .#lez-taker-ui-lgx -o result-lez-taker-ui-lgx
 nix build --no-update-lock-file .#lez-maker-ui-install -o result-lez-maker-ui-install
 nix build --no-update-lock-file .#lez-taker-ui-install -o result-lez-taker-ui-install
-nix build --no-update-lock-file .#lez-maker-ui-integration-test
-nix build --no-update-lock-file .#lez-taker-ui-integration-test
 ```
+
+Each role's `tests/*.mjs` run against a Basecamp, not in a Nix build: the
+module builder Basecamp 0.4.0 builds with (`c1572d8f`) has no headless
+integration-test package. `nix run .#maker-ui-tests` and `nix run
+.#taker-ui-tests` start a Basecamp with the desk installed and run them;
+`LOGOS_BASECAMP` names the Basecamp flake (`github:logos-co/logos-basecamp`
+by default) and `LOGOS_BASECAMP_DEV` a prebuilt `logos-basecamp-dev`.
 
 The `*-lgx-portable` outputs are the release packages (variant
 `linux-amd64`/`linux-arm64`, the libraries they need beside the plugin): what
