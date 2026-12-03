@@ -96,6 +96,9 @@ RUN arch="${TARGETARCH:-$(dpkg --print-architecture)}" \
 # r0vm and cargo-risczero are also in /opt/lez-tools/bin. The registries used
 # for the installs are dropped. RZUP_GITHUB_TOKEN (a build secret, never an
 # image layer) lifts GitHub's anonymous rate limit for `rzup install`.
+# The last check runs the one RISC Zero Rust toolchain rzup installed by its
+# path, which carries the toolchain's build suffix: a glob, on purpose.
+# hadolint ignore=SC2211
 RUN --mount=type=secret,id=RZUP_GITHUB_TOKEN \
     cargo +1.98.1 install rzup --version "$RZUP_VERSION" --locked --root "$LEZ_TOOLS" \
     && if [[ -s /run/secrets/RZUP_GITHUB_TOKEN ]]; then GITHUB_TOKEN="$(cat /run/secrets/RZUP_GITHUB_TOKEN)"; export GITHUB_TOKEN; fi \
