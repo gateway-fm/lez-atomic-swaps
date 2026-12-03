@@ -128,7 +128,10 @@ Where it runs:
   harness and are fixed; that set records them. The regression includes
   the desks under Basecamp 0.4.0 with `lez_core` 0.8.0-sign.1, the XMR
   claim and punishment probes against the chain, and the three Logos
-  transport tests.
+  transport tests. The devnet also builds from nothing on the final code:
+  `from-scratch.sh --swap` into an empty workspace on `62bf3116`, then one
+  swap of each pair and a Logos-transport swap, each on its first try
+  (recorded in that set's `PROVENANCE.md`).
 - Not run on v0.4.1: any public network; a second operator or host (one
   operator ran both roles on one Linux host); a macOS host.
 

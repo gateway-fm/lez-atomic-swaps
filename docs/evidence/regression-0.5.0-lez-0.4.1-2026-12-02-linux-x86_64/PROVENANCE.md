@@ -23,8 +23,19 @@ Branch `lez-0.4`, LEZ v0.4.1.
 - **After the tested commits:** `821118045e99c359496545fb4b869232a1bc0665` changes
   `apps/basecamp/flake.nix`'s checks and apps and four CI scripts
   (`diff-6b7c7a2d-82111804.txt`). Every desk package's derivation is the same before and after
-  it (the same `.drv` paths), so it changes no image, and it changes no devnet script. This set
-  and the documents are committed after it.
+  it (the same `.drv` paths), so it changes no image, and it changes no devnet script. Then
+  this set, documents, and three commits that change no build step, devnet script or Rust
+  source: `57344a42` (`.gitleaks.toml`), `17e1509c` (`package-lock.json`: `ws` 8.23.1, the
+  diagram tooling) and `62bf3116` (hadolint ignore comments in `deploy/builder/Dockerfile` and
+  `deploy/images/lez-wallet-module/Dockerfile`; comments are not build instructions).
+- **The devnet from nothing on `62bf3116`.** After these invocations the stack was taken down
+  with `--wipe` and `from-scratch.sh --workspace <new empty workspace> --swap` ran every phase on
+  `62bf3116` (2026-12-03 04:10:18Z to 04:48:13Z, exit 0), ending with a BTC swap through the two
+  desks that completed on both Nodes. On that devnet `regress.sh run` of
+  `node:btc:happy:TakerSellsLez`, `node:zec:zec-happy` in both directions,
+  `node:xmr:xmr-happy:TakerSellsLez` and `ui:btc:logos-happy:TakerSellsForeign` passed, each on
+  its first try (04:48:38Z to 04:58:24Z). Those runs are not part of this set's counts; their
+  logs are outside git.
 - The checkout was a git worktree with its submodules at their pinned commits. It was clean for
   each image build and each invocation: every `regress.log` prints "(tree dirty: 0)".
 
