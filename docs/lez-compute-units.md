@@ -1,9 +1,8 @@
 # LEZ compute units: initialise, fund, claim and refund (RFP Performance 01)
 
 Measured against **LEZ v0.4.1** (`logos-blockchain/logos-execution-zone`, tag
-`v0.4.1`, commit `34782113`) on the escrow guest that
-`lez/escrow/methods/guest/deployment-manifest.toml` pins (image id
-`c9f70441…a27d`), on 2026-12-01, x86_64 Linux.
+`v0.4.1`, commit `34782113`) on the escrow guest with image id
+`c9f70441…a27d`, on 2026-12-01, x86_64 Linux.
 
 ## The unit
 

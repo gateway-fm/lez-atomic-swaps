@@ -26,6 +26,36 @@ fn the_embedded_guest_is_the_recorded_image_id() {
     assert_eq!(decoded.user_elf, artifact.user_elf.as_slice());
 }
 
+/// `key = value` of the deployment manifest, quotes stripped.
+fn manifest_value(key: &str) -> &'static str {
+    let manifest = include_str!("../../methods/guest/deployment-manifest.toml");
+    let prefix = format!("{key} = ");
+    let mut values = manifest
+        .lines()
+        .filter_map(|line| line.strip_prefix(prefix.as_str()));
+    let value = values.next().expect("the manifest names the key");
+    assert!(values.next().is_none(), "the manifest names {key} once");
+    value.trim_matches('"')
+}
+
+#[test]
+fn the_embedded_guest_is_the_deployment_manifests() {
+    let artifact = artifact();
+    let built = [
+        ("binary_sha256", artifact.binary_sha256()),
+        ("image_id", artifact.image_id_hex()),
+        ("user_elf_bytes", artifact.user_elf.len().to_string()),
+        ("segments", artifact.segment_count().to_string()),
+    ];
+    for (key, value) in built {
+        assert_eq!(
+            manifest_value(key),
+            value,
+            "deployment-manifest.toml {key} is not the embedded guest's (built: {key} = {value})"
+        );
+    }
+}
+
 #[test]
 fn a_payer_deploys_one_guest_at_one_address() {
     assert_eq!(plan(1).program_account_id(), plan(1).program_account_id());

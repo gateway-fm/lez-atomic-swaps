@@ -214,7 +214,7 @@ The escrow:
 - The program is identified by its address, the account of its loader
   header, and is deployed per chain by its deployer. A counterparty accepts
   an address only if its header carries the pinned image id
-  (`lez/escrow/methods/guest/deployment-manifest.toml`, `c9f70441…a27d`) and
+  (`lez/escrow/methods/guest/deployment-manifest.toml`, `d0cebc70…fcc8d`) and
   is immutable. No deployment exists outside a devnet.
 - Every signature is bound to the chain's zone (the hash of its channel id
   and genesis block hash), so a signature made for one chain authorises

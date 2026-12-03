@@ -21,7 +21,7 @@ from unittest.mock import patch
 
 DEPLOY = pathlib.Path(__file__).resolve().parents[1]
 SCRIPTS = DEPLOY / 'scripts'
-IMAGE_ID = 'c9f70441a02c4a568ad538f5092e3c3df29a54d8c70885e8dcba34dc11cda27d'
+IMAGE_ID = 'd0cebc709adc3b78dde805913247cbdccc9e3b55022903e8b8ab965f100fcc8d'
 ZONE = 'a' * 64
 WALLETS = ('maker-munich-01', 'maker-basel-02', 'taker-zurich-01', 'taker-limmat-02',
            'heartbeat-pulse-01', 'heartbeat-echo-02', 'escrow-deployer-01', 'funder-01')
