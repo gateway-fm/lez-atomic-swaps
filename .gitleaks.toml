@@ -47,6 +47,18 @@ regexes = [
   '''public_view_key":"[0-9a-f]{64}"''',
 ]
 
+# deploy/assets/lez-source/bedrock/node-config.yaml is upstream's file, byte for
+# byte (logos-execution-zone v0.4.1, bedrock/node-config.yaml, as published
+# with the tag): its swarm node_key is the public sample identity of LEZ's own
+# local Bedrock node, not a key of this project. gen-config.sh checks that the
+# file still has upstream's allowed_hosts line before it renders from it.
+[[rules.allowlists]]
+description = "Upstream LEZ v0.4.1's published local Bedrock node key"
+condition = "AND"
+regexTarget = "line"
+paths = ['''^deploy/assets/lez-source/bedrock/node-config\.yaml$''']
+regexes = ['''^\s*node_key: [0-9a-f]{64}$''']
+
 # The devnet scenario zec-maker-early-claim prints the swap's SHA-256 hash-lock
 # digest, which both parties and both chains see: it is public by design. The
 # preimage is never written to these files; the scenario fails if it is found.
