@@ -716,6 +716,12 @@ require_fixed 'RUN --mount=type=secret,id=RZUP_GITHUB_TOKEN' "$builder_dockerfil
 # The risc0 tag keeps the circuits' archives in Git LFS; the arm64 source
 # build pulls them, or the circuit build scripts see pointer files.
 require_fixed "git -C /tmp/risc0 lfs pull --include 'risc0/circuit/*/src/zkrs.tar.xz'" "$builder_dockerfile"
+# `rzup build` (arm64) builds LLVM with Ninja: it must be installed before
+# the toolchain step, not in a later layer.
+ninja_line="$(rg -n 'ninja-build' "$builder_dockerfile" | head -1 | cut -d: -f1)"
+rzup_build_line="$(rg -n 'rzup/bin/rzup" build|LEZ_TOOLS/bin/rzup" build' "$builder_dockerfile" | head -1 | cut -d: -f1)"
+[[ -n "$ninja_line" && -n "$rzup_build_line" && "$ninja_line" -lt "$rzup_build_line" ]] \
+  || fail "$builder_dockerfile must install ninja-build before rzup builds the guest toolchain"
 [[ "$(rg -c 'cache-to' "$builder_workflow")" == 1 ]] \
   || fail "$builder_workflow must write the layer cache from exactly one guarded place"
 ! rg -n '^\s*(run: )?docker build ' "$builder_workflow" \

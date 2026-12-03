@@ -23,7 +23,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 # hadolint ignore=DL3008
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates curl git git-lfs gnupg jq ripgrep python3 unzip tar xz-utils bzip2 \
-        pkg-config build-essential clang libssl-dev perl cmake \
+        pkg-config build-essential clang libssl-dev perl cmake ninja-build \
         util-linux procps socat sqlite3 xxd \
         python3-dev libpython3.12-dev \
     && rm -rf /var/lib/apt/lists/*
@@ -99,6 +99,8 @@ RUN arch="${TARGETARCH:-$(dpkg --print-architecture)}" \
 # The risc0 tag keeps the circuits' zkrs.tar.xz in Git LFS, and their build
 # scripts refuse the pointer files a plain clone leaves: the arm64 build
 # pulls those archives (and nothing else from LFS) before compiling r0vm.
+# `rzup build` compiles the guest toolchain's LLVM with CMake and Ninja, so
+# both come with the first apt layer, before this step.
 # The last check runs the one RISC Zero Rust toolchain rzup installed by its
 # path, which carries the toolchain's build suffix: a glob, on purpose.
 # hadolint ignore=SC2211
@@ -131,7 +133,7 @@ RUN --mount=type=secret,id=RZUP_GITHUB_TOKEN \
 # depends on the wallet build, links libpcsclite (keycard); its storage crate
 # builds RocksDB with libclang. Last, so the toolchain layer above stays cached.
 # hadolint ignore=DL3008
-RUN apt-get update && apt-get install -y --no-install-recommends libpcsclite-dev libclang-dev ninja-build \
+RUN apt-get update && apt-get install -y --no-install-recommends libpcsclite-dev libclang-dev \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /workspace
