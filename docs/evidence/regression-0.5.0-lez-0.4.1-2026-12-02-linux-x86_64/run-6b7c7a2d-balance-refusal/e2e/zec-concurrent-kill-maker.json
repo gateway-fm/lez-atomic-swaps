@@ -1,0 +1,76 @@
+{
+  "scenario": "zec-concurrent-kill-maker",
+  "pair": "Zcash",
+  "direction": "TakerSellsLez",
+  "stamp": "179625576602",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swaps": [
+    {
+      "swap_id": "zec-27e25665482b55fcd1aa171d0ad0c9055645dba67475644667003011e9f66b5d",
+      "offer_id": "offer-e2e-zectt-179625576702",
+      "entry": 0,
+      "zcash_funding": {
+        "transaction_id": "b778467b2a84c9ad2ee2d07ae2cf0288abdcad212640560a066f83364c1645f7",
+        "height": 1232
+      },
+      "zcash_claim": {
+        "transaction_id": "a1093b24863b8933e6d3c1a9d7c9105363a6756576ff14caa8dc060714265ae4",
+        "height": 1234
+      },
+      "taker_lez_replans": []
+    },
+    {
+      "swap_id": "zec-ea57078781514cb9552de9417e6e14d7690200b62e5719e3e83d8274779f6356",
+      "offer_id": "offer-e2e-zectt-179625576702-1",
+      "entry": 1,
+      "zcash_funding": {
+        "transaction_id": "6317f6f0936acf469cf1a72484f3e4903a05f307d7629b990f96ec42f2f2f011",
+        "height": 1233
+      },
+      "zcash_claim": {
+        "transaction_id": "50741189bd92011e6d6e3594edc5e188c641a6cbb87fdcdc75f221de5c462f9f",
+        "height": 1235
+      },
+      "taker_lez_replans": [
+        {
+          "replan_index": 1,
+          "step": "lez_initialize",
+          "superseded_nonce": 95,
+          "replanned_nonce": 97,
+          "superseded_transaction_id": "d3486e06c31084068d11cefa1cbca6923bce43d5b4e74508694bf8db8c8435f7",
+          "replanned_transaction_id": "bed49567fc7afe13e240306e2fcb678a7cac5022002fd3b8a7fe8f391759e3fc"
+        }
+      ]
+    }
+  ],
+  "corridor": "take-time-1796255769",
+  "profile": "deterministic-local-devnet-v7",
+  "killed": {
+    "container": "lez04-l2-maker-node",
+    "exit_code": 137,
+    "oom_killed": false,
+    "finished_at": "2026-12-02T23:57:30.052139527Z"
+  },
+  "result": "passed",
+  "seconds": 131
+}

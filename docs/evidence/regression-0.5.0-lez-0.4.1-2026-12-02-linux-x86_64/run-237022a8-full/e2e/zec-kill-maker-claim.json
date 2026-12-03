@@ -1,0 +1,85 @@
+{
+  "scenario": "zec-kill-maker-claim",
+  "pair": "Zcash",
+  "direction": "TakerSellsLez",
+  "stamp": "179621463203",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "points": [
+    {
+      "swap_id": "zec-c16c2fad009667817fdc22ed39e7b5332b95cdd43a831daf6597fa6680c75a8e",
+      "corridor": "take-time-1796214634",
+      "profile": "deterministic-local-devnet-v7",
+      "kill": {
+        "point": "claim preparation held",
+        "hook": "hold-claim-preparations",
+        "taker_state": "claim_in_progress",
+        "maker_phase": "claim_evidence_available",
+        "container": "lez04-l3-maker-node",
+        "exit_code": 137,
+        "oom_killed": false,
+        "finished_at": "2026-12-02T12:31:18.666447263Z"
+      },
+      "maker_claim_operations": [
+        "lez_followup_claim"
+      ],
+      "lez_before": {
+        "maker": 999992048538,
+        "taker": 999729990582
+      },
+      "lez_deltas": {
+        "maker": 50000,
+        "taker": -50000
+      },
+      "outcome": "completed"
+    },
+    {
+      "swap_id": "zec-a002d7aad00629e62ffdaa42e601f7657b0a02b47cc445b44c7457742c0dbcab",
+      "corridor": "take-time-1796214726",
+      "profile": "deterministic-local-devnet-v7",
+      "kill": {
+        "point": "claim submission in flight",
+        "hook": "hold-claim-submissions",
+        "taker_state": "claim_in_progress",
+        "maker_phase": "claim_evidence_available",
+        "container": "lez04-l3-maker-node",
+        "exit_code": 137,
+        "oom_killed": false,
+        "finished_at": "2026-12-02T12:32:39.778889649Z"
+      },
+      "maker_claim_operations": [
+        "lez_followup_claim"
+      ],
+      "lez_before": {
+        "maker": 999992098538,
+        "taker": 999729940582
+      },
+      "lez_deltas": {
+        "maker": 50000,
+        "taker": -50000
+      },
+      "outcome": "completed"
+    }
+  ],
+  "result": "passed",
+  "seconds": 175
+}

@@ -1,0 +1,60 @@
+{
+  "scenario": "zec-activate-after-expiry",
+  "pair": "Zcash",
+  "direction": "TakerSellsLez",
+  "stamp": "1796235570",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swap_id": "zec-0f88082813b196c1b6b2ed4f2ee0a8bea390b3f07ebb710d15d16b4bc8adc0d5",
+  "offer_id": "offer-e2e-zecexp-1796235570",
+  "offer_ttl_seconds": 60,
+  "published_at": 1796235572,
+  "taken_at": 1796235576,
+  "maker_stopped_at": 1796235590,
+  "offer_expired_at": 1796235632,
+  "maker_restarted_at": 1796235655,
+  "maker_activated_at": 1796235665,
+  "lez_balances_before": {
+    "maker": 999956091306,
+    "taker": 999729029254
+  },
+  "corridor": "take-time-1796235572",
+  "profile": "deterministic-local-devnet-v7",
+  "maker_restart_after_completion": "completed",
+  "maker_funding_attempt_count": 2,
+  "maker_taker_lock_projections": 1,
+  "taker_lez_replans": [],
+  "zcash_funding": {
+    "transaction_id": "994f2ba9ae4807750f79e938b9700e676ce414d2992a91768927e7a167e7823d",
+    "height": 782
+  },
+  "zcash_claim": {
+    "transaction_id": "d330d280ae8b9673d5d8c34e2f176f86b10f9e9ef100ac70d14992c8cfc42273",
+    "height": 784
+  },
+  "maker_claim_operations": [
+    "lez_followup_claim"
+  ],
+  "zcash_refund_height": 798,
+  "result": "passed",
+  "seconds": 141
+}

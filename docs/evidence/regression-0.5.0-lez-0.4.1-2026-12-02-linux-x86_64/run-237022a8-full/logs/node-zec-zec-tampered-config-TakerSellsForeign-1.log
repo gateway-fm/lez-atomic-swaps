@@ -1,0 +1,34 @@
+[19:00:55] === zec-tampered-config (stamp 179623805503)
+[19:00:55] preflight: indexer historical reads
+[19:00:55]   indexer serves historical reads at the tip (9750)
+[19:00:55] preflight: LEZ finality check waived by request
+[19:00:56]   the Maker's key paid the Taker's: b9559a8111d42710…
+[19:00:56]   zebra: mined 1 block(s) → height 756 (the payment to the Taker's key)
+[19:00:56]   zebra: mined 100 block(s) → height 856 (the Taker's payment matures into a funder output)
+[19:00:57]   the Maker's key paid the Taker's: 6cc3fb4b6d240a20…
+[19:00:57]   zebra: mined 1 block(s) → height 857 (the payment to the Taker's key)
+[19:00:58]   zebra: mined 100 block(s) → height 957 (the Taker's payment matures into a funder output)
+[19:00:58]   Maker CLI published offer-e2e-zectt-179623805503 on its running Node
+[19:00:58]   Maker CLI published offer-e2e-zectt-179623805503-1 on its running Node
+[19:01:06]   Taker took offer-e2e-zectt-179623805503: swap zec-9dd5312d (not_activated)
+[19:01:06]   take-time agreement: Taker funds b9559a8111d42710…:0, Zcash anchor 958, refund height 966
+[19:01:06]   receipt: swap zec-9dd5312d43550e7fbe41ca656cce17111b776d2fdcffd99172c84c80e7c30902, actor config /var/lib/lez/taker/btc/swaps/47cde6b0320da6d22a384aadbdf9e00c1a4d48b62e970a0f5ebf898b81087270/zec-actor/taker/actor-config.json
+[19:01:13]   Taker took offer-e2e-zectt-179623805503-1: swap zec-a0a0da9d (not_activated)
+[19:01:13]   take-time agreement: Taker funds 6cc3fb4b6d240a20…:0, Zcash anchor 958, refund height 966
+[19:01:13]   receipt: swap zec-a0a0da9dc158bd14a6d97d41aa0c033ee4853163abf5229f503694dd886b477f, actor config /var/lib/lez/taker/btc/swaps/04e7844cc517db6ad78a0e6b8553422ea539201cd1a21c143b8de9669fefdd70/zec-actor/taker/actor-config.json
+[19:01:13]   appended one byte to the actor configuration of swap zec-9dd5312d (/var/lib/lez/taker/btc/swaps/47cde6b0320da6d22a384aadbdf9e00c1a4d48b62e970a0f5ebf898b81087270/zec-actor/taker/actor-config.json); swap zec-a0a0da9d is left as it was taken
+[19:01:31]   swap zec-9dd5312d after the tamper: attention_required; claim refused (taker_action_execution_unavailable)
+[19:01:31]   the untouched swap zec-a0a0da9d reloaded as awaiting_first_lock; carrying it to completion
+[19:01:31]   [0 s] waiting for the Taker's zec-a0a0da9d to reach claim_available (Taker Zcash funding → Maker LEZ lock → the Taker's revealing LEZ claim offered): taker awaiting_first_lock (gen 0) | actor at offered | maker offered | zebra 957 | LEZ finalized 9764, tip 9766 (2 unfinalized) [heartbeat]
+[19:01:31]   zebra: mined 1 block(s) → height 958 (mempool had ['22c36893e4fa', '246c4081643e'])
+[19:01:35]   [3 s] waiting for the Taker's zec-a0a0da9d to reach claim_available (Taker Zcash funding → Maker LEZ lock → the Taker's revealing LEZ claim offered): taker awaiting_second_lock (gen 1) | actor at taker_lock_confirmed | maker taker_lock_confirmed | zebra 958 | LEZ finalized 9778, tip 9784 (6 unfinalized) [heartbeat]
+[19:01:46]   [14 s] waiting for the Taker's zec-a0a0da9d to reach claim_available (Taker Zcash funding → Maker LEZ lock → the Taker's revealing LEZ claim offered): taker claim_available (gen 2) | actor at taker_lock_confirmed | maker both_legs_locked | zebra 958 | LEZ finalized 9778, tip 9784 (6 unfinalized) [heartbeat]
+[19:01:46]   zebra: mined 1 block(s) → height 959 (Taker's funding has 1 confirmation(s); the pre-reveal gate wants 2)
+[19:01:47]   Taker claimed LEZ on zec-a0a0da9d (replay=False)
+[19:01:48]   [0 s] waiting for the Taker's zec-a0a0da9d to reach completed (claim inclusion): taker claim_in_progress (gen 2) | actor at both_legs_locked | maker both_legs_locked | zebra 959 | LEZ finalized 9778, tip 9784 (6 unfinalized) [heartbeat]
+[19:01:55]   [7 s] waiting for the Taker's zec-a0a0da9d to reach completed (claim inclusion): taker claim_in_progress (gen 3) | actor at claim_evidence_available | maker claim_evidence_available | zebra 959 | LEZ finalized 9795, tip 9805 (10 unfinalized) [heartbeat]
+[19:01:58]   zebra: mined 1 block(s) → height 960 (mempool had ['53f46e771341'])
+[19:02:02]   [14 s] waiting for the Taker's zec-a0a0da9d to reach completed (claim inclusion): taker completed (gen 4) | actor at claim_evidence_available | maker completed | zebra 960 | LEZ finalized 9795, tip 9805 (10 unfinalized) [heartbeat]
+[19:02:02]   [0 s] waiting for the Taker's zec-a0a0da9d to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 9795, tip 9805 (10 unfinalized) [heartbeat]
+[19:02:03]   both Nodes report zec-a0a0da9d completed
+[19:02:03] === zec-tampered-config: passed in 68s

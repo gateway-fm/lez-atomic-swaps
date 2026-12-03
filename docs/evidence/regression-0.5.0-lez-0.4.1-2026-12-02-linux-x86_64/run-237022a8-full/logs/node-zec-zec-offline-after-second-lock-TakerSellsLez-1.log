@@ -1,0 +1,34 @@
+[18:45:37] === zec-offline-after-second-lock (stamp 1796237137)
+[18:45:37] preflight: indexer historical reads
+[18:45:37]   indexer serves historical reads at the tip (9014)
+[18:45:37] preflight: LEZ finality check waived by request
+[18:45:38]   Maker CLI published offer-e2e-zectt-1796237137 on its running Node
+[18:45:41]   Taker took offer-e2e-zectt-1796237137: swap zec-b7f665bc (not_activated)
+[18:45:41]   take-time agreement: Maker funds 76471c2b3132db0c…:0, Zcash anchor 1120, refund height 1136
+[18:45:41]   receipt: swap zec-b7f665bc27023133ddb55dc104ab2079757c1beef5a30c832087e44987f1b632, actor config /var/lib/lez/taker/btc/swaps/15e9dc0b077fc7b5e0b51cea3915eeb55dbf187ccc73fbea46828d317813de2a/zec-actor/taker/actor-config.json
+[18:45:42]   [0 s] waiting for the Taker's zec-b7f665bc to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker not_activated (gen 0) | actor at - | maker leased | zebra 1119 | LEZ finalized 9004, tip 9010 (6 unfinalized) [heartbeat]
+[18:45:45]   [3 s] waiting for the Taker's zec-b7f665bc to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker awaiting_first_lock (gen 0) | actor at offered | maker offered | zebra 1119 | LEZ finalized 9004, tip 9010 (6 unfinalized) [heartbeat]
+[18:46:02]   [20 s] waiting for the Taker's zec-b7f665bc to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker awaiting_second_lock (gen 1) | actor at offered | maker offered | zebra 1119 | LEZ finalized 9025, tip 9030 (5 unfinalized) [heartbeat]
+[18:46:05]   [23 s] waiting for the Taker's zec-b7f665bc to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker awaiting_second_lock (gen 1) | actor at taker_lock_confirmed | maker offered | zebra 1119 | LEZ finalized 9025, tip 9030 (5 unfinalized) [heartbeat]
+[18:46:12]   zebra at 1119: not mining, the Maker's Zcash funding is not out yet
+[18:46:15]   zebra: mined 1 block(s) → height 1120 (mempool had ['4d727bb0a4a5'])
+[18:46:19]   [37 s] waiting for the Taker's zec-b7f665bc to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker claim_available (gen 2) | actor at both_legs_locked | maker both_legs_locked | zebra 1120 | LEZ finalized 9038, tip 9046 (8 unfinalized) [heartbeat]
+[18:46:19]   zebra: mined 1 block(s) → height 1121 (Maker's funding has 1 confirmation(s); the pre-reveal gate wants 2)
+[18:46:19]   cutting Logos Chat and Delivery at 'both legs locked'
+[18:46:19]   the Taker's side (uid 4713) is refused: connect EACCES, list Delivery EACCES, 0 descriptors into it
+[18:46:20]   both Nodes report chat and delivery unavailable, and degraded; the Maker holds no Chat connection
+[18:46:20]   killing lez04-taker-node with SIGKILL
+[18:46:21]   lez04-taker-node exited by SIGKILL (exit code 137, not OOM-killed); starting it again
+[18:46:27]   the Taker's side is still refused: connect EACCES, list Delivery EACCES
+[18:46:27]   [0 s] waiting for the Taker's zec-b7f665bc to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker claim_available (gen 2) | actor at both_legs_locked | maker both_legs_locked | zebra 1121 | LEZ finalized 9038, tip 9046 (8 unfinalized) [heartbeat]
+[18:46:28]   Taker claimed Zcash on zec-b7f665bc (replay=False)
+[18:46:28]   [0 s] waiting for the Taker's zec-b7f665bc to reach completed (claim inclusion): taker claim_in_progress (gen 2) | actor at both_legs_locked | maker both_legs_locked | zebra 1121 | LEZ finalized 9038, tip 9046 (8 unfinalized) [heartbeat]
+[18:46:28]   zebra: mined 1 block(s) → height 1122 (mempool had ['fe5580ca481e'])
+[18:46:32]   [3 s] waiting for the Taker's zec-b7f665bc to reach completed (claim inclusion): taker claim_in_progress (gen 3) | actor at claim_evidence_available | maker claim_evidence_available | zebra 1122 | LEZ finalized 9058, tip 9062 (4 unfinalized) [heartbeat]
+[18:46:35]   [7 s] waiting for the Taker's zec-b7f665bc to reach completed (claim inclusion): taker completed (gen 4) | actor at completed | maker completed | zebra 1122 | LEZ finalized 9058, tip 9062 (4 unfinalized) [heartbeat]
+[18:46:35]   [0 s] waiting for the Taker's zec-b7f665bc to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 9058, tip 9062 (4 unfinalized) [heartbeat]
+[18:46:36]   both Nodes report zec-b7f665bc completed
+[18:46:36]   the cut held: 7 samples of the Maker's Chat socket, none with a connection; the Taker's side still refused
+[18:46:36]   the swap completed with both off-chain dependencies cut
+[18:46:36]   both dependencies are back and neither Node is degraded
+[18:46:36] === zec-offline-after-second-lock: passed in 60s

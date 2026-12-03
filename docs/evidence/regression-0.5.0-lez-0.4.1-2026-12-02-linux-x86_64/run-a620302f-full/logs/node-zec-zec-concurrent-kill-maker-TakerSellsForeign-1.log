@@ -1,0 +1,60 @@
+[00:12:31] === zec-concurrent-kill-maker (stamp 179625675103)
+[00:12:31] preflight: indexer historical reads
+[00:12:32]   indexer serves historical reads at the tip (9826)
+[00:12:32] preflight: LEZ finality check waived by request
+[00:12:32]   the Maker's key paid the Taker's: eb38c801509e0542…
+[00:12:32]   zebra: mined 1 block(s) → height 429 (the payment to the Taker's key)
+[00:12:33]   zebra: mined 100 block(s) → height 529 (the Taker's payment matures into a funder output)
+[00:12:34]   the Maker's key paid the Taker's: 40bd950d932a2848…
+[00:12:34]   zebra: mined 1 block(s) → height 530 (the payment to the Taker's key)
+[00:12:34]   zebra: mined 100 block(s) → height 630 (the Taker's payment matures into a funder output)
+[00:12:35]   Maker CLI published offer-e2e-zectt-179625675203 on its running Node
+[00:12:35]   Maker CLI published offer-e2e-zectt-179625675203-1 on its running Node
+[00:12:39]   Taker took offer-e2e-zectt-179625675203: swap zec-d3fb9f57 (not_activated)
+[00:12:40]   take-time agreement: Taker funds eb38c801509e0542…:0, Zcash anchor 631, refund height 639
+[00:12:40]   receipt: swap zec-d3fb9f575ae8009d7b1e7ba62b4359d837cdf4f80c6755b5307fec284eb6f95e, actor config /var/lib/lez/taker/btc/swaps/415ce2e2a64b67c3bc0a1a996de6c7a19dc160821836a03b742a52519d507fab/zec-actor/taker/actor-config.json
+[00:12:45]   Taker took offer-e2e-zectt-179625675203-1: swap zec-884d67e1 (not_activated)
+[00:12:46]   take-time agreement: Taker funds 40bd950d932a2848…:0, Zcash anchor 631, refund height 639
+[00:12:46]   receipt: swap zec-884d67e1a09ae3111a566c035a4efa448c1af23e7b43c3404ff9fa9e2a37576b, actor config /var/lib/lez/taker/btc/swaps/455e52becd865033692bec60b2d1a1cf0a8948c3c6241def416ee1844b3a43e4/zec-actor/taker/actor-config.json
+[00:12:46]   both taken: zec-d3fb9f575ae8009d7b1e7ba62b4359d837cdf4f80c6755b5307fec284eb6f95e and zec-884d67e1a09ae3111a566c035a4efa448c1af23e7b43c3404ff9fa9e2a37576b; driving both Taker actors in turn
+[00:12:46]   taker zec-d3fb9f575ae8009d7b1e7ba62b4359d837cdf4f80c6755b5307fec284eb6f95e: awaiting_first_lock (gen 0) | actor at offered | maker: offered | zebra 630
+[00:12:46]   zebra: mined 1 block(s) → height 631 (mempool had ['c417e85995a4'])
+[00:12:47]   taker zec-884d67e1a09ae3111a566c035a4efa448c1af23e7b43c3404ff9fa9e2a37576b: not_activated (gen 0) | actor at - | maker: queued | zebra 631
+[00:12:47]   [0 s] waiting for 2 swaps to reach claim_available (two swaps: (Taker Zcash funding → Maker LEZ lock → the Taker's revealing LEZ claim offered)): zec-d3fb9f57 awaiting_first_lock (actor at offered); zec-884d67e1 not_activated (actor at -) | LEZ finalized 9831, tip 9836 (5 unfinalized) [heartbeat]
+[00:12:57]   taker zec-d3fb9f575ae8009d7b1e7ba62b4359d837cdf4f80c6755b5307fec284eb6f95e: awaiting_second_lock (gen 1) | actor at taker_lock_confirmed | maker: taker_lock_confirmed | zebra 631
+[00:12:57]   zebra: mined 1 block(s) → height 632 (mempool had ['45d3f8445ba7'])
+[00:12:58]   taker zec-884d67e1a09ae3111a566c035a4efa448c1af23e7b43c3404ff9fa9e2a37576b: awaiting_first_lock (gen 0) | actor at offered | maker: taker_lock_confirmed | zebra 632
+[00:12:58]   [11 s] waiting for 2 swaps to reach claim_available (two swaps: (Taker Zcash funding → Maker LEZ lock → the Taker's revealing LEZ claim offered)): zec-d3fb9f57 awaiting_second_lock (actor at taker_lock_confirmed); zec-884d67e1 awaiting_first_lock (actor at offered) | LEZ finalized 9845, tip 9852 (7 unfinalized) [heartbeat]
+[00:13:08]   taker zec-884d67e1a09ae3111a566c035a4efa448c1af23e7b43c3404ff9fa9e2a37576b: awaiting_second_lock (gen 1) | actor at taker_lock_confirmed | maker: taker_lock_confirmed | zebra 632
+[00:13:08]   zebra: mined 1 block(s) → height 633 (Taker's funding has 1 confirmation(s); the pre-reveal gate wants 2)
+[00:13:08]   [22 s] waiting for 2 swaps to reach claim_available (two swaps: (Taker Zcash funding → Maker LEZ lock → the Taker's revealing LEZ claim offered)): zec-d3fb9f57 awaiting_second_lock (actor at taker_lock_confirmed); zec-884d67e1 awaiting_second_lock (actor at taker_lock_confirmed) | LEZ finalized 9845, tip 9852 (7 unfinalized) [heartbeat]
+[00:13:19]   taker zec-d3fb9f575ae8009d7b1e7ba62b4359d837cdf4f80c6755b5307fec284eb6f95e: claim_available (gen 2) | actor at both_legs_locked | maker: both_legs_locked | zebra 633
+[00:13:19]   [33 s] waiting for 2 swaps to reach claim_available (two swaps: (Taker Zcash funding → Maker LEZ lock → the Taker's revealing LEZ claim offered)): zec-d3fb9f57 claim_available (actor at both_legs_locked); zec-884d67e1 awaiting_second_lock (actor at taker_lock_confirmed) | LEZ finalized 9862, tip 9867 (5 unfinalized) [heartbeat]
+[00:13:29]   taker zec-884d67e1a09ae3111a566c035a4efa448c1af23e7b43c3404ff9fa9e2a37576b: claim_available (gen 2) | actor at both_legs_locked | maker: both_legs_locked | zebra 633
+[00:13:29]   killing lez04-l3-maker-node with SIGKILL
+[00:13:30]   lez04-l3-maker-node exited by SIGKILL (exit code 137, not OOM-killed); starting it again
+[00:13:43]   taker zec-d3fb9f575ae8009d7b1e7ba62b4359d837cdf4f80c6755b5307fec284eb6f95e: claim_available (gen 2) | actor at both_legs_locked | maker: both_legs_locked | zebra 633
+[00:13:44]   taker zec-884d67e1a09ae3111a566c035a4efa448c1af23e7b43c3404ff9fa9e2a37576b: claim_available (gen 2) | actor at both_legs_locked | maker: both_legs_locked | zebra 633
+[00:13:44]   Taker's Zcash funding for zec-d3fb9f57: c417e85995a40c0842784936b5be210931c2b232c8b3c619408e30ecbcf81006 in zebra block 631
+[00:13:44]   Taker's Zcash funding for zec-884d67e1: 45d3f8445ba7a82ec4c3ee1e1263429f8c001fd60ae3c508bf533e9d7c21b124 in zebra block 632
+[00:13:44]   Taker claimed LEZ on zec-d3fb9f57 (replay=False)
+[00:13:44]   Taker claimed LEZ on zec-884d67e1 (replay=False)
+[00:13:45]   taker zec-d3fb9f575ae8009d7b1e7ba62b4359d837cdf4f80c6755b5307fec284eb6f95e: claim_in_progress (gen 2) | actor at both_legs_locked | maker: both_legs_locked | zebra 633
+[00:13:45]   taker zec-884d67e1a09ae3111a566c035a4efa448c1af23e7b43c3404ff9fa9e2a37576b: claim_in_progress (gen 2) | actor at both_legs_locked | maker: both_legs_locked | zebra 633
+[00:13:45]   [0 s] waiting for 2 swaps to reach completed (two claim inclusions): zec-d3fb9f57 claim_in_progress (actor at both_legs_locked); zec-884d67e1 claim_in_progress (actor at both_legs_locked) | LEZ finalized 9881, tip 9886 (5 unfinalized) [heartbeat]
+[00:13:56]   taker zec-d3fb9f575ae8009d7b1e7ba62b4359d837cdf4f80c6755b5307fec284eb6f95e: claim_in_progress (gen 3) | actor at claim_evidence_available | maker: claim_evidence_available | zebra 633
+[00:13:56]   [11 s] waiting for 2 swaps to reach completed (two claim inclusions): zec-d3fb9f57 claim_in_progress (actor at claim_evidence_available); zec-884d67e1 claim_in_progress (actor at both_legs_locked) | LEZ finalized 9881, tip 9886 (5 unfinalized) [heartbeat]
+[00:14:06]   zebra: mined 1 block(s) → height 634 (mempool had ['62b2bed40aa9', 'd4c923f87c25'])
+[00:14:07]   taker zec-884d67e1a09ae3111a566c035a4efa448c1af23e7b43c3404ff9fa9e2a37576b: claim_in_progress (gen 3) | actor at claim_evidence_available | maker: claim_evidence_available | zebra 634
+[00:14:07]   [22 s] waiting for 2 swaps to reach completed (two claim inclusions): zec-d3fb9f57 claim_in_progress (actor at claim_evidence_available); zec-884d67e1 claim_in_progress (actor at claim_evidence_available) | LEZ finalized 9896, tip 9901 (5 unfinalized) [heartbeat]
+[00:14:18]   taker zec-d3fb9f575ae8009d7b1e7ba62b4359d837cdf4f80c6755b5307fec284eb6f95e: completed (gen 4) | actor at completed | maker: completed | zebra 634
+[00:14:18]   taker zec-884d67e1a09ae3111a566c035a4efa448c1af23e7b43c3404ff9fa9e2a37576b: completed (gen 4) | actor at completed | maker: completed | zebra 634
+[00:14:18]   Maker's Zcash claim for zec-d3fb9f57: d4c923f87c25f53dd424d00ca882d2433e8e23404de0af7326d4f39c5dc3a553 in zebra block 634
+[00:14:18]   [0 s] waiting for the Taker's zec-d3fb9f57 to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 9896, tip 9901 (5 unfinalized) [heartbeat]
+[00:14:19]   both Nodes report zec-d3fb9f57 completed
+[00:14:19]   Maker's Zcash claim for zec-884d67e1: 62b2bed40aa9601003978bcaf30569459980cdd0a6f87ddf8edd79ede06f533f in zebra block 634
+[00:14:19]   [0 s] waiting for the Taker's zec-884d67e1 to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 9896, tip 9901 (5 unfinalized) [heartbeat]
+[00:14:19]   both Nodes report zec-884d67e1 completed
+[00:14:19]   zec-d3fb9f57: the Taker re-planned its LEZ lock 0 times
+[00:14:19]   zec-884d67e1: the Taker re-planned its LEZ lock 0 times
+[00:14:19] === zec-concurrent-kill-maker: passed in 108s

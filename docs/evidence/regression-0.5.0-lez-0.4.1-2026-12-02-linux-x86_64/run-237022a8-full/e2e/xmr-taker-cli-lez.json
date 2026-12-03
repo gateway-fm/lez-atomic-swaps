@@ -1,0 +1,64 @@
+{
+  "scenario": "xmr-taker-cli",
+  "pair": "Monero",
+  "direction": "TakerSellsLez",
+  "stamp": "179623493402",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swap_id": "dd5236b1ca0499277bd1e5c7d99f057713734bd9deeda0bbb17183163be5072c",
+  "offer_id": "offer-e2e-xmr-179623493402",
+  "windows": {
+    "LEZ_XMR_MAKER_FUNDING_CUTOFF_SECONDS": 320,
+    "LEZ_XMR_REFUND_SECONDS": 720,
+    "LEZ_XMR_PUNISH_SECONDS": 1000
+  },
+  "lez_before": {
+    "maker": 999988530976,
+    "taker": 999799791864
+  },
+  "lez_deltas": {
+    "maker": 50000,
+    "taker": -50000
+  },
+  "outcome": "completed",
+  "taker_monero_before": {
+    "address": "44tcbBKkbd4LLtqZXT45qGf5kS8Mtus4xH94oETbKoM65k1CizYBGKdWZSDzc2tcbS7enF3LeV7H1fnTd4ocV6DaH9VubEW",
+    "balance_piconero": 5994039922602790,
+    "daemon_height": 630,
+    "state": "available",
+    "unlocked_piconero": 5994039922602790
+  },
+  "taker_monero_after": {
+    "address": "44tcbBKkbd4LLtqZXT45qGf5kS8Mtus4xH94oETbKoM65k1CizYBGKdWZSDzc2tcbS7enF3LeV7H1fnTd4ocV6DaH9VubEW",
+    "balance_piconero": 6346451057058294,
+    "daemon_height": 650,
+    "state": "available",
+    "unlocked_piconero": 5995038113002790
+  },
+  "taker_monero_sweep": {
+    "txid": "43c0a17c925cfc687c7333a20529636797257f2b2b992bd7d49f9189b460d925",
+    "amount": 998190400000,
+    "height": 641
+  },
+  "result": "passed",
+  "seconds": 190
+}

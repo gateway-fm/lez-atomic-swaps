@@ -1,0 +1,89 @@
+[1/6] generating runtime config…
+runtime root: runtime
+reusing existing bitcoin RPC password
+zebra mines to the Maker's Zcash key (tmKCAU5DuAMx59a5z24N3JMBhqSZ2JDAiEw): runtime/zebra/zebrad-module.json
+Monero: runtime/monero (monerod and the funding, Maker and Taker wallet-rpc)
+runtime generated at runtime
+  [time 19:24:05] runtime config: 0 s (0 s since up.sh started)
+[2/6] images…
+  all images present (use --build to rebuild)
+  [time 19:24:06] images: 1 s (1 s since up.sh started)
+[3/6] starting chains…
+ Container lez04-zebra  Running
+ Container lez04-network  Running
+ Container lez04-monerod  Running
+ Container lez04-indexer  Running
+ Container lez04-maker-xmr-wallet  Running
+ Container lez04-sequencer  Running
+ Container lez04-bitcoin-core  Running
+ Container lez04-taker-xmr-wallet  Running
+ Container lez04-btc-miner  Running
+ Container lez04-xmr-funding-wallet  Running
+ Container lez04-bitcoin-core  Waiting
+ Container lez04-network  Waiting
+ Container lez04-network  Waiting
+ Container lez04-network  Healthy
+ Container lez04-bitcoin-core  Healthy
+ Container lez04-network  Healthy
+  [time 19:24:07] start the chains (compose up): 1 s (2 s since up.sh started)
+  [time 19:24:07] chains healthy: 0 s (2 s since up.sh started)
+  [time 19:24:08] indexer check (repair-indexer.sh): 1 s (3 s since up.sh started)
+Regtest wallets ready; Maker 3700.038935 BTC, Taker 5249.928594 BTC spendable.
+  [time 19:24:08] Bitcoin Core wallets (seed-btc-wallets.py): 0 s (3 s since up.sh started)
+[4/6] market (genesis funding, escrow program, bootstrap manifest)…
+escrow program verified: image c9f70441a02c4a568ad538f5092e3c3df29a54d8c70885e8dcba34dc11cda27d, immutable
+market bootstrap complete
+  bootstrap manifest: /market/market-bootstrap.env
+  [time 19:24:14] market bootstrap: 6 s (9 s since up.sh started)
+[5/6] Nodes…
+ Container lez04-zebra  Running
+ Container lez04-network  Running
+ Container lez04-indexer  Running
+ Container lez04-bitcoin-core  Running
+ Container lez04-sequencer  Running
+ Container lez04-maker-node  Recreate
+ Container lez04-maker-node  Recreated
+ Container lez04-taker-node  Recreate
+ Container lez04-taker-node  Recreated
+ Container lez04-network  Waiting
+ Container lez04-network  Waiting
+ Container lez04-network  Healthy
+ Container lez04-network  Healthy
+ Container lez04-sequencer  Waiting
+ Container lez04-bitcoin-core  Waiting
+ Container lez04-indexer  Waiting
+ Container lez04-bitcoin-core  Healthy
+ Container lez04-indexer  Healthy
+ Container lez04-sequencer  Healthy
+ Container lez04-maker-node  Starting
+ Container lez04-maker-node  Started
+ Container lez04-sequencer  Waiting
+ Container lez04-maker-node  Waiting
+ Container lez04-sequencer  Healthy
+ Container lez04-maker-node  Healthy
+ Container lez04-taker-node  Starting
+ Container lez04-taker-node  Started
+  [time 19:24:48] start the Nodes (compose up): 34 s (43 s since up.sh started)
+  [time 19:24:57] Nodes healthy: 9 s (52 s since up.sh started)
+  [time 19:24:57] Nodes answer owner health: 0 s (52 s since up.sh started)
+[lanes 19:25:49] lane 2 up: lez04-l2-{maker,taker}-node (maker-basel-02, taker-limmat-02), Zebra on 127.0.0.1:22242, VNC 9911/9912
+[lanes 19:25:49] lane 3 up: lez04-l3-{maker,taker}-node (maker-lane03, taker-lane03), Zebra on 127.0.0.1:22252, VNC 9921/9922
+  [time 19:25:49] lanes 2..3 (lanes.sh up): 52 s (104 s since up.sh started)
+15/15 market checks passed
+  [time 19:25:53] market check (verify-market.py): 4 s (108 s since up.sh started)
+[5/6] finality heartbeat (one unit every 20 s)…
+ Container lez04-network  Running
+ Container lez04-sequencer  Running
+ Container lez04-indexer  Running
+ Container lez04-heartbeat  Running
+ Container lez04-network  Waiting
+ Container lez04-network  Waiting
+ Container lez04-network  Healthy
+ Container lez04-network  Healthy
+ Container lez04-sequencer  Waiting
+ Container lez04-indexer  Waiting
+ Container lez04-sequencer  Healthy
+ Container lez04-indexer  Healthy
+  [time 19:25:54] finality heartbeat: 1 s (109 s since up.sh started)
+[6/6] the parties' desks…
+  [time 19:25:54] desk suites: 0 s (109 s since up.sh started)

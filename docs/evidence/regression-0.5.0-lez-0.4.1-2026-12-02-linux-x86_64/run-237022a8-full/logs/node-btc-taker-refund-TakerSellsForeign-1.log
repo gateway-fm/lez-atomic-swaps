@@ -1,0 +1,21 @@
+[20:31:04] === taker-refund (stamp 179624346403)
+[20:31:04] preflight: indexer historical reads
+[20:31:04]   indexer serves historical reads at the tip (14317)
+[20:31:04] preflight: LEZ finality check waived by request
+[20:31:05]   Maker published offer-e2e-179624346403
+[20:31:07]   Taker took offer-e2e-179624346403: swap ead13eccf775 (not_activated)
+[20:31:07]   stopping the Maker Node so it never funds
+[20:31:18]   Taker locked bitcoin: 3abbc04c28f8 (replay=False)
+[20:31:18]   mined 124 blocks past the lock; the Maker cutoff is 100s after the take, the Taker's refund opens 100s after it
+[20:31:18]   [0 s] waiting for the Taker's refund of ead13eccf775 to land: taker awaiting_first_lock (refund admitted) | maker unreachable | LEZ finalized 14318, tip 14331 (13 unfinalized) [heartbeat]
+[20:31:18]   refund not yet accepted (attempt 1: taker_action_unavailable); taker awaiting_first_lock | maker: unreachable
+[20:31:29]   [10 s] waiting for the Taker's refund of ead13eccf775 to land: taker awaiting_second_lock (refund taker_action_unavailable) | maker unreachable | LEZ finalized 14318, tip 14331 (13 unfinalized) [heartbeat]
+[20:32:11]   refund not yet accepted (attempt 6: taker_action_unavailable); taker awaiting_second_lock | maker: unreachable
+[20:32:31]   [73 s] waiting for the Taker's refund of ead13eccf775 to land: taker awaiting_second_lock (refund taker_action_unavailable) | maker unreachable | LEZ finalized 14379, tip 14385 (6 unfinalized) [heartbeat]
+[20:32:53]   refund request admitted (attempt 10, state awaiting_second_lock)
+[20:33:03]   [104 s] waiting for the Taker's refund of ead13eccf775 to land: taker refund_in_progress (refund admitted) | maker unreachable | LEZ finalized 14413, tip 14423 (10 unfinalized) [heartbeat]
+[20:33:03]   refund request replayed (attempt 11, state refund_in_progress)
+[20:33:35]   Taker refunded; Taker Node balances {'btc_trusted_sat': 525002699600, 'lez_units': 999724084494} → {'btc_trusted_sat': 525002695500, 'lez_units': 999724084494}
+[20:33:48]   Maker reconciled to refunded
+[20:33:48]   the Bitcoin refund cc604146c067 is a script-path spend: three witness items
+[20:33:48] === taker-refund: passed in 164s

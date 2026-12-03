@@ -1,0 +1,25 @@
+[18:47:41] === wrong-inputs (stamp 1796237261)
+[18:47:41] preflight: indexer historical reads
+[18:47:42]   indexer serves historical reads at the tip (9116)
+[18:47:42] preflight: LEZ finality check waived by request
+[18:47:42]   Maker published offer-e2e-1796237261
+[18:47:43]   rejected as expected: reusing a publish request id for another offer (maker offer request ID conflicts with its durable mutation)
+[18:47:43]   rejected as expected: withdrawing with a stale revision (stale maker offer revision: expected 6, actual 1)
+[18:47:43]   rejected as expected: taking with a mismatched envelope hash (initiation_selection_mismatch)
+[18:47:43]   rejected as expected: taking an off-preset amount (initiation_selection_mismatch)
+[18:47:43]   rejected as expected: taking with a wrong LEZ quote (initiation_selection_mismatch)
+[18:47:43]   rejected as expected: locking an unknown swap (lock_swap_unknown)
+[18:47:43]   rejected as expected: claiming an unknown swap (swap_not_found)
+[18:47:46]   Taker took offer-e2e-1796237261: swap a631ec3c8e19 (not_activated)
+[18:47:46]   rejected as expected: claiming before the Maker funded (taker_action_unavailable)
+[18:47:46]   rejected as expected: taking the consumed lot again (initiation_selection_mismatch)
+[18:47:46]   consumed lot left Delivery and cannot be taken again
+[18:47:46]   Taker locked lez: 9d7a686a734f (replay=False)
+[18:47:47]   [0 s] waiting for the Taker's a631ec3c8e19 to reach claim_available (Maker funding): taker awaiting_first_lock (gen 0) | maker leased | LEZ finalized 9110, tip 9115 (5 unfinalized) [heartbeat]
+[18:48:09]   [22 s] waiting for the Taker's a631ec3c8e19 to reach claim_available (Maker funding): taker awaiting_second_lock (gen 1) | maker taker_lock_confirmed | LEZ finalized 9119, tip 9133 (14 unfinalized) [heartbeat]
+[18:48:19]   [32 s] waiting for the Taker's a631ec3c8e19 to reach claim_available (Maker funding): taker claim_available (gen 2) | maker both_legs_locked | LEZ finalized 9147, tip 9151 (4 unfinalized) [heartbeat]
+[18:48:20]   Taker claimed Bitcoin (replay=False)
+[18:48:20]   [0 s] waiting for the Taker's a631ec3c8e19 to reach completed (Maker follow-up claim): taker claim_in_progress (gen 2) | maker both_legs_locked | LEZ finalized 9147, tip 9151 (4 unfinalized) [heartbeat]
+[18:48:36]   [16 s] waiting for the Taker's a631ec3c8e19 to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 9147, tip 9151 (4 unfinalized) [heartbeat]
+[18:48:37]   both Nodes report a631ec3c8e19 completed
+[18:48:37] === wrong-inputs: passed in 56s
