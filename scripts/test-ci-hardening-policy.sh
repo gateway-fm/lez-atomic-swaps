@@ -707,6 +707,15 @@ require_fixed 'args+=(--cache-to "type=registry,ref=$cache,mode=max,image-manife
 require_fixed "CACHE_WRITE: \${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' }}" "$builder_workflow"
 require_fixed 'if [[ "$CACHE_WRITE" == true ]]; then' "$builder_workflow"
 require_fixed 'docker buildx build --builder lez-builder --platform "linux/$ARCH" "${args[@]}"' "$builder_workflow"
+# rzup runs inside the image build: the build gets the job's token as the
+# RZUP_GITHUB_TOKEN build secret, which the Dockerfile mounts for that step.
+lacking="$(steps_lacking "$builder_workflow" 'docker buildx build' "$rzup_token_env")"
+[[ -z "$lacking" ]] || fail "$builder_workflow builds the image without RZUP_GITHUB_TOKEN: ${lacking}"
+require_fixed 'args+=(--secret "id=RZUP_GITHUB_TOKEN,env=RZUP_GITHUB_TOKEN")' "$builder_workflow"
+require_fixed 'RUN --mount=type=secret,id=RZUP_GITHUB_TOKEN' "$builder_dockerfile"
+# The risc0 tag keeps the circuits' archives in Git LFS; the arm64 source
+# build pulls them, or the circuit build scripts see pointer files.
+require_fixed "git -C /tmp/risc0 lfs pull --include 'risc0/circuit/*/src/zkrs.tar.xz'" "$builder_dockerfile"
 [[ "$(rg -c 'cache-to' "$builder_workflow")" == 1 ]] \
   || fail "$builder_workflow must write the layer cache from exactly one guarded place"
 ! rg -n '^\s*(run: )?docker build ' "$builder_workflow" \

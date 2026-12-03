@@ -22,7 +22,7 @@ FROM ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1
 ENV DEBIAN_FRONTEND=noninteractive
 # hadolint ignore=DL3008
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates curl git gnupg jq ripgrep python3 unzip tar xz-utils bzip2 \
+        ca-certificates curl git git-lfs gnupg jq ripgrep python3 unzip tar xz-utils bzip2 \
         pkg-config build-essential clang libssl-dev perl cmake \
         util-linux procps socat sqlite3 xxd \
         python3-dev libpython3.12-dev \
@@ -96,6 +96,9 @@ RUN arch="${TARGETARCH:-$(dpkg --print-architecture)}" \
 # r0vm and cargo-risczero are also in /opt/lez-tools/bin. The registries used
 # for the installs are dropped. RZUP_GITHUB_TOKEN (a build secret, never an
 # image layer) lifts GitHub's anonymous rate limit for `rzup install`.
+# The risc0 tag keeps the circuits' zkrs.tar.xz in Git LFS, and their build
+# scripts refuse the pointer files a plain clone leaves: the arm64 build
+# pulls those archives (and nothing else from LFS) before compiling r0vm.
 # The last check runs the one RISC Zero Rust toolchain rzup installed by its
 # path, which carries the toolchain's build suffix: a glob, on purpose.
 # hadolint ignore=SC2211
@@ -108,7 +111,9 @@ RUN --mount=type=secret,id=RZUP_GITHUB_TOKEN \
          && "$LEZ_TOOLS/bin/rzup" install cargo-risczero "${RISC0_TAG#v}" \
          && install -m 0755 "$RISC0_HOME"/extensions/v"${RISC0_TAG#v}"-cargo-risczero-*/{r0vm,cargo-risczero} "$LEZ_TOOLS/bin/"; \
        else \
-         git clone --quiet --depth 1 --branch "$RISC0_TAG" https://github.com/risc0/risc0.git /tmp/risc0 \
+         GIT_LFS_SKIP_SMUDGE=1 git clone --quiet --depth 1 --branch "$RISC0_TAG" https://github.com/risc0/risc0.git /tmp/risc0 \
+         && git -C /tmp/risc0 lfs pull --include 'risc0/circuit/*/src/zkrs.tar.xz' \
+         && ! git -C /tmp/risc0 lfs ls-files --include 'risc0/circuit/*/src/zkrs.tar.xz' | grep -q ' - ' \
          && cargo +1.98.1 install --path /tmp/risc0/risc0/r0vm --locked --root "$LEZ_TOOLS" \
          && cargo +1.98.1 install cargo-risczero --version "${RISC0_TAG#v}" --locked --bin cargo-risczero --root "$LEZ_TOOLS" \
          && git clone --quiet --depth 1 --branch "risc0-$RISC0_RUST_VERSION" https://github.com/risc0/rust.git /tmp/risc0-rust \
