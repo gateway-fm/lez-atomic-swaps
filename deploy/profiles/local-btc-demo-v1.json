@@ -169,7 +169,7 @@
     {
       "id": "network",
       "lifecycle": "service",
-      "executable": "LogosBasecamp + blockchain_module (LEZ Network desk)",
+      "executable": "logoscore (headless) + blockchain_module 0.4.0",
       "role": "shared",
       "pair": "lez",
       "sockets": [],

@@ -51,9 +51,10 @@ deliverable with its proof and its limits is in
 > **Project status:** the private-local BTC/LEZ, ZEC/LEZ and XMR/LEZ product paths work end to end
 > and are covered by real-chain, recovery, concurrency, UI, and offline tests.
 > Public-network operation, production key management, and an independent
-> cryptographic audit are still in progress. The tree targets LEZ v0.4.1; the
-> end-to-end runs recorded so far ran on LEZ v0.2.4, and the devnet regression
-> has not run on LEZ v0.4.1 yet ([limitations](submission/LIMITATIONS.md#lez-v041)).
+> cryptographic audit are still in progress. The tree targets LEZ v0.4.1, and
+> its full devnet regression (200 tests, one host, private chains) is
+> [regression-0.5.0-lez-0.4.1-2026-12-02-linux-x86_64](docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-02-linux-x86_64/);
+> the earlier milestone runs ran on LEZ v0.2.4 ([limitations](submission/LIMITATIONS.md#lez-v041)).
 
 ## What works today
 

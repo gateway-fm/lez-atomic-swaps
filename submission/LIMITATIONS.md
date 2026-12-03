@@ -95,8 +95,10 @@ checkpoint; they do not widen the current claim.
 The tree targets LEZ tag `v0.4.1`
 ([ADR 0221](../docs/architecture/0221-one-escrow-actor-per-swap-with-its-custody.md)
 to [ADR 0226](../docs/architecture/0226-the-wallet-signs-a-transaction-message.md)).
-The milestone runs recorded above and in the evidence directory ran on LEZ
-v0.2.4. Each limit below is open unless it says otherwise.
+The milestone runs recorded above ran on LEZ v0.2.4. On v0.4.1 the full
+devnet regression has run once, in three invocations
+([regression-0.5.0-lez-0.4.1-2026-12-02-linux-x86_64](../docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-02-linux-x86_64/)). Each limit
+below is open unless it says otherwise.
 
 Where it runs:
 
@@ -114,11 +116,21 @@ Where it runs:
   deployment and header check, a hashlock swap, a witnessed claim paid from
   the aggregate budget, a refund, a reverted claim and a transaction of
   another zone refused); the root workspace and Node crate tests; the
-  signer patch's FFI tests.
-- Not run yet on v0.4.1: the devnet regression (no scenario of the
-  `deploy/` stack, no swap between two Nodes), any run under Basecamp with
-  `lez_core` 0.8.0, and the XMR claim and punishment through
-  `lez-escrow-claim-probe` against a chain (unit tests only).
+  signer patch's FFI tests; and the full devnet regression
+  (`regress.sh full`, 200 tests, [the evidence set](../docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-02-linux-x86_64/)). Every test of
+  its tier passed on the code of `6b7c7a2d`: 198 in a full run on
+  `a620302f` (197 on the first try; `zec-claim-collision:TakerSellsForeign`
+  passed on its third, after two tries in which the race it needs did not
+  happen) and the two `zec-balance-refusal` tests in a run of their own on
+  `6b7c7a2d`. A first full run, on `237022a8`, passed 197 of 200: one
+  scenario's check failed (`zec-survivor:TakerSellsLez`) and the
+  balance-refusal pair did not run. All three causes were in the devnet
+  harness and are fixed; that set records them. The regression includes
+  the desks under Basecamp 0.4.0 with `lez_core` 0.8.0-sign.1, the XMR
+  claim and punishment probes against the chain, and the three Logos
+  transport tests.
+- Not run on v0.4.1: any public network; a second operator or host (one
+  operator ran both roles on one Linux host); a macOS host.
 
 Basecamp and the Logos transport:
 
@@ -561,7 +573,8 @@ Evidence:
 - Private devnet only: Bitcoin Core regtest, Zebra regtest, Monero regtest
   and LEZ v0.2.4. M5 adds no public-network run of any pair. The RISC Zero
   3.0 exemption of the M4 boundary applied to that run; it is gone since
-  the port to LEZ v0.4.1, on which the full regression has not run yet
+  the port to LEZ v0.4.1, whose full regression is
+  [regression-0.5.0-lez-0.4.1-2026-12-02-linux-x86_64](../docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-02-linux-x86_64/)
   ([LEZ v0.4.1](#lez-v041)).
 
 The daemon and its installation:
@@ -731,7 +744,10 @@ observing, and the desk's row carries no Refund while it waits.
   included transaction that reverted; the sidecar classifies it by its
   receipt and treats it as final for its bytes, so "absent" means not
   included at all ([LEZ v0.4.1](#lez-v041)). The devnet scenarios that kill
-  a sidecar mid-submission have not run on v0.4.1 yet.
+  the Maker with its LEZ claim held in its sidecar
+  (`node:zec:zec-kill-maker-claim:TakerSellsLez`, the claim kill points of
+  `node:xmr:xmr-kill-maker:TakerSellsLez`) passed on v0.4.1 in the full
+  regression ([LEZ v0.4.1](#lez-v041)).
 
 ## M6 boundary
 
