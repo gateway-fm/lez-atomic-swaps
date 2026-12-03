@@ -451,10 +451,14 @@ own_provision() {
 # Either way the image must carry the toolchains this file pins: an image
 # pulled or kept from before a pin moved is refused by name, never used.
 builder_image_matches_pins() {
+  # The guest toolchain directory carries the commit it was built from when
+  # rzup built it (arm64: v<version>+<commit>-rust-<platform>).
   docker run --rm "$BUILDER_IMAGE" bash -c '
+    shopt -s nullglob
+    guest_rustc=(/opt/lez-tools/risc0/toolchains/v"$2"{,+*}-rust-*/bin/rustc)
     [[ "$(/opt/lez-tools/bin/r0vm --version)" == "risc0-r0vm $1" ]] &&
     [[ "$(/opt/lez-tools/bin/cargo-risczero risczero --version)" == "cargo-risczero $1" ]] &&
-    [[ -x "$(echo /opt/lez-tools/risc0/toolchains/v"$2"-rust-*/bin/rustc)" ]] &&
+    [[ "${#guest_rustc[@]}" == 1 && -x "${guest_rustc[0]}" ]] &&
     rustup toolchain list | grep -q "^$3-" && rustup toolchain list | grep -q "^$4-"' \
     _ "${RISC0_TAG#v}" "$RISC0_RUST_VERSION" "$LEZ_RUST" "$LOGOS_BLOCKCHAIN_RUST" >/dev/null 2>&1
 }

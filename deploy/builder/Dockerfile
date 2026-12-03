@@ -102,8 +102,10 @@ RUN arch="${TARGETARCH:-$(dpkg --print-architecture)}" \
 # `rzup build` compiles the guest toolchain's LLVM with CMake and Ninja, so
 # both come with the first apt layer, before this step.
 # The last check runs the one RISC Zero Rust toolchain rzup installed by its
-# path, which carries the toolchain's build suffix: a glob, on purpose.
-# hadolint ignore=SC2211
+# path, which a glob finds: rzup names the directory after the platform, and
+# a toolchain `rzup build` made also after the commit it was built from
+# (v1.94.1+<commit>-rust-<platform>, arm64), one `rzup install` fetched not
+# (v1.94.1-rust-<platform>, amd64). Exactly one must match.
 RUN --mount=type=secret,id=RZUP_GITHUB_TOKEN \
     cargo +1.98.1 install rzup --version "$RZUP_VERSION" --locked --root "$LEZ_TOOLS" \
     && if [[ -s /run/secrets/RZUP_GITHUB_TOKEN ]]; then GITHUB_TOKEN="$(cat /run/secrets/RZUP_GITHUB_TOKEN)"; export GITHUB_TOKEN; fi \
@@ -127,7 +129,10 @@ RUN --mount=type=secret,id=RZUP_GITHUB_TOKEN \
     && [[ "$("$LEZ_TOOLS/bin/rzup" --version)" == "rzup $RZUP_VERSION" ]] \
     && [[ "$("$LEZ_TOOLS/bin/r0vm" --version)" == "risc0-r0vm ${RISC0_TAG#v}" ]] \
     && [[ "$("$LEZ_TOOLS/bin/cargo-risczero" risczero --version)" == "cargo-risczero ${RISC0_TAG#v}" ]] \
-    && "$RISC0_HOME"/toolchains/v"$RISC0_RUST_VERSION"-rust-*/bin/rustc --version | grep -qF "$RISC0_RUST_VERSION"
+    && shopt -s nullglob \
+    && guest_rustc=("$RISC0_HOME"/toolchains/v"$RISC0_RUST_VERSION"{,+*}-rust-*/bin/rustc) \
+    && [[ "${#guest_rustc[@]}" == 1 ]] \
+    && "${guest_rustc[0]}" --version | grep -qF "$RISC0_RUST_VERSION"
 
 # LEZ v0.4.1's wallet crate, which the sequencer service and everything that
 # depends on the wallet build, links libpcsclite (keycard); its storage crate

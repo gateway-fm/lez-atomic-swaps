@@ -722,6 +722,12 @@ ninja_line="$(rg -n 'ninja-build' "$builder_dockerfile" | head -1 | cut -d: -f1)
 rzup_build_line="$(rg -n 'rzup/bin/rzup" build|LEZ_TOOLS/bin/rzup" build' "$builder_dockerfile" | head -1 | cut -d: -f1)"
 [[ -n "$ninja_line" && -n "$rzup_build_line" && "$ninja_line" -lt "$rzup_build_line" ]] \
   || fail "$builder_dockerfile must install ninja-build before rzup builds the guest toolchain"
+# A guest toolchain `rzup build` made is named v<version>+<commit>-rust-<platform>;
+# the image's own check and from-scratch.sh's pin check accept that name too.
+require_fixed 'guest_rustc=("$RISC0_HOME"/toolchains/v"$RISC0_RUST_VERSION"{,+*}-rust-*/bin/rustc)' "$builder_dockerfile"
+require_fixed 'guest_rustc=(/opt/lez-tools/risc0/toolchains/v"$2"{,+*}-rust-*/bin/rustc)' deploy/scripts/from-scratch.sh
+! rg -n 'toolchains/v"\$[A-Z0-9_]+"-rust-|toolchains/v"\$2"-rust-' "$builder_dockerfile" deploy/scripts/from-scratch.sh \
+  || fail "a guest toolchain glob misses the name of a toolchain rzup built"
 [[ "$(rg -c 'cache-to' "$builder_workflow")" == 1 ]] \
   || fail "$builder_workflow must write the layer cache from exactly one guarded place"
 ! rg -n '^\s*(run: )?docker build ' "$builder_workflow" \
