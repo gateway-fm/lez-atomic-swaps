@@ -1,0 +1,27 @@
+[23:26:05] === xmr-happy (stamp 179625396503)
+[23:26:05] preflight: indexer historical reads
+[23:26:06]   indexer serves historical reads at the tip (7650)
+[23:26:06] preflight: LEZ finality check waived by request
+[23:26:13]   the Maker's Monero wallet holds 10182.715 XMR unlocked
+[23:26:23]   Maker CLI published offer-e2e-xmr-179625396503 on its running Node
+[23:26:42]   Taker took offer-e2e-xmr-179625396503: swap 30f9b44b95cf (not_activated)
+[23:26:42]   windows: the Maker funds by +320 s, the Taker refunds from +720 s, the Maker punishes from +1000 s
+[23:26:42]   [0 s] waiting for the Taker's 30f9b44b95cf to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_first_lock (actor lez_locking, gen 0) | maker leased | LEZ finalized 7680, tip 7685 (5 unfinalized) [heartbeat]
+[23:26:48]   [6 s] waiting for the Taker's 30f9b44b95cf to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_first_lock (actor lez_locking, gen 0) | maker offered | LEZ finalized 7680, tip 7685 (5 unfinalized) [heartbeat]
+[23:26:58]   [16 s] waiting for the Taker's 30f9b44b95cf to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_first_lock (actor lez_locking, gen 0) | maker taker_lock_confirmed | LEZ finalized 7680, tip 7685 (5 unfinalized) [heartbeat]
+[23:27:01]   [19 s] waiting for the Taker's 30f9b44b95cf to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker taker_lock_confirmed | LEZ finalized 7680, tip 7685 (5 unfinalized) [heartbeat]
+[23:27:10]   [28 s] waiting for the Taker's 30f9b44b95cf to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker claim_available (actor both_legs_locked, gen 3) | maker taker_lock_confirmed | LEZ finalized 7694, tip 7704 (10 unfinalized) [heartbeat]
+[23:27:11]   Taker claimed Monero (replay=False)
+[23:27:11]   [0 s] waiting for the Taker's 30f9b44b95cf to reach completed (tag 14 → the Maker's LEZ claim → the Taker's sweep): taker claim_in_progress (actor both_legs_locked, gen 3) | maker taker_lock_confirmed | LEZ finalized 7694, tip 7704 (10 unfinalized) [heartbeat]
+[23:27:23]   [12 s] waiting for the Taker's 30f9b44b95cf to reach completed (tag 14 → the Maker's LEZ claim → the Taker's sweep): taker claim_in_progress (actor claim_authorizing, gen 4) | maker both_legs_locked | LEZ finalized 7715, tip 7720 (5 unfinalized) [heartbeat]
+[23:27:37]   [26 s] waiting for the Taker's 30f9b44b95cf to reach completed (tag 14 → the Maker's LEZ claim → the Taker's sweep): taker claim_in_progress (actor awaiting_maker_claim, gen 5) | maker both_legs_locked | LEZ finalized 7715, tip 7720 (5 unfinalized) [heartbeat]
+[23:28:01]   [49 s] waiting for the Taker's 30f9b44b95cf to reach completed (tag 14 → the Maker's LEZ claim → the Taker's sweep): taker claim_in_progress (actor sweeping, gen 11) | maker completed | LEZ finalized 7729, tip 7736 (7 unfinalized) [heartbeat]
+[23:28:25]   [74 s] waiting for the Taker's 30f9b44b95cf to reach completed (tag 14 → the Maker's LEZ claim → the Taker's sweep): taker completed (actor completed, gen 12) | maker completed | LEZ finalized 7764, tip 7768 (4 unfinalized) [heartbeat]
+[23:28:26]   [0 s] waiting for the Taker's 30f9b44b95cf to reach completed (Maker follow-up claim): taker completed (gen 12) | maker completed | LEZ finalized 7764, tip 7768 (4 unfinalized) [heartbeat]
+[23:28:26]   both Nodes report 30f9b44b95cf completed
+[23:28:26]   [0 s] waiting for LEZ finality to reach block 7769 (the swap's last LEZ transaction): LEZ finalized 7764, tip 7768 (4 unfinalized) [heartbeat] | LEZ finalized 7764, tip 7768 (4 unfinalized) [heartbeat]
+[23:28:46]   LEZ is final through block 7769 after 20s
+[23:28:47]   settled completed: LEZ moved {'maker': 50000, 'taker': -50000} as both Nodes say
+[23:28:50]   the Taker's Monero balance moved 352.411134 XMR with coinbase
+[23:28:57]   the Taker's Monero wallet received [('fe6c507e0261ea46', 0.9981904)] during the swap (lot 1 XMR)
+[23:28:57] === xmr-happy: passed in 171s

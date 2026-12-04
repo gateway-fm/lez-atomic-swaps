@@ -55,11 +55,8 @@ function blockTime(ts) {
   return Number.isNaN(d.getTime()) ? String(ts) : d.toISOString().replace("T", " ").slice(0, 19) + "Z";
 }
 
-function txHash(entry) {
-  if (entry == null) return null;
-  const inner = entry.Public ?? entry.Private ?? entry;
-  return inner?.hash ?? null;
-}
+// LEZ v0.4.1 transactions and receipts: lez-tx.js
+const txHash = (entry) => LezTx.hash(entry);
 
 async function blocksView() {
   content.replaceChildren();
@@ -120,14 +117,16 @@ async function blockView(kind, value) {
     ["Signature", shorten(header.signature, 20)],
   ]));
   if (txs.length) {
-    content.append(table(["#", "Transaction", "Program", "Accounts"], txs.map((entry, i) => {
-      const inner = entry.Public ?? entry.Private ?? entry;
-      const hash = txHash(entry);
+    const receipts = flat.body?.receipts ?? [];
+    content.append(table(["#", "Transaction", "Kind", "Called", "Actors", "Result"], txs.map((entry, i) => {
+      const row = LezTx.blockRow(entry, receipts[i]);
       return [
         String(i + 1),
-        hash ? link(shorten(hash, 12), () => location.hash = `#/tx/${hash}`) : "—",
-        shorten(inner?.message?.program_id, 10),
-        String(inner?.message?.account_ids?.length ?? 0),
+        row.hash ? link(shorten(row.hash, 12), () => location.hash = `#/tx/${row.hash}`) : "—",
+        row.kind,
+        row.called ? link(shorten(row.called, 10), () => location.hash = `#/account/${row.called}`) : "—",
+        String(row.actors),
+        row.result,
       ];
     })));
   }
@@ -164,7 +163,7 @@ async function txView(id) {
   content.append(loading);
   let tx = null;
   try { tx = await api(`tx/${id}`); } catch {}
-  if (tx == null || (!tx.Public && !tx.Private && !tx.message)) {
+  if (LezTx.kind(tx) == null) {
     let proof = null;
     try { proof = await api(`evidence/tx/${id}`); } catch {}
     loading.remove();
@@ -175,29 +174,17 @@ async function txView(id) {
     content.append(missing);
     return;
   }
+  let receipt = null;
+  try { receipt = await api(`receipt/${LezTx.hash(tx)}`); } catch {}
   loading.remove();
-  const kind = tx?.Public ? "Public" : tx?.Private ? "Private" : null;
-  const inner = kind ? tx[kind] : tx;
-  if (!inner?.message) {
-    content.append(kv(Object.entries(tx ?? { error: "empty response" }).map(([k, v]) => [k, typeof v === "object" ? JSON.stringify(v) : v])));
-    return;
-  }
-  const witnesses = inner.witness_set?.signatures_and_public_keys ?? [];
-  content.append(kv([
-    ["Transaction", inner.hash],
-    ["Visibility", kind],
-    ["Program", inner.message.program_id],
-    ["Accounts touched", inner.message.account_ids?.length ?? 0],
-    ["Nonces", (inner.message.nonces ?? []).join(", ") || "—"],
-    ["Instruction data", (inner.message.instruction_data ?? []).join(", ") || "—"],
-    ["Signatures", witnesses.length],
-    ["Proof", inner.witness_set?.proof == null ? "none" : "attached"],
-  ]));
-  const accountIds = inner.message.account_ids ?? [];
-  if (accountIds.length) {
-    content.append(table(["#", "Account"], accountIds.map((account, i) => [
+  content.append(kv(LezTx.summary(tx, receipt)));
+  const declared = LezTx.actors(tx);
+  if (declared.length) {
+    content.append(table(["#", "Account", "Program", "Authority"], declared.map((entry, i) => [
       String(i + 1),
-      link(account, () => location.hash = `#/account/${account}`),
+      link(entry.actor.account_id, () => location.hash = `#/account/${entry.actor.account_id}`),
+      shorten(entry.actor.program_account_id, 10),
+      entry.authority,
     ])));
   }
 }

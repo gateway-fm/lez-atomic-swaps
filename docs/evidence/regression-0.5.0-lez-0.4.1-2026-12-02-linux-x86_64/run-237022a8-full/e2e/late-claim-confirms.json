@@ -1,0 +1,63 @@
+{
+  "scenario": "late-claim-confirms",
+  "pair": "Bitcoin",
+  "direction": "TakerSellsForeign",
+  "stamp": "179623846002",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swap_id": "fefda6fdef3016a618382c1053697e70195b5406f38356a5710f4d72346cbe20",
+  "claim": "7a5a9fd9bbbd54f2c85704b474ba9ff4994443f756754b2c8636aba3158a5ff4",
+  "claim_block": 10127,
+  "balances_before": {
+    "maker": {
+      "btc_sat": 369987907220,
+      "lez_units": 999955357952
+    },
+    "taker": {
+      "btc_sat": 525011930600,
+      "lez_units": 999666844872
+    }
+  },
+  "balances_after": {
+    "maker": {
+      "btc_sat": 369988906220,
+      "lez_units": 999955356952
+    },
+    "taker": {
+      "btc_sat": 525010927500,
+      "lez_units": 999666845872
+    }
+  },
+  "deltas": {
+    "maker": {
+      "btc_sat": 999000,
+      "lez_units": -1000
+    },
+    "taker": {
+      "btc_sat": -1003100,
+      "lez_units": 1000
+    }
+  },
+  "outcome": "completed",
+  "result": "passed",
+  "seconds": 78
+}

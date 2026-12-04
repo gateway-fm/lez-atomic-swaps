@@ -77,16 +77,17 @@ agree the swap at take time (zec_reserve_v1), each with its own keys. Then
     node-e2e.py --pair Zcash zec-balance-refusal  the Taker's LEZ account cannot fund the
                                          lot: the first drive is refused by name, the Node
                                          shows attention_required with the reason, the
-                                         account is funded (the deferred vault claim), the
+                                         account is funded (funder-01 pays it later), the
                                          next drive locks and the swap completes. Needs a
-                                         chain created with LEZ_BOOTSTRAP_DEFER_CLAIM=taker-zurich-01
+                                         chain created with LEZ_BOOTSTRAP_DEFER_FUNDING=taker-zurich-01
     node-e2e.py btc-custody-credit, --pair Zcash zec-custody-credit, --pair Monero
       xmr-custody-credit, and each one's -refund variant (TakerSellsLez): the pair's
                                          happy (or Taker refund) scenario while a stranger
                                          (heartbeat-echo-02) sends one LEZ unit to the
-                                         funded escrow's custody; the swap still settles
-                                         and the ending's recipient gets the lot and the
-                                         unit (TM-0032)
+                                         funded escrow's custody; the swap still settles,
+                                         the ending's recipient gets the lot only and the
+                                         unit stays on the escrow account (TM-0032,
+                                         ADR 0221)
     node-e2e.py --pair Zcash zec-kill-maker-claim (TakerSellsLez): the Maker killed
                                          with its LEZ claim held in its sidecar, at its
                                          preparation and in flight; both swaps complete
@@ -207,7 +208,7 @@ def release_env(deploy_root: pathlib.Path) -> dict:
     path = deploy_root / "release.env"
     if not (path.is_file() and (deploy_root / "compose.yaml").is_file()):
         return {}
-    keys = ("LEZ_IMAGE_PREFIX", "LEZ_IMAGE_TAG", "LEZ_ESCROW_PROGRAM_ID", "LEZ_RELEASE_COMMIT")
+    keys = ("LEZ_IMAGE_PREFIX", "LEZ_IMAGE_TAG", "LEZ_ESCROW_IMAGE_ID", "LEZ_RELEASE_COMMIT")
     found: dict = {}
     for line in path.read_text().splitlines():
         key, sep, value = line.partition("=")
@@ -1679,9 +1680,8 @@ def node_balances(role: str) -> dict:
 # What each party holds, read from the chains rather than from the Nodes: its Node's
 # Core wallet (getbalances, trusted + pending + immature, so that a coinbase maturing
 # during the test moves nothing) and its LEZ account's finalized balance at the
-# indexer. Fees are Bitcoin's alone: LEZ v0.2 charges no transaction fee (the
-# sequencer pays Bedrock), and a Taker's LEZ lock and refund came back to the unit
-# (regression-m2-2026-11-11, refund-then-maker-lock-lez.json). A party that sends
+# indexer, with the LEZ fees and fee budgets it paid added back
+# (lez_settlement_balance): LEZ to the unit. A party that sends
 # Bitcoin pays at most two transactions' fees in one swap (a lock and its refund,
 # or a claim): BTC_FEE_TOLERANCE_SAT is two transactions of at most 400 vB at the
 # lock fee cap of 25 sat/vB (LEZ_BTC_LOCK_FEE_MAX_SAT_PER_VB); a lock and its refund
@@ -1697,7 +1697,7 @@ def wallet_total_sat(wallet: str) -> int:
 def party_balances() -> dict:
     """{role: {"btc_sat", "lez_units"}} for both parties, from the chains."""
     return {role: {"btc_sat": wallet_total_sat(node_bitcoin_wallet(role)),
-                   "lez_units": lez_account_balance(lez_owner_account(role))}
+                   "lez_units": lez_settlement_balance(lez_owner_account(role))}
             for role in ("maker", "taker")}
 
 
@@ -2751,7 +2751,7 @@ def scenario_maker_cli_refund(stamp: str) -> dict:
     fit a refunded swap."""
     def refund_through_the_cli(stamp: str) -> dict:
         before = party_balances()
-        summary = scenario_maker_refund(stamp)
+        summary = scenario_maker_refund(stamp, request_early=True)
         swap_id = summary["swap_id"]
         read = maker_cli_action_evidence(swap_id, f"e2e-maker-refund-{stamp}", "refund", MAKER_REFUNDED_PHASES)
         settled = assert_settled_consistently(before, taker_view(swap_id)["state"], read["phase"])
@@ -3360,6 +3360,20 @@ def scenario_taker_refund(stamp: str, cut: bool = False) -> dict:
 STALE_GENERATION = "generation is stale"
 
 
+def maker_view_for_refund(swap_id: str) -> dict:
+    """The Maker's view for a refund request, which must not go to a swap the
+    actor has already ended on its own: that request could not be the one
+    that refunds (maker-cli-refund asks before the deadline so it is). The
+    request is not held back for an attempt in flight: a Zcash Maker keeps
+    one attempt leased for minutes (b5, 2026-12-02)."""
+    view = maker_view(swap_id)
+    if view.get("schedule_state") == "terminal":
+        raise Failure(f"the Maker's actor ended {swap_id[:12]} on its own "
+                      f"({((view.get('progress') or {}).get('observation') or {}).get('phase')}) before the "
+                      "refund request: the request would not be the one that refunds")
+    return view
+
+
 def maker_action_with_fresh_generation(method: str, swap_id: str, request_id: str, attempts: int = 5) -> dict:
     """A manual Maker action (refund, claim) is guarded by the actor's lease
     generation: the request names the generation it was decided on and the
@@ -3369,7 +3383,7 @@ def maker_action_with_fresh_generation(method: str, swap_id: str, request_id: st
     bounded number of times. Any other error still fails the scenario."""
     last = None
     for attempt in range(1, attempts + 1):
-        view = maker_view(swap_id)
+        view = maker_view(swap_id) if method != "maker_actor_refund_v1" else maker_view_for_refund(swap_id)
         reply = rpc("maker", method, {"request_id": request_id, "id": swap_id,
                                       "expected_generation": view["lease_generation"]})
         if "error" not in reply:
@@ -3384,7 +3398,15 @@ def maker_action_with_fresh_generation(method: str, swap_id: str, request_id: st
     raise Failure(f"maker {method} kept refusing a stale generation after {attempts} attempts: {json.dumps(last)[:200]}")
 
 
-def scenario_maker_refund(stamp: str, kill_role: str | None = None) -> dict:
+# How long before its refund deadline the operator CLI asks the Maker for its
+# refund (maker-cli-refund): the actor recovers on its own from that deadline,
+# so a request asked after it can lose to an attempt of its own that ends the
+# swap first (the store then marks the request failed). Asked before it, no
+# attempt can end the swap, and every attempt from the request on carries it.
+MAKER_CLI_REFUND_LEAD_SECONDS = 30
+
+
+def scenario_maker_refund(stamp: str, kill_role: str | None = None, request_early: bool = False) -> dict:
     """The Taker never claims; the Maker refunds its leg at its refund time, the
     Taker its own at the later one. With `kill_role` (kill-<role>'s refund
     swap) that role's container is killed while both legs wait for the refund
@@ -3406,7 +3428,13 @@ def scenario_maker_refund(stamp: str, kill_role: str | None = None) -> dict:
     killed = [kill_at(kill_role, swap_id, "both legs locked, refund times running", {"claim_available"})] \
         if kill_role else []
     log(f"  Maker locked; the Taker never claims. Waiting for the Maker's refund deadline ({earlier}s after the take)")
-    wait_until(started + earlier + 30, "for the Maker's refund deadline")
+    if request_early:
+        # the request goes in before the deadline: no attempt of the actor's own
+        # can have refunded yet, and the request is the one that refunds
+        wait_until(started + earlier - MAKER_CLI_REFUND_LEAD_SECONDS,
+                   f"until {MAKER_CLI_REFUND_LEAD_SECONDS}s before the Maker's refund deadline")
+    else:
+        wait_until(started + earlier + 30, "for the Maker's refund deadline")
     result = maker_action_with_fresh_generation("maker_actor_refund_v1", swap_id, f"e2e-maker-refund-{stamp}")
     log(f"  Maker refund queued: {json.dumps(result)[:160]}")
     # The Maker asserts the absent lock only once its whole LEZ discovery window
@@ -4108,12 +4136,281 @@ def zec_drive_exit(config: str) -> tuple[int, str]:
     return result.returncode, result.stderr
 
 
+NATIVE_TOKEN_PROGRAM = "1" * 32  # the native token program's account id, [0; 32] in Base58
+
+
+def lez_native_balance_and_nonce(account: dict | None) -> tuple[int, int]:
+    """The native balance and nonce of an account as LEZ v0.4.1's getAccount
+    (sequencer or indexer) or getAccountAtBlock returns it: {"nonce": n,
+    "data": {"actor_states": {<program>: <state>}}}, the state a byte array
+    (sequencer) or base64 (indexer). The native balance is the 16-byte
+    little-endian state under the native token program; none is 0, and an
+    account the chain does not know (null) is (0, 0)."""
+    if account is None:
+        return 0, 0
+    if not isinstance(account, dict) or "data" not in account or "nonce" not in account:
+        raise Failure(f"not a LEZ v0.4.1 account: {json.dumps(account)[:160]}")
+    state = account["data"].get("actor_states", {}).get(NATIVE_TOKEN_PROGRAM)
+    if state is None:
+        raw = b""
+    elif isinstance(state, str):
+        raw = base64.b64decode(state)
+    else:
+        raw = bytes(state)
+    if len(raw) not in (0, 16):
+        raise Failure(f"the native actor state is {len(raw)} bytes, not 16")
+    return int.from_bytes(raw, "little"), int(account["nonce"])
+
+
+def probe_inclusion(evidence: dict) -> str:
+    """A probe's (lez-escrow-claim-probe, lez-custody-credit-probe) inclusion,
+    as LEZ v0.4.1 classifies it by the receipt: `not_found`, `succeeded`, or
+    `reverted` (included and charged, its action not applied)."""
+    inclusion = evidence["inclusion"]
+    if inclusion["outcome"] == "not_found":
+        return "not included"
+    return f"included in block {inclusion['block_id']}, {inclusion['outcome']}"
+
+
+def require_probe_outcome(evidence: dict, moved: bool, what: str) -> None:
+    """The v0.4.1 outcome of a probe's escrow effect. An effect the escrow
+    must refuse is included, charged and reverted (ADR 0221, ADR 0223), and
+    leaves the escrow's status and custody as they were; `not_found` only when
+    the sequencer refused it at admission (its decision is not `accepted`),
+    and `succeeded` is the effect taken. An effect that must move the escrow
+    succeeded."""
+    outcome = evidence["inclusion"]["outcome"]
+    decision = evidence["submission"]["decision"]
+    before, after = evidence["before"], evidence["after"]
+    if moved:
+        if outcome != "succeeded":
+            raise Failure(f"{what} moved the escrow but its transaction reads {probe_inclusion(evidence)}")
+        return
+    if outcome == "succeeded":
+        raise Failure(f"{what} was applied ({probe_inclusion(evidence)}): the escrow took it")
+    if outcome == "not_found" and decision == "accepted":
+        raise Failure(f"{what} was accepted by the sequencer and never included: LEZ v0.4.1 includes and reverts a "
+                      "refused effect, so its refusal was not observed")
+    if outcome not in {"reverted", "not_found"}:
+        raise Failure(f"{what}: an inclusion outcome {outcome!r}")
+    if (before["status"], before["custody_balance"]) != (after["status"], after["custody_balance"]):
+        raise Failure(f"{what} reverted, yet the escrow went {before['status']} → {after['status']}, custody "
+                      f"{before['custody_balance']} → {after['custody_balance']}")
+
+
 def lez_account_balance(account_id: str) -> int:
-    """The LEZ indexer's balance of an account, over its published loopback port."""
+    """The LEZ indexer's native balance of an account, over its published loopback port."""
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "getAccount", "params": [account_id]}).encode()
     request = urllib.request.Request(STACK_INDEXER_URL, data=body, headers={"content-type": "application/json"})
     with urllib.request.urlopen(request, timeout=30) as response:
-        return int(json.load(response)["result"]["balance"])
+        return lez_native_balance_and_nonce(json.load(response)["result"])[0]
+
+
+# What a role account pays LEZ itself for a swap, beside the lot: LEZ v0.4.1
+# debits every user transaction's fee from the payer its FeeDeclaration names,
+# a reverted one too (ADR 0221, ADR 0223): the receipt's fee_base + tip (the
+# reserve's rest, its `refund`, goes back to the payer: lez/chain_state
+# apply.rs, Phase 3). And an escrow's FundNative pays each aggregate account of
+# the escrow's claim authority its fee budget (ClaimAuthority::fee_budgets:
+# one for Bitcoin, the claim and the refund aggregate for Monero, none for
+# Zcash; WITNESSED_FEE_BUDGET each). The settlement checks compare balances
+# with exactly these added back (lez_settlement_balance), so the lot still
+# moves them to the unit, and any other debit (a transfer, the fee of a
+# transaction that is not the escrow's) still fails them. Each funding's
+# budgets are checked against the escrow's state at its block, and each
+# aggregate account must have received exactly its budget in that block.
+LEZ_ESCROW_GAS_LIMIT = 100_000                 # lez_escrow::ESCROW_GAS_LIMIT
+LEZ_ESCROW_TRANSACTION_BYTES_BOUND = 2_048     # lez_escrow::ESCROW_TRANSACTION_BYTES_BOUND
+LEZ_FEE_PRICE_CEILING = 64                     # lez_escrow::FEE_PRICE_CEILING
+LEZ_WITNESSED_FEE_BUDGET = (LEZ_ESCROW_GAS_LIMIT + LEZ_ESCROW_TRANSACTION_BYTES_BOUND) * LEZ_FEE_PRICE_CEILING
+LEZ_ESCROW_FUND_NATIVE_TAG = 2                 # lez_escrow::Message::FundNative's borsh tag
+LEZ_BLOCKS_PER_READ = 500
+# through: the last block read; by_account: {payer: units} since the first read
+# (the baseline: only differences between two readings mean anything);
+# fundings: {payer: [(block, escrow, [aggregates])]} not yet checked;
+# others: {payer: [(block, [other accounts], to program, fee)]}, transactions to
+# anything but the escrow program, added back nowhere (lez_other_transactions)
+_lez_spent: dict = {"through": None, "by_account": {}, "fundings": {}, "others": {}}
+_B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+
+
+def b58encode(raw: bytes) -> str:
+    number = int.from_bytes(raw, "big")
+    text = ""
+    while number:
+        number, digit = divmod(number, 58)
+        text = _B58[digit] + text
+    return "1" * (len(raw) - len(raw.lstrip(b"\0"))) + text
+
+
+def lez_escrow_program_base58() -> str:
+    return b58encode(bytes.fromhex(escrow_program_id()))
+
+
+def lez_indexer(method: str, params: list):
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
+    request = urllib.request.Request(STACK_INDEXER_URL, data=body, headers={"content-type": "application/json"})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        reply = json.load(response)
+    if "error" in reply:
+        raise Failure(f"the LEZ indexer's {method} failed: {json.dumps(reply['error'])[:200]}")
+    return reply.get("result")
+
+
+def lez_block_spending(block: dict, escrow_program: str, others: list | None = None) -> tuple[dict, list]:
+    """What one finalized block's transactions to the escrow program took from
+    their payers beside what they sent: ({payer: fee units}, [(payer, escrow,
+    [aggregate accounts])] for each applied FundNative, whose budgets
+    lez_check_funding checks and adds). A transaction to anything else adds
+    nothing; it is appended to `others` as (payer, [the other accounts it
+    declares], the program it calls, fee)."""
+    body = block.get("body") or {}
+    fees: dict = {}
+    fundings = []
+    for transaction, receipt in zip(body.get("transactions") or [], body.get("receipts") or []):
+        message = ((transaction.get("Public") if isinstance(transaction, dict) else None) or {}).get("message") or {}
+        payer = (message.get("fee") or {}).get("payer")
+        root = message.get("root") or {}
+        to = root.get("to") or {}
+        if not payer:
+            continue
+        fee = receipt.get("fee") or {}
+        debited = int(fee.get("fee_base", 0)) + int(fee.get("tip", 0))
+        if to.get("program_account_id") != escrow_program:
+            if others is not None:
+                declared = sorted({entry["actor"]["account_id"]
+                                   for entry in (message.get("public_context") or {}).get("actors") or []} - {payer})
+                others.append((payer, declared, to.get("program_account_id"), debited))
+            continue
+        fees[payer] = fees.get(payer, 0) + debited
+        data = root.get("message") or []
+        if receipt.get("success") and data and data[0] == LEZ_ESCROW_FUND_NATIVE_TAG:
+            aggregates = sorted({entry["actor"]["account_id"]
+                                 for entry in (message.get("public_context") or {}).get("actors") or []
+                                 if entry["actor"].get("program_account_id") == NATIVE_TOKEN_PROGRAM
+                                 and entry["actor"]["account_id"] not in (payer, to["account_id"])})
+            fundings.append((payer, to["account_id"], aggregates))
+    return fees, fundings
+
+
+def lez_escrow_fee_budgets(state: bytes) -> dict:
+    """ClaimAuthority::fee_budgets() of a borsh EscrowState: {account (base58):
+    budget}, the zero ones left out (lez/escrow/program/src/lib.rs)."""
+    at = 1 + 32 + 32  # version, swap_id, terms_hash
+    tag = state[at]
+    at += 1
+    u128 = lambda offset: int.from_bytes(state[offset:offset + 16], "little")
+    if tag == 0:      # Sha256Preimage { secret_digest }
+        budgets = []
+    elif tag == 1:    # AggregateWitness { x_only_public_key, account_id, fee_budget }
+        budgets = [(state[at + 32:at + 64], u128(at + 64))]
+    elif tag == 2:    # XmrDualAdaptor { claim key, claim account, refund key, refund account, 4 x 32, punish_at, 2 budgets }
+        tail = at + 8 * 32 + 8
+        budgets = [(state[at + 32:at + 64], u128(tail)), (state[at + 96:at + 128], u128(tail + 16))]
+    else:
+        raise Failure(f"an escrow state with claim authority tag {tag}")
+    return {b58encode(account): budget for account, budget in budgets if budget}
+
+
+def lez_account_at(account_id: str, block_id: int) -> dict | None:
+    return lez_indexer("getAccountAtBlock", [account_id, block_id])
+
+
+def lez_check_funding(block_id: int, escrow: str, aggregates: list, escrow_program: str) -> int:
+    """The fee budgets one applied FundNative paid: exactly the escrow state's
+    ClaimAuthority::fee_budgets(), to the aggregate accounts it declares, each
+    received in full in that block. Returns their sum."""
+    account = lez_account_at(escrow, block_id) or {}
+    state = ((account.get("data") or {}).get("actor_states") or {}).get(escrow_program)
+    if state is None:
+        raise Failure(f"no escrow state on {escrow} at block {block_id}")
+    budgets = lez_escrow_fee_budgets(base64.b64decode(state) if isinstance(state, str) else bytes(state))
+    if sorted(budgets) != aggregates:
+        raise Failure(f"the funding of {escrow} at block {block_id} paid {aggregates}, "
+                      f"its claim authority's budgets go to {sorted(budgets)}")
+    for aggregate, budget in budgets.items():
+        if budget != LEZ_WITNESSED_FEE_BUDGET:
+            raise Failure(f"the escrow {escrow} carries a fee budget of {budget}, not {LEZ_WITNESSED_FEE_BUDGET}")
+        received = (lez_native_balance_and_nonce(lez_account_at(aggregate, block_id))[0]
+                    - lez_native_balance_and_nonce(lez_account_at(aggregate, block_id - 1))[0])
+        if received != budget:
+            raise Failure(f"the aggregate account {aggregate} received {received} at block {block_id}, "
+                          f"its fee budget is {budget}")
+    return sum(budgets.values())
+
+
+def lez_spent_through(block_id: int) -> dict:
+    """{account: units} the escrow transactions of blocks after the first
+    reading through block_id took from each payer beside what they sent:
+    their fees, and (lazily, lez_settlement_balance) checked funding budgets."""
+    escrow_program = lez_escrow_program_base58()
+    if _lez_spent["through"] is None or block_id < _lez_spent["through"]:
+        _lez_spent.update(through=block_id, by_account={}, fundings={}, others={})  # the baseline (or a new chain)
+    low = _lez_spent["through"] + 1
+    while low <= block_id:
+        high = min(block_id, low + LEZ_BLOCKS_PER_READ - 1)
+        blocks = lez_indexer("getBlocks", [high + 1, high - low + 1]) or []
+        ids = sorted(int(block["header"]["block_id"]) for block in blocks)
+        if ids != list(range(low, high + 1)):
+            raise Failure(f"the LEZ indexer served blocks {ids[:1]}..{ids[-1:]} for {low}..{high}")
+        for block in blocks:
+            others: list = []
+            fees, fundings = lez_block_spending(block, escrow_program, others)
+            for payer, declared, to_program, fee in others:
+                _lez_spent["others"].setdefault(payer, []).append(
+                    (int(block["header"]["block_id"]), declared, to_program, fee))
+            for account, units in fees.items():
+                _lez_spent["by_account"][account] = _lez_spent["by_account"].get(account, 0) + units
+            for payer, escrow, aggregates in fundings:
+                _lez_spent["fundings"].setdefault(payer, []).append(
+                    (int(block["header"]["block_id"]), escrow, aggregates))
+        _lez_spent["through"] = high
+        low = high + 1
+    return _lez_spent["by_account"]
+
+
+def lez_other_transactions(account_id: str, after_block: int) -> list:
+    """The account's finalized transactions after `after_block` to anything
+    but the escrow program, (block, [the other accounts it declares], the
+    program it calls, fee) each: what a
+    scenario that sends one on purpose (a test hook's transfer) accounts for
+    itself, fees included."""
+    lez_spent_through(int(lez_indexer("getLastFinalizedBlockId", [])))
+    return sorted(t for t in _lez_spent["others"].get(account_id, []) if t[0] > after_block)
+
+
+def lez_theft_transfers(payer: str, recipient: str, after_block: int, count: int) -> int:
+    """A test hook's nonce thefts (zec-maker-claim-collision, xmr-punish-replans):
+    exactly `count` native transfers from `payer` to `recipient` after
+    `after_block`, and no other transaction of `payer` outside the escrow.
+    Returns the LEZ fees they cost `payer`."""
+    thefts = lez_other_transactions(payer, after_block)
+    if len(thefts) != count or any(to != [recipient] or program != NATIVE_TOKEN_PROGRAM
+                                   for _, to, program, _ in thefts):
+        raise Failure(f"{payer} sent {[(to, program) for _, to, program, _ in thefts]} beside its escrow "
+                      f"transactions; {count} native transfers to {recipient} were expected")
+    fees = sum(fee for *_, fee in thefts)
+    log(f"  the {count} thefts cost {payer[:12]}… {fees} in LEZ fees")
+    return fees
+
+
+def lez_settlement_balance(account_id: str) -> int:
+    """The account's finalized LEZ balance with exactly what it paid for its
+    escrow transactions added back (lez_spent_through: fees; the fee budgets of
+    its fundings, each checked by lez_check_funding). Compared between two
+    readings, the difference is what it sent and received."""
+    for _ in range(10):
+        final = lez_indexer("getLastFinalizedBlockId", [])
+        balance = lez_native_balance_and_nonce(lez_indexer("getAccount", [account_id]))[0]
+        if lez_indexer("getLastFinalizedBlockId", []) == final:
+            break
+    else:
+        raise Failure("LEZ finality moved under every read of a balance")
+    spent = lez_spent_through(int(final))
+    escrow_program = lez_escrow_program_base58()
+    for block_id, escrow, aggregates in _lez_spent["fundings"].pop(account_id, []):
+        spent[account_id] = spent.get(account_id, 0) + lez_check_funding(block_id, escrow, aggregates, escrow_program)
+    return balance + spent.get(account_id, 0)
 
 
 def zec_status(config: str) -> dict | None:
@@ -5148,23 +5445,42 @@ def zec_wait_recovered(swap_id: str, timeout: int) -> dict:
     raise wait.failure()
 
 
+def lez_deferred_funding(wallet: str) -> dict:
+    """The record bootstrap-market.sh wrote when funder-01 paid <wallet>, the
+    wallet a chain created with LEZ_BOOTSTRAP_DEFER_FUNDING left out of its
+    genesis: the transfer must have reported a successful receipt and be final
+    at the indexer, and it must be this chain's (its zone)."""
+    market_root = pathlib.Path(next(line.split("=", 1)[1] for line in (RUNTIME / "runtime.env").read_text().splitlines()
+                                    if line.startswith("LEZ_MARKET_ROOT=")))
+    path = market_root / "bootstrap" / f"{wallet}-funding.json"
+    if not path.is_file():
+        raise Failure(f"no funding record for {wallet} ({path}): bootstrap-market.sh did not fund it")
+    funding = json.loads(path.read_text())
+    manifest = dict(line.split("=", 1) for line in (RUNTIME / "market-bootstrap.env").read_text().splitlines() if "=" in line)
+    if not (funding.get("receipt", {}).get("success") is True and funding.get("finalized") is True):
+        raise Failure(f"the funding of {wallet} did not report a successful, final transfer: {funding}")
+    if funding.get("zone_id") != manifest.get("M3_POC_LEZ_ZONE_ID"):
+        raise Failure(f"the funding of {wallet} was made in zone {funding.get('zone_id')}, not this chain's")
+    return funding
+
+
 def scenario_zec_balance_refusal_foreign(stamp: str) -> dict:
     """TakerSellsForeign: the Maker is the LEZ depositor and cannot fund the
     lot. The Maker Node's signer is the market wallet maker-munich-01; a chain
-    created with LEZ_BOOTSTRAP_DEFER_CLAIM=maker-munich-01 leaves its
-    allocation in the vault. The Taker funds the Zcash HTLC as usual; the
+    created with LEZ_BOOTSTRAP_DEFER_FUNDING=maker-munich-01 gives its account
+    nothing in the genesis. The Taker funds the Zcash HTLC as usual; the
     Maker's LEZ lock is refused by name (the supervisor names
     lez_depositor_balance_insufficient on the Maker's row and backs off,
-    nothing locked); after the account is funded (bootstrap-market.sh claims
-    the vault) the supervisor's next attempt locks LEZ with no owner action and
+    nothing locked); after the account is funded (bootstrap-market.sh has
+    funder-01 pay it its allocation) the supervisor's next attempt locks LEZ with no owner action and
     the swap completes."""
     identity = json.loads((LANE_RUNTIME / "lez" / "maker" / "identity.json").read_text())
     account = identity["account_id"]
     before = lez_account_balance(account)
     if before >= ZEC_LEZ_UNITS:
         raise Failure(f"the Maker's LEZ account holds {before}, not less than the {ZEC_LEZ_UNITS} lot: recreate the "
-                      "chain with LEZ_BOOTSTRAP_DEFER_CLAIM=maker-munich-01 (up.sh --fresh-lez) so its allocation "
-                      "stays in the vault")
+                      "chain with LEZ_BOOTSTRAP_DEFER_FUNDING=maker-munich-01 (up.sh --fresh-lez) so the genesis "
+                      "gives its account nothing")
     log(f"  Maker LEZ account holds {before}, below the {ZEC_LEZ_UNITS} lot")
     corridor = zec_provision()
     swap_id = zec_take_or_resume(corridor["offer_id"], stamp)
@@ -5191,36 +5507,35 @@ def scenario_zec_balance_refusal_foreign(stamp: str) -> dict:
         raise Failure(f"45 s later the Maker's row reads {again.get('schedule_state')} ({again.get('attention_reason')}), "
                       "not the standing refusal")
     log("  45 s later the Maker's row still names the refusal (the supervisor backs off, nothing locked)")
-    log("  funding the Maker's account: scripts/bootstrap-market.sh claims the deferred vault")
+    log("  funding the Maker's account: scripts/bootstrap-market.sh has funder-01 pay it its allocation")
     result = subprocess.run(["bash", str(DEPLOY_ROOT / "scripts" / "bootstrap-market.sh")],
                             capture_output=True, text=True, check=False, cwd=DEPLOY_ROOT, timeout=1200)
     if result.returncode != 0:
         raise Failure(f"bootstrap-market.sh failed: {(result.stderr or result.stdout)[-300:]}")
     after = lez_account_balance(account)
     if after < ZEC_LEZ_UNITS:
-        raise Failure(f"after the claim the Maker's LEZ account holds {after}, still below the lot")
-    market_root = pathlib.Path(next(line.split("=", 1)[1] for line in (RUNTIME / "runtime.env").read_text().splitlines()
-                                    if line.startswith("LEZ_MARKET_ROOT=")))
-    claim = json.loads((market_root / "bootstrap" / f"{MAKER_WALLET}-claim.json").read_text())
-    log(f"  Maker LEZ account holds {after} (vault claim {claim['transaction_id'][:16]}…)")
+        raise Failure(f"after the funding the Maker's LEZ account holds {after}, still below the lot")
+    funding = lez_deferred_funding(MAKER_WALLET)
+    log(f"  Maker LEZ account holds {after} (funded by {funding['transaction_id'][:16]}…, final, receipt success)")
     zec_finish(swap_id, config, corridor, stamp)
     return {"swap_id": swap_id, "corridor": corridor["run_id"], "profile": corridor["profile"], "offer_id": corridor["offer_id"],
-            "lez_lot": ZEC_LEZ_UNITS, "maker_lez_balance_before": before, "maker_lez_balance_after_claim": after,
+            "lez_lot": ZEC_LEZ_UNITS, "maker_lez_balance_before": before, "maker_lez_balance_after_funding": after,
             "refusal": {"role": "maker", "attention_reason": "lez_depositor_balance_insufficient",
                         "schedule_state": refused.get("schedule_state")},
-            "funding": {"vault_claim_transaction_id": claim["transaction_id"], "allocation": claim["allocation"]},
+            "funding": {"transaction_id": funding["transaction_id"], "amount": funding["amount"],
+                        "sender": funding["sender"], "receipt_success": funding["receipt"]["success"]},
             "recovery": "the Maker Node's supervisor locked LEZ on its retry after funding; the swap completed"}
 
 
 def scenario_zec_balance_refusal(stamp: str) -> dict:
     """The LEZ depositor cannot fund the lot. The Taker Node's signer is the
     market wallet taker-zurich-01; a chain created with
-    LEZ_BOOTSTRAP_DEFER_CLAIM=taker-zurich-01 leaves its allocation in the
-    vault, so the account holds nothing. The first drive is refused by name
+    LEZ_BOOTSTRAP_DEFER_FUNDING=taker-zurich-01 gives its account nothing in
+    the genesis, so the account holds nothing. The first drive is refused by name
     (actor exit 3), the Node lists the swap as attention_required with
     lez_depositor_balance_insufficient and offers no action, the Node's own
     re-driver leaves it so, and after the account is funded (bootstrap-market.sh
-    run again claims the vault) the next drive submits the lock with no other
+    run again has funder-01 pay it its allocation) the next drive submits the lock with no other
     owner action and the swap completes. The Taker Node does not drive the ZEC
     first lock itself (the desk journeys drive it between steps, as this
     harness does), so the recovery is the next drive, not a self-re-drive."""
@@ -5231,8 +5546,8 @@ def scenario_zec_balance_refusal(stamp: str) -> dict:
     before = lez_account_balance(account)
     if before >= ZEC_LEZ_UNITS:
         raise Failure(f"the Taker's LEZ account holds {before}, not less than the {ZEC_LEZ_UNITS} lot: recreate the "
-                      "chain with LEZ_BOOTSTRAP_DEFER_CLAIM=taker-zurich-01 (up.sh --fresh-lez) so its allocation "
-                      "stays in the vault")
+                      "chain with LEZ_BOOTSTRAP_DEFER_FUNDING=taker-zurich-01 (up.sh --fresh-lez) so the genesis "
+                      "gives its account nothing")
     log(f"  Taker LEZ account holds {before}, below the {ZEC_LEZ_UNITS} lot")
     corridor = zec_provision()
     swap_id = zec_take_or_resume(corridor["offer_id"], stamp)
@@ -5255,18 +5570,16 @@ def scenario_zec_balance_refusal(stamp: str) -> dict:
     if again["state"] != "attention_required" or again.get("attention_reason") != "lez_depositor_balance_insufficient":
         raise Failure(f"45 s later the row reads {again['state']} ({again.get('attention_reason')}), not the standing refusal")
     log("  45 s later the row still reads the refusal (the supervisor backs off, nothing locked)")
-    log("  funding the account: scripts/bootstrap-market.sh claims the deferred vault")
+    log("  funding the account: scripts/bootstrap-market.sh has funder-01 pay it its allocation")
     result = subprocess.run(["bash", str(DEPLOY_ROOT / "scripts" / "bootstrap-market.sh")],
                             capture_output=True, text=True, check=False, cwd=DEPLOY_ROOT, timeout=1200)
     if result.returncode != 0:
         raise Failure(f"bootstrap-market.sh failed: {(result.stderr or result.stdout)[-300:]}")
     after = lez_account_balance(account)
     if after < ZEC_LEZ_UNITS:
-        raise Failure(f"after the claim the Taker's LEZ account holds {after}, still below the lot")
-    market_root = pathlib.Path(next(line.split("=", 1)[1] for line in (RUNTIME / "runtime.env").read_text().splitlines()
-                                    if line.startswith("LEZ_MARKET_ROOT=")))
-    claim = json.loads((market_root / "bootstrap" / f"{TAKER_WALLET}-claim.json").read_text())
-    log(f"  Taker LEZ account holds {after} (vault claim {claim['transaction_id'][:16]}…)")
+        raise Failure(f"after the funding the Taker's LEZ account holds {after}, still below the lot")
+    funding = lez_deferred_funding(TAKER_WALLET)
+    log(f"  Taker LEZ account holds {after} (funded by {funding['transaction_id'][:16]}…, final, receipt success)")
     # Recovery with no owner action: the supervisor's next attempt (its 30 s
     # backoff) prepares the lock, the marker goes, the row leaves
     # attention_required, and the swap runs to completed as usual.
@@ -5276,10 +5589,11 @@ def scenario_zec_balance_refusal(stamp: str) -> dict:
         f"(the supervisor's retry; no hand drive)")
     zec_finish(swap_id, config, corridor, stamp)
     return {"swap_id": swap_id, "corridor": corridor["run_id"], "profile": corridor["profile"], "offer_id": corridor["offer_id"],
-            "lez_lot": ZEC_LEZ_UNITS, "taker_lez_balance_before": before, "taker_lez_balance_after_claim": after,
+            "lez_lot": ZEC_LEZ_UNITS, "taker_lez_balance_before": before, "taker_lez_balance_after_funding": after,
             "refusal": {"state": "attention_required", "attention_reason": "lez_depositor_balance_insufficient",
                         "manual_drive_checked": MANUAL_DRIVE},
-            "funding": {"vault_claim_transaction_id": claim["transaction_id"], "allocation": claim["allocation"]},
+            "funding": {"transaction_id": funding["transaction_id"], "amount": funding["amount"],
+                        "sender": funding["sender"], "receipt_success": funding["receipt"]["success"]},
             "recovery": "the Taker Node's supervisor locked LEZ on its retry after funding; the swap completed"}
 
 
@@ -5669,7 +5983,7 @@ ZEC_KILL_POINTS = (
 
 
 def lez_balances() -> dict:
-    return {role: lez_account_balance(lez_owner_account(role)) for role in ("maker", "taker")}
+    return {role: lez_settlement_balance(lez_owner_account(role)) for role in ("maker", "taker")}
 
 
 def assert_lez_settled(before: dict, taker_state: str, maker_phase_end: str, surplus: dict | None = None) -> dict:
@@ -5732,10 +6046,13 @@ def scenario_zec_kill_walk(stamp: str, role: str) -> dict:
     return {"role": role, "points": walked}
 
 
+ZEC_SURVIVOR_CLAIM_BLOCKS = 3
+
+
 def scenario_zec_survivor(stamp: str) -> dict:
     """ZEC analogue of `survivor`: the Taker Node stopped right after its Zcash
-    claim was broadcast; the Maker completes alone (its follow-up observes the
-    claim once zebra includes it — zebra is mined from here, as always); the
+    claim was broadcast; the Maker completes alone (from the claim's preimage,
+    in the mempool or once zebra includes it — zebra is mined from here); the
     Taker Node restarted and its supervisor carrying the actor to completed.
 
     Selling LEZ the claim is the Taker's revealing Zcash transaction, and
@@ -5775,9 +6092,19 @@ def scenario_zec_survivor(stamp: str) -> dict:
         else:
             raise wait.failure()
         if held:
-            confirmations = int((zebra("getrawtransaction", [held[0], 1]) or {}).get("confirmations") or 0)
+            # The Maker claims LEZ from the preimage in the mempool claim, so it
+            # can complete before the loop above has mined at all (on LEZ v0.4.1
+            # it does within seconds). The claim is mined here, the Taker still
+            # down; a claim that ZEC_SURVIVOR_CLAIM_BLOCKS blocks leave out fails.
+            confirmations = 0
+            for mined in range(ZEC_SURVIVOR_CLAIM_BLOCKS + 1):
+                confirmations = int((zebra("getrawtransaction", [held[0], 1]) or {}).get("confirmations") or 0)
+                if confirmations >= 1 or mined == ZEC_SURVIVOR_CLAIM_BLOCKS:
+                    break
+                zebra_mine(1, f"the Maker completed; the Taker's claim {held[0][:12]} waits in the mempool")
             if confirmations < 1:
-                raise Failure(f"the Maker completed but the Taker's claim {held[0][:12]} is still unconfirmed")
+                raise Failure(f"the Maker completed but the Taker's claim {held[0][:12]} is still unconfirmed "
+                              f"after {ZEC_SURVIVOR_CLAIM_BLOCKS} more block(s)")
             confirmed_while_stopped = True
             log(f"  the Taker's claim {held[0][:12]} confirmed ({confirmations}) while the Taker Node was down")
     finally:
@@ -6367,7 +6694,7 @@ def zec_refund_kills_settled(kill_role: str | None, killed: list, before: dict |
     return {"role": kill_role, "kill": killed, **assert_lez_settled(before, taker_state, maker_terminal)}
 
 
-def scenario_zec_maker_refund_foreign(stamp: str, kill_role: str | None = None) -> dict:
+def scenario_zec_maker_refund_foreign(stamp: str, kill_role: str | None = None, request_early: bool = False) -> dict:
     """TakerSellsForeign: the Taker funds the Zcash HTLC, the Maker locks LEZ,
     the Taker's LEZ claim is offered and never pressed; at the agreement's LEZ
     refund time the Maker refunds its LEZ escrow (the queued recovery, as the
@@ -6388,7 +6715,16 @@ def scenario_zec_maker_refund_foreign(stamp: str, kill_role: str | None = None) 
     log(f"  Taker's Zcash funding {funding[0]} is in zebra block {funding[1]}; the Taker never claims")
     killed = [kill_at(kill_role, swap_id, ZEC_REFUND_KILL_POINTS[0], {"claim_available"})] if kill_role else []
     opens = stamp_time(corridor["run_id"]) + corridor["lez_refund_delay_seconds"]
-    wait_until(opens + 15, "for the agreement's LEZ refund time (the profile's delay after provisioning)")
+    if request_early:
+        # zec-maker-cli-refund: the Maker's supervisor recovers its LEZ on its
+        # own once the actor's next action is refund_lez, and one Zcash attempt
+        # can stay leased for minutes; asked before the LEZ refund time, the
+        # request is carried by every attempt from then on and is the one that
+        # refunds (as maker-cli-refund, MAKER_CLI_REFUND_LEAD_SECONDS)
+        wait_until(opens - MAKER_CLI_REFUND_LEAD_SECONDS,
+                   f"until {MAKER_CLI_REFUND_LEAD_SECONDS}s before the agreement's LEZ refund time")
+    else:
+        wait_until(opens + 15, "for the agreement's LEZ refund time (the profile's delay after provisioning)")
     if maker_view(swap_id).get("schedule_state") != "terminal":
         try:
             result = maker_action_with_fresh_generation("maker_actor_refund_v1", swap_id, f"e2e-zec-maker-refund-{stamp}")
@@ -6785,7 +7121,7 @@ def scenario_zec_refund_then_maker_lock(stamp: str) -> dict:
         return {**result, "refund_admitted_before_maker_lock": True}
     log("  the Taker Node funds Zcash; the Taker's view of LEZ is cut before the Maker locks")
     lez_accounts = {role: lez_owner_account(role) for role in ("maker", "taker")}
-    lez_before = {role: lez_account_balance(account) for role, account in lez_accounts.items()}
+    lez_before = {role: lez_settlement_balance(account) for role, account in lez_accounts.items()}
     zec_poll_until("the Taker's Zcash funding in zebra's mempool", 900, lambda: bool(zec_mempool()))
     zec_cut_routes("taker", "indexer", "sequencer")
     admission = None
@@ -6831,7 +7167,7 @@ def scenario_zec_refund_then_maker_lock(stamp: str) -> dict:
     log(f"  Taker's Zcash refund {refund_tx[0][:12]} in zebra block {refund_tx[1]}; Taker {taker['state']}, Maker {maker_terminal}")
     if maker_terminal not in {"refunded", "maker_leg_refunded", "taker_leg_refunded"}:
         raise Failure(f"the Maker ended in {maker_terminal}, not a refunded phase")
-    lez_after = {role: lez_account_balance(account) for role, account in lez_accounts.items()}
+    lez_after = {role: lez_settlement_balance(account) for role, account in lez_accounts.items()}
     log(f"  LEZ accounts {lez_before} → {lez_after}")
     if lez_after != lez_before:
         raise Failure(f"the LEZ accounts did not end where they started after both refunds: {lez_before} → {lez_after}")
@@ -6866,8 +7202,8 @@ ZEC_MAKER_AGREEMENT_SUFFIX = "/shared/agreement-v2.borsh"
 ZEC_MAKER_OWNER_KEY = "/run-lez-identity/maker/lez-signer.key"
 ZEC_PROBE_SIGNER = "/tmp/zec-probe-lez-signer.key"
 # The test-only probe the devnet Maker image carries beside its package
-# (compat/lez-v0_2-sidecar/src/bin/lez-v02-escrow-claim-probe.rs).
-ZEC_ESCROW_CLAIM_PROBE = "/usr/local/bin/lez-v02-escrow-claim-probe"
+# (lez/sidecar/src/bin/lez-escrow-claim-probe.rs).
+ZEC_ESCROW_CLAIM_PROBE = "/usr/local/bin/lez-escrow-claim-probe"
 # zec-swap-sdk lez_derivation.rs derive_lez_swap_id_v1: the escrow's on-chain
 # swap id is SHA-256 of this domain and the application swap id.
 LEZ_SWAP_ID_V1_DOMAIN = b"logos.gateway.lez-swap-id.v1\0"
@@ -6996,15 +7332,16 @@ def zec_escrow_claim_probe(label: str, onchain_swap_id: str, program_id: str, pr
     before, after, submission = evidence["before"], evidence["after"], evidence["submission"]
     log(f"  {label}: sequencer {submission['decision']}"
         f"{' (' + str(submission['error_code']) + ': ' + str(submission['error_message']) + ')' if submission['error_code'] is not None else ''}, "
-        f"{'included in block ' + str(evidence['included_in_block']) if evidence['included'] else 'not included'} "
+        f"{probe_inclusion(evidence)} "
         f"after {evidence['observed_seconds']} s; escrow {before['status']} → {after['status']}, custody "
-        f"{before['custody_balance']} → {after['custody_balance']}, Maker's LEZ {before['claimant_balance']} → "
-        f"{after['claimant_balance']}")
+        f"{before['custody_balance']} → {after['custody_balance']}, the Maker's (the probe's signer's) LEZ "
+        f"{before['signer_balance']} → {after['signer_balance']}")
     if result.returncode == 3 or not evidence["escrow_kept_custody"]:
         raise Failure(f"the escrow paid the Maker's claim with {label}: the Maker took the Taker's LEZ without "
                       "funding Zcash (TM-0030)")
     if result.returncode != 0:
         raise Failure(f"the escrow claim probe ({label}) failed: exit {result.returncode}")
+    require_probe_outcome(evidence, moved=False, what=f"the Maker's claim with {label}")
     if not evidence["submitted_before_refund_at"]:
         raise Failure(f"the claim with {label} went in at or after the escrow's refund time: its refusal "
                       "would be the window's, not the preimage's")
@@ -7170,7 +7507,7 @@ def scenario_zec_maker_early_claim(stamp: str) -> dict:
     if corridor["profile"] != "deterministic-local-devnet-v8":
         raise Failure(f"the swap would be agreed under {corridor['profile']}, not deterministic-local-devnet-v8")
     lez_accounts = {role: lez_owner_account(role) for role in ("maker", "taker")}
-    lez_before = {role: lez_account_balance(account) for role, account in lez_accounts.items()}
+    lez_before = {role: lez_settlement_balance(account) for role, account in lez_accounts.items()}
     log(f"  LEZ accounts before the take: {lez_before}")
     swap_id = zec_take_or_resume(corridor["offer_id"], stamp)
     config = zec_taker_actor_config(corridor["receipt_output"])
@@ -7277,7 +7614,7 @@ def scenario_zec_maker_early_claim(stamp: str) -> dict:
     log(f"  zebra: the provisioned coinbase outpoint {outpoint[0][:12]}:{outpoint[1]} is still unspent; Maker ended {phase}")
     if phase not in {"refunded", "taker_leg_refunded"}:
         raise Failure(f"the Maker ended in {phase}, not a refunded phase")
-    lez_after = {role: lez_account_balance(account) for role, account in lez_accounts.items()}
+    lez_after = {role: lez_settlement_balance(account) for role, account in lez_accounts.items()}
     log(f"  LEZ accounts {lez_before} → {lez_after}")
     if lez_after != lez_before:
         raise Failure(f"the LEZ accounts did not end where they started: {lez_before} → {lez_after}")
@@ -7287,7 +7624,7 @@ def scenario_zec_maker_early_claim(stamp: str) -> dict:
                              "preimage_files": [], "digest_files": digest_files},
             "taker_control_preimage_files": control_hits,
             "claim_probes": {label: {key: evidence[key] for key in
-                                     ("transaction_id", "submission", "included", "included_in_block", "before",
+                                     ("transaction_id", "submission", "inclusion", "before",
                                       "after", "escrow_kept_custody", "submitted_before_refund_at")}
                              for label, evidence in probes.items()},
             "taker_terminal_state": taker["state"], "maker_terminal_phase": phase,
@@ -8151,7 +8488,7 @@ def lez_account_nonce(account_id: str) -> int:
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "getAccount", "params": [account_id]}).encode()
     request = urllib.request.Request(STACK_INDEXER_URL, data=body, headers={"content-type": "application/json"})
     with urllib.request.urlopen(request, timeout=30) as response:
-        return int(json.load(response)["result"]["nonce"])
+        return lez_native_balance_and_nonce(json.load(response)["result"])[1]
 
 
 def scenario_xmr_punish(stamp: str) -> dict:
@@ -8240,7 +8577,7 @@ def xmr_hook(role: str, name: str, value: str | None) -> None:
 # What each hook needs built in, and a text only that build's executable holds:
 # the hook file's name, which code built without the feature never reads.
 XMR_TEST_HOOK_BUILDS = {"taker": ("/usr/local/bin/lez-taker-node", "clock-offset-ms"),
-                        "maker": ("/usr/local/bin/lez-v02-bridge-poc", "punish-nonce-thefts")}
+                        "maker": ("/usr/local/bin/lez-bridge-sidecar", "punish-nonce-thefts")}
 
 
 def xmr_require_test_hooks(role: str, text: str | None = None) -> None:
@@ -8369,7 +8706,7 @@ def xmr_escrow_probe(effect: str, swap_id: str, expect_moved: bool, why: str) ->
         log(f"    {line}")
     before, after = evidence["before"], evidence["after"]
     log(f"  {effect} {why}: sequencer {evidence['submission']['decision']}, "
-        f"{'included in block ' + str(evidence['included_in_block']) if evidence['included'] else 'not included'}; "
+        f"{probe_inclusion(evidence)}; "
         f"escrow {before['status']} → {after['status']}, custody {before['custody_balance']} → "
         f"{after['custody_balance']}")
     moved = not evidence["escrow_kept_custody"]
@@ -8379,6 +8716,7 @@ def xmr_escrow_probe(effect: str, swap_id: str, expect_moved: bool, why: str) ->
         raise Failure(f"{effect} {why} {'moved' if moved else 'left'} the escrow "
                       f"({before['status']} → {after['status']}); expected it to "
                       f"{'move' if expect_moved else 'stay'}")
+    require_probe_outcome(evidence, moved=expect_moved, what=f"{effect} {why}")
     return evidence
 
 
@@ -8494,6 +8832,7 @@ def scenario_xmr_punish_replans(stamp: str) -> dict:
     xmr_require_test_hooks("maker")
     maker_owner = lez_owner_account("maker")
     before = xmr_before()
+    before_block = _lez_spent["through"]
     slots_before = xmr_punish_supersessions()
     nonce = lez_account_nonce(maker_owner)
     offer_id = f"offer-e2e-xmr-{stamp}"
@@ -8518,14 +8857,21 @@ def scenario_xmr_punish_replans(stamp: str) -> dict:
         raise Failure(f"the punishment was re-planned {slots} times, at least {XMR_PUNISH_NONCE_THEFTS} expected")
     if moved < XMR_PUNISH_NONCE_THEFTS + 1:
         raise Failure(f"the Maker's owner signed {moved} transactions, the thefts and the punishment expected")
+    # the balances are the indexer's, finalized only: the punishment and the
+    # thefts final first. Each theft is a native transfer of one unit to the
+    # Taker whose fee the Maker paid (LEZ v0.4.1): exactly six, nothing else.
+    tip = lez_rpc_number(STACK_SEQUENCER_URL, "getLastBlockId")
+    if isinstance(tip, int):
+        wait_lez_final_through(tip, timing_profile(), "the punishment")
+    theft_fees = lez_theft_transfers(maker_owner, lez_owner_account("taker"), before_block, XMR_PUNISH_NONCE_THEFTS)
     deltas = {role: balance - before["lez"][role] for role, balance in lez_balances().items()}
     lot = {role: amounts["lez_units"] for role, amounts in
            expected_settlement("completed", REVERSE, FOREIGN_UNITS, LEZ_UNITS).items()}
-    want = {role: lot[role] + (XMR_PUNISH_NONCE_THEFTS if lot[role] < 0 else -XMR_PUNISH_NONCE_THEFTS)
+    want = {role: lot[role] + (XMR_PUNISH_NONCE_THEFTS if lot[role] < 0 else -XMR_PUNISH_NONCE_THEFTS - theft_fees)
             for role in lot}
     if deltas != want:
         raise Failure(f"the LEZ balances moved {deltas}; the lot to the Maker less the "
-                      f"{XMR_PUNISH_NONCE_THEFTS} stolen units expected: {want}")
+                      f"{XMR_PUNISH_NONCE_THEFTS} stolen units and their fees expected: {want}")
     return {"swap_id": swap_id, "offer_id": offer_id, "windows": windows, "maker_terminal_phase": phase,
             "punish_replans": slots, "maker_owner_transactions": moved, "lez_deltas": deltas}
 
@@ -8608,7 +8954,7 @@ def scenario_xmr_unfunded_punish(stamp: str) -> dict:
         log(f"  the Taker, back up, reads {view['state']} ({view.get('attention_reason')})")
         # the balances are the indexer's, finalized only; the probe saw its
         # punishment included, a block or two before it is final
-        wait_lez_final_through(paid["included_in_block"], timing_profile(), "the punishment")
+        wait_lez_final_through(paid["inclusion"]["block_id"], timing_profile(), "the punishment")
         punished = {role: balance - before["lez"][role] for role, balance in lez_balances().items()}
         want = {role: amounts["lez_units"] for role, amounts in
                 expected_settlement("completed", REVERSE, FOREIGN_UNITS, LEZ_UNITS).items()}
@@ -9368,7 +9714,7 @@ def scenario_mixed_three_pair(stamp: str) -> dict:
 #    time, its LEZ back: the Maker loses both legs.
 # Each swap must complete on both Nodes with the LEZ lot paid to the Maker.
 ZEC_MAKER_STATE = "/var/lib/lez/maker"
-ZEC_SIDECAR_PROGRAM = "/usr/local/bin/lez-v02-bridge-poc"
+ZEC_SIDECAR_PROGRAM = "/usr/local/bin/lez-bridge-sidecar"
 ZEC_CLAIM_HOLDS = (("claim preparation held", "hold-claim-preparations"),
                    ("claim submission in flight", "hold-claim-submissions"))
 TEST_HOOK_SCRIPT = ('set -eu; mkdir -p "$1"; chmod 0700 "$1"; '
@@ -9495,6 +9841,7 @@ def scenario_zec_maker_claim_collision(stamp: str) -> dict:
     maker_test_hook(hook, None)
     since = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     before = lez_balances()
+    before_block = _lez_spent["through"]
     corridor = zec_provision()
     swap_id = zec_take_or_resume(corridor["offer_id"], stamp)
     config = zec_taker_actor_config(corridor["receipt_output"])
@@ -9560,9 +9907,13 @@ def scenario_zec_maker_claim_collision(stamp: str) -> dict:
     else:
         raise Failure(f"the Maker's account nonce moved by {nonce_moved}; {ZEC_CLAIM_NONCE_THEFTS} thefts and the "
                       f"claim move it by {ZEC_CLAIM_NONCE_THEFTS + 1}")
-    # Each theft paid one unit from the Maker's account to the escrow's depositor, the Taker.
+    # Each theft paid one unit from the Maker's account to the escrow's
+    # depositor, the Taker, in a native transfer whose fee the Maker paid
+    # (LEZ v0.4.1): exactly ZEC_CLAIM_NONCE_THEFTS of them, nothing else.
+    theft_fees = lez_theft_transfers(maker_owner, lez_owner_account("taker"), before_block, ZEC_CLAIM_NONCE_THEFTS)
     settled = assert_lez_settled(before, taker_view(swap_id)["state"], maker_phase(swap_id),
-                                 surplus={"maker": -ZEC_CLAIM_NONCE_THEFTS, "taker": ZEC_CLAIM_NONCE_THEFTS})
+                                 surplus={"maker": -ZEC_CLAIM_NONCE_THEFTS - theft_fees,
+                                          "taker": ZEC_CLAIM_NONCE_THEFTS})
     return {"swap_id": swap_id, "corridor": corridor["run_id"], "profile": corridor["profile"],
             "claim_nonce_thefts": ZEC_CLAIM_NONCE_THEFTS, "maker_account_nonce_moved": nonce_moved,
             "claim_supersessions": superseded,
@@ -9613,7 +9964,7 @@ def scenario_zec_maker_cli_refund(stamp: str) -> dict:
                       "Maker Node refunds its Zcash by itself and no refund is requested")
 
     def refund_through_the_cli(stamp: str) -> dict:
-        summary = scenario_zec_maker_refund(stamp)
+        summary = scenario_zec_maker_refund_foreign(stamp, request_early=True)
         read = maker_cli_action_evidence(summary["swap_id"], f"e2e-zec-maker-refund-{stamp}", "refund",
                                          MAKER_REFUNDED_PHASES)
         return {**summary, "maker_cli": read}
@@ -9995,15 +10346,17 @@ def scenario_zec_activate_after_expiry(stamp: str) -> dict:
 # LEZ lets anyone raise the balance of any initialised account, so a third
 # party can send LEZ to the custody account of a funded swap whenever it
 # likes. The *-custody-credit scenarios run a pair's own scenario unchanged
-# while the test-only probe (compat/lez-v0_2-sidecar/src/bin/
-# lez-v02-custody-credit-probe.rs, carried by the devnet Maker image) waits in
+# while the test-only probe (lez/sidecar/src/bin/
+# lez-custody-credit-probe.rs, carried by the devnet Maker image) waits in
 # the Maker's container for the swap's escrow to be funded and then credits
 # its custody from the heartbeat's recipient account (heartbeat-echo-02: funded
 # at genesis, only ever paid to, held by neither party). The swap must still
-# settle, and the ending's recipient gets the lot and the credit: the claimant
-# on a claim, the depositor on a refund. assert_lez_settled allows exactly that
-# surplus, to exactly that party, while a credit is recorded.
-CUSTODY_CREDIT_PROBE = "/usr/local/bin/lez-v02-custody-credit-probe"
+# settle, the ending's recipient gets the lot and nothing more, and the credit
+# stays on the escrow account: on LEZ v0.4.1 every ending moves exactly the
+# recorded amount out (ADR 0221; on v0.2 the ending swept the custody and the
+# recipient got the credit too). assert_lez_settled allows no surplus, and
+# with_custody_credit reads the escrow account's balance after the ending.
+CUSTODY_CREDIT_PROBE = "/usr/local/bin/lez-custody-credit-probe"
 CUSTODY_CREDIT_UNITS = 1
 CUSTODY_CREDIT_WALLET = "heartbeat-echo-02"
 # Where the probe's key is written inside the Maker's container (owner-only,
@@ -10013,18 +10366,12 @@ CUSTODY_CREDIT: dict = {}  # the running credit: depositor role, units, thread, 
 
 
 def escrow_program_id() -> str:
-    """The pinned escrow program the stack deployed: LEZ_ESCROW_PROGRAM_ID as
-    start.sh exports it or a bundle's release.env names it (taken at import),
-    else, in a checkout, the provisional verifier's pin, as start.sh reads it."""
-    pinned = os.environ.get("LEZ_ESCROW_PROGRAM_ID", "") or RELEASE_ENV.get("LEZ_ESCROW_PROGRAM_ID", "")
-    verifier = DEPLOY_ROOT.parent / "scripts" / "verify-lez-v02-provisional.sh"
-    if not pinned and not RELEASE_BUNDLE and verifier.is_file():
-        found = re.search(r'^\s*expected_image_id="([0-9a-f]{64})"', verifier.read_text(), re.MULTILINE)
-        pinned = found.group(1) if found else ""
-    if not re.fullmatch(r"[0-9a-f]{64}", pinned):
-        where = "release.env" if RELEASE_BUNDLE else "scripts/verify-lez-v02-provisional.sh"
-        raise Failure(f"no pinned escrow program id (LEZ_ESCROW_PROGRAM_ID or {where})")
-    return pinned
+    """The escrow program the stack deployed, by its program account id (64
+    hex): the market manifest's, as the Nodes take it. On LEZ v0.4.1 a program
+    is addressed by its header account, which differs per chain and per payer,
+    so there is no pin to fall back to; the pinned image id is checked by the
+    bootstrap (lez-escrow-deployer verify)."""
+    return xmr_escrow_program_id()
 
 
 def custody_credit_key() -> bytes:
@@ -10048,7 +10395,7 @@ def parse_custody_credit_evidence(returncode: int, stdout: str, units: int) -> d
     if not stdout.strip():
         raise Failure(f"the custody credit probe gave no evidence: exit {returncode}")
     evidence = json.loads(stdout.strip().splitlines()[-1])
-    if evidence.get("schema") != "lez_v02_custody_credit_probe_v1" or evidence.get("test_only") is not True:
+    if evidence.get("schema") != "lez_custody_credit_probe_v2" or evidence.get("test_only") is not True:
         raise Failure(f"the custody credit probe's evidence has another schema: {str(evidence)[:200]}")
     before, after = evidence["before"], evidence["after"]
     if returncode == 3 or not evidence["credit_landed"]:
@@ -10126,8 +10473,8 @@ def run_custody_credit_probe(depositor: str, units: int, timeout: int) -> dict:
     for line in result.stderr.strip().splitlines():
         log(f"    probe stderr: {line}")
     evidence = parse_custody_credit_evidence(result.returncode, result.stdout, units)
-    log(f"  custody credit: {units} unit(s) to {evidence['custody_account'][:12]}… in block "
-        f"{evidence['included_in_block']}; custody {evidence['before']['custody_balance']} → "
+    log(f"  custody credit: {units} unit(s) to {evidence['escrow_account'][:12]}… in block "
+        f"{evidence['inclusion']['block_id']}; custody {evidence['before']['custody_balance']} → "
         f"{evidence['after']['custody_balance']} (lot {evidence['escrow_amount']}), escrow {evidence['after']['status']}")
     return evidence
 
@@ -10161,20 +10508,37 @@ def custody_credit_evidence() -> dict | None:
 
 
 def custody_credit_surplus(outcome: str) -> dict:
-    """{role: units} the recorded credit adds to a `outcome` swap's LEZ
-    deltas: the claimant's on a completed swap, the depositor's on a refunded
-    one; {} when no credit is recorded."""
-    if custody_credit_evidence() is None:
-        return {}
-    depositor = CUSTODY_CREDIT["depositor"]
-    recipient = depositor if outcome == "refunded" else ("maker" if depositor == "taker" else "taker")
-    return {recipient: CUSTODY_CREDIT["units"]}
+    """{role: units} a recorded credit adds to a `outcome` swap's LEZ deltas:
+    none, on LEZ v0.4.1 (ADR 0221): every ending moves exactly the recorded
+    amount, and the credit stays on the escrow account
+    (assert_custody_credit_stays)."""
+    if outcome not in {"completed", "refunded"}:
+        raise ValueError(outcome)
+    custody_credit_evidence()  # a credit that failed fails the settlement check
+    return {}
+
+
+def assert_custody_credit_stays(evidence: dict) -> dict:
+    """After the ending, the escrow account holds exactly the stranger's
+    credit: the lot left, the credit did not (finalized, at the indexer).
+    The probe names the escrow account in hex; the indexer takes Base58."""
+    account = b58encode(bytes.fromhex(evidence["escrow_account"]))
+    tip = lez_rpc_number(STACK_SEQUENCER_URL, "getLastBlockId")
+    if isinstance(tip, int):
+        wait_lez_final_through(tip, timing_profile(), "the swap's ending")
+    held = lez_account_balance(account)
+    if held != evidence["credit_amount"]:
+        raise Failure(f"the escrow account {account} holds {held} after the ending; the stranger's credit of "
+                      f"{evidence['credit_amount']} stays there and nothing else (ADR 0221)")
+    log(f"  the escrow account {account[:12]}… still holds the stranger's {held} unit(s) after the ending")
+    return {"custody_account": account, "custody_after_ending": held}
 
 
 def with_custody_credit(scenario, refund: bool):
     """`scenario` with a stranger's credit to the swap's custody once its
     escrow is funded; the swap must still end completed (or, with `refund`,
-    refunded), and the ending's recipient must get the lot and the credit."""
+    refunded), the ending's recipient must get the lot, and the credit must
+    stay on the escrow account (ADR 0221)."""
     def run_credited(stamp: str) -> dict:
         if refund and not REVERSE:
             raise Failure("a custody-credit refund scenario refunds the Taker's LEZ: run it with --direction TakerSellsLez")
@@ -10189,9 +10553,10 @@ def with_custody_credit(scenario, refund: bool):
             if taker_state != want:
                 raise Failure(f"the credited swap ended {taker_state} on the Taker, {want} expected")
             lez = assert_lez_settled(before, taker_state, maker_phase(swap_id))
+            stays = assert_custody_credit_stays(evidence)
         finally:
             CUSTODY_CREDIT.clear()
-        return {**result, "custody_credit": evidence, "custody_credit_lez": lez}
+        return {**result, "custody_credit": evidence, "custody_credit_lez": lez, "custody_credit_stays": stays}
     return run_credited
 
 

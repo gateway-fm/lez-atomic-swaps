@@ -1,0 +1,116 @@
+{
+  "scenario": "outage-before-take",
+  "pair": "Bitcoin",
+  "direction": "TakerSellsLez",
+  "stamp": "1796239173",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swap_id": "1367f3bc50fb4e3df3a16ac814b39d9fbe2886bfe640a0bce1d385df0ee33107",
+  "outage": {
+    "refused": {
+      "code": -32010,
+      "category": "authenticated_delivery_unavailable"
+    },
+    "cut": {
+      "chat_samples": 2,
+      "chat_connections_seen": 0,
+      "taker_probe_at_end": {
+        "chat": "EACCES",
+        "delivery": "EACCES",
+        "delivery_fds": 0,
+        "uid": 4713
+      }
+    },
+    "maker_offer_status": "active",
+    "maker_offer_revision": 1,
+    "request_id": "e2e-take-1796239173",
+    "cli_health_under_cut": {
+      "maker": {
+        "ready": true,
+        "degraded": true,
+        "delivery": "unavailable",
+        "chat": "unavailable"
+      },
+      "taker": {
+        "ready": true,
+        "degraded": true,
+        "delivery": "unavailable",
+        "chat": "unavailable"
+      }
+    },
+    "publish_under_cut": {
+      "error": {
+        "code": -32603,
+        "message": "Delivery directory must be an owner-owned non-symlink directory with mode 0700"
+      },
+      "status": "active",
+      "revision": 1,
+      "taker_offer_list": {
+        "code": -32010,
+        "category": "authenticated_delivery_unavailable"
+      }
+    },
+    "published_offer_id": "offer-e2e-outage-1796239173",
+    "publish_after_restore": {
+      "discovered_envelope_sha256": [
+        223,
+        196,
+        158,
+        234,
+        239,
+        4,
+        189,
+        213,
+        89,
+        212,
+        106,
+        157,
+        176,
+        204,
+        238,
+        112,
+        81,
+        222,
+        111,
+        147,
+        230,
+        230,
+        135,
+        106,
+        220,
+        199,
+        83,
+        4,
+        25,
+        229,
+        228,
+        24
+      ],
+      "replay": {
+        "revision": 1,
+        "was_replay": true
+      }
+    }
+  },
+  "result": "passed",
+  "seconds": 53
+}

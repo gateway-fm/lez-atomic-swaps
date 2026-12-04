@@ -5,8 +5,9 @@
 # stack, with its own Bitcoin Core, miner and Zebra (and Monero, LEZ_MONERO=1),
 # on the stack's one LEZ network (scripts/lane.sh names it; compose.lane.yaml
 # runs it as the Compose project <prefix>-lane-<k>, lez-lane-<k> by default). Lane 2
-# settles as maker-basel-02 / taker-limmat-02, which every genesis funds; lanes
-# 3 and up need their own funded wallets.
+# settles as maker-basel-02 / taker-limmat-02, which every genesis funds unless
+# it defers one (LEZ_BOOTSTRAP_DEFER_FUNDING); lanes 3 and up need their own
+# funded wallets.
 #
 #   scripts/lanes.sh up <N>        lanes 2..N: their files (gen-config.sh with
 #                                  LEZ_LANE), chains, wallets, and Nodes recreated
@@ -66,10 +67,14 @@ lane_up() {
   for wallet in "$LEZ_LANE_MAKER_WALLET" "$LEZ_LANE_TAKER_WALLET"; do
     identity="$market_root/identities/$wallet/identity.json"
     [[ -s "$identity" ]] || { log "lane $LEZ_LANE: no $wallet identity in the market root (scripts/lanes.sh mint $LEZ_LANE, then up.sh --fresh-lez funds it)"; return 1; }
-    # a wallet whose vault claim this chain deferred holds nothing, on purpose (regress.sh)
-    [[ " ${LEZ_BOOTSTRAP_DEFER_CLAIM:-} " != *" $wallet "* ]] || continue
+    # a wallet this chain's genesis deferred holds nothing until a bootstrap
+    # funds it (gen-config.sh records it in runtime.env, names separated by commas)
+    if [[ ",${LEZ_GENESIS_DEFERRED_FUNDING:-}," == *",$wallet,"* ]]; then
+      log "lane $LEZ_LANE: $wallet: funding deferred at genesis"; continue
+    fi
+    # the native balance the genesis gave it (getAccountSummary: null for none)
     balance="$(curl -s --max-time 60 -H 'content-type: application/json' \
-      --data "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"getAccount\",\"params\":[\"$(jq -r .account_id "$identity")\"]}" \
+      --data "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"getAccountSummary\",\"params\":[\"$(jq -r .account_id "$identity")\"]}" \
       "$LEZ_STACK_INDEXER_URL" | jq -r '.result.balance // 0')"
     [[ "${balance:-0}" != 0 ]] || { log "lane $LEZ_LANE: $wallet holds no LEZ on this chain (a chain made before its identity: up.sh --fresh-lez)"; return 1; }
   done
@@ -102,7 +107,7 @@ lane_stop() {
 lane_down() {
   local flags=(--remove-orphans)
   (( wipe == 0 )) || flags+=(-v)
-  docker compose "${lane_compose[@]}" --profile monero down "${flags[@]}" >/dev/null 2>&1 || return 1
+  docker compose "${lane_compose[@]}" --profile monero --profile logos down "${flags[@]}" >/dev/null 2>&1 || return 1
   (( wipe == 0 )) || rm -rf "$LEZ_LANE_RUNTIME"
   if (( wipe )); then log "lane $LEZ_LANE down, volumes and files wiped"; else log "lane $LEZ_LANE down"; fi
 }
@@ -114,7 +119,7 @@ lane_mint() {
     log "minting the $wallet identity"
     rm -rf "${market_root:?}/identities/$wallet"
     docker compose --env-file runtime/runtime.env --profile tools run --rm --no-deps tools \
-      "lez-v02-local-actor-identity --output-directory /market/identities/$wallet" >/dev/null || return 1
+      "lez-genesis-identity --mint /market/identities/$wallet" >/dev/null || return 1
     cp "$market_root/identities/$wallet/identity.json" "$market_root/identities/$wallet.json"
   done
 }

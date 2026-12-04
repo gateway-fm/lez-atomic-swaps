@@ -34,9 +34,17 @@ is marked as a proposal or a guess.
 
 The run used the packages as built at 13:13Z on 2026-11-10, before commit
 `22196d30` (smaller upstream patches; the signer socket moved from lez_core
-into lez_swap_node). Today's patched versions are lez_core `0.4.1-sign.4` and
-lez_indexer_module `1.1.1-rpc.4` (`deploy/builder/patches/README.md`). The
-transcript has not been rerun on those packages.
+into lez_swap_node). The transcript has not been rerun on later packages.
+
+Since the port to LEZ v0.4.1 the LEZ packages differ from everything this
+note observed: the patched lez_core is `0.8.0-sign.1` (built on lez_core
+0.8.0, which targets LEZ v0.4.1; it signs a transaction message, ADR 0226),
+blockchain_module is the released 0.4.0, and no lez_indexer_module is built:
+no indexer module has a release for LEZ 0.4.x, and the devnet runs
+upstream's `indexer_service` as a plain service. lez_core 0.8.0 and
+blockchain_module 0.4.0 speak Logos protocol 0.9.0, which Basecamp 0.2.0
+cannot call; the desks need Basecamp 0.4.0 to load them. The observations
+and version tables below are of the LEZ v0.2.4 packages.
 
 Packages (all unsigned; S08–S20):
 
@@ -329,10 +337,11 @@ Evidence: [docs/evidence/logos-native-2026-11-11-b](../evidence/logos-native-202
   `deploy/scripts/pin-package-dependencies.sh` writes each of our packages'
   dependencies once, as `{"name": n, "version": <requirement>}` with the
   version of n in the release set: exact (`0.4.1-sign.4`) for our own
-  packages and for every pre-release (the patched `lez_core` and
-  `lez_indexer_module`, the catalog's `chat_module` 0.2.2-delivery.1),
-  `~<version>` for a Logos module at a release version (`delivery_module`,
-  `blockchain_module`). Two
+  packages and for every pre-release (the patched `lez_core`),
+  `~<version>` for a Logos module at a release version (`chat_module`,
+  `blockchain_module`), and where a Logos package of the set already requires
+  a name with a version, that requirement (`delivery_module >=0.4.0`, as
+  `chat_module` 0.4.0 declares it). Two
   properties of logosctl 0.3.2 decide this (tested against the default catalog,
   issue #139): a range on a patched module does not hold, because its
   prerelease tag sorts below the official release it is cut from
@@ -348,20 +357,20 @@ Evidence: [docs/evidence/logos-native-2026-11-11-b](../evidence/logos-native-202
   images), the form Basecamp 0.2.0 reads. The manifest's root hash covers the
   variants' files, not the manifest, so it is unchanged. `metadata.json` keeps
   bare names: the builder generates one client per entry there
-  (`buildCppPlugin.nix`, `staticDeps`). Logos's `chat_module` 0.2.2 itself
-  declares a bare `delivery_module`, so a catalog install of a desk that
-  required it also planned the newest `delivery_module` (0.3.3) beside the
-  `~0.2.0` the desk requires, both into one directory (issue #147). The
-  catalog therefore publishes that release's files as `chat_module`
-  0.2.2-delivery.1 with `delivery_module ~0.2.0`
-  (`deploy/scripts/package-chat-module.sh`), and the desks require it
-  exactly; the pinning refuses a set in which two packages require one name
-  differently. logosctl 0.3.2 matches no range (`~0.2.0`, `~0.2.2`) against
-  a pre-release, only the exact version, so the official packages never
-  resolve to it. One install of either desk then plans one Chat and one
-  Delivery (0.2.1), and the desk opens in Basecamp 0.3.2 on macOS and Linux
-  arm64; native Nodes started by the two desks swap BTC and ZEC in both
-  directions ([catalog-chat-module-2026-11-14](../evidence/catalog-chat-module-2026-11-14/README.md)). A catalog build of the per-role flakes (`apps/basecamp/<role>/flake.nix`,
+  (`buildCppPlugin.nix`, `staticDeps`). Logos's `chat_module` 0.2.2
+  declared a bare `delivery_module`, so a catalog install of a desk that
+  required it also planned the newest `delivery_module` beside the one the
+  desk required, both into one directory (issue #147), and the catalog
+  published its own cut of that Chat with Delivery pinned
+  ([catalog-chat-module-2026-11-14](../evidence/catalog-chat-module-2026-11-14/README.md)).
+  `chat_module` 0.4.0, the Chat the desks are built against, declares
+  `delivery_module >=0.4.0`. The catalog publishes no Chat: its release set
+  takes Logos's `chat_module` 0.4.0 release asset, checked by sha256
+  (`deploy/scripts/fetch-chat-module.sh`), so the desks require
+  `chat_module ~0.4.0` and `delivery_module >=0.4.0`, and an install takes
+  both from the official catalog. The pinning refuses a set in which two
+  packages require one name differently. An install of a desk from the
+  catalog with Chat 0.4.0 has not run yet. A catalog build of the per-role flakes (`apps/basecamp/<role>/flake.nix`,
   `lgx-portable`) is not pinned: it gets the bare names of `metadata.json`.
 - **B3.** The role packages declare no LEZ network module: the Node reaches the
   sequencer and indexer its configuration names (the public testnet's or an

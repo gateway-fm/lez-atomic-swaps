@@ -71,7 +71,9 @@ earlier run `m5arm-0820121736` and its separate record:
 
 This is evidence from Bitcoin Core 31.1 regtest, Zebra 7.0.0 regtest (M2),
 Zebra 7.1.0 regtest as `zebrad_module` (M4's regression), Monero 0.18.5.1
-regtest and Stagenet (M4) and a private LEZ v0.2 devnet.
+regtest and Stagenet (M4) and a private LEZ v0.2 devnet. The tree has since
+been ported to LEZ v0.4.1; what has run on it is in
+[LIMITATIONS](LIMITATIONS.md#lez-v041).
 It is submitted for review; the public milestone issues remain open and their
 checkboxes remain unchecked. The pack does not claim public-network deployment
 (no Monero testnet or mainnet swap has run), production custody, a

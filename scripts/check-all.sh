@@ -21,13 +21,14 @@
 #   scripts/check-all.sh --list-separate-lint (the ones CI must shard)
 #
 # The commands are those of the rust job in .github/workflows/ci.yml and of
-# scripts/verify-lez-v02-provisional.sh, verify-lez-v02-sidecar.sh,
-# verify-lez-v02-xmr-release-service.sh, verify-spel-compatibility.sh and
-# run-lez-standalone-e2e.sh. Those still run
-# their own checks; scripts/test-check-all-workspaces.sh fails when this list
-# and the tree, or these commands and theirs, drift apart. Workspaces that
-# embed a Risc0 guest are linted with RISC0_SKIP_BUILD=1: no guest build and
-# no container. The pinned guest itself is built and checked by the slow jobs.
+# scripts/verify-lez-escrow.sh, verify-lez-sidecar.sh and
+# verify-lez-xmr-release-service.sh. Those still run their own checks;
+# scripts/test-check-all-workspaces.sh fails when this list and the tree, or
+# these commands and theirs, drift apart. The escrow crates are formatted and
+# linted with the Rust toolchain their verifier names (rustup toolchain
+# install 1.98.1 --component clippy rustfmt). The two that embed the guest are
+# linted with RISC0_SKIP_BUILD=1: no guest build and no container. The pinned
+# guest itself is built and checked by the lez-escrow job.
 #
 # Runs on Linux and macOS (bash 3.2 or later). Every check runs even after
 # one fails; the summary lists what failed and what was skipped and why.
@@ -65,31 +66,33 @@ done
 # how clippy and doc run on it. test-check-all-workspaces.sh compares this
 # list with the manifests it finds.
 #   root         the rust job of ci.yml
-#   provisional  scripts/verify-lez-v02-provisional.sh (root, guest, methods,
+#   escrow-*     scripts/verify-lez-escrow.sh (program, guest, methods,
 #                deployer)
-#   sidecar      scripts/verify-lez-v02-sidecar.sh; needs RAPIDSNARK_LIB_DIR
+#   sidecar      scripts/verify-lez-sidecar.sh
 #   xmr-release-service
-#                scripts/verify-lez-v02-xmr-release-service.sh; Linux only
-#   spel-*       scripts/verify-spel-compatibility.sh and
-#                scripts/run-lez-standalone-e2e.sh
+#                scripts/verify-lez-xmr-release-service.sh; Linux only
+#   genesis-identity
+#                the devnet's identity tool (deploy/builder), on the escrow
+#                toolchain; the lez-escrow job of ci.yml tests it
 #   fmt-only     no CI job or verifier lints it; fmt only
 readonly workspaces=(
   "Cargo.toml|root"
   "fuzz/Cargo.toml|fmt-only"
-  "compat/lez-v0.2-provisional/Cargo.toml|provisional-root"
-  "compat/lez-v0.2-provisional/escrow/methods/guest/Cargo.toml|provisional-guest"
-  "compat/lez-v0.2-provisional/escrow/methods/Cargo.toml|provisional-methods"
-  "compat/lez-v0.2-provisional/escrow/deployer/Cargo.toml|provisional-deployer"
-  "compat/lez-v0_2-sidecar/Cargo.toml|sidecar"
-  "compat/spel-zec-escrow/Cargo.toml|spel-fixture"
-  "compat/spel-zec-escrow/methods/guest/Cargo.toml|spel-guest"
-  "compat/spel-zec-escrow/methods/Cargo.toml|spel-methods"
-  "compat/lez-standalone-e2e/Cargo.toml|spel-standalone"
-  "compat/lez-v0_1_2-sidecar/Cargo.toml|fmt-only"
-  "compat/lez-v0_2-xmr-release-service/Cargo.toml|xmr-release-service"
-  "compat/lez-v0.2-sequencer-reproducers/Cargo.toml|fmt-only"
-  "compat/lez-v0.2-sequencer-reproducers/guest/Cargo.toml|fmt-only"
+  "lez/escrow/program/Cargo.toml|escrow-program"
+  "lez/escrow/methods/guest/Cargo.toml|escrow-guest"
+  "lez/escrow/methods/Cargo.toml|escrow-methods"
+  "lez/escrow/deployer/Cargo.toml|escrow-deployer"
+  "lez/sidecar/Cargo.toml|sidecar"
+  "lez/xmr-release-service/Cargo.toml|xmr-release-service"
+  "deploy/builder/genesis-identity/Cargo.toml|genesis-identity"
 )
+# The Rust toolchain of the escrow crates, as scripts/verify-lez-escrow.sh
+# names it.
+readonly escrow_rust_version="1.98.1"
+# The sidecar's Rust toolchain: the channel of its rust-toolchain.toml, which
+# scripts/verify-lez-sidecar.sh reads too.
+sidecar_rust_version="$(sed -n 's/^channel = "\(.*\)"$/\1/p' lez/sidecar/rust-toolchain.toml 2>/dev/null || true)"
+readonly sidecar_rust_version
 
 # Crates the rust job of ci.yml leaves out of its root clippy, test and doc
 # runs: none since the Monero crates (M4) run there.
@@ -110,12 +113,6 @@ command -v cargo >/dev/null || { echo "check-all: cargo is required" >&2; exit 1
 
 repository_root="$(pwd -P)"
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-$( (getconf _NPROCESSORS_ONLN || sysctl -n hw.ncpu) 2>/dev/null || echo 2)}"
-# The provisional verifier points bindgen at GCC's headers on Linux; so does
-# this script, for the same graphs.
-if [[ "$(uname -s)" == Linux ]] && command -v gcc >/dev/null; then
-  BINDGEN_EXTRA_CLANG_ARGS="-I$(gcc -print-file-name=include)${BINDGEN_EXTRA_CLANG_ARGS:+ ${BINDGEN_EXTRA_CLANG_ARGS}}"
-  export BINDGEN_EXTRA_CLANG_ARGS
-fi
 # The root workspace uses Cargo's own target directory; the separate
 # workspaces share one, so their common LEZ and Risc0 graphs build once.
 nested_target="${CHECK_ALL_TARGET_DIR:-${CARGO_TARGET_DIR:-${repository_root}/target}/check-all}"
@@ -151,6 +148,11 @@ in_nested_target() {
 
 skip_guest_build() {
   RISC0_SKIP_BUILD=1 CARGO_TARGET_DIR="$nested_target" "$@"
+}
+
+# The cfg risc0-build passes to every guest build.
+guest_target() {
+  RUSTFLAGS='--cfg getrandom_backend="custom"' CARGO_TARGET_DIR="${nested_target}/guest" "$@"
 }
 
 rustdoc_strict() {
@@ -230,6 +232,10 @@ fmt_workspace() {
   local manifest="$1"
   if [[ "$manifest" == Cargo.toml ]]; then
     cargo fmt --all --check
+  elif [[ "$manifest" == lez/escrow/* || "$manifest" == deploy/builder/genesis-identity/* ]]; then
+    cargo "+${escrow_rust_version}" fmt --manifest-path "$manifest" -- --check
+  elif [[ "$manifest" == lez/sidecar/Cargo.toml ]]; then
+    cargo "+${sidecar_rust_version}" fmt --manifest-path "$manifest" --all -- --check
   else
     cargo fmt --manifest-path "$manifest" --all -- --check
   fi
@@ -247,65 +253,51 @@ lint_workspace() {
       run "doc ${manifest}" rustdoc_strict cargo doc --locked --workspace --no-deps \
         ${root_exclude_args[@]+"${root_exclude_args[@]}"}
       ;;
-    provisional-root|spel-fixture)
-      run "clippy ${manifest}" in_nested_target cargo clippy --locked \
+    escrow-program)
+      run "clippy ${manifest}" in_nested_target cargo "+${escrow_rust_version}" clippy --locked \
         --manifest-path "$manifest" --all-targets -- -D warnings
-      run "doc ${manifest}" rustdoc_strict in_nested_target cargo doc --locked \
+      run "doc ${manifest}" rustdoc_strict in_nested_target cargo "+${escrow_rust_version}" doc --locked \
         --manifest-path "$manifest" --no-deps
       ;;
-    provisional-guest)
-      run "clippy ${manifest}" in_nested_target cargo clippy --locked \
-        --manifest-path "$manifest" --bins -- -D warnings
-      run "doc ${manifest}" rustdoc_strict in_nested_target cargo doc --locked \
+    escrow-guest)
+      # The guest is linted for its own target with the RISC Zero Rust
+      # toolchain, which rzup links into rustup as `risc0`.
+      if cargo +risc0 --version >/dev/null 2>&1; then
+        run "clippy ${manifest} (riscv32im-risc0-zkvm-elf)" guest_target cargo +risc0 clippy --locked \
+          --manifest-path "$manifest" --bins --target riscv32im-risc0-zkvm-elf -- -D warnings
+      else
+        note_skip "clippy of ${manifest}: it is linted for the zkVM target with the RISC Zero Rust toolchain (rzup install rust); the lez-escrow job of ci.yml runs it (scripts/verify-lez-escrow.sh)"
+      fi
+      run "doc ${manifest}" rustdoc_strict in_nested_target cargo "+${escrow_rust_version}" doc --locked \
         --manifest-path "$manifest" --no-deps --bins
       ;;
-    provisional-methods)
-      run "clippy ${manifest} (RISC0_SKIP_BUILD=1)" skip_guest_build cargo clippy --locked \
+    escrow-methods|escrow-deployer)
+      run "clippy ${manifest} (RISC0_SKIP_BUILD=1)" skip_guest_build cargo "+${escrow_rust_version}" clippy --locked \
         --manifest-path "$manifest" --all-targets -- -D warnings
-      run "doc ${manifest} (RISC0_SKIP_BUILD=1)" rustdoc_strict skip_guest_build cargo doc \
+      run "doc ${manifest} (RISC0_SKIP_BUILD=1)" rustdoc_strict skip_guest_build cargo "+${escrow_rust_version}" doc \
         --locked --manifest-path "$manifest" --no-deps
       ;;
-    provisional-deployer)
-      run "clippy ${manifest} (RISC0_SKIP_BUILD=1)" skip_guest_build cargo clippy --locked \
-        --manifest-path "$manifest" --all-targets -- -D warnings
-      run "doc ${manifest} (RISC0_SKIP_BUILD=1)" rustdoc_strict skip_guest_build cargo doc \
-        --locked --manifest-path "$manifest" --no-deps --bins
-      ;;
     sidecar)
-      if [[ -z "${RAPIDSNARK_LIB_DIR:-}" || ! -d "${RAPIDSNARK_LIB_DIR}" ]]; then
-        note_skip "clippy and doc of ${manifest}: they link the checksum-pinned rapidsnark libraries (set RAPIDSNARK_LIB_DIR to run them); the lez-v02-sidecar job of ci.yml runs them (scripts/verify-lez-v02-sidecar.sh)"
-        return
-      fi
-      run "clippy ${manifest}" in_nested_target cargo +1.96.0 clippy \
+      run "clippy ${manifest}" in_nested_target cargo "+${sidecar_rust_version}" clippy \
         --manifest-path "$manifest" --locked --all-targets --all-features -- -D warnings
-      run "doc ${manifest}" in_nested_target cargo +1.96.0 rustdoc \
+      run "doc ${manifest}" in_nested_target cargo "+${sidecar_rust_version}" rustdoc \
         --manifest-path "$manifest" --locked --all-features --lib -- -D warnings
       ;;
     xmr-release-service)
       if [[ "$(uname -s)" != Linux ]]; then
-        note_skip "clippy and doc of ${manifest}: the M4 XMR release service requires Linux file-safety semantics; the lez-v02-xmr-release-service job of ci.yml runs them (scripts/verify-lez-v02-xmr-release-service.sh)"
+        note_skip "clippy and doc of ${manifest}: the M4 XMR release service requires Linux file-safety semantics; the lez-xmr-release-service job of ci.yml runs them (scripts/verify-lez-xmr-release-service.sh)"
         return
       fi
-      run "clippy ${manifest}" in_nested_target cargo +1.96.0 clippy \
+      run "clippy ${manifest}" in_nested_target cargo +1.98.1 clippy \
         --manifest-path "$manifest" --locked --all-targets --all-features -- -D warnings
-      run "doc ${manifest}" in_nested_target cargo +1.96.0 rustdoc \
+      run "doc ${manifest}" in_nested_target cargo +1.98.1 rustdoc \
         --manifest-path "$manifest" --locked --all-features --lib -- -D warnings
       ;;
-    spel-guest)
-      run "clippy ${manifest}" in_nested_target cargo clippy --locked \
-        --manifest-path "$manifest" -- -D warnings
-      ;;
-    spel-methods)
-      run "clippy ${manifest} (RISC0_SKIP_BUILD=1)" skip_guest_build cargo clippy --locked \
+    genesis-identity)
+      run "clippy ${manifest}" in_nested_target cargo "+${escrow_rust_version}" clippy --locked \
         --manifest-path "$manifest" --all-targets -- -D warnings
-      ;;
-    spel-standalone)
-      if [[ ! -d "${LOGOS_BLOCKCHAIN_CIRCUITS:-${HOME}/.logos-blockchain-circuits}" ]]; then
-        note_skip "clippy of ${manifest}: its build scripts need the logos-blockchain-circuits release (set LOGOS_BLOCKCHAIN_CIRCUITS to run it; scripts/run-lez-standalone-e2e.sh downloads it, Linux only)"
-        return
-      fi
-      run "clippy ${manifest}" in_nested_target cargo clippy --locked \
-        --manifest-path "$manifest" --all-targets -- -D warnings
+      run "doc ${manifest}" rustdoc_strict in_nested_target cargo "+${escrow_rust_version}" doc --locked \
+        --manifest-path "$manifest" --no-deps
       ;;
     fmt-only)
       note_skip "clippy and doc of ${manifest}: no CI job or verifier lints it"
@@ -366,7 +358,7 @@ for entry in "${workspaces[@]}"; do
   lint_workspace "$manifest" "$kind"
 done
 if [[ "$mode" == fast ]]; then
-  note_skip "clippy and doc of the separate workspaces (--fast; run without it before a push that touches compat/ or fuzz/)"
+  note_skip "clippy and doc of the separate workspaces (--fast; run without it before a push that touches lez/, compat/ or fuzz/)"
 elif [[ "$mode" == separate ]]; then
   note_skip "clippy and doc of the root workspace (--separate)"
 fi

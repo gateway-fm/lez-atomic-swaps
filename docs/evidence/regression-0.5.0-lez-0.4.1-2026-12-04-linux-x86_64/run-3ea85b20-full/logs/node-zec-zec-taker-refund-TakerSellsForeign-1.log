@@ -1,0 +1,41 @@
+[18:47:45] === zec-taker-refund (stamp 179641006502)
+[18:47:45] preflight: indexer historical reads
+[18:47:45]   indexer serves historical reads at the tip (12066)
+[18:47:45] preflight: LEZ finality check waived by request
+[18:47:46]   the Maker's key paid the Taker's: 31b4a7672a1c7afe…
+[18:47:46]   zebra: mined 1 block(s) → height 426 (the payment to the Taker's key)
+[18:47:46]   zebra: mined 100 block(s) → height 526 (the Taker's payment matures into a funder output)
+[18:47:47]   Maker CLI published offer-e2e-zectt-179641006502 on its running Node
+[18:47:51]   Taker took offer-e2e-zectt-179641006502: swap zec-8c393ae8 (not_activated)
+[18:47:51]   take-time agreement: Taker funds 31b4a7672a1c7afe…:0, Zcash anchor 527, refund height 535
+[18:47:51]   receipt: swap zec-8c393ae8e4a568a59371040764d946f811770026070deea3a427e15edb406185, actor config /var/lib/lez/taker/btc/swaps/cef09a94854d0d211d27ec4b03ee71df0a8939bcbef0d9540abe51475c9e404e/zec-actor/taker/actor-config.json
+[18:47:51]   cutting the Maker Node's sequencer route: it will observe the Taker's Zcash funding but cannot lock LEZ
+[18:47:52]   [0 s] waiting for the Taker actor of zec-8c393ae8 to reach phase awaiting_maker_confirmations/both_legs_locked/taker_lock_confirmed (Taker Zcash funding confirmed, Maker without a sequencer route): taker not_activated | actor at - | maker leased | zebra 526 | LEZ finalized 12056, tip 12063 (7 unfinalized) [heartbeat]
+[18:47:55]   [3 s] waiting for the Taker actor of zec-8c393ae8 to reach phase awaiting_maker_confirmations/both_legs_locked/taker_lock_confirmed (Taker Zcash funding confirmed, Maker without a sequencer route): taker awaiting_first_lock | actor at offered | maker offered | zebra 526 | LEZ finalized 12056, tip 12063 (7 unfinalized) [heartbeat]
+[18:47:59]   zebra: mined 1 block(s) → height 527 (mempool had ['d1c29704c81e'])
+[18:48:05]   [13 s] waiting for the Taker actor of zec-8c393ae8 to reach phase awaiting_maker_confirmations/both_legs_locked/taker_lock_confirmed (Taker Zcash funding confirmed, Maker without a sequencer route): taker awaiting_second_lock | actor at taker_lock_confirmed | maker taker_lock_confirmed | zebra 527 | LEZ finalized 12073, tip 12078 (5 unfinalized) [heartbeat]
+[18:48:06]   [0 s] waiting for the Maker's zec-8c393ae8 to reach awaiting_maker_confirmations/both_legs_locked/taker_lock_confirmed (Maker observing the Taker's Zcash funding without a sequencer route): maker taker_lock_confirmed (schedule backoff) | LEZ finalized 12073, tip 12078 (5 unfinalized) [heartbeat]
+[18:48:06]   Taker's Zcash funding d1c29704c81e001ba8a8f7814a88d44efe167dabb4ee89b837046107db4e95b9 is in zebra block 527; the Maker observed it; stopping the Maker Node so it never locks LEZ
+[18:48:16]   zebra: mined 8 block(s) → height 535 (the agreement's Zcash refund height)
+[18:48:16]   the Taker's Zcash funding is confirmed, the Maker is down and the refund height is reached
+[18:48:17]   [0 s] waiting for the Taker's refund of zec-8c393ae8 to reach refunded: taker awaiting_second_lock (generation 1) | maker unreachable | LEZ finalized 12073, tip 12078 (5 unfinalized) [heartbeat]
+[18:48:17]   refund not yet accepted (attempt 1: taker_action_unavailable); taker awaiting_second_lock | maker: unreachable
+[18:48:39]   refund not yet accepted (attempt 5: taker_action_unavailable); taker awaiting_second_lock | maker: unreachable
+[18:49:01]   refund not yet accepted (attempt 9: taker_action_unavailable); taker awaiting_second_lock | maker: unreachable
+[18:49:20]   [63 s] waiting for the Taker's refund of zec-8c393ae8 to reach refunded: taker awaiting_second_lock (generation 1) | maker unreachable | LEZ finalized 12122, tip 12126 (4 unfinalized) [heartbeat]
+[18:49:26]   refund not yet accepted (attempt 13: taker_action_unavailable); taker awaiting_second_lock | maker: unreachable
+[18:49:48]   refund not yet accepted (attempt 17: taker_action_unavailable); taker awaiting_second_lock | maker: unreachable
+[18:50:12]   refund not yet accepted (attempt 21: taker_action_unavailable); taker awaiting_second_lock | maker: unreachable
+[18:50:24]   [127 s] waiting for the Taker's refund of zec-8c393ae8 to reach refunded: taker awaiting_second_lock (generation 1) | maker unreachable | LEZ finalized 12164, tip 12175 (11 unfinalized) [heartbeat]
+[18:50:35]   refund not yet accepted (attempt 25: taker_action_unavailable); taker awaiting_second_lock | maker: unreachable
+[18:50:59]   refund not yet accepted (attempt 29: taker_action_unavailable); taker awaiting_second_lock | maker: unreachable
+[18:51:21]   [184 s] waiting for the Taker's refund of zec-8c393ae8 to reach refunded: taker refund_available (generation 1) | maker unreachable | LEZ finalized 12219, tip 12223 (4 unfinalized) [heartbeat]
+[18:51:21]   refund request admitted (attempt 33, taker refund_available | maker: unreachable)
+[18:51:21]   zebra: mined 1 block(s) → height 536 (mempool had ['f2c6a7c4df0a'])
+[18:51:26]   [189 s] waiting for the Taker's refund of zec-8c393ae8 to reach refunded: taker refunded (generation 2) | maker unreachable | LEZ finalized 12219, tip 12223 (4 unfinalized) [heartbeat]
+[18:51:26]   Taker refunded its Zcash HTLC
+[18:51:36]   Maker refund queued: {"schema_version": 1, "swap_id": "zec-8c393ae8e4a568a59371040764d946f811770026070deea3a427e15edb406185", "action": "refund", "requested_after_generation": 8, "w
+[18:51:36]   [0 s] waiting for the Maker's zec-8c393ae8 to reach a terminal state (reconciling the refunded Zcash leg): maker taker_lock_confirmed (schedule leased) | LEZ finalized 12219, tip 12223 (4 unfinalized) [heartbeat]
+[18:52:24]   [48 s] waiting for the Maker's zec-8c393ae8 to reach a terminal state (reconciling the refunded Zcash leg): maker refunded (schedule terminal) | LEZ finalized 12265, tip 12270 (5 unfinalized) [heartbeat]
+[18:52:25]   Taker's Zcash refund f2c6a7c4df0acfb7cbd95529acfb26bd3fdd6cbf3c3dd422e3a7e01d0a221424 is in zebra block 536; Maker ended refunded
+[18:52:25] === zec-taker-refund: passed in 280s

@@ -16,7 +16,7 @@ use lez_bridge_client::{
     XmrReleaseClient,
 };
 use lez_bridge_protocol::{
-    AggregateBip340Signature, ChainClock, ClassifyFinalizedNativeXmrEffectV3Request,
+    AggregateBip340Signature, ChainClock, ChainPosition, ClassifyFinalizedNativeXmrEffectV3Request,
     ClassifyFinalizedNativeXmrEffectV3Result, CompleteNativeXmrClaimV3Request,
     CompleteNativeXmrClaimV3Result, CompleteNativeXmrRefundV3Request,
     CompleteNativeXmrRefundV3Result, CurrentProfileClockAccountSnapshot, DiscoveryWindow,
@@ -33,10 +33,10 @@ use lez_bridge_protocol::{
     SubmitNativeXmrClaimAuthorizationV3Result, SubmitTransactionResult, TransactionId,
     VerifyCurrentProfileClockRequest, VerifyCurrentProfileClockResult, XmrClaimPartialV3,
     XmrNativeEffectV3, XmrNativeEscrowTermsV3, XmrNativeEscrowTermsV3Input,
+    lez_aggregate_signed_digest,
 };
 use serde::Serialize;
 use serde_json::Value;
-use sha2::{Digest as _, Sha256};
 use tower::ServiceBuilder;
 use tower_http::validate_request::ValidateRequestHeaderLayer;
 
@@ -44,6 +44,10 @@ const CAPABILITY: &str = "xmr-v3-capability-000000000000000001";
 const TEST_RUN: &str = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
 const SLOW_DELAY: Duration = Duration::from_millis(300);
 const CLIENT_TIMEOUT: Duration = Duration::from_millis(50);
+/// The native token program id of LEZ v0.4.1: the asset program of every escrow.
+const NATIVE_TOKEN_PROGRAM_ID: Hex32 = h(0);
+/// The one escrow account of the swap: it carries the state and the balance.
+const ESCROW_ACCOUNT_ID: Hex32 = h(5);
 const METHODS: [&str; 8] = [
     METHOD_PREPARE_NATIVE_XMR_CLAIM_V3,
     METHOD_COMPLETE_NATIVE_XMR_CLAIM_V3,
@@ -67,6 +71,11 @@ enum Behavior {
     WrongTarget,
     WrongEffect,
     TamperedClock,
+    /// The clock preparation reports the sender's balance under a program
+    /// other than the native token program.
+    ClockBalanceUnderAnotherProgram,
+    /// The classifier reports the exact target as included and reverted.
+    RevertedEffect,
 }
 
 #[derive(Clone, Debug)]
@@ -299,10 +308,21 @@ fn register_methods(module: &mut RpcModule<Fixture>) {
                         response_context(&request.context, fixture.behavior),
                         response_terms(&request.terms, fixture.behavior),
                         effect,
-                        target,
-                        FinalizedNativeXmrScanOutcomeV3::unavailable(
-                            FinalizedNativeXmrUnavailableReasonV3::HistoryUnavailable,
-                        ),
+                        target.clone(),
+                        match (fixture.behavior, &target) {
+                            (
+                                Behavior::RevertedEffect,
+                                FinalizedNativeXmrTransactionTargetV3::Exact { transaction },
+                            ) => FinalizedNativeXmrScanOutcomeV3::reverted(
+                                ChainClock::new(h(60), 110, 1_800_000_000_000),
+                                request.window,
+                                transaction.transaction_id,
+                                ChainPosition::new(h(61), 95, 0),
+                            ),
+                            _ => FinalizedNativeXmrScanOutcomeV3::unavailable(
+                                FinalizedNativeXmrUnavailableReasonV3::HistoryUnavailable,
+                            ),
+                        },
                     )
                     .expect("valid classifier response"),
                 )
@@ -323,10 +343,17 @@ fn register_methods(module: &mut RpcModule<Fixture>) {
                     exclusive_punish_at_ms: request.exclusive_punish_at_ms,
                     transaction: tx(44),
                     clock_before: ChainClock::new(h(45), 10, 1_000),
-                    sender_before: clock_account(h(7), 10, 2, h(46)),
+                    sender_before: if matches!(
+                        fixture.behavior,
+                        Behavior::ClockBalanceUnderAnotherProgram
+                    ) {
+                        CurrentProfileClockAccountSnapshot::new(h(7), 10, 2, h(4), h(46))
+                    } else {
+                        clock_account(h(7), 10, 2, h(46))
+                    },
                     recipient_before: clock_account(h(8), 5, 1, h(47)),
                     metadata_account_sha256_before: h(48),
-                    custody_account_sha256_before: h(49),
+                    custody_account_sha256_before: h(48),
                 })
             },
         )
@@ -422,6 +449,92 @@ async fn clock_preparation_rejects_wrong_role_before_transport() {
     ));
     assert_eq!(
         sidecar.fixture.calls(METHOD_PREPARE_CURRENT_PROFILE_CLOCK),
+        0
+    );
+}
+
+#[tokio::test]
+async fn clock_preparation_refuses_a_balance_read_under_another_program() {
+    let sidecar = spawn_sidecar(
+        Participant::Taker,
+        Behavior::ClockBalanceUnderAnotherProgram,
+    )
+    .await;
+    let runtime = runtime(Participant::Taker);
+    let client = client(&sidecar.endpoint, runtime.clone(), Duration::from_secs(1));
+    let terms = terms(40);
+    let input = terms.to_input();
+    let error = client
+        .prepare_current_profile_clock(PrepareCurrentProfileClockRequest::new(
+            context(&run_id(), Participant::Taker, "clock-owner"),
+            runtime,
+            terms,
+            input.claimant_account_id,
+            input.punish_at_ms,
+        ))
+        .await
+        .expect_err("a native balance is the state under the native token program");
+
+    assert!(matches!(
+        error,
+        BridgeClientError::MalformedObservation {
+            operation: BridgeOperation::PrepareCurrentProfileClock
+        }
+    ));
+    assert_eq!(
+        sidecar.fixture.calls(METHOD_PREPARE_CURRENT_PROFILE_CLOCK),
+        1
+    );
+}
+
+#[tokio::test]
+async fn clock_verification_refuses_two_escrow_account_hashes_before_transport() {
+    let sidecar = spawn_sidecar(Participant::Taker, Behavior::Happy).await;
+    let runtime = runtime(Participant::Taker);
+    let client = client(&sidecar.endpoint, runtime.clone(), Duration::from_secs(1));
+    let terms = terms(40);
+    let input = terms.to_input();
+    let mut preparation = client
+        .prepare_current_profile_clock(PrepareCurrentProfileClockRequest::new(
+            context(&run_id(), Participant::Taker, "clock-prepare"),
+            runtime.clone(),
+            terms,
+            input.claimant_account_id,
+            input.punish_at_ms,
+        ))
+        .await
+        .expect("valid clock preparation");
+    // A preparation built in this process, describing a custody account
+    // other than the escrow account: its hash differs from the metadata hash.
+    preparation.custody_account_sha256_before = h(49);
+    let transaction_id = preparation.transaction.transaction_id;
+    let submission = SubmitTransactionResult::new(
+        MessageContext::new(
+            run_id(),
+            transaction_id.submission_request_id(),
+            Participant::Taker,
+        ),
+        transaction_id,
+        SubmissionOutcome::Accepted,
+    );
+    let error = client
+        .verify_current_profile_clock(VerifyCurrentProfileClockRequest {
+            context: context(&run_id(), Participant::Taker, "clock-verify"),
+            runtime,
+            preparation,
+            submission,
+        })
+        .await
+        .expect_err("metadata and custody are the one escrow account");
+
+    assert!(matches!(
+        error,
+        BridgeClientError::MalformedObservation {
+            operation: BridgeOperation::VerifyCurrentProfileClock
+        }
+    ));
+    assert_eq!(
+        sidecar.fixture.calls(METHOD_VERIFY_CURRENT_PROFILE_CLOCK),
         0
     );
 }
@@ -585,6 +698,33 @@ async fn xmr_v3_methods_route_once_with_exact_run_and_role_headers() {
             "{method}"
         );
     }
+}
+
+#[tokio::test]
+async fn a_reverted_xmr_effect_reaches_the_actor_as_a_terminal_outcome() {
+    let maker = spawn_sidecar(Participant::Maker, Behavior::RevertedEffect).await;
+    let run = run_id();
+    let maker_client = client(
+        &maker.endpoint,
+        runtime(Participant::Maker),
+        Duration::from_secs(1),
+    );
+    let result = maker_client
+        .classify_finalized_native_xmr_effect_v3(ClassifyFinalizedNativeXmrEffectV3Request::new(
+            context(&run, Participant::Maker, "classify-reverted"),
+            runtime(Participant::Maker),
+            terms(40),
+            XmrNativeEffectV3::Claim,
+            FinalizedNativeXmrTransactionTargetV3::exact(tx(80)),
+            window(),
+        ))
+        .await
+        .expect("a reverted classification is a valid answer");
+    assert!(matches!(
+        result.outcome,
+        FinalizedNativeXmrScanOutcomeV3::Reverted { transaction_id, .. }
+            if transaction_id == tx(80).transaction_id
+    ));
 }
 
 #[allow(clippy::too_many_lines)]
@@ -997,7 +1137,7 @@ fn release_client(
 fn runtime(role: Participant) -> RuntimeDescriptor {
     RuntimeDescriptor::new(
         role,
-        RuntimeCompatibility::LeeV0_2_0,
+        RuntimeCompatibility::LeeV0_4_1,
         h(40),
         h(41),
         h(42),
@@ -1022,9 +1162,9 @@ fn terms_with_hashes(
         swap_id: h(1),
         activation_commitment: h(2),
         escrow_program_id: h(3),
-        authenticated_transfer_program_id: h(4),
-        metadata_account_id: h(5),
-        custody_account_id: h(6),
+        authenticated_transfer_program_id: NATIVE_TOKEN_PROGRAM_ID,
+        metadata_account_id: ESCROW_ACCOUNT_ID,
+        custody_account_id: ESCROW_ACCOUNT_ID,
         depositor: Participant::Taker,
         depositor_account_id: h(7),
         claimant: Participant::Maker,
@@ -1056,26 +1196,29 @@ fn refund_transcript() -> PreparedWitnessedClaim {
 }
 
 fn transcript(suffix: &str, bytes: Vec<u8>) -> PreparedWitnessedClaim {
+    let key = if suffix == "claim" { h(9) } else { h(11) };
     PreparedWitnessedClaim::new(
         RequestId::new(format!("xmr-v3-{suffix}-transcript")).expect("request id"),
-        official_message_hash(&bytes),
+        signed_digest(&bytes, key),
         ExactMessageBytes::new(bytes).expect("message bytes"),
     )
 }
 
 fn claim_message_hash() -> Hex32 {
-    official_message_hash(&[0xc1; 128])
+    signed_digest(&[0xc1; 128], h(9))
 }
 
 fn refund_message_hash() -> Hex32 {
-    official_message_hash(&[0xd1; 128])
+    signed_digest(&[0xd1; 128], h(11))
 }
 
-fn official_message_hash(bytes: &[u8]) -> Hex32 {
-    let mut hasher = Sha256::new();
-    hasher.update(b"/LEE/v0.3/Message/Public/\x00\x00\x00\x00\x00\x00\x00");
-    hasher.update(bytes);
-    Hex32::from_bytes(hasher.finalize().into())
+/// The value an aggregate key signs for `bytes` in the runtime's zone.
+fn signed_digest(bytes: &[u8], aggregate_key: Hex32) -> Hex32 {
+    Hex32::from_bytes(lez_aggregate_signed_digest(
+        bytes,
+        &runtime(Participant::Maker).zone(),
+        aggregate_key.as_bytes(),
+    ))
 }
 
 fn tx(byte: u8) -> PreparedTransaction {
@@ -1099,5 +1242,11 @@ fn clock_account(
     nonce: u128,
     account_sha256: Hex32,
 ) -> CurrentProfileClockAccountSnapshot {
-    CurrentProfileClockAccountSnapshot::new(account_id, balance, nonce, h(4), account_sha256)
+    CurrentProfileClockAccountSnapshot::new(
+        account_id,
+        balance,
+        nonce,
+        NATIVE_TOKEN_PROGRAM_ID,
+        account_sha256,
+    )
 }

@@ -1,6 +1,20 @@
 # Running the swap stack on public testnets
 
-This guide runs the Maker's and the Taker's Basecamps (each party's desk and Node) against
+**No run on a public LEZ v0.4 network exists.** The tree targets LEZ v0.4.1
+(ADR 0221 to ADR 0226); no transaction of this project has been sent to a
+public LEZ v0.4 network, no account has been funded on one and the escrow has
+not been deployed on one. On a public LEZ v0.4 network a role's LEZ comes
+from a bridge deposit from the Bedrock chain, which the operator makes
+([ADR 0224](architecture/0224-devnet-accounts-are-funded-at-genesis.md)), and
+the escrow is deployed by `lez-escrow-deployer` through the program loader
+([`lez/escrow/README.md`](../lez/escrow/README.md)). The LEZ parts of this
+guide (sections 3 to 7) are the LEZ v0.2.4 procedure of the recorded runs of
+2026-09-18; the tools they name (the v0.2 identity tool, the wallet's
+`auth-transfer` and `pinata` commands, `lez-zec-escrow-v02-deployer`) were
+removed with the port and the steps do not work on the current tree. The
+Bitcoin sections (2, 8 and 9) are unchanged by the port.
+
+This guide ran the Maker's and the Taker's Basecamps (each party's desk and Node) against
 the **official LEZ v0.2 testnet** (`https://testnet.lez.logos.co`, channel
 `0101…01`, LEZ v0.2.4) and **Bitcoin testnet4**. Nothing here is a local
 chain: four local services join the public networks, and the Nodes reach
@@ -175,7 +189,7 @@ docker run -d --name lez-testnet-sequencer --restart unless-stopped --network le
 
 Mount the configuration directory, not the file, so an edit survives a restart.
 
-## 5. The indexer
+## 5. The indexer (LEZ v0.2.4, as run on 2026-09-18)
 
 Build `indexer_service` from LEZ v0.2.4 (`47eba25`; its testnet genesis is
 enabled by default) and run it against the local node:
@@ -198,7 +212,7 @@ docker run -d --name lez-testnet-indexer --restart unless-stopped --network lez-
 The indexer serves no finalized block until the node leaves its prolonged
 bootstrap period.
 
-## 6. LEZ accounts and funds
+## 6. LEZ accounts and funds (LEZ v0.2.4, as run on 2026-09-18)
 
 The Nodes' identity keys (`lez-v02-local-actor-identity`) work unchanged on
 the public network. Fund each role's owner account with the LEZ v0.2.4 wallet
@@ -216,7 +230,7 @@ wallet pinata claim --to Public/<account id>      # 150 LEZ per claim, no captch
 sequencer's `getAccount` or the explorer
 (`https://explorer.testnet.lez.logos.co/account/<id>`).
 
-## 7. The escrow program
+## 7. The escrow program (LEZ v0.2.4, as run on 2026-09-18)
 
 The official sequencer admits at most **614,200 bytes** per transaction, and a
 program deployment carries the whole risc0 program binary. The escrow guest

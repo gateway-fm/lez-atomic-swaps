@@ -1,0 +1,30 @@
+[17:50:53] === zec-happy (stamp 179640665303)
+[17:50:53] preflight: indexer historical reads
+[17:50:53]   indexer serves historical reads at the tip (9421)
+[17:50:53] preflight: LEZ finality check waived by request
+[17:50:54]   Maker CLI published offer-e2e-zectt-179640665303 on its running Node
+[17:50:57]   Taker took offer-e2e-zectt-179640665303: swap zec-b280f87a (not_activated)
+[17:50:57]   take-time agreement: Maker funds 5910467d78412bce…:0, Zcash anchor 742, refund height 758
+[17:50:57]   receipt: swap zec-b280f87ae252c03100470b17e5a079ddc2a7b3f6182b601129b741968da34983, actor config /var/lib/lez/taker/btc/swaps/26f5b13c982d940362fc87234e9f11144a512deabd8171a40f171afff3cce43d/zec-actor/taker/actor-config.json
+[17:50:58]   [0 s] waiting for the Taker's zec-b280f87a to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker not_activated (gen 0) | actor at - | maker leased | zebra 741 | LEZ finalized 9410, tip 9418 (8 unfinalized) [heartbeat]
+[17:51:02]   [4 s] waiting for the Taker's zec-b280f87a to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker awaiting_first_lock (gen 0) | actor at offered | maker offered | zebra 741 | LEZ finalized 9410, tip 9418 (8 unfinalized) [heartbeat]
+[17:51:21]   [23 s] waiting for the Taker's zec-b280f87a to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker awaiting_second_lock (gen 1) | actor at offered | maker offered | zebra 741 | LEZ finalized 9431, tip 9436 (5 unfinalized) [heartbeat]
+[17:51:25]   [27 s] waiting for the Taker's zec-b280f87a to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker awaiting_second_lock (gen 1) | actor at taker_lock_confirmed | maker taker_lock_confirmed | zebra 741 | LEZ finalized 9431, tip 9436 (5 unfinalized) [heartbeat]
+[17:51:28]   zebra: mined 1 block(s) → height 742 (mempool had ['4945512c5eda'])
+[17:51:31]   [34 s] waiting for the Taker's zec-b280f87a to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker claim_available (gen 2) | actor at taker_lock_confirmed | maker taker_lock_confirmed | zebra 742 | LEZ finalized 9450, tip 9454 (4 unfinalized) [heartbeat]
+[17:51:31]   zebra: mined 1 block(s) → height 743 (Maker's funding has 1 confirmation(s); the pre-reveal gate wants 2)
+[17:51:31]   Maker's Zcash funding 4945512c5edab4bdea32f8080f237df46cb51158c205fbaf0bb6a7feb1e39e8c is in zebra block 742
+[17:51:32]   Taker claimed Zcash (replay=False)
+[17:51:32]   [0 s] waiting for the Taker's zec-b280f87a to reach completed (claim inclusion): taker claim_in_progress (gen 2) | actor at both_legs_locked | maker both_legs_locked | zebra 743 | LEZ finalized 9450, tip 9454 (4 unfinalized) [heartbeat]
+[17:51:32]   zebra: mined 1 block(s) → height 744 (mempool had ['8a944546f90c'])
+[17:51:39]   [7 s] waiting for the Taker's zec-b280f87a to reach completed (claim inclusion): taker claim_in_progress (gen 3) | actor at claim_evidence_available | maker completed | zebra 744 | LEZ finalized 9450, tip 9454 (4 unfinalized) [heartbeat]
+[17:51:42]   [10 s] waiting for the Taker's zec-b280f87a to reach completed (claim inclusion): taker completed (gen 4) | actor at completed | maker completed | zebra 744 | LEZ finalized 9450, tip 9454 (4 unfinalized) [heartbeat]
+[17:51:42]   Taker's Zcash claim 8a944546f90c8b50c150d23d27522762a320370b10a403fcb559266d17ae555a is in zebra block 744
+[17:51:43]   the Maker's actor submitted ['lez_followup_claim']
+[17:51:43]   [0 s] waiting for the Taker's zec-b280f87a to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 9450, tip 9454 (4 unfinalized) [heartbeat]
+[17:51:43]   both Nodes report zec-b280f87a completed
+[17:51:43]   restarting the Maker Node after the completed swap (claim-journal revalidation)
+[17:52:04]   Maker restarted and still reports the swap completed
+[17:52:04]   zec-b280f87a: the Taker re-planned its LEZ lock 0 times
+[17:52:04]   Maker lock attempt count 2 (projected the Taker's lock 1 time(s); 14 supervisor attempts over the swap); Taker LEZ re-plan count 0
+[17:52:04] === zec-happy: passed in 71s

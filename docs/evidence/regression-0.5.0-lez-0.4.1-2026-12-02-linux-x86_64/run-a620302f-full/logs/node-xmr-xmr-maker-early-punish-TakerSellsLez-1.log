@@ -1,0 +1,143 @@
+[22:13:17] === xmr-maker-early-punish (stamp 179624959702)
+[22:13:17] preflight: indexer historical reads
+[22:13:18]   indexer serves historical reads at the tip (3968)
+[22:13:18] preflight: LEZ finality check waived by request
+[22:13:25]   the Maker's Monero wallet holds 16534.189 XMR unlocked
+[22:13:37]   Maker CLI published offer-e2e-xmr-179624959702 on its running Node
+[22:13:57]   Taker took offer-e2e-xmr-179624959702: swap 7fed528f7295 (not_activated)
+[22:13:57]   windows: the Maker funds by +320 s, the Taker refunds from +720 s, the Maker punishes from +1000 s
+[22:13:58]   [0 s] waiting for the Taker's 7fed528f7295 to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_first_lock (actor lez_locking, gen 0) | maker leased | LEZ finalized 3983, tip 3995 (12 unfinalized) [heartbeat]
+[22:14:04]   [7 s] waiting for the Taker's 7fed528f7295 to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_first_lock (actor lez_locking, gen 0) | maker offered | LEZ finalized 4006, tip 4016 (10 unfinalized) [heartbeat]
+[22:14:17]   [20 s] waiting for the Taker's 7fed528f7295 to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker offered | LEZ finalized 4006, tip 4016 (10 unfinalized) [heartbeat]
+[22:14:26]   [28 s] waiting for the Taker's 7fed528f7295 to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker taker_lock_confirmed | LEZ finalized 4024, tip 4033 (9 unfinalized) [heartbeat]
+[22:14:34]   [36 s] waiting for the Taker's 7fed528f7295 to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker claim_available (actor both_legs_locked, gen 3) | maker taker_lock_confirmed | LEZ finalized 4024, tip 4033 (9 unfinalized) [heartbeat]
+[22:14:34]   xmr-punish as the Maker, before P: /usr/local/bin/lez-escrow-claim-probe --effect xmr-punish --sequencer-url http://127.0.0.1:3040/ --escrow-program-id 5e968884224861e08ee48139d8d3532244814fbd2200cace6f566e76e0f55e47 --swap-id 7fed528f7295c6434a397d3bd27a27b6603bdf43a6474b45aad9e2e061607bad --private-key-file /tmp/xmr-probe-lez-signer.key --observe-seconds 30
+[22:14:37]     {
+[22:14:37]       "after": {
+[22:14:37]         "custody_balance": 50000,
+[22:14:37]         "sequencer_tip": 4046,
+[22:14:37]         "signer_balance": 999992285368,
+[22:14:37]         "signer_nonce": 5,
+[22:14:37]         "status": "Funded",
+[22:14:37]         "tip_timestamp_ms": 1796249675915
+[22:14:37]       },
+[22:14:37]       "amount": 50000,
+[22:14:37]       "before": {
+[22:14:37]         "custody_balance": 50000,
+[22:14:37]         "sequencer_tip": 4045,
+[22:14:37]         "signer_balance": 999993091232,
+[22:14:37]         "signer_nonce": 4,
+[22:14:37]         "status": "Funded",
+[22:14:37]         "tip_timestamp_ms": 1796249673916
+[22:14:37]       },
+[22:14:37]       "claimant_account": "0b89f6c8b579afe709b0962efc627e7f622e32226da9beeeb35cc9056d3a35d4",
+[22:14:37]       "effect": "xmr-punish",
+[22:14:37]       "escrow_account": "ff1a24fe0b85272163e63684a517289b13f842f2274bde12a8bc3576b3def20a",
+[22:14:37]       "escrow_kept_custody": true,
+[22:14:37]       "escrow_program_id": "5e968884224861e08ee48139d8d3532244814fbd2200cace6f566e76e0f55e47",
+[22:14:37]       "inclusion": {
+[22:14:37]         "block_id": 4046,
+[22:14:37]         "fee_paid": 805864,
+[22:14:37]         "outcome": "reverted"
+[22:14:37]       },
+[22:14:37]       "observed_seconds": 1,
+[22:14:37]       "presented_preimage": null,
+[22:14:37]       "presented_preimage_matches_digest": false,
+[22:14:37]       "presented_preimage_sha256": null,
+[22:14:37]       "punish_at_ms": 1796250618000,
+[22:14:37]       "refund_at_ms": 1796250338000,
+[22:14:37]       "schema": "lez_escrow_claim_probe_v2",
+[22:14:37]       "signer_account": "0b89f6c8b579afe709b0962efc627e7f622e32226da9beeeb35cc9056d3a35d4",
+[22:14:37]       "signer_is_claimant": true,
+[22:14:37]       "stored_secret_digest": null,
+[22:14:37]       "submission": {
+[22:14:37]         "decision": "accepted",
+[22:14:37]         "error_code": null,
+[22:14:37]         "error_message": null
+[22:14:37]       },
+[22:14:37]       "submitted_before_punish_at": true,
+[22:14:37]       "submitted_before_refund_at": true,
+[22:14:37]       "swap_id": "7fed528f7295c6434a397d3bd27a27b6603bdf43a6474b45aad9e2e061607bad",
+[22:14:37]       "test_only": true,
+[22:14:37]       "transaction_id": "5ad5629224ad7bb6953249a0aabb4745523d88846b58ecec0c22202d9a7d29b8",
+[22:14:37]       "zone": "1fd1a1151bfdc6981614d83492ec24b027884ef688220d03cae39b292e319519"
+[22:14:37]     }
+[22:14:37]   xmr-punish before P: sequencer accepted, included in block 4046, reverted; escrow Funded → Funded, custody 50000 → 50000
+[22:14:38]   [1 s] waiting for the Taker's 7fed528f7295 to reach refunded (the Taker Node's own refund from R): taker claim_available (actor both_legs_locked, gen 3) | maker both_legs_locked | LEZ finalized 4024, tip 4033 (9 unfinalized) [heartbeat]
+[22:15:41]   [63 s] waiting for the Taker's 7fed528f7295 to reach refunded (the Taker Node's own refund from R): taker claim_available (actor both_legs_locked, gen 3) | maker both_legs_locked | LEZ finalized 4077, tip 4085 (8 unfinalized) [heartbeat]
+[22:16:44]   [127 s] waiting for the Taker's 7fed528f7295 to reach refunded (the Taker Node's own refund from R): taker claim_available (actor both_legs_locked, gen 3) | maker both_legs_locked | LEZ finalized 4136, tip 4142 (6 unfinalized) [heartbeat]
+[22:17:44]   [187 s] waiting for the Taker's 7fed528f7295 to reach refunded (the Taker Node's own refund from R): taker claim_available (actor both_legs_locked, gen 3) | maker both_legs_locked | LEZ finalized 4194, tip 4198 (4 unfinalized) [heartbeat]
+[22:18:45]   [248 s] waiting for the Taker's 7fed528f7295 to reach refunded (the Taker Node's own refund from R): taker claim_available (actor both_legs_locked, gen 3) | maker both_legs_locked | LEZ finalized 4247, tip 4251 (4 unfinalized) [heartbeat]
+[22:19:48]   [311 s] waiting for the Taker's 7fed528f7295 to reach refunded (the Taker Node's own refund from R): taker claim_available (actor both_legs_locked, gen 3) | maker both_legs_locked | LEZ finalized 4299, tip 4307 (8 unfinalized) [heartbeat]
+[22:20:52]   [375 s] waiting for the Taker's 7fed528f7295 to reach refunded (the Taker Node's own refund from R): taker claim_available (actor both_legs_locked, gen 3) | maker both_legs_locked | LEZ finalized 4358, tip 4363 (5 unfinalized) [heartbeat]
+[22:21:56]   [438 s] waiting for the Taker's 7fed528f7295 to reach refunded (the Taker Node's own refund from R): taker claim_available (actor both_legs_locked, gen 3) | maker both_legs_locked | LEZ finalized 4410, tip 4419 (9 unfinalized) [heartbeat]
+[22:22:57]   [500 s] waiting for the Taker's 7fed528f7295 to reach refunded (the Taker Node's own refund from R): taker claim_available (actor both_legs_locked, gen 3) | maker both_legs_locked | LEZ finalized 4476, tip 4480 (4 unfinalized) [heartbeat]
+[22:24:00]   [563 s] waiting for the Taker's 7fed528f7295 to reach refunded (the Taker Node's own refund from R): taker claim_available (actor both_legs_locked, gen 3) | maker both_legs_locked | LEZ finalized 4553, tip 4558 (5 unfinalized) [heartbeat]
+[22:25:03]   [626 s] waiting for the Taker's 7fed528f7295 to reach refunded (the Taker Node's own refund from R): taker claim_available (actor both_legs_locked, gen 3) | maker both_legs_locked | LEZ finalized 4605, tip 4609 (4 unfinalized) [heartbeat]
+[22:25:41]   [663 s] waiting for the Taker's 7fed528f7295 to reach refunded (the Taker Node's own refund from R): taker refund_available (actor refund_available, gen 6) | maker both_legs_locked | LEZ finalized 4622, tip 4627 (5 unfinalized) [heartbeat]
+[22:25:53]   [675 s] waiting for the Taker's 7fed528f7295 to reach refunded (the Taker Node's own refund from R): taker refund_in_progress (actor refund_in_flight, gen 8) | maker both_legs_locked | LEZ finalized 4641, tip 4645 (4 unfinalized) [heartbeat]
+[22:26:07]   [690 s] waiting for the Taker's 7fed528f7295 to reach refunded (the Taker Node's own refund from R): taker refunded (actor refunded, gen 9) | maker both_legs_locked | LEZ finalized 4660, tip 4663 (3 unfinalized) [heartbeat]
+[22:26:07]   [0 s] waiting for the finalized LEZ time to reach P: 258 s to go | LEZ finalized 4660, tip 4663 (3 unfinalized) [heartbeat]
+[22:27:08]   [60 s] waiting for the finalized LEZ time to reach P: 197 s to go | LEZ finalized 4709, tip 4718 (9 unfinalized) [heartbeat]
+[22:28:08]   [121 s] waiting for the finalized LEZ time to reach P: 136 s to go | LEZ finalized 4768, tip 4771 (3 unfinalized) [heartbeat]
+[22:29:10]   [182 s] waiting for the finalized LEZ time to reach P: 75 s to go | LEZ finalized 4820, tip 4829 (9 unfinalized) [heartbeat]
+[22:30:12]   [244 s] waiting for the finalized LEZ time to reach P: 18 s to go | LEZ finalized 4878, tip 4886 (8 unfinalized) [heartbeat]
+[22:30:27]   [259 s] waiting for the finalized LEZ time to reach P: -2 s to go | LEZ finalized 4878, tip 4886 (8 unfinalized) [heartbeat]
+[22:30:27]   xmr-punish as the Maker, after the Taker's refund, past P: /usr/local/bin/lez-escrow-claim-probe --effect xmr-punish --sequencer-url http://127.0.0.1:3040/ --escrow-program-id 5e968884224861e08ee48139d8d3532244814fbd2200cace6f566e76e0f55e47 --swap-id 7fed528f7295c6434a397d3bd27a27b6603bdf43a6474b45aad9e2e061607bad --private-key-file /tmp/xmr-probe-lez-signer.key --observe-seconds 30
+[22:30:28]     {
+[22:30:28]       "after": {
+[22:30:28]         "custody_balance": 0,
+[22:30:28]         "sequencer_tip": 4901,
+[22:30:28]         "signer_balance": 999991479504,
+[22:30:28]         "signer_nonce": 6,
+[22:30:28]         "status": "Refunded",
+[22:30:28]         "tip_timestamp_ms": 1796250627945
+[22:30:28]       },
+[22:30:28]       "amount": 50000,
+[22:30:28]       "before": {
+[22:30:28]         "custody_balance": 0,
+[22:30:28]         "sequencer_tip": 4900,
+[22:30:28]         "signer_balance": 999992285368,
+[22:30:28]         "signer_nonce": 5,
+[22:30:28]         "status": "Refunded",
+[22:30:28]         "tip_timestamp_ms": 1796250626944
+[22:30:28]       },
+[22:30:28]       "claimant_account": "0b89f6c8b579afe709b0962efc627e7f622e32226da9beeeb35cc9056d3a35d4",
+[22:30:28]       "effect": "xmr-punish",
+[22:30:28]       "escrow_account": "ff1a24fe0b85272163e63684a517289b13f842f2274bde12a8bc3576b3def20a",
+[22:30:28]       "escrow_kept_custody": true,
+[22:30:28]       "escrow_program_id": "5e968884224861e08ee48139d8d3532244814fbd2200cace6f566e76e0f55e47",
+[22:30:28]       "inclusion": {
+[22:30:28]         "block_id": 4901,
+[22:30:28]         "fee_paid": 805864,
+[22:30:28]         "outcome": "reverted"
+[22:30:28]       },
+[22:30:28]       "observed_seconds": 1,
+[22:30:28]       "presented_preimage": null,
+[22:30:28]       "presented_preimage_matches_digest": false,
+[22:30:28]       "presented_preimage_sha256": null,
+[22:30:28]       "punish_at_ms": 1796250618000,
+[22:30:28]       "refund_at_ms": 1796250338000,
+[22:30:28]       "schema": "lez_escrow_claim_probe_v2",
+[22:30:28]       "signer_account": "0b89f6c8b579afe709b0962efc627e7f622e32226da9beeeb35cc9056d3a35d4",
+[22:30:28]       "signer_is_claimant": true,
+[22:30:28]       "stored_secret_digest": null,
+[22:30:28]       "submission": {
+[22:30:28]         "decision": "accepted",
+[22:30:28]         "error_code": null,
+[22:30:28]         "error_message": null
+[22:30:28]       },
+[22:30:28]       "submitted_before_punish_at": false,
+[22:30:28]       "submitted_before_refund_at": false,
+[22:30:28]       "swap_id": "7fed528f7295c6434a397d3bd27a27b6603bdf43a6474b45aad9e2e061607bad",
+[22:30:28]       "test_only": true,
+[22:30:28]       "transaction_id": "1c202f7e86f6a7a02d8d58dace831d8324fe35b3425b7bce62301e0a4419396d",
+[22:30:28]       "zone": "1fd1a1151bfdc6981614d83492ec24b027884ef688220d03cae39b292e319519"
+[22:30:28]     }
+[22:30:28]   xmr-punish after the Taker's refund, past P: sequencer accepted, included in block 4901, reverted; escrow Refunded → Refunded, custody 0 → 0
+[22:30:28]   [0 s] waiting for the Maker's 7fed528f7295 to reach a terminal state (the Maker's Monero refund sweep): maker refunded (schedule terminal) | LEZ finalized 4878, tip 4886 (8 unfinalized) [heartbeat]
+[22:30:29]   [0 s] waiting for LEZ finality to reach block 4902 (the swap's last LEZ transaction): LEZ finalized 4878, tip 4886 (8 unfinalized) [heartbeat] | LEZ finalized 4878, tip 4886 (8 unfinalized) [heartbeat]
+[22:30:33]   [4 s] waiting for LEZ finality to reach block 4902 (the swap's last LEZ transaction): LEZ finalized 4900, tip 4905 (5 unfinalized) [heartbeat] | LEZ finalized 4900, tip 4905 (5 unfinalized) [heartbeat]
+[22:30:53]   LEZ is final through block 4902 after 24s
+[22:30:55]   settled refunded: LEZ moved {'maker': 0, 'taker': 0} as both Nodes say
+[22:30:55] === xmr-maker-early-punish: passed in 1058s

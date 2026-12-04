@@ -1,7 +1,7 @@
 //! The LEZ node endpoints a role may connect to, checked against the
 //! configured route before anything is sent.
 //!
-//! The role sidecar (`compat/lez-v0_2-sidecar`, `runtime.rs`) accepts a
+//! The role sidecar (`lez/sidecar`, `runtime.rs`) accepts a
 //! sequencer or indexer URL only under its route profile: literal-loopback
 //! HTTP for `local`, the one official HTTPS origin for `official_public`.
 //! The Node reads the same two services itself (`getAccount`,
@@ -252,7 +252,7 @@ mod tests {
     /// allowlisted origin and the Node's differ.
     #[test]
     fn the_official_origin_is_the_one_the_sidecar_allowlists() {
-        let sidecar = include_str!("../../../compat/lez-v0_2-sidecar/src/runtime.rs");
+        let sidecar = include_str!("../../../lez/sidecar/src/runtime.rs");
         let pinned = format!(
             "const OFFICIAL_PUBLIC_NODE_ENDPOINT: &str = \"{OFFICIAL_PUBLIC_LEZ_ENDPOINT}\";"
         );
@@ -262,7 +262,7 @@ mod tests {
         );
         // The sidecar's own refused and accepted examples
         // (tests/runtime_boundary.rs) get the same answer here.
-        let examples = include_str!("../../../compat/lez-v0_2-sidecar/tests/runtime_boundary.rs");
+        let examples = include_str!("../../../lez/sidecar/tests/runtime_boundary.rs");
         for refused in [
             "http://localhost:3040/",
             "https://127.0.0.1:3040/",

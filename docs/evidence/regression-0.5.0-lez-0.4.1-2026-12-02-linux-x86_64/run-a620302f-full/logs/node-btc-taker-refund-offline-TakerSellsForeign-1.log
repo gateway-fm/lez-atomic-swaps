@@ -1,0 +1,26 @@
+[01:44:13] === taker-refund-offline (stamp 179626225303)
+[01:44:13] preflight: indexer historical reads
+[01:44:14]   indexer serves historical reads at the tip (14124)
+[01:44:14] preflight: LEZ finality check waived by request
+[01:44:14]   Maker published offer-e2e-179626225303
+[01:44:17]   Taker took offer-e2e-179626225303: swap dec4e7cc4f5b (not_activated)
+[01:44:17]   cutting Logos Chat and Delivery before the Maker stops and the Taker locks
+[01:44:17]   the Taker's side (uid 4713) is refused: connect EACCES, list Delivery EACCES, 0 descriptors into it
+[01:44:19]   both Nodes report chat and delivery unavailable, and degraded; the Maker holds no Chat connection
+[01:44:19]   stopping the Maker Node so it never funds
+[01:44:30]   Taker locked bitcoin: 40e5db4be9c6 (replay=False)
+[01:44:30]   mined 124 blocks past the lock; the Maker cutoff is 100s after the take, the Taker's refund opens 100s after it
+[01:44:30]   [0 s] waiting for the Taker's refund of dec4e7cc4f5b to land: taker awaiting_first_lock (refund admitted) | maker unreachable | LEZ finalized 14135, tip 14140 (5 unfinalized) [heartbeat]
+[01:44:30]   refund not yet accepted (attempt 1: taker_action_unavailable); taker awaiting_first_lock | maker: unreachable
+[01:44:40]   [10 s] waiting for the Taker's refund of dec4e7cc4f5b to land: taker awaiting_second_lock (refund taker_action_unavailable) | maker unreachable | LEZ finalized 14135, tip 14140 (5 unfinalized) [heartbeat]
+[01:45:23]   refund not yet accepted (attempt 6: taker_action_unavailable); taker awaiting_second_lock | maker: unreachable
+[01:45:44]   [74 s] waiting for the Taker's refund of dec4e7cc4f5b to land: taker awaiting_second_lock (refund taker_action_unavailable) | maker unreachable | LEZ finalized 14184, tip 14189 (5 unfinalized) [heartbeat]
+[01:45:55]   refund request admitted (attempt 9, state awaiting_second_lock)
+[01:46:05]   [95 s] waiting for the Taker's refund of dec4e7cc4f5b to land: taker refund_in_progress (refund admitted) | maker unreachable | LEZ finalized 14201, tip 14204 (3 unfinalized) [heartbeat]
+[01:46:16]   refund request replayed (attempt 11, state refund_in_progress)
+[01:47:01]   Taker refunded; Taker Node balances {'btc_trusted_sat': 524999418180, 'lez_units': 999708681488} → {'btc_trusted_sat': 524999414080, 'lez_units': 999708681488}
+[01:47:01]   the Taker's side is still refused: connect EACCES, list Delivery EACCES
+[01:47:15]   both dependencies are back and neither Node is degraded
+[01:47:15]   Maker reconciled to refunded
+[01:47:15]   the Bitcoin refund da9ec10c50f4 is a script-path spend: three witness items
+[01:47:15] === taker-refund-offline: passed in 182s

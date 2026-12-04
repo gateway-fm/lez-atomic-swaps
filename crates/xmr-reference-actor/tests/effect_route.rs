@@ -371,11 +371,11 @@ fn unsigned_stage_a_wire(maker_path: &Path, taker_path: &Path) -> Vec<u8> {
         XmrLezTermsV1::new(
             [40; 32],
             [41; 32],
-            [42; 8],
-            [43; 8],
+            [42; 32],
+            [0; 32],
             XmrNamedProfileV1::AcceleratedRegtest.required_lez_finality_units(),
             [44; 32],
-            [45; 32],
+            [44; 32],
             taker.identity().lez_owner_account(),
             maker.identity().lez_owner_account(),
             claim_key,
@@ -793,11 +793,11 @@ fn effect_authority(
     if semantic_tag14 {
         let runtime_descriptor = lez_bridge_protocol::RuntimeDescriptor::new(
             lez_bridge_protocol::Participant::Taker,
-            lez_bridge_protocol::RuntimeCompatibility::LeeV0_2_0,
+            lez_bridge_protocol::RuntimeCompatibility::LeeV0_4_1,
             lez_bridge_protocol::Hex32::from_bytes([60; 32]),
             lez_bridge_protocol::Hex32::from_bytes([40; 32]),
             lez_bridge_protocol::Hex32::from_bytes([41; 32]),
-            lez_bridge_protocol::Hex32::from_bytes([42, 0, 0, 0].repeat(8).try_into().unwrap()),
+            lez_bridge_protocol::Hex32::from_bytes([42; 32]),
             lez_bridge_protocol::Hex32::from_bytes([0x15; 32]),
         );
         let mut runtime_bytes = serde_json::to_vec(&runtime_descriptor).expect("runtime JSON");

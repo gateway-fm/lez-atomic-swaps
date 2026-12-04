@@ -1,0 +1,144 @@
+{
+  "scenario": "xmr-monerod-down",
+  "pair": "Monero",
+  "direction": "TakerSellsLez",
+  "stamp": "1796213065",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "stopped": [
+    "lez04-monerod"
+  ],
+  "health_while_down": {
+    "maker": {
+      "ready": true,
+      "degraded": true,
+      "monero": [
+        {
+          "route": {
+            "pair": "Monero",
+            "direction": "TakerSellsLez"
+          },
+          "state": "unavailable"
+        }
+      ]
+    },
+    "taker": {
+      "ready": true,
+      "degraded": true,
+      "monero": [
+        {
+          "route": {
+            "pair": "Monero",
+            "direction": "TakerSellsLez"
+          },
+          "state": "unavailable"
+        }
+      ]
+    }
+  },
+  "withdrawn_offer": "offer-e2e-xmr-1796213065-down",
+  "happy_after_restart": {
+    "swap_id": "9f679ee67cfd325e21d0ae72d43b1c5f25a40181b4d6c873fe26285a9cc945ce",
+    "offer_id": "offer-e2e-xmr-1796213065h",
+    "windows": {
+      "LEZ_XMR_MAKER_FUNDING_CUTOFF_SECONDS": 320,
+      "LEZ_XMR_REFUND_SECONDS": 720,
+      "LEZ_XMR_PUNISH_SECONDS": 1000
+    },
+    "lez_before": {
+      "maker": 999955245752,
+      "taker": 999804054424
+    },
+    "lez_deltas": {
+      "maker": 50000,
+      "taker": -50000
+    },
+    "outcome": "completed",
+    "taker_monero_before": {
+      "address": "48CjvjWFB3jKCBUQgDGwrvUwjuNSHMcyFW5KKjMHLu2kLBBefJxGcjRJVmvD3CBxyn8UmFFCVBxtAHzvzPnZEaX3RUs4AQt",
+      "balance_piconero": 2468943228552503,
+      "daemon_height": 310,
+      "state": "available",
+      "unlocked_piconero": 2117275492981436
+    },
+    "taker_monero_after": {
+      "address": "48CjvjWFB3jKCBUQgDGwrvUwjuNSHMcyFW5KKjMHLu2kLBBefJxGcjRJVmvD3CBxyn8UmFFCVBxtAHzvzPnZEaX3RUs4AQt",
+      "balance_piconero": 2821568913016416,
+      "daemon_height": 330,
+      "state": "available",
+      "unlocked_piconero": 2469941420152503
+    },
+    "taker_monero_sweep": {
+      "txid": "3344194b58bf8418d8e51113b220e56ce82c873ef7b16d0ef031a180a8b182dc",
+      "amount": 998191600000,
+      "height": 321
+    }
+  },
+  "mid_swap": {
+    "swap_id": "43413f8f75a6304c7508603129327093a1f6ba24591c10f824177d05ea44755d",
+    "outage_seconds": 146,
+    "at_outage_end": {
+      "maker": "taker_lock_confirmed",
+      "taker": "taker_lock_confirmed"
+    },
+    "outcome": "completed",
+    "maker_monero_fundings": [
+      {
+        "txid": "6c2b297c31847ce9779411ac52f11060ef1c39ac0d6ff8358f2532c3e110b8c7",
+        "amount": 1000000000000,
+        "height": 331,
+        "destinations": [
+          "436um7zXiK1ZoqQiM8YLBqR6YmaK3P4HGe5WDNihLV1fYTPHrUFtHz1MHcV985DRj3EFQ3V4MjbWyKbXyukWPuJY3CHHPoq"
+        ]
+      }
+    ],
+    "lez_before": {
+      "maker": 999955295752,
+      "taker": 999804004424
+    },
+    "lez_deltas": {
+      "maker": 50000,
+      "taker": -50000
+    },
+    "taker_monero_before": {
+      "address": "48CjvjWFB3jKCBUQgDGwrvUwjuNSHMcyFW5KKjMHLu2kLBBefJxGcjRJVmvD3CBxyn8UmFFCVBxtAHzvzPnZEaX3RUs4AQt",
+      "balance_piconero": 2821568913016416,
+      "daemon_height": 330,
+      "state": "available",
+      "unlocked_piconero": 2469941420152503
+    },
+    "taker_monero_after": {
+      "address": "48CjvjWFB3jKCBUQgDGwrvUwjuNSHMcyFW5KKjMHLu2kLBBefJxGcjRJVmvD3CBxyn8UmFFCVBxtAHzvzPnZEaX3RUs4AQt",
+      "balance_piconero": 3174181184268007,
+      "daemon_height": 350,
+      "state": "available",
+      "unlocked_piconero": 2470939611752503
+    },
+    "taker_monero_sweep": {
+      "txid": "96492b77c56dd2fb332e5abbbae156d68dc0bcf418024c22d6cd427ac27677a6",
+      "amount": 998191600000,
+      "height": 341
+    }
+  },
+  "result": "passed",
+  "seconds": 470
+}

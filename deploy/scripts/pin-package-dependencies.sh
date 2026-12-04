@@ -10,18 +10,16 @@
 # lez_<role>_node) get
 # each dependency once, as `{"name": n, "version": <requirement>}`, so an
 # installer cannot substitute the default catalog's other packages of the
-# same name (lez_core 0.4.3 and 0.5.1, lez_indexer_module 1.1.2 and 1.2.1,
-# chat_module 0.2.2 and 0.3.0, ...). Each dependency of ours must be in the
+# same name (lez_core 0.8.0, chat_module 0.2.2 and 0.3.0, ...). Each dependency of ours must be in the
 # set; the requirement is the version of that package in the set:
-#   - exact (`0.4.1-sign.4`) for our own packages, which ship as one set at one
+#   - exact (`0.8.0-sign.1`) for our own packages, which ship as one set at one
 #     version (AGENTS.md) and are tested only together, and for every package
-#     whose version is a pre-release: the patched upstream modules (lez_core,
-#     lez_indexer_module) and the Chat module our catalog publishes
-#     (package-chat-module.sh, chat_module 0.2.2-delivery.1), and zebrad_module,
-#     built from an unreleased commit that kept 0.2.0. A pre-release
+#     whose version is a pre-release: the patched upstream module (lez_core),
+#     and zebrad_module, built from an unreleased commit that kept 0.2.0.
+#     A pre-release
 #     sorts below the official release it is cut from, so a range on it takes
-#     that release instead (`~0.4.1-sign.4` also takes lez_core 0.4.1 to
-#     0.4.3);
+#     that release instead (`~0.8.0-sign.1` also takes lez_core 0.8.0 and
+#     its patch releases);
 #   - `~<version>` for a Logos module at a release version (blockchain_module,
 #     delivery_module, and chat_module when the set carries the release, as
 #     the images' set does): a patch release of theirs may stand in.
@@ -29,18 +27,20 @@
 # next to a pinned entry of the same name pulls in the newest release as
 # well, so no name is listed twice and none bare. A package that already
 # carries pinned entries (both forms included) is pinned again from its
-# names. The other packages (lez_core, lez_indexer_module, blockchain_module,
+# names. The other packages (lez_core, blockchain_module,
 # chat_module, delivery_module) are written unchanged. For the same reason a
 # name that two packages of the set require with a version must be required
-# the same way by both, or one plan would hold two versions of it: the desks'
-# `delivery_module` requirement must be the one the set's chat_module declares.
+# the same way by both, or one plan would hold two versions of it: where a
+# package written unchanged (chat_module 0.4.0: delivery_module >=0.4.0)
+# already requires a name with a version, ours take that requirement.
 #
-# Basecamp 0.2.0 reads only string entries from an installed manifest
-# (logos-package-manager package_manager_lib.cpp, Basecamp PluginLoader.cpp);
-# stage-basecamp-package.sh and the role Node images install the bare names
-# for it. metadata.json keeps bare names: the module builder generates one
-# client per entry there. Only manifest.json changes; the root hash covers the
-# variants' files, not the manifest, so it stays what the builder wrote.
+# Basecamp 0.4.0 reads both forms of entry from an installed manifest
+# (utils/DependencyEntry.h); stage-basecamp-package.sh installs the pinned
+# manifest as it is. metadata.json keeps bare names: the module builder
+# generates one client per entry there. Only manifest.json changes; its
+# hashes cover the variants' files and the assets, not the manifest, so they
+# stay what the builder wrote and Basecamp's check of the installed tree
+# (lgx_verify_installed_tree) still holds.
 #
 # A package built as the module builder's development package (variant
 # `<platform>-dev`, libraries resolved from /nix/store) is refused: build its
@@ -99,6 +99,17 @@ for path in paths:
         sys.exit(f"{path}: {name} is in the set twice")
     packages[name] = (path, members, manifest)
 
+# what the set's other packages (written unchanged) already require of a name:
+# ours require it the same way, so the set holds one requirement of it
+# (chat_module 0.4.0 requires delivery_module >=0.4.0)
+theirs = {}
+for name, (path, members, manifest) in packages.items():
+    if name in OURS:
+        continue
+    for d in manifest.get("dependencies") or []:
+        if isinstance(d, dict) and d.get("version") and d.get("name") in packages:
+            theirs.setdefault(d["name"], d["version"])
+
 for name, (path, members, manifest) in packages.items():
     if name in OURS:
         names = dep_names(manifest.get("dependencies"))
@@ -106,7 +117,7 @@ for name, (path, members, manifest) in packages.items():
         if missing:
             sys.exit(f"{name}: its dependencies {', '.join(missing)} are not in the release set")
         manifest["dependencies"] = [
-            {"name": n, "version": requirement(n, packages[n][2]["version"])} for n in names]
+            {"name": n, "version": theirs.get(n) or requirement(n, packages[n][2]["version"])} for n in names]
 
 # one requirement per name across the set: the resolver plans each entry on
 # its own, so two requirements of one name can plan two versions of it

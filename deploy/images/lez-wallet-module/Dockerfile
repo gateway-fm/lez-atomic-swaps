@@ -1,11 +1,10 @@
-# The LEZ wallet as a Logos (Basecamp) module: lez_core 0.4.1 built on LEZ
-# v0.2.4 (+ the nix risc0 fetch fix) with one addition, import_public_account
-# (deploy/builder/patches/logos-execution-zone-module; staged as lez_core.lgx by
-# from-scratch.sh --only stage), in the same headless logoscore as the network
-# node and the indexer. lez-wallet-vault-claim does the market bootstrap's vault
-# claims and lez-wallet-heartbeat the finality heartbeat's transfers through it,
-# each with a throwaway wallet holding one imported account; lez-wallet-signer
-# signs the roles' swap transactions.
+# The LEZ wallet as a Logos (Basecamp) module: lez_core 0.8.0 built on LEZ
+# v0.4.1 with two additions, import_public_account and
+# sign_public_transaction_message (deploy/builder/patches/logos-execution-zone-module;
+# staged as lez_core.lgx by from-scratch.sh --only stage), in a headless
+# logoscore. lez-wallet-heartbeat does the finality heartbeat's native
+# transfers through it with a throwaway wallet holding one imported account;
+# lez-wallet-signer signs the roles' swap transactions.
 
 FROM debian:trixie-slim@sha256:f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1debe0c24a7e0c3ec4 AS fetch
 ARG TARGETARCH
@@ -37,26 +36,26 @@ RUN set -eu; \
     test -f /opt/lez-modules/lez_core/lez_core_plugin.so
 
 FROM debian:trixie-slim@sha256:f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1debe0c24a7e0c3ec4
-LABEL org.logos-co.atomic-swaps.purpose="lez-v0.2-wallet-module"
+LABEL org.logos-co.atomic-swaps.purpose="lez-v0.4-wallet-module"
 # The market bootstrap and the identity minting run in this image too (it is the
 # compose `tools` service): market-bootstrap.sh (bash, jq, curl, socat for the
-# loopback-only official tools), the escrow deployer and the identity tool,
-# staged here by from-scratch.sh --only stage.
-# libpcsclite1: the identity tool links the LEZ wallet crate, which links pcsc;
-# without it start.sh cannot mint the wallet identities ("libpcsclite.so.1:
-# cannot open shared object file"). The build below runs the tool once so a
-# missing library fails the image build, not a user's first start.
+# loopback-only official tools), the escrow deployer (lez-escrow-deployer,
+# lez/escrow/deployer) and the identity tool (lez-genesis-identity,
+# builder/genesis-identity), staged here by from-scratch.sh --only stage. The
+# build below runs both once so a missing library fails the image build, not
+# a user's first start.
 # hadolint ignore=DL3008
-RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl jq socat libpcsclite1 >/dev/null && rm -rf /var/lib/apt/lists/*
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl jq socat >/dev/null && rm -rf /var/lib/apt/lists/*
 COPY --from=fetch /opt/logoscore /opt/logoscore
 COPY --from=fetch /opt/lez-modules /opt/lez-modules
 COPY --chmod=0444 wallet-lib.sh /usr/local/lib/lez-wallet-lib.sh
-COPY --chmod=0555 vault-claim.sh /usr/local/bin/lez-wallet-vault-claim
 COPY --chmod=0555 heartbeat.sh /usr/local/bin/lez-wallet-heartbeat
 COPY --chmod=0555 signer.sh /usr/local/bin/lez-wallet-signer
-COPY --chmod=0555 lez-zec-escrow-v02-deployer /usr/local/bin/lez-zec-escrow-v02-deployer
-COPY --chmod=0555 lez-v02-local-actor-identity /usr/local/bin/lez-v02-local-actor-identity
-RUN /usr/local/bin/lez-v02-local-actor-identity --help >/dev/null && /usr/local/bin/lez-zec-escrow-v02-deployer --help >/dev/null
+COPY --chmod=0555 transfer.sh /usr/local/bin/lez-wallet-transfer
+COPY --chmod=0555 lez-escrow-deployer lez-genesis-identity /usr/local/bin/
+# Only the help text is checked, whatever --help exits with: no pipefail.
+# hadolint ignore=DL4006
+RUN /usr/local/bin/lez-escrow-deployer inspect >/dev/null && /usr/local/bin/lez-genesis-identity --help 2>&1 | grep -q usage
 ENV HOME=/tmp QT_QPA_PLATFORM=offscreen LANG=C.UTF-8
 USER 65532:65532
 WORKDIR /tmp

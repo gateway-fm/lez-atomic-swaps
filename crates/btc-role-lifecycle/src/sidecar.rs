@@ -179,8 +179,6 @@ impl SwapSidecar {
                 &self.record.capability_file.to_string_lossy(),
                 "--state-directory",
                 &self.record.state_directory.to_string_lossy(),
-                "--authenticated-transfer-program-id",
-                &lez.authenticated_transfer_program_id,
             ])
             // The role's signer: its key file, or the LEZ wallet module holding it.
             .args(match (&lez.signer_key_file, &lez.wallet_signer) {

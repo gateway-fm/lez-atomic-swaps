@@ -17,7 +17,7 @@ import unittest
 SCRIPTS = pathlib.Path(__file__).resolve().parents[1] / 'scripts'
 LIVE = 'a' * 64
 OLD = 'b' * 64
-PROGRAM = 'ca66e0dc4118597e0a9010670fd49aec923bba9c332e9e6a26d9208dbdf6af98'
+PROGRAM = 'd0cebc709adc3b78dde805913247cbdccc9e3b55022903e8b8ab965f100fcc8d'
 WALLETS = ('maker-munich-01', 'maker-basel-02', 'taker-zurich-01', 'taker-limmat-02')
 
 
@@ -89,25 +89,42 @@ class DownWipe(Workspace):
         self.assertNotIn(' lez-', self.logged())
 
 
-# The indexer: getBlockById 1 answers the live genesis; every vault reads 0 and
-# every owner 100, so the claims count as done and only the deployment matters.
+# The sequencer and the indexer: getZoneId answers FAKE_ZONE, getChannelId the
+# channel, getBlockById 1 the live genesis, getAccountBalance FAKE_BALANCE
+# (10^12 unless set) for every account.
 FAKE_CURL = '''#!/usr/bin/env python3
 import json, os, sys
 body = json.loads(sys.argv[sys.argv.index("-d") + 1])
-if body["method"] == "getBlockById":
+method = body["method"]
+if method == "getBlockById":
     print(json.dumps({"result": {"header": {"block_id": 1, "hash": os.environ["FAKE_GENESIS"]}}}))
-elif body["method"] == "getAccount":
-    print(json.dumps({"result": {"balance": 0 if body["params"][0].startswith("vault") else 100}}))
+elif method == "getZoneId":
+    print(json.dumps({"result": os.environ["FAKE_ZONE"]}))
+elif method == "getChannelId":
+    print(json.dumps({"result": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}))
+elif method == "getAccountBalance":
+    print(json.dumps({"result": int(os.environ.get("FAKE_BALANCE", "1000000000000"))}))
 else:
     sys.exit(22)
 '''
 
+# lez-escrow-deployer: `deploy` reports the payer's deployment (FAKE_IMAGE as
+# its image id, one loader transaction), `verify` the header.
 FAKE_DEPLOYER = '''#!/bin/sh
-echo deployed >>"$CALLS"
-cat <<EOF
-{"transaction_hash":"''' + 'd' * 64 + '''","inclusion_block_id":12,
- "preflight":{"image_id":"$ESCROW_PROGRAM_ID","genesis_block_hash":"$FAKE_DEPLOY_GENESIS","last_block_id":8}}
+echo "$1" >>"$CALLS"
+case "$1" in
+  deploy) cat <<EOF
+{"channel_id":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","payer_account_id":"payer",
+ "program":{"program_account_id":"Prog","program_account_id_hex":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","image_id":"${FAKE_IMAGE:-$ESCROW_IMAGE_ID}","immutable":true,"first_segment":"s"},
+ "transactions":[{"target":"header","transaction_hash":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","gas_exec":1,"gas_stor":1,"fee_paid":"9"}],
+ "escrow_account_of_zero_swap_id":"z"}
 EOF
+  ;;
+  verify) cat <<EOF
+{"program_account_id":"Prog","program_account_id_hex":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","image_id":"${FAKE_IMAGE:-$ESCROW_IMAGE_ID}","immutable":true,"first_segment":"s"}
+EOF
+  ;;
+esac
 '''
 
 
@@ -116,56 +133,72 @@ class MarketBootstrapGenesis(Workspace):
         super().setUp()
         executable(self.bin / 'curl', FAKE_CURL)
         executable(self.bin / 'deployer', FAKE_DEPLOYER)
-        for wallet in WALLETS:
+        for wallet in WALLETS + ('heartbeat-pulse-01', 'heartbeat-echo-02', 'escrow-deployer-01'):
             (self.market / 'identities' / wallet).mkdir(parents=True)
             (self.market / 'identities' / wallet / 'identity.json').write_text(
-                json.dumps({'account_id': f'owner-{wallet}', 'vault_account_id': f'vault-{wallet}'}))
+                json.dumps({'account_id': f'account-{wallet}', 'account_id_hex': '1' * 64, 'initial_key': '00' + '2' * 64}))
+        (self.market / 'identities' / 'escrow-deployer-01' / 'lez-signer.key').write_text('3' * 64 + '\n')
 
-    def evidence(self, genesis):
+    def recorded(self, zone):
         (self.market / 'bootstrap' / 'deployment.json').write_text(json.dumps({
-            'transaction_hash': 'e' * 64, 'inclusion_block_id': 9,
-            'preflight': {'image_id': PROGRAM, 'genesis_block_hash': genesis, 'last_block_id': 8}}))
-        (self.market / 'market-bootstrap.env').write_text(f'M3_POC_LEZ_GENESIS_BLOCK_HASH={genesis}\n')
+            'channel_id': 'c' * 64, 'payer_account_id': 'payer',
+            'program': {'program_account_id': 'Prog', 'program_account_id_hex': 'e' * 64, 'image_id': PROGRAM,
+                        'immutable': True, 'first_segment': 's'},
+            'transactions': [], 'zone_id': zone, 'genesis_block_hash': LIVE}))
+        (self.market / 'market-bootstrap.env').write_text(f'M3_POC_LEZ_ZONE_ID={zone}\n')
 
-    def bootstrap(self, deploy_genesis=LIVE):
+    def bootstrap(self, **fake):
         return subprocess.run(['bash', str(SCRIPTS / 'market-bootstrap.sh')], capture_output=True, text=True,
-                              env=self.env(MARKET_ROOT=str(self.market), ESCROW_PROGRAM_ID=PROGRAM,
+                              env=self.env(MARKET_ROOT=str(self.market), ESCROW_IMAGE_ID=PROGRAM,
                                            DEPLOYER=str(self.bin / 'deployer'), FAKE_GENESIS=LIVE,
-                                           FAKE_DEPLOY_GENESIS=deploy_genesis,
-                                           LEZ_WALLET_MAKER_ALLOCATION='100', LEZ_WALLET_TAKER_ALLOCATION='100'))
+                                           FAKE_ZONE=fake.pop('zone', LIVE), **fake))
 
-    def manifest_genesis(self):
-        for line in (self.market / 'market-bootstrap.env').read_text().splitlines():
-            if line.startswith('M3_POC_LEZ_GENESIS_BLOCK_HASH='):
-                return line.split('=', 1)[1]
-        return None
+    def manifest(self):
+        return dict(line.split('=', 1) for line in (self.market / 'market-bootstrap.env').read_text().splitlines())
 
-    def test_deployment_on_this_chain_is_reused(self):
-        self.evidence(LIVE)
+    def test_the_manifest_names_the_program_account_the_image_and_the_chain(self):
         run = self.bootstrap()
         self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertIn('escrow program already deployed', run.stdout)
-        self.assertNotIn('deployed', self.logged())
-        self.assertEqual(self.manifest_genesis(), LIVE)
+        self.assertEqual(self.logged().split(), ['deploy', 'verify'])
+        self.assertEqual(self.manifest(), {
+            'M3_POC_LEZ_ESCROW_PROGRAM_ID': 'e' * 64, 'M3_POC_LEZ_ESCROW_PROGRAM_ACCOUNT_ID': 'Prog',
+            'M3_POC_LEZ_ESCROW_IMAGE_ID': PROGRAM, 'M3_POC_LEZ_ZONE_ID': LIVE, 'M3_POC_LEZ_CHANNEL_ID': 'c' * 64,
+            'M3_POC_LEZ_GENESIS_BLOCK_HASH': LIVE})
+        recorded = json.loads((self.market / 'bootstrap' / 'deployment.json').read_text())
+        self.assertEqual((recorded['zone_id'], recorded['genesis_block_hash']), (LIVE, LIVE))
+        self.assertEqual(len(recorded['transactions']), 1)
+        self.assertTrue((self.market / 'bootstrap' / 'verification.json').exists())
+
+    def test_deployment_on_this_chain_is_kept_as_recorded(self):
+        self.recorded(LIVE)
+        run = self.bootstrap()
+        self.assertEqual(run.returncode, 0, run.stderr)
+        # the deployer ran (it sends nothing for a complete deployment) and the record stands
+        self.assertEqual(json.loads((self.market / 'bootstrap' / 'deployment.json').read_text())['transactions'], [])
+        self.assertEqual(self.manifest()['M3_POC_LEZ_ZONE_ID'], LIVE)
 
     def test_deployment_on_another_chain_is_retired_and_redone(self):
-        self.evidence(OLD)
+        self.recorded(OLD)
         run = self.bootstrap()
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertIn('is for another chain', run.stdout)
-        self.assertIn('deployed', self.logged())
         self.assertEqual(len(list((self.market / 'bootstrap').glob('deployment.json.chain-*.bak'))), 1)
         self.assertEqual(len(list(self.market.glob('market-bootstrap.env.chain-*.bak'))), 1)
-        recorded = json.loads((self.market / 'bootstrap' / 'deployment.json').read_text())
-        self.assertEqual(recorded['preflight']['genesis_block_hash'], LIVE)
-        self.assertEqual(self.manifest_genesis(), LIVE)
+        self.assertEqual(json.loads((self.market / 'bootstrap' / 'deployment.json').read_text())['zone_id'], LIVE)
+        self.assertEqual(self.manifest()['M3_POC_LEZ_ZONE_ID'], LIVE)
 
-    def test_a_deployment_recorded_for_another_genesis_is_refused(self):
-        run = self.bootstrap(deploy_genesis=OLD)
+    def test_a_deployment_of_another_image_is_refused(self):
+        run = self.bootstrap(FAKE_IMAGE=OLD)
         self.assertEqual(run.returncode, 2)
-        self.assertIn('deployment evidence invalid', run.stderr)
+        self.assertIn('does not name an immutable deployment of image', run.stderr)
         self.assertFalse((self.market / 'bootstrap' / 'deployment.json').exists())
         self.assertFalse((self.market / 'market-bootstrap.env').exists())
+
+    def test_an_account_the_genesis_did_not_fund_stops_the_bootstrap(self):
+        run = self.bootstrap(FAKE_BALANCE='0')
+        self.assertEqual(run.returncode, 2)
+        self.assertIn('holds nothing on this chain', run.stderr)
+        self.assertEqual(self.logged(), '')
 
 
 # docker: both role containers run; the Taker's owner call answers FAKE_TAKER_LIST

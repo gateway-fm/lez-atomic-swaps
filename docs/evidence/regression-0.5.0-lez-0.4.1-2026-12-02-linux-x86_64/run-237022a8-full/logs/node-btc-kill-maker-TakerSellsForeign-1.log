@@ -1,0 +1,112 @@
+[16:46:13] === kill-maker (stamp 1796229973)
+[16:46:13] preflight: indexer historical reads
+[16:46:13]   indexer serves historical reads at the tip (3330)
+[16:46:13] preflight: LEZ finality check waived by request
+[16:46:14]   Maker published offer-e2e-1796229973-k0
+[16:46:17]   Taker took offer-e2e-1796229973-k0: swap 9ddaf052048d (not_activated)
+[16:46:18]   kill point 'taken': taker awaiting_first_lock (effects []), maker leased
+[16:46:18]   killing lez04-maker-node with SIGKILL
+[16:46:18]   lez04-maker-node exited by SIGKILL (exit code 137, not OOM-killed); starting it again
+[16:46:31]   Taker locked bitcoin: 03b0268dbafd (replay=False)
+[16:46:31]   [0 s] waiting for the Taker's 9ddaf052048d to reach claim_available (Maker funding): taker awaiting_first_lock (gen 0) | maker offered | LEZ finalized 3332, tip 3336 (4 unfinalized) [heartbeat]
+[16:46:35]   [3 s] waiting for the Taker's 9ddaf052048d to reach claim_available (Maker funding): taker awaiting_second_lock (gen 1) | maker taker_lock_confirmed | LEZ finalized 3332, tip 3336 (4 unfinalized) [heartbeat]
+[16:47:07]   [36 s] waiting for the Taker's 9ddaf052048d to reach claim_available (Maker funding): taker claim_available (gen 2) | maker taker_lock_confirmed | LEZ finalized 3368, tip 3373 (5 unfinalized) [heartbeat]
+[16:47:10]   Taker claimed LEZ (replay=False)
+[16:47:10]   [0 s] waiting for the Taker's 9ddaf052048d to reach completed/refunded (killed at taken): taker claim_in_progress (gen 2) | maker both_legs_locked | LEZ finalized 3368, tip 3373 (5 unfinalized) [heartbeat]
+[16:47:30]   [20 s] waiting for the Taker's 9ddaf052048d to reach completed/refunded (killed at taken): taker completed (gen 4) | maker completed | LEZ finalized 3383, tip 3392 (9 unfinalized) [heartbeat]
+[16:47:31]   [0 s] waiting for the Maker's 9ddaf052048d to reach a terminal state (killed at taken): maker completed (schedule terminal) | LEZ finalized 3383, tip 3392 (9 unfinalized) [heartbeat]
+[16:47:32]   balances: maker BTC +999000 sat, LEZ -1000; taker BTC -1003100 sat, LEZ +1000
+[16:47:32]   settled completed: both Nodes and both chains agree
+[16:47:34]   Maker published offer-e2e-1796229973-k1
+[16:47:38]   Taker took offer-e2e-1796229973-k1: swap 2c14eb14da2b (not_activated)
+[16:47:38]   Taker locked bitcoin: 0753d4ae13f2 (replay=False)
+[16:47:39]   kill point 'first lock sent': taker awaiting_first_lock (effects []), maker leased
+[16:47:39]   killing lez04-maker-node with SIGKILL
+[16:47:39]   lez04-maker-node exited by SIGKILL (exit code 137, not OOM-killed); starting it again
+[16:47:52]   [0 s] waiting for the Taker's 2c14eb14da2b to reach claim_available (Maker funding): taker awaiting_second_lock (gen 1) | maker taker_lock_confirmed | LEZ finalized 3400, tip 3407 (7 unfinalized) [heartbeat]
+[16:48:16]   [24 s] waiting for the Taker's 2c14eb14da2b to reach claim_available (Maker funding): taker claim_available (gen 2) | maker taker_lock_confirmed | LEZ finalized 3412, tip 3424 (12 unfinalized) [heartbeat]
+[16:48:21]   Taker claimed LEZ (replay=False)
+[16:48:21]   [0 s] waiting for the Taker's 2c14eb14da2b to reach completed/refunded (killed at first lock sent): taker claim_in_progress (gen 2) | maker taker_lock_confirmed | LEZ finalized 3412, tip 3424 (12 unfinalized) [heartbeat]
+[16:48:35]   [13 s] waiting for the Taker's 2c14eb14da2b to reach completed/refunded (killed at first lock sent): taker completed (gen 4) | maker completed | LEZ finalized 3439, tip 3442 (3 unfinalized) [heartbeat]
+[16:48:35]   [0 s] waiting for the Maker's 2c14eb14da2b to reach a terminal state (killed at first lock sent): maker completed (schedule terminal) | LEZ finalized 3439, tip 3442 (3 unfinalized) [heartbeat]
+[16:48:36]   balances: maker BTC +999000 sat, LEZ -1000; taker BTC -1003100 sat, LEZ +1000
+[16:48:36]   settled completed: both Nodes and both chains agree
+[16:48:37]   Maker published offer-e2e-1796229973-k2
+[16:48:40]   Taker took offer-e2e-1796229973-k2: swap 169523ae9104 (not_activated)
+[16:48:40]   Taker locked bitcoin: c49a63596be3 (replay=False)
+[16:48:40]   [0 s] waiting for the Taker's 169523ae9104 to reach awaiting_second_lock/claim_available (kill point first lock final): taker awaiting_first_lock (gen 0) | maker leased | LEZ finalized 3439, tip 3442 (3 unfinalized) [heartbeat]
+[16:48:43]   [3 s] waiting for the Taker's 169523ae9104 to reach awaiting_second_lock/claim_available (kill point first lock final): taker awaiting_second_lock (gen 1) | maker taker_lock_confirmed | LEZ finalized 3450, tip 3460 (10 unfinalized) [heartbeat]
+[16:48:44]   kill point 'first lock final': taker awaiting_second_lock (effects ['taker_lock']), maker taker_lock_confirmed
+[16:48:44]   killing lez04-maker-node with SIGKILL
+[16:48:44]   lez04-maker-node exited by SIGKILL (exit code 137, not OOM-killed); starting it again
+[16:48:54]   [0 s] waiting for the Taker's 169523ae9104 to reach claim_available (Maker funding): taker awaiting_second_lock (gen 1) | maker taker_lock_confirmed | LEZ finalized 3450, tip 3460 (10 unfinalized) [heartbeat]
+[16:49:23]   [29 s] waiting for the Taker's 169523ae9104 to reach claim_available (Maker funding): taker claim_available (gen 2) | maker taker_lock_confirmed | LEZ finalized 3470, tip 3479 (9 unfinalized) [heartbeat]
+[16:49:25]   Taker claimed LEZ (replay=False)
+[16:49:26]   [0 s] waiting for the Taker's 169523ae9104 to reach completed/refunded (killed at first lock final): taker claim_in_progress (gen 2) | maker both_legs_locked | LEZ finalized 3488, tip 3493 (5 unfinalized) [heartbeat]
+[16:49:36]   [10 s] waiting for the Taker's 169523ae9104 to reach completed/refunded (killed at first lock final): taker completed (gen 4) | maker claim_evidence_available | LEZ finalized 3488, tip 3493 (5 unfinalized) [heartbeat]
+[16:49:36]   [0 s] waiting for the Maker's 169523ae9104 to reach a terminal state (killed at first lock final): maker claim_evidence_available (schedule leased) | LEZ finalized 3488, tip 3493 (5 unfinalized) [heartbeat]
+[16:49:40]   [3 s] waiting for the Maker's 169523ae9104 to reach a terminal state (killed at first lock final): maker completed (schedule terminal) | LEZ finalized 3488, tip 3493 (5 unfinalized) [heartbeat]
+[16:49:41]   balances: maker BTC +999000 sat, LEZ -1000; taker BTC -1003100 sat, LEZ +1000
+[16:49:41]   settled completed: both Nodes and both chains agree
+[16:49:43]   Maker published offer-e2e-1796229973-k3
+[16:49:45]   Taker took offer-e2e-1796229973-k3: swap c18b3e2d4699 (not_activated)
+[16:49:45]   Taker locked bitcoin: 30bd03bc344f (replay=False)
+[16:49:46]   [0 s] waiting for the Taker's c18b3e2d4699 to reach claim_available (kill point both legs locked): taker awaiting_first_lock (gen 0) | maker leased | LEZ finalized 3488, tip 3493 (5 unfinalized) [heartbeat]
+[16:49:49]   [3 s] waiting for the Taker's c18b3e2d4699 to reach claim_available (kill point both legs locked): taker awaiting_second_lock (gen 1) | maker taker_lock_confirmed | LEZ finalized 3488, tip 3493 (5 unfinalized) [heartbeat]
+[16:50:25]   [39 s] waiting for the Taker's c18b3e2d4699 to reach claim_available (kill point both legs locked): taker claim_available (gen 2) | maker taker_lock_confirmed | LEZ finalized 3521, tip 3527 (6 unfinalized) [heartbeat]
+[16:50:26]   kill point 'both legs locked': taker claim_available (effects ['taker_lock', 'maker_lock']), maker taker_lock_confirmed
+[16:50:26]   killing lez04-maker-node with SIGKILL
+[16:50:26]   lez04-maker-node exited by SIGKILL (exit code 137, not OOM-killed); starting it again
+[16:50:42]   [0 s] waiting for the Taker's c18b3e2d4699 to reach claim_available (Maker funding): taker claim_available (gen 2) | maker taker_lock_confirmed | LEZ finalized 3539, tip 3542 (3 unfinalized) [heartbeat]
+[16:50:46]   Taker claimed LEZ (replay=False)
+[16:50:47]   [0 s] waiting for the Taker's c18b3e2d4699 to reach completed/refunded (killed at both legs locked): taker claim_in_progress (gen 2) | maker taker_lock_confirmed | LEZ finalized 3539, tip 3542 (3 unfinalized) [heartbeat]
+[16:51:04]   [18 s] waiting for the Taker's c18b3e2d4699 to reach completed/refunded (killed at both legs locked): taker completed (gen 4) | maker completed | LEZ finalized 3553, tip 3557 (4 unfinalized) [heartbeat]
+[16:51:05]   [0 s] waiting for the Maker's c18b3e2d4699 to reach a terminal state (killed at both legs locked): maker completed (schedule terminal) | LEZ finalized 3553, tip 3557 (4 unfinalized) [heartbeat]
+[16:51:07]   balances: maker BTC +999000 sat, LEZ -1000; taker BTC -1003100 sat, LEZ +1000
+[16:51:07]   settled completed: both Nodes and both chains agree
+[16:51:08]   Maker published offer-e2e-1796229973-k4
+[16:51:12]   Taker took offer-e2e-1796229973-k4: swap 073fc0f46e55 (not_activated)
+[16:51:12]   Taker locked bitcoin: 18b9365cbe81 (replay=False)
+[16:51:13]   [0 s] waiting for the Taker's 073fc0f46e55 to reach claim_available (Maker funding): taker awaiting_first_lock (gen 0) | maker leased | LEZ finalized 3553, tip 3557 (4 unfinalized) [heartbeat]
+[16:51:20]   [6 s] waiting for the Taker's 073fc0f46e55 to reach claim_available (Maker funding): taker awaiting_second_lock (gen 1) | maker taker_lock_confirmed | LEZ finalized 3570, tip 3574 (4 unfinalized) [heartbeat]
+[16:51:52]   [39 s] waiting for the Taker's 073fc0f46e55 to reach claim_available (Maker funding): taker claim_available (gen 2) | maker taker_lock_confirmed | LEZ finalized 3587, tip 3591 (4 unfinalized) [heartbeat]
+[16:51:56]   Taker claimed LEZ (replay=False)
+[16:51:56]   kill point 'claim sent': taker claim_in_progress (effects ['taker_lock', 'maker_lock', 'revealing_claim']), maker both_legs_locked
+[16:51:56]   killing lez04-maker-node with SIGKILL
+[16:51:57]   lez04-maker-node exited by SIGKILL (exit code 137, not OOM-killed); starting it again
+[16:52:11]   [1 s] waiting for the Taker's 073fc0f46e55 to reach completed/refunded (killed at claim sent): taker claim_in_progress (gen 3) | maker both_legs_locked | LEZ finalized 3605, tip 3608 (3 unfinalized) [heartbeat]
+[16:52:32]   [22 s] waiting for the Taker's 073fc0f46e55 to reach completed/refunded (killed at claim sent): taker completed (gen 4) | maker completed | LEZ finalized 3618, tip 3623 (5 unfinalized) [heartbeat]
+[16:52:33]   [0 s] waiting for the Maker's 073fc0f46e55 to reach a terminal state (killed at claim sent): maker completed (schedule terminal) | LEZ finalized 3618, tip 3623 (5 unfinalized) [heartbeat]
+[16:52:34]   balances: maker BTC +999000 sat, LEZ -1000; taker BTC -1003100 sat, LEZ +1000
+[16:52:34]   settled completed: both Nodes and both chains agree
+[16:52:36]   Maker published offer-e2e-1796229973
+[16:52:40]   Taker took offer-e2e-1796229973: swap 6ab42badad1f (not_activated)
+[16:52:40]   Taker locked bitcoin: 329931fb411a (replay=False)
+[16:52:41]   [0 s] waiting for the Taker's 6ab42badad1f to reach claim_available (Maker funding): taker awaiting_first_lock (gen 0) | maker leased | LEZ finalized 3633, tip 3638 (5 unfinalized) [heartbeat]
+[16:52:44]   [3 s] waiting for the Taker's 6ab42badad1f to reach claim_available (Maker funding): taker awaiting_second_lock (gen 1) | maker taker_lock_confirmed | LEZ finalized 3633, tip 3638 (5 unfinalized) [heartbeat]
+[16:53:14]   [33 s] waiting for the Taker's 6ab42badad1f to reach claim_available (Maker funding): taker claim_available (gen 2) | maker taker_lock_confirmed | LEZ finalized 3649, tip 3652 (3 unfinalized) [heartbeat]
+[16:53:15]   kill point 'both legs locked, refund times running': taker claim_available (effects ['taker_lock', 'maker_lock']), maker taker_lock_confirmed
+[16:53:15]   killing lez04-maker-node with SIGKILL
+[16:53:16]   lez04-maker-node exited by SIGKILL (exit code 137, not OOM-killed); starting it again
+[16:53:28]   Maker locked; the Taker never claims. Waiting for the Maker's refund deadline (420s after the take)
+[16:53:28]   waiting 397s for the Maker's refund deadline
+[16:53:28]   [0 s] waiting for for the Maker's refund deadline: sleeping | LEZ finalized 3666, tip 3670 (4 unfinalized) [heartbeat]
+[16:54:28]   [60 s] waiting for for the Maker's refund deadline: sleeping | LEZ finalized 3717, tip 3723 (6 unfinalized) [heartbeat]
+[16:55:28]   [120 s] waiting for for the Maker's refund deadline: sleeping | LEZ finalized 3751, tip 3755 (4 unfinalized) [heartbeat]
+[16:56:28]   [180 s] waiting for for the Maker's refund deadline: sleeping | LEZ finalized 3801, tip 3806 (5 unfinalized) [heartbeat]
+[16:57:28]   [240 s] waiting for for the Maker's refund deadline: sleeping | LEZ finalized 3850, tip 3857 (7 unfinalized) [heartbeat]
+[16:58:28]   [300 s] waiting for for the Maker's refund deadline: sleeping | LEZ finalized 3903, tip 3906 (3 unfinalized) [heartbeat]
+[16:59:28]   [360 s] waiting for for the Maker's refund deadline: sleeping | LEZ finalized 3945, tip 3954 (9 unfinalized) [heartbeat]
+[17:00:06]   Maker refund queued: {"schema_version": 1, "swap_id": "6ab42badad1f156bc2d1a5b0fb66be0f70667277df0f89fc820f0af1b1cf06eb", "action": "refund", "requested_after_generation": 160, "was
+[17:00:06]   [0 s] waiting for the Maker to refund its leg: maker both_legs_locked | LEZ finalized 3986, tip 3991 (5 unfinalized) [heartbeat]
+[17:00:17]   [0 s] waiting for the Taker's refund of 6ab42badad1f to land: taker refund_available (refund admitted) | maker maker_leg_refunded | LEZ finalized 3986, tip 3991 (5 unfinalized) [heartbeat]
+[17:00:18]   refund request admitted (attempt 1, state refund_available)
+[17:00:19]   kill point 'refund admitted': taker refund_in_progress (effects ['taker_lock', 'maker_lock', 'maker_refund', 'taker_refund']), maker maker_leg_refunded
+[17:00:19]   killing lez04-maker-node with SIGKILL
+[17:00:19]   lez04-maker-node exited by SIGKILL (exit code 137, not OOM-killed); starting it again
+[17:00:45]   both legs refunded
+[17:00:45]   the Bitcoin refund 4f127455210e is a script-path spend: three witness items
+[17:00:46]   [0 s] waiting for the Maker's 6ab42badad1f to reach a terminal state (after the refund kills): maker refunded (schedule terminal) | LEZ finalized 4020, tip 4024 (4 unfinalized) [heartbeat]
+[17:00:48]   balances: maker BTC +0 sat, LEZ +0; taker BTC -4100 sat, LEZ +0
+[17:00:48]   settled refunded: both Nodes and both chains agree
+[17:00:48] === kill-maker: passed in 876s

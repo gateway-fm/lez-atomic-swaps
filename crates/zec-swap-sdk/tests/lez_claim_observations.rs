@@ -1,15 +1,15 @@
 use lez_swap_core::{SwapDirection, UnixSeconds};
 use lez_zec_swap_sdk::{
-    Bip199Contract, ClaimError, ClaimPreimage, ClaimStepV1, ExpectedBip199Output, LezAssetV1,
-    LezChainIdentityV1, LezClaimInstructionV1, LezClaimNodeSnapshotV1, LezClaimObservationError,
-    LezClaimTransactionSnapshotV1, LezCustodySnapshotV1, LezEnvironmentV1,
-    LezEscrowMetadataSnapshotV1, LezEscrowStatusV1, LezInclusionStatusV1, LezObservationError,
-    LezStableTipV1, NegotiationTranscriptV1, PreparedClaimSubmissionV1, RevealingClaimEvidenceV1,
-    ZEC_CONCRETE_AGREEMENT_SCHEMA_V2, ZcashTransparentDestinationV1, ZecAgreementBodyV1,
-    ZecAgreementRecordV1, ZecAgreementV1, ZecLezTermsV1, ZecParticipantIdentityV1,
-    ZecParticipantsV1, ZecProfileId, ZecProfileRecordV1, ZecRefundPlanV1, ZecSwapBinding,
-    ZecSwapBindingRecordV1, ZecTransactionPolicyV1, derive_lez_metadata_account_v1,
-    derive_lez_native_custody_account_v1, derive_lez_swap_id_v1,
+    Bip199Contract, ClaimError, ClaimPreimage, ClaimStepV1, ExpectedBip199Output,
+    LEZ_ESCROW_STATE_VERSION, LezAssetV1, LezChainIdentityV1, LezClaimInstructionV1,
+    LezClaimNodeSnapshotV1, LezClaimObservationError, LezClaimTransactionSnapshotV1,
+    LezCustodySnapshotV1, LezEnvironmentV1, LezEscrowMetadataSnapshotV1, LezEscrowStatusV1,
+    LezInclusionStatusV1, LezObservationError, LezStableTipV1, NegotiationTranscriptV1,
+    PreparedClaimSubmissionV1, RevealingClaimEvidenceV1, ZEC_CONCRETE_AGREEMENT_SCHEMA_V2,
+    ZcashTransparentDestinationV1, ZecAgreementBodyV1, ZecAgreementRecordV1, ZecAgreementV1,
+    ZecLezTermsV1, ZecParticipantIdentityV1, ZecParticipantsV1, ZecProfileId, ZecProfileRecordV1,
+    ZecRefundPlanV1, ZecSwapBinding, ZecSwapBindingRecordV1, ZecTransactionPolicyV1,
+    derive_lez_escrow_account, derive_lez_swap_id_v1,
 };
 use secp256k1::{Message, PublicKey, Secp256k1, SecretKey};
 use sha2::{Digest as _, Sha256};
@@ -189,10 +189,6 @@ fn negative_matrix_rejects_each_independent_node_or_agreement_deviation() {
             LezClaimObservationError::TransactionBindingMismatch,
         ),
         (
-            Mutation::InstructionKind,
-            LezClaimObservationError::TransactionBindingMismatch,
-        ),
-        (
             Mutation::SwapId,
             LezClaimObservationError::TransactionBindingMismatch,
         ),
@@ -273,7 +269,6 @@ enum Mutation {
     InvalidSignature,
     Program,
     Signer,
-    InstructionKind,
     SwapId,
     Preimage,
     Accounts,
@@ -293,10 +288,7 @@ fn claim_snapshot(agreement: &ZecAgreementV1, mutation: Mutation) -> LezClaimNod
     let terms = agreement.lez_terms();
     let LezAssetV1::Native {
         authenticated_transfer_program_id,
-    } = terms.asset()
-    else {
-        panic!("claim fixture uses native LEZ")
-    };
+    } = terms.asset();
     let depositor = *agreement.lez_account(agreement.lez_depositor());
     let claimant = *agreement.lez_account(agreement.lez_claimant());
     let instruction_preimage = if matches!(mutation, Mutation::Preimage) {
@@ -309,16 +301,9 @@ fn claim_snapshot(agreement: &ZecAgreementV1, mutation: Mutation) -> LezClaimNod
     } else {
         *agreement.onchain_swap_id()
     };
-    let instruction = if matches!(mutation, Mutation::InstructionKind) {
-        LezClaimInstructionV1::Token {
-            swap_id: instruction_swap_id,
-            preimage: ClaimPreimage::new(instruction_preimage),
-        }
-    } else {
-        LezClaimInstructionV1::Native {
-            swap_id: instruction_swap_id,
-            preimage: ClaimPreimage::new(instruction_preimage),
-        }
+    let instruction = LezClaimInstructionV1::Native {
+        swap_id: instruction_swap_id,
+        preimage: ClaimPreimage::new(instruction_preimage),
     };
     let inclusion_height = if matches!(mutation, Mutation::InclusionAboveTip) {
         103
@@ -344,7 +329,7 @@ fn claim_snapshot(agreement: &ZecAgreementV1, mutation: Mutation) -> LezClaimNod
             CLAIM_ID
         },
         if matches!(mutation, Mutation::Program) {
-            [0x77; 8]
+            [0x77; 32]
         } else {
             *terms.escrow_program_id()
         },
@@ -355,9 +340,9 @@ fn claim_snapshot(agreement: &ZecAgreementV1, mutation: Mutation) -> LezClaimNod
         },
         if matches!(mutation, Mutation::Accounts) {
             vec![
-                *terms.custody_account(),
                 *terms.metadata_account(),
                 claimant,
+                *terms.custody_account(),
             ]
         } else {
             vec![
@@ -374,7 +359,7 @@ fn claim_snapshot(agreement: &ZecAgreementV1, mutation: Mutation) -> LezClaimNod
         canonical_block_hash,
         if matches!(mutation, Mutation::Pending) {
             LezInclusionStatusV1::Pending
-        } else if terms.chain().environment() == LezEnvironmentV1::PublicTestnetV0_2 {
+        } else if terms.chain().environment() == LezEnvironmentV1::PublicTestnetV0_4 {
             // The public profile accepts only Bedrock-finalized inclusion.
             LezInclusionStatusV1::Finalized
         } else {
@@ -383,9 +368,9 @@ fn claim_snapshot(agreement: &ZecAgreementV1, mutation: Mutation) -> LezClaimNod
     );
     let metadata = LezEscrowMetadataSnapshotV1::new(
         if matches!(mutation, Mutation::MetadataVersion) {
-            1
-        } else {
             2
+        } else {
+            LEZ_ESCROW_STATE_VERSION
         },
         *agreement.onchain_swap_id(),
         if matches!(mutation, Mutation::MetadataTerms) {
@@ -431,7 +416,7 @@ fn claim_snapshot(agreement: &ZecAgreementV1, mutation: Mutation) -> LezClaimNod
     };
     LezClaimNodeSnapshotV1::new(
         if matches!(mutation, Mutation::Environment) {
-            LezEnvironmentV1::PublicTestnetV0_2
+            LezEnvironmentV1::PublicTestnetV0_4
         } else {
             terms.chain().environment()
         },
@@ -448,7 +433,7 @@ fn claim_snapshot(agreement: &ZecAgreementV1, mutation: Mutation) -> LezClaimNod
         tip,
         transaction,
         if matches!(mutation, Mutation::MetadataOwner) {
-            [0x76; 8]
+            [0x76; 32]
         } else {
             *terms.escrow_program_id()
         },
@@ -465,7 +450,7 @@ fn claim_snapshot(agreement: &ZecAgreementV1, mutation: Mutation) -> LezClaimNod
         },
         LezCustodySnapshotV1::Native {
             program_owner: if matches!(mutation, Mutation::CustodyOwner) {
-                [0x73; 8]
+                [0x73; 32]
             } else {
                 *authenticated_transfer_program_id
             },
@@ -489,17 +474,17 @@ fn agreement_under(profile: ZecProfileId) -> ZecAgreementV1 {
     let claimant_hash = pubkey_hash(&taker_key);
     let secret_digest = Sha256::digest(PREIMAGE).into();
     let application_id = "canonical-lez-claim";
-    let escrow_program = [1; 8];
+    let escrow_program = [1; 32];
     let onchain_swap_id = derive_lez_swap_id_v1(application_id.as_bytes());
-    let metadata_account = derive_lez_metadata_account_v1(&escrow_program, &onchain_swap_id);
-    let custody_account = derive_lez_native_custody_account_v1(&escrow_program, &onchain_swap_id);
+    let metadata_account = derive_lez_escrow_account(&escrow_program, &onchain_swap_id);
+    let custody_account = metadata_account;
     // TakerSellsLez needs a Taker-reveals-first profile; the LEZ claim is the
     // Maker's, signed with the preimage it read from the Taker's Zcash claim.
     let public = profile == ZecProfileId::PublicTestnetV3;
     let (network, environment, refund_lock, refund_plan, expiry) = if public {
         (
             NetworkType::Test,
-            LezEnvironmentV1::PublicTestnetV0_2,
+            LezEnvironmentV1::PublicTestnetV0_4,
             195,
             ZecRefundPlanV1::new(100, 100, 7_300_000, 14_500),
             120,
@@ -507,7 +492,7 @@ fn agreement_under(profile: ZecProfileId) -> ZecAgreementV1 {
     } else {
         (
             NetworkType::Regtest,
-            LezEnvironmentV1::DeterministicLocalV0_2,
+            LezEnvironmentV1::DeterministicLocalV0_4,
             124,
             ZecRefundPlanV1::new(100, 116, 190_000, 220),
             40,
@@ -542,7 +527,7 @@ fn agreement_under(profile: ZecProfileId) -> ZecAgreementV1 {
             LezChainIdentityV1::new(environment, [8; 32], [7; 32]),
             escrow_program,
             LezAssetV1::Native {
-                authenticated_transfer_program_id: [2; 8],
+                authenticated_transfer_program_id: [0; 32],
             },
             42,
             metadata_account,

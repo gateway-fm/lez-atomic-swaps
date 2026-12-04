@@ -1,0 +1,75 @@
+{
+  "scenario": "zec-kill-maker-refund",
+  "pair": "Zcash",
+  "direction": "TakerSellsForeign",
+  "stamp": "179641181602",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swap_id": "zec-00b040a1c3606d1e00f5bca6376e5a91d707d25c39539b56232d646becb3c211",
+  "corridor": "take-time-1796411824",
+  "profile": "deterministic-local-devnet-v6",
+  "zcash_funding": {
+    "transaction_id": "c14e066197be357a869dca11d0eeddcafed037ef345b345a71d40aa55e74006f",
+    "height": 971
+  },
+  "zcash_refund": {
+    "transaction_id": "0fe427abcf267254c0452350ec3da78d312f1cc908eef977b8d9433af1616a8b",
+    "height": 980
+  },
+  "zcash_refund_height": 979,
+  "maker_terminal_phase": "refunded",
+  "taker_terminal_state": "refunded",
+  "role": "maker",
+  "kill": [
+    {
+      "point": "both legs locked, refund times running",
+      "taker_state": "claim_available",
+      "maker_phase": "both_legs_locked",
+      "taker_effects": [],
+      "container": "lez04-l2-maker-node",
+      "exit_code": 137,
+      "oom_killed": false,
+      "finished_at": "2026-12-04T19:17:33.031258968Z"
+    },
+    {
+      "point": "refund admitted",
+      "taker_state": "refund_in_progress",
+      "maker_phase": "maker_leg_refunded",
+      "taker_effects": [],
+      "container": "lez04-l2-maker-node",
+      "exit_code": 137,
+      "oom_killed": false,
+      "finished_at": "2026-12-04T19:21:41.593774606Z"
+    }
+  ],
+  "lez_before": {
+    "maker": 999883064304,
+    "taker": 999658650640
+  },
+  "lez_deltas": {
+    "maker": 0,
+    "taker": 0
+  },
+  "outcome": "refunded",
+  "result": "passed",
+  "seconds": 329
+}

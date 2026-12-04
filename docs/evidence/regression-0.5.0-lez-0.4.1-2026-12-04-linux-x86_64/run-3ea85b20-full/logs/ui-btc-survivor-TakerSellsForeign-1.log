@@ -1,0 +1,55 @@
+
+[17:43:55] === survivor (TakerSellsForeign)
+
+[17:43:55] Maker desk publishes TakerSellsForeign offers until two are pending
+  [32m✓[0m maker: the Maker's Basecamp shows its desk with a live Node
+  [32m✓[0m maker: real Node health
+  [32m✓[0m maker: Node-indexed BTC offer inventory
+3 passed, 0 failed
+
+[17:44:01] Taker desk takes an offer (the Taker Node reserves, plans, signs and activates)
+  [32m✓[0m taker: the Taker's Basecamp shows its desk with a live Node
+  [32m✓[0m taker: wallet-indexed BTC order book is ready
+  [32m✓[0m taker: real Node health
+  [32m✓[0m taker: taking one offer prepares the real Taker BTC action
+4 passed, 0 failed
+   f3cc1604f10185bf0eb02d6f63e3dfe477e31f632b761db1518ed49ca702f0de awaiting_first_lock 0 -
+
+[17:44:11] Taker desk: lock_btc on f3cc1604f101
+  [32m✓[0m taker: the Taker's Basecamp shows its desk with a live Node
+  [32m✓[0m taker: perform lock_btc
+2 passed, 0 failed
+
+[17:44:13] Maker desk shows f3cc1604f101 at awaiting_taker_claim
+  [32m✓[0m maker: the Maker's Basecamp shows its desk with a live Node
+  [32m✓[0m maker: real Node health
+  [32m✓[0m maker: Node-indexed BTC offer inventory
+  label: Waiting for the Taker's LEZ claim
+  Node-owned swap: Maker reached awaiting_taker_claim (awaiting_taker_claim)
+  [32m✓[0m maker: wait awaiting_taker_claim reached by the Node
+4 passed, 0 failed
+
+[17:44:58] Taker desk: claim_lez on f3cc1604f101
+  [32m✓[0m taker: the Taker's Basecamp shows its desk with a live Node
+  [32m✓[0m taker: perform claim_lez
+2 passed, 0 failed
+
+[17:45:06] The Taker's Basecamp, with its Node, is stopped right after its revealing claim; the Maker Node completes the swap on its own
+
+[17:45:17] Maker desk shows f3cc1604f101 at completed
+  [32m✓[0m maker: the Maker's Basecamp shows its desk with a live Node
+  [32m✓[0m maker: real Node health
+  [32m✓[0m maker: Node-indexed BTC offer inventory
+  Node-owned swap: Maker reached completed (completed)
+  [32m✓[0m maker: wait completed reached by the Node
+4 passed, 0 failed
+
+[17:45:44] The Taker's Basecamp is started again; its desk catches up with the completed swap
+
+[17:45:51] Taker desk shows f3cc1604f101 at completed
+  [32m✓[0m taker: the Taker's Basecamp shows its desk with a live Node
+  [32m✓[0m taker: swap reaches completed
+2 passed, 0 failed
+exported swap f3cc1604f101: runtime/evidence/f3cc1604f10185bf0eb02d6f63e3dfe477e31f632b761db1518ed49ca702f0de.json (5 effects, completed 2026-12-04T17:45:21Z)
+
+[17:46:03] === survivor (TakerSellsForeign): passed in 128s

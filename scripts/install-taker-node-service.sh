@@ -9,7 +9,7 @@ readonly unit_source="packaging/systemd/lez-taker-node.service"
 readonly launcher="modules/lez-role-node/node-entrypoint.sh"
 # The LEZ sidecar links Python and is built in the builder image
 # (deploy/scripts/from-scratch.sh --only build -> provision/data/sidecar).
-readonly sidecar="${SIDECAR_PROGRAM:-$source_bin_dir/lez-v02-bridge-poc}"
+readonly sidecar="${SIDECAR_PROGRAM:-$source_bin_dir/lez-bridge-sidecar}"
 readonly binaries=(lez-taker-node lez-taker-cli lez-btc-taker-actor lez-zec-taker-actor lez-taker-registry-init
   lez-runtime-healthcheck)
 
@@ -34,7 +34,7 @@ done
 for binary in "${binaries[@]}"; do
   install -D -m 0755 "$source_bin_dir/$binary" "$destination_root/usr/bin/$binary"
 done
-install -D -m 0755 "$sidecar" "$destination_root/usr/bin/lez-v02-bridge-poc"
+install -D -m 0755 "$sidecar" "$destination_root/usr/bin/lez-bridge-sidecar"
 install -D -m 0755 "$launcher" "$destination_root/usr/bin/lez-role-node-launcher"
 install -D -m 0644 "$unit_source" \
   "$destination_root/usr/lib/systemd/system/lez-taker-node.service"

@@ -59,7 +59,7 @@ class ReleaseWorkflow(unittest.TestCase):
         # the Maker's Monero effect tools and both roles' Stage-A planner, which
         # package-role-node.sh puts into the Node packages
         self.assertIn('cp deploy/images/maker-node/xmr-reference-* _out/images/maker-node/', collect)
-        self.assertIn('lez-v02-xmr-stage-a-plan', collect)
+        self.assertIn('lez-xmr-stage-a-plan', collect)
         # every file a Node package carries is one of those, of lez-*, or a
         # sidecar tool the collection names
         package = (ROOT / 'deploy/scripts/package-role-node.sh').read_text()
@@ -130,7 +130,7 @@ class PackagesWorkflow(unittest.TestCase):
         self.assertNotIn('lez_network', script.split('set -euo pipefail', 1)[1])
         # the verify step asks every published package for darwin-arm64 but these two
         linux_only = re.search(r'case "\$name" in ([a-z_|]+)\) requested="\$LINUX"', self.PACKAGES).group(1)
-        self.assertEqual(set(linux_only.split('|')), {'lez_network', 'lez_indexer_module'})
+        self.assertEqual(set(linux_only.split('|')), {'lez_network'})
         self.assertIn("ALL: '[\"darwin-arm64\",\"linux-amd64\",\"linux-arm64\"]'", self.PACKAGES)
 
     def test_the_lgx_that_verifies_reads_versioned_dependencies(self):
@@ -139,32 +139,52 @@ class PackagesWorkflow(unittest.TestCase):
         self.assertNotEqual(flake, 'ff93a0df15ceab255f27687d22d962ea2737efbe')
         self.assertIn(flake, (ROOT / 'apps/basecamp/flake.lock').read_text())
 
-    def test_the_catalogs_chat_module_enters_the_pinned_set(self):
-        # issue #147: the desks require package-chat-module.sh's Chat exactly;
-        # the Chat built from its flake is not published
+    def test_the_released_chat_module_enters_the_pinned_set_only(self):
+        # the desks require the Chat release they are built against
+        # (fetch-chat-module.sh) and the Delivery it requires; both install
+        # from the official catalog, so the catalog publishes neither
         merge = self.PACKAGES.split('\n  merge:\n', 1)[1]
-        self.assertIn('deploy/scripts/package-chat-module.sh --out "$RUNNER_TEMP/chat_module.lgx"', merge)
-        self.assertLess(merge.index('package-chat-module.sh'), merge.index('pin-package-dependencies.sh'))
+        self.assertIn('deploy/scripts/fetch-chat-module.sh --out "$RUNNER_TEMP/chat_module.lgx"', merge)
+        self.assertLess(merge.index('fetch-chat-module.sh'), merge.index('pin-package-dependencies.sh'))
         pin = merge.split('pin-package-dependencies.sh --out _pinned', 1)[1].split('\n          cat ', 1)[0]
         self.assertIn('"$RUNNER_TEMP/chat_module.lgx"', pin)
         self.assertNotIn('one chat_module', self.PACKAGES)
-        for loop in re.findall(r'for name in (lez_atomic_swap_maker [a-z_ ]+); do', merge):
-            self.assertIn('chat_module', loop.split(), loop)
+        loops = re.findall(r'for name in (lez_atomic_swap_maker [a-z_ ]+); do', merge)
+        self.assertEqual(len(loops), 2)
+        for loop in loops:
+            self.assertNotIn('chat_module', loop.split(), loop)
+            self.assertNotIn('delivery_module', loop.split(), loop)
+        self.assertIn('chat="~$(jq -r .version _pinned/chat_module.manifest.json)"', merge)
         self.assertIn('requires a chat_module other than $chat', merge)
 
     def test_the_role_packages_get_every_sidecar_binary_they_carry(self):
         """package-role-node.sh refuses a context that lacks a binary it
         packages. The Node binaries come from the rust phase; the sidecar's
-        (lez-v02-*) are staged by the workflow's own step, which must install
+        (lez/sidecar) are staged by the workflow's own step, which must install
         each one the packager lists for both roles."""
         packager = (ROOT / 'deploy/scripts/package-role-node.sh').read_text()
         common = re.search(r'^bins\+=\(([^)]*)\)', packager, re.M).group(1).split()
-        sidecar = [b for b in common if b.startswith('lez-v02-')]
-        self.assertIn('lez-v02-xmr-stage-a-plan', sidecar)
+        sidecar = [b for b in common if b in ('lez-bridge-sidecar', 'lez-xmr-stage-a-plan')]
+        self.assertIn('lez-xmr-stage-a-plan', sidecar)
         step = self.PACKAGES.split('- name: Package lez_maker_node and lez_taker_node', 1)[1].split('- name:', 1)[0]
         install = next(line for line in step.splitlines() if 'install -m 0755' in line)
         for binary in sidecar:
             self.assertIn(f'"$p/sidecar/{binary}"', install)
+
+    def test_the_role_packager_uses_an_lgx_that_accepts_the_plugin(self):
+        """The Nix store holds several lgx tools, all called 0.1.0; the first
+        one found refused the plugin package builder c1572d8f writes
+        ("Forbidden root entry: assets"). The packager tries each and uses the
+        first that verifies the plugin package."""
+        pack = (ROOT / 'deploy/scripts/package-role-node.sh').read_text()
+        self.assertNotIn("bin/lgx' 2>/dev/null | head -1)", pack)
+        loop = pack[pack.index('for candidate in $(find /nix/store'):]
+        loop = loop[:loop.index('done')]
+        self.assertIn('"$candidate" verify /w/plugin.lgx', loop)
+        self.assertIn('lgx="$candidate"; break', loop)
+        # the variant added back must not carry the package's assets/ again
+        self.assertIn('rm -rf "/w/x/$variant/assets"', pack)
+        self.assertLess(pack.index('rm -rf "/w/x/$variant/assets"'), pack.index('"$lgx" add /w/pkg.lgx'))
 
     def test_actions_are_pinned_by_commit(self):
         for ref in re.findall(r'uses: (\S+)', self.PACKAGES):
@@ -270,8 +290,8 @@ class NoTestHooksInARelease(unittest.TestCase):
         module = maker.split('#[cfg(feature = "test-hooks")]\npub(super) mod test_hooks {', 1)[1]
         self.assertIn(guard, module.split('\n}\n', 1)[0])
         self.assertIn('#[cfg(feature = "test-hooks")]\nmod test_hooks;',
-                      (ROOT / 'compat/lez-v0_2-sidecar/src/lib.rs').read_text())
-        self.assertIn(guard, (ROOT / 'compat/lez-v0_2-sidecar/src/test_hooks.rs').read_text())
+                      (ROOT / 'lez/sidecar/src/lib.rs').read_text())
+        self.assertIn(guard, (ROOT / 'lez/sidecar/src/test_hooks.rs').read_text())
 
     def test_no_default_or_dependent_feature_turns_the_hooks_on(self):
         for manifest in sorted(ROOT.glob('**/Cargo.toml')):

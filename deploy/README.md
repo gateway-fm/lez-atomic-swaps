@@ -1,14 +1,14 @@
 # lez-swap-stack — fully dockerized local LEZ ↔ BTC / ZEC swap environment
 
-One compose project: the LEZ v0.2 devnet (one Basecamp hosting the LEZ node and
-the indexer as Logos modules, plus the sequencer) + Bitcoin Core regtest +
+One compose project: the LEZ v0.4.1 devnet (the Bedrock node as a Logos module
+in a headless logoscore, plus the LEZ indexer and sequencer) + Bitcoin Core regtest +
 Zebra regtest (a Basecamp hosting Zebra as a Logos module) + each party's own Basecamp, holding that party's desk, its LEZ
 signer and its canonical Node (drivable over VNC and by automated end-to-end
 tests). Block explorers for both chains are an optional profile. All native to
 the host, started with one command.
 
-Seven containers run by default: `bitcoin-core`, `btc-miner`, `zebra`,
-`network`, `sequencer`, `maker-node` and `taker-node`. No init container runs.
+Eight containers run by default: `bitcoin-core`, `btc-miner`, `zebra`,
+`network`, `indexer`, `sequencer`, `maker-node` and `taker-node`. No init container runs.
 `basecamp-ui` is built but never started; `btc-explorer` and `lez-explorer`
 (profile `explorers`), `heartbeat` (profile `heartbeat`) and `tools` (profile
 `tools`, one-shot) start only on request. [docs/submission-115.md](../docs/submission-115.md)
@@ -150,67 +150,44 @@ The portable recorder produces an offline replay page and public chain checks.
 ./scripts/down.sh                  # stop everything (--wipe also removes state and volumes)
 ```
 
-A stop is safe for the LEZ chain: the LEZ node and the indexer (both in the
-`network` Basecamp) and the sequencer shut down cleanly on SIGINT only, so
-compose stops them with it; `up.sh` then resumes the same
-chain. If one of them was killed anyway (a crash, `docker rm -f`) and does not come
+A stop is safe for the LEZ chain: the Bedrock node (`network`), the indexer and
+the sequencer shut down cleanly on SIGINT, so compose stops them with it; `up.sh`
+then resumes the same chain. If one of them was killed anyway (a crash,
+`docker rm -f`) and does not come
 back, `up.sh --fresh-lez` recreates the LEZ chain and keeps Bitcoin and the wallets.
 It abandons every open swap (their LEZ legs go with the chain): never run it with
 real funds locked. The per-swap keys of an open swap, the Bitcoin refund key among
 them, are kept under `.reset-archive/` in the Node's state volume (see
 `reset-swaps.sh` below).
 
-The local LEZ devnet runs faster than upstream's: a LEZ block every second
-(sequencer `block_create_timeout`, upstream 10 s) and finality depth 2 (Bedrock
-`security_param`, upstream 5, so an epoch lasts 40 s instead of 100 s). Bedrock
-includes about one inscription every 2.2 s at this pace, and a transaction is
-finalized in the indexer ~5 s after it is sent (~9 s on upstream's timing).
-gen-config.sh renders both settings from the upstream files in `assets/lez-source`.
+The local LEZ devnet runs faster than upstream's: the sequencer makes a LEZ block
+every second (`block_create_timeout`, upstream 10 s), Bedrock has one-second slots
+(upstream 4 s) and finality depth 2 (`security_param`, upstream 3, so an epoch lasts
+40 s). gen-config.sh renders these from the upstream files in `assets/lez-source`.
+Measured on a fresh devnet chain on an x86_64 host (LEZ v0.4.1, logos-blockchain
+0.4.0, heartbeat running): a LEZ block every 1.03 s on average over 25 minutes; a
+heartbeat transfer is included in about 1 s and final at the indexer 5 s later
+(median of 71; 1.6 to 17.9 s). The v0.2.4 devnet
+had a block every second and finality ~5 s after sending.
 
-The same command is the remedy for a frozen devnet (logos-blockchain#3643). The
-mechanism:
+Each new chain is made by gen-config.sh: its Bedrock genesis by upstream's genesis
+ceremony (`logos-blockchain-tools-genesis`), with the chain's genesis time (when it
+is made: `LEZ_GENESIS_TIME`), the block producer's 8 notes and the node's SDP key's
+40 notes of 10^12 (the sequencer pays its inscriptions from those 40, never from a
+note the leader needs to win a slot), and the LEZ genesis salt
+(`LEZ_GENESIS_SALT`), which gives the chain a zone of its own, so a signature made
+for an earlier chain on the devnet's fixed channel does not replay. The time and
+the salt are kept in runtime.env for the chain's restarts and dropped with it.
 
-- The sequencer pays for each inscription from a Bedrock wallet key: the exact fee at
-  the tip it funds against, plus a tip (`priority_fee`, upstream 200).
-- Bedrock re-prices storage at every epoch turn, by up to an eighth and by at least
-  one unit.
-- An inscription in flight across a turn that raised the price no longer pays enough.
-  Bedrock drops it (`InsufficientBalance`), and every later inscription with it,
-  because each names the dropped one as its parent (`InvalidParent`).
-- Bedrock's log shows `0 transactions (N removed)` with N growing. The indexer's
-  finalized height stands still and every swap waits.
-- The sequencer resubmits the same underpaid transactions forever, so restarting it
-  does not help.
-
-On upstream's settings, isolated chains froze 3 to 8 minutes after they started, and
-at 1 s blocks within 4 minutes.
-
-gen-config.sh removes the cause with configuration only:
-
-- The sequencer's tip is 10^7 (`LEZ_SEQUENCER_PRIORITY_FEE`), enough to absorb one
-  price step for a 9 KB LEZ block until the storage price passes ~8000.
-- The price only drifts up (~+45 an hour), so the tip costs ~10^7 per LEZ block.
-  Upstream's 48 x 10^6 of genesis funding would run dry within an hour (it did, in
-  46 minutes, at 1 s blocks). The devnet's genesis gives those 48 notes 10^12 each.
-- The sequencer no longer pays from the block producer's notes. Upstream's sequencer
-  funds from the leader's own genesis key, and Bedrock's leader can only win a slot
-  with a note that is in its epoch's aged snapshot and still unspent. The sequencer
-  spends one note per LEZ block, so at ~1.5 s a block it left the leader no eligible
-  note at an epoch turn: Bedrock stopped proposing and the sequencer exited on
-  `Wallet does not have enough funds, available=0`. In the devnet's genesis 40 of the
-  48 notes belong to the node's SDP key (`ed26..`), which is the sequencer's
-  `funding_key`; the leader keeps 8 notes nobody spends (commit `88fcabbf`).
-- The notes' values and owners are part of the genesis transaction, so the genesis
-  block root and the SDP declaration's locked note id were recomputed for them
-  (`builder/regenesis`); `gen-config.sh` checks both against the upstream file.
-- Each new chain's genesis time is the moment it is made (`LEZ_GENESIS_TIME` in
-  runtime.env, kept for its restarts), computed by `builder/regenesis` in the LEZ
-  network's image. With upstream's time (2026-07-31) the indexer's cold start first
-  read every slot since then, which delayed a new chain's first finalized block and
-  every re-index; an image without the tool still starts chains that way.
-
-`regress.sh` treats a chain whose storage price has reached 6000 (about five days of
-chain time) as worn and starts the next test on a new one.
+A devnet chain also stops finalizing when Bedrock drops the sequencer's
+inscriptions (logos-blockchain#3643's mechanism): the sequencer funds each
+inscription for the storage price of the tip it builds on plus a priority share,
+Bedrock re-prices storage at every epoch turn by up to an eighth and by at least
+one unit, and an inscription in flight across a turn that raised the price fails
+the leader's balance check; every later one builds on it. At the devnet's pace the
+first turns double the price (1 to 2), so upstream's share (12 %) froze fresh
+chains within 40 s, and so did 50 %. gen-config.sh sets the sequencer's
+`priority_fee_percent` to 200.
 
 If a chain still freezes, the fix is the same: start a new one.
 `up.sh --fresh-lez` waits for the new chain's first finalized height, which a healthy
@@ -221,6 +198,14 @@ comes, or when the market bootstrap cannot finish; six chains at most
 (`LEZ_FRESH_ATTEMPTS`). `regress.sh` calls a chain frozen after 60 s of flat finality
 (`LEZ_REGRESS_FLAT_SECONDS`), the heartbeat after 60 s, and `node-e2e.py` checks that
 finality advances before each scenario.
+
+A chain can also freeze with finality moving. On the lez04 devnet (LEZ v0.4.1,
+2026-12-02), after about eight hours the sequencer still produced and published
+blocks, but its JSON-RPC answered nothing but `checkHealth`: `getLastBlockId`,
+`getZoneId` and `getChannelId` timed out, the market bootstrap waited on them,
+and after a restart the sequencer reported 1569 Bedrock inscriptions pending.
+`regress.sh` therefore also calls a chain frozen when the sequencer has not
+answered `getLastBlockId` for `LEZ_REGRESS_FLAT_SECONDS`, and starts a new one.
 
 The block explorers are off by default (Compose profile `explorers`):
 `LEZ_EXPLORERS=1 ./scripts/up.sh` starts them with the stack, `verify-all.sh`
@@ -299,7 +284,7 @@ btc() { docker exec lez-bitcoin-core bitcoin-cli -conf=/run-config/bitcoin.conf 
    **Lock 0.01000000 BTC**. Meanwhile: `taker taker_swap_list_v1` lists the
    swap in `awaiting_first_lock`; `maker maker_offer_list` shows the offer
    `consumed` with its `swap_id`; the Delivery file is gone; both containers
-   run one new `lez-v02-bridge-poc`
+   run one new `lez-bridge-sidecar`
    (`docker exec lez-taker-node ps -eo pid,args | grep bridge`); each Node has
    a new `swaps/<reservation id>/` directory.
 4. **Lock BTC.** Click **Lock 0.01000000 BTC**. `taker taker_swap_list_v1`
@@ -381,20 +366,24 @@ self-hosted `lez-stack` runner).
 **A stranger's credit to the custody (TM-0032).** LEZ lets anyone pay into
 any initialised account, so a third party can send LEZ to a funded escrow's
 custody at a moment it chooses. Each of these runs its pair's own scenario
-unchanged while `lez-v02-custody-credit-probe`, a test-only tool the devnet
+unchanged while `lez-custody-credit-probe`, a test-only tool the devnet
 Maker image carries beside the claim probe, runs in a throwaway container
 from the Maker's image in the stack sequencer's network namespace, waits for
 the swap's escrow to be funded and then sends one unit to its custody from
 `heartbeat-echo-02` (funded at genesis, held by neither party; its key reaches
-the probe on stdin). The swap must end as its scenario says, and
-`assert_lez_settled` allows exactly that unit more to the ending's recipient:
-the claimant on a claim, the depositor on a refund. `regress.sh full` runs
-all six tests.
+the probe on stdin). The swap must end as its scenario says,
+`assert_lez_settled` allows nothing more to the ending's recipient than the
+lot, and the escrow account must hold exactly the unit after the ending: on
+LEZ v0.4.1 every ending moves exactly the recorded amount and a credit stays
+on the escrow account
+([ADR 0221](../docs/architecture/0221-one-escrow-actor-per-swap-with-its-custody.md);
+on LEZ v0.2 the ending swept the custody and the recipient got the unit too).
+`regress.sh full` runs all six tests.
 
 | Scenario | What it proves |
 |---|---|
-| `btc-custody-credit` (both directions) | `happy` with the credit: the swap completes, the LEZ claimant gets the lot and the unit |
-| `btc-custody-credit-refund` (TakerSellsLez) | `taker-refund` with the credit: the Taker refunds its LEZ and gets the unit too |
+| `btc-custody-credit` (both directions) | `happy` with the credit: the swap completes, the LEZ claimant gets the lot, the unit stays on the escrow account |
+| `btc-custody-credit-refund` (TakerSellsLez) | `taker-refund` with the credit: the Taker refunds its LEZ, the unit stays on the escrow account |
 | `zec-custody-credit` (both directions) | `zec-happy` with the credit, as `btc-custody-credit` |
 | `zec-custody-credit-refund` (TakerSellsLez) | `zec-taker-refund` with the credit, as `btc-custody-credit-refund` |
 
@@ -570,19 +559,25 @@ Bitcoin and LEZ networks — chain lifecycle is not the swap's job:
 * **Bitcoin**: the standing `bitcoin-core` regtest chain (`txindex`,
   `txospenderindex`), continuously mined by `btc-miner`. Swap transactions are
   native chain transactions, visible in the Bitcoin explorer.
-* **LEZ**: the standing chain of the `network` Basecamp (LEZ node and indexer) and the
-  `sequencer` (genesis allocations
-  of 2 000 000 LEZ to each role's signer and settlement wallet, `gen-config.sh`, which
-  writes them to `runtime/runtime.env` as `LEZ_WALLET_{MAKER,TAKER}_ALLOCATION` for the
-  market bootstrap's vault claims, the one place the number lives: a
-  ZEC corridor's 50 000-LEZ lot leaves the depositor for good on a completed swap,
-  so a whole matrix fits on one chain; `LEZ_BOOTSTRAP_DEFER_CLAIM=<wallet>` on
-  `up.sh --fresh-lez` leaves one wallet's allocation in its vault, which is how
-  the depositor-balance refusal is shown, and `scripts/bootstrap-market.sh`
-  run again claims it), whose genesis
-  funds four persistent wallets (Munich, Basel, Zurich, Limmat). Balances
-  accumulate across swaps; the UI's wallet ledger shows true opening → closing
-  values, not per-run genesis allocations.
+* **LEZ**: the standing chain of the `network` service (the Bedrock node), the
+  `indexer` and the `sequencer`, whose genesis funds every account the stack
+  settles with by the initial key its identity names (`supply_account`,
+  `gen-config.sh`): the four persistent wallets (Munich, Basel, Zurich,
+  Limmat), the heartbeat's two accounts, the escrow deployment's payer
+  (`escrow-deployer-01`) and the wallets of regression lanes 3 to 9 whose
+  identities exist, 10^12 units each (`LEZ_WALLET_{MAKER,TAKER}_ALLOCATION`,
+  `LEZ_HEARTBEAT_ALLOCATION` and `LEZ_DEPLOYER_ALLOCATION` in
+  `runtime/runtime.env`), and `funder-01` with ten allocations. There is no
+  vault and no claim. `LEZ_BOOTSTRAP_DEFER_FUNDING=<wallet>` on
+  `up.sh --fresh-lez` gives that wallet nothing in the genesis, which is how the
+  depositor-balance refusal is shown; `scripts/bootstrap-market.sh` run again
+  without it named has `funder-01` pay every wallet that holds nothing its
+  allocation with a native transfer through the tools image's `lez_core`
+  (`lez-wallet-transfer`: the receipt must report success and the indexer must
+  serve it), recorded in `bootstrap/<wallet>-funding.json`; an identity minted
+  after the chain was made is funded the same way. Balances accumulate across swaps; the
+  UI's wallet ledger shows true opening → closing values, not per-run
+  genesis allocations.
 * **Finality heartbeat** (`heartbeat` service, `lez-wallet-heartbeat` from the
   lez-wallet-module image: its transfers go through the LEZ wallet as the Logos
   lez_core module): the pinned Bedrock's finalized height freezes while the
@@ -591,17 +586,20 @@ Bitcoin and LEZ networks — chain lifecycle is not the swap's job:
   the heartbeat from genesis froze after 36–56 minutes (controls without it
   after 17–30) while every heartbeat transfer kept being included in about
   two seconds, so a steady trickle does not prevent the freeze; it names it
-  within two minutes. It sends one authenticated transfer of one LEZ unit from
+  within two minutes. It sends one native transfer of one LEZ unit from
   `heartbeat-pulse-01` to `heartbeat-echo-02` (two identities minted beside the
-  wallets, funded 100 000 each in the genesis, claimed by the market bootstrap;
-  never a role's or a wallet's account) every `LEZ_HEARTBEAT_SECONDS` (default
+  wallets and funded in the genesis; never a role's or a wallet's account),
+  signed by `lez_core` for the zone the sequencer serves (`getZoneId`), every
+  `LEZ_HEARTBEAT_SECONDS` (default
   20; `0` in `runtime/runtime.env` disables it, `gen-config.sh` writes it), with
-  one log line per tick (`heartbeat: tick n tx … tip T finalized F (flat s)`).
+  one log line per tick (`heartbeat: tick n tx … tip T finalized F (flat s)`);
+  `runtime/heartbeat/status.json` records the last transaction's receipt and
+  whether the previous tick's transaction is final at the indexer.
   When the finalized height is flat for `LEZ_HEARTBEAT_STALL_SECONDS` (default
   60) while the tip advances it prints `heartbeat: STALL …` (again every five
   minutes while it lasts, once when it clears) and writes
   `runtime/heartbeat/status.json` with `stalled: true`, which the runners read
-  instead of waiting out a vault sweep on a dead chain.
+  instead of waiting on a dead chain.
   Both Nodes apply the same rule to their own reads of the indexer and the
   sequencer with the same threshold (`LEZ_NODE_FINALITY_STALL_SECONDS`, which
   `gen-config.sh` sets to `LEZ_HEARTBEAT_STALL_SECONDS`): `maker_health` and
@@ -611,20 +609,26 @@ Bitcoin and LEZ networks — chain lifecycle is not the swap's job:
   checks it by stopping the sequencer).
 
 Both carry `org.logos-co.atomic-swaps.{run,scope,component}` labels
-(`market-btc-0001` / `market-lez-0001`). The one-time bootstrap — escrow
-program deployment and the four wallet vault claims — is idempotent:
+(`market-btc-0001` / `market-lez-0001`). The one-time bootstrap is idempotent:
 
 ```sh
-./scripts/from-scratch.sh --only stack    # runs it inside one throwaway builder container
+./scripts/bootstrap-market.sh    # from deploy/, once the LEZ services are healthy (up.sh runs it)
 ```
 
-The bootstrap runs `scripts/market-bootstrap.sh` in one throwaway container on
-the stack's network with the escrow deployer and the vault-claim tool: the
-`lez-builder:local` image (pulled by the digest in `builder/image.lock`, or
-built locally; see `builder/README.md`) with the tools from `provision/data`
-on a developer host (`from-scratch.sh`), or the published `lez-wallet-module` image
-(compose profile `tools`, `start.sh`); the vault claims go through the LEZ wallet
-module (`lez-wallet-vault-claim`) either way. Both tools accept only literal-loopback URLs, so the
+It runs `scripts/market-bootstrap.sh` in one throwaway container of the tools
+image (`lez-wallet-module`) on the stack's network. It checks that the genesis
+funded every wallet, then `lez-escrow-deployer deploy` deploys the escrow
+program through LEZ's program loader as an immutable program paid by
+`escrow-deployer-01` (its address, the header account, is derived from the
+payer and the image id, so a second run sends nothing), and
+`lez-escrow-deployer verify` checks that the header carries the pinned image id
+(`lez/escrow/methods/guest/deployment-manifest.toml`) and is immutable. It
+records `bootstrap/deployment.json` (the deployer's report with the chain's
+zone, channel and genesis block hash), `bootstrap/verification.json` and the
+manifest the Nodes read, `market-bootstrap.env`: the program account id (hex
+and base58), the image id, the zone, the channel id and the genesis block
+hash. A record made on another chain is retired and the deployment made
+again. The deployer accepts only a literal-loopback sequencer, so the
 container forwards `127.0.0.1:3040/8779` to `sequencer`/`indexer` for the run.
 
 Chains are never torn down between swaps. Wallet identities and the bootstrap
@@ -870,22 +874,24 @@ compile (`deploy/tests/test_release_workflow.py`, `NoTestHooksInARelease`).
 **A stranger's credit to the custody (TM-0032).** LEZ lets anyone pay into
 any initialised account, so a third party can send LEZ to a funded escrow's
 custody at a moment it chooses. Each of these runs its pair's own scenario
-unchanged while `lez-v02-custody-credit-probe`, a test-only tool the devnet
+unchanged while `lez-custody-credit-probe`, a test-only tool the devnet
 Maker image carries beside the claim probe, waits in the Maker's container
 for the swap's escrow to be funded and then sends one unit to its custody
 from `heartbeat-echo-02` (funded at genesis, held by neither party). The swap
-must end as its scenario says, and `assert_lez_settled` allows exactly that
-unit more to the ending's recipient: the claimant on a claim, the depositor
-on a refund. `regress.sh full` runs all six.
+must end as its scenario says, the ending's recipient gets the lot and
+nothing more, and the escrow account holds exactly the unit after the ending
+([ADR 0221](../docs/architecture/0221-one-escrow-actor-per-swap-with-its-custody.md):
+on LEZ v0.4.1 a credit stays on the escrow account; on v0.2 the ending swept
+it to the recipient). `regress.sh full` runs all eight.
 
 | Scenario | What it proves |
 |---|---|
-| `btc-custody-credit` (both directions) | `happy` with the credit: the swap completes, the LEZ claimant gets the lot and the unit |
-| `btc-custody-credit-refund` (TakerSellsLez) | `taker-refund` with the credit: the Taker refunds its LEZ and gets the unit too |
+| `btc-custody-credit` (both directions) | `happy` with the credit: the swap completes, the LEZ claimant gets the lot, the unit stays on the escrow account |
+| `btc-custody-credit-refund` (TakerSellsLez) | `taker-refund` with the credit: the Taker refunds its LEZ, the unit stays on the escrow account |
 | `zec-custody-credit` (both directions) | `zec-happy` with the credit, as `btc-custody-credit` |
 | `zec-custody-credit-refund` (TakerSellsLez) | `zec-taker-refund` with the credit, as `btc-custody-credit-refund` |
-| `xmr-custody-credit` | `xmr-happy` with the credit: the Maker's LEZ claim (tag 15) takes the lot and the unit, the Taker sweeps its Monero |
-| `xmr-custody-credit-refund` | `xmr-taker-refund` with the credit: the Taker's refund (tag 16) returns the lot and the unit, the Maker sweeps its Monero back |
+| `xmr-custody-credit` | `xmr-happy` with the credit: the Maker's LEZ claim (tag 15) takes the lot, the unit stays on the escrow account, the Taker sweeps its Monero |
+| `xmr-custody-credit-refund` | `xmr-taker-refund` with the credit: the Taker's refund (tag 16) returns the lot, the unit stays on the escrow account, the Maker sweeps its Monero back |
 
 In the full regression of 2026-11-15 they ran across lanes 1 to 3
 (`docs/evidence/regression-m4-2026-11-15/`), on x86_64 (linux/amd64), as did
@@ -1071,16 +1077,27 @@ The role launcher's `LEZ_TRANSPORT` (`modules/lez-role-node/node-entrypoint.sh`)
 says how the Taker reaches the Maker. `local`, the default: offers and the
 Maker's Delivery identity from the shared `delivery_dir` volume, Chat rounds
 straight to the Maker's socket in the shared `maker_socket` volume, so both
-Basecamps must be on one host. `logos` (`compose.logos.yaml`, test
-`ui:btc:logos-happy:TakerSellsForeign`): nothing is shared but the chains. Each
-role starts its Chat gateway (`lez-<role>-chat-gateway`, in its package) on
+Basecamps must be on one host. `logos` (`compose.logos.yaml`, tests
+`ui:btc:logos-happy:TakerSellsForeign` and `ui:zec:logos-happy` in both
+directions): nothing is shared but the chains. It needs Chat's contact
+registry, which chat_module 0.4.0 writes to at `init()` and reads peers
+from. Both Basecamps of the Logos transport name the devnet's own registry,
+`<lane prefix>-chat-registry:7400` (`LOGOS_CHAT_CONTACT_REGISTRY_URL`): the
+`chat-registry` service of `compose.yaml` (profile `logos`,
+`scripts/chat-registry.py`, a store for the registry's three calls that keeps
+nothing across a restart), which `scripts/ui-e2e.sh` starts before it moves
+the Basecamps to this transport ([ADR 0230](../docs/architecture/0230-the-logos-transport-uses-a-devnet-contact-registry.md)).
+The `local` transport's Basecamps name a loopback address nothing listens on
+(ADR 0229), so their Chat does not start. The three tests passed on LEZ v0.4.1
+in the [full regression](../docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-04-linux-x86_64/).
+Each role starts its Chat gateway (`lez-<role>-chat-gateway`, in its package) on
 `LEZ_LOGOS_CHAT_GATEWAY_SOCKET` (under `/run/lez/<role>`), the socket its desk's
 Logos Chat bridge uses; offers travel over Logos Delivery into the Taker desk's
 order book and the take's Chat rounds over Logos Chat. The Taker is given the
 Maker's public Delivery identity in `LEZ_MAKER_DELIVERY_IDENTITY`. The two
 Delivery nodes form a network of their own, `LEZ_LOGOS_DELIVERY_CONFIG`
-(delivery_module's createNode JSON, through the patched chat_module,
-`builder/patches/logos-chat-module`): a private cluster id, the Maker's node
+(delivery_module's createNode JSON; the Basecamp image writes it to the file
+chat_module v0.4.0 reads from `LOGOS_CHAT_DELIVERY_CONFIG_PATH`): a private cluster id, the Maker's node
 listening on TCP 60000 on every interface, the Taker's dialling
 `LEZ_MAKER_DELIVERY_PEER` (`/ip4/<address>/tcp/60000/p2p/<peer id>`; the Delivery
 node's resolver does not use Docker's DNS, so an address, not a name). Two
@@ -1119,14 +1136,16 @@ the repository's TEST fixture (`tests/fixtures/logos_price_fixture.c`: 5 LEZ uni
 | `bitcoin-core` | `images/bitcoin-core` | official Core 31.1 binaries (from the checksum/Guix-verified archive used by the repo's e2e flow), digest-pinned Chainguard `glibc-dynamic`, `txindex=1` + `txospenderindex=1` (the actors' lock observation needs the spender index), healthchecked, settlement-chain labels |
 | `btc-miner` | `images/btc-miner` | regtest coinbase miner over JSON-RPC, `MINE_INTERVAL` from the timing profile (120 s on `local`, `LEZ_BTC_BLOCK_SECONDS` (2 s) on `fast` and `refund`); a scenario that needs a transaction unconfirmed stops it |
 | `btc-explorer` (profile `explorers`) | `images/btc-explorer` | btc-rpc-explorer 3.5.1 from its GitHub tag commit (npm stops at 3.4.0) on Node 24, patched for an exhausted regtest halving schedule (post-era subsidy is 0 and the homepage halving card is skipped; upstream 500s the homepage) |
-| `network` | `images/lez-network-module` | the LEZ v0.2 network in one headless Basecamp (the `basecamp-ui` image plus the indexer's r0vm): its LEZ Network desk starts `blockchain_module` 0.2.4 (the devnet's block producer; HTTP API on `:18080`, alias `bedrock`, state in `runtime/bedrock`) and `lez_indexer_module` (`indexer_service`'s JSON-RPC on `:8779`, alias `indexer`, published on loopback; the Basecamp user directory with its database in `runtime/indexer`). The desk's Re-index rebuilds the indexer's database while the node keeps running (`repair-indexer.sh`). Runs as the host user |
-| `sequencer` | `images/lez-services` | `sequencer_service` from the pinned `logos-execution-zone` v0.2.4, native rebuild + arm64 r0vm; a plain service (there is no sequencer module); runs as the host user, state in `runtime/sequencer` |
+| `network` | `images/lez-network-module` | the LEZ network's Bedrock node as `blockchain_module` 0.4.0, the released lgx a Basecamp user installs (logos-modules-release, sha256-pinned in `from-scratch.sh` and checked again in the image build; node logos-blockchain 0.4.0, the release LEZ v0.4.1 is built against), in a headless logoscore 0.2.3 (`run.sh`: load the module, `start(config, deployment)`, `stop()` on SIGINT), the devnet's only block producer: HTTP API on `:18080` (alias `bedrock`), chain in `runtime/bedrock`, node settings and the chain's deployment settings from `runtime/config` (`gen-config.sh`). The image also carries upstream's genesis ceremony (`logos-blockchain-tools-genesis`, built from the node's release tag by `from-scratch.sh --only build:bedrock-tools`), which `gen-config.sh` runs for each new chain. The LEZ Network desk (`apps/basecamp/network`, Bedrock node only: no indexer module targets LEZ v0.4.x) does not host it on the devnet. On LEZ v0.2.4 it did; the port first ran the module in logoscore because Basecamp 0.2.0 never got an answer to `start()` (protocol 0.2.0 against the module's 0.9.0), and the devnet still does, although the desks now run on Basecamp 0.4.0. Runs as the host user |
+| `indexer` | `images/lez-services` | `indexer_service` from the pinned `logos-execution-zone` v0.4.1 (`event_filter: archival`): follows the channel on Bedrock and serves its JSON-RPC on `:8779` under the alias `indexer` and on the host's `LEZ_INDEXER_PORT` (where the v0.2 network Basecamp served the indexer module's), `getAccountAtBlock`, `getTransactionReceipt` and `getEvents` among it; runs as the host user, store in `runtime/indexer` (`repair-indexer.sh` rebuilds it while the chain keeps running) |
+| `sequencer` | `images/lez-services` | `sequencer_service` from the pinned `logos-execution-zone` v0.4.1 (`start` out of its home, `runtime/sequencer`: store and channel signing key), JSON-RPC on `:3040`; creates the channel with the genesis in `runtime/config/sequencer_config.json` on a new chain; runs as the host user |
+| `chat-registry` | `images/maker-node` (for its python3; only `scripts/chat-registry.py` is mounted) | Chat's contact registry of the devnet (ADR 0230): keeps the last account log and key package each Basecamp of the Logos transport posts, in memory, and checks no signature (the clients check them); port 7400 on the stack network, none published; compose profile `logos`, started by `ui-e2e.sh` for the `logos` transport only; read-only, no capabilities, uid 65532 |
 | `zebra` | `images/zebra-module` | the ZEC pair's chain: Zebra 7.1.0 on Regtest, every upgrade through NU7 at height 1, in one headless Basecamp (the `basecamp-ui` image) hosting `zebrad_module` (logos-zebrad-module at its pinned commit, built by `from-scratch.sh --only build:zebrad-module` and checked against its sha256). Its Zcash Node desk configures the module from `runtime/zebra/zebrad-module.json` (`gen-config.sh`: the Maker's minted Zcash key as the miner address, the JSON-RPC on `:18232`, published on loopback) and starts it. The JSON-RPC requires Zebra's cookie, written owner-only to `/var/lib/zebra/regtest/.cookie` in its volume and new at every start: the container runs as the Nodes' uid 4713, both Nodes mount the volume read-only and their Zcash actors, the route health and the test payer read the cookie there (`LEZ_ZEBRA_COOKIE_FILE`); the harness reads it with `docker exec` and keeps it in memory. Each block is saved as it is accepted, so a stop or a kill loses none. The desk's Restart node stops and starts the node; its Reset chain deletes the Regtest chain and starts a new one (`node-e2e.py` presses it for a worn chain) |
 | `lez-explorer` (profile `explorers`) | `images/lez-explorer` | zero-dependency Node proxy + UI over the indexer RPC (`getBlocks/…/getAccount`); search resolves every exported swap's transaction hashes (`runtime/evidence/`) |
-| `maker-node` | `images/maker-node` | the Maker's own Basecamp (the `basecamp-ui` image) on VNC `127.0.0.1:5901` with the Maker's Node package `lez_maker_node` installed in its user modules directory (`/var/lez/basecamp-maker-user/modules/lez_maker_node`; built by `scripts/package-role-node.sh`): the canonical Node, CLI, `lez-btc-maker-actor`, `lez-zec-maker-actor`, the LEZ v0.2 role sidecar program (spawned per swap), the health probe and the launcher `node-entrypoint.sh`, stripped; `/usr/local/bin/<tool>` link into the package. Nothing of the Node is copied into the image on its own. Its LEZ Maker desk opens at start, hosts the Maker's LEZ signer (`lez_core`), asks the package for its launcher (`LEZ_MAKER_NODE_LAUNCHER=package`) and has `lez_swap_node` launch and supervise the Node from it; the UI tests drive the same desk (`ui-tests/`, mounted). The launcher forwards loopback 18443/3040/8779 to Core, sequencer and indexer because the actor, wallet client and sidecars accept only literal-loopback endpoints. The image owns its state directories (a new named volume takes the image directory's owner and mode), so no init container runs |
+| `maker-node` | `images/maker-node` | the Maker's own Basecamp (the `basecamp-ui` image) on VNC `127.0.0.1:5901` with the Maker's Node package `lez_maker_node` installed in its user modules directory (`/var/lez/basecamp-maker-user/modules/lez_maker_node`; built by `scripts/package-role-node.sh`): the canonical Node, CLI, `lez-btc-maker-actor`, `lez-zec-maker-actor`, the LEZ role sidecar program `lez-bridge-sidecar` (spawned per swap), the health probe and the launcher `node-entrypoint.sh`, stripped; `/usr/local/bin/<tool>` link into the package. Nothing of the Node is copied into the image on its own. Its LEZ Maker desk opens at start, hosts the Maker's LEZ signer (`lez_core`), asks the package for its launcher (`LEZ_MAKER_NODE_LAUNCHER=package`) and has `lez_swap_node` launch and supervise the Node from it; the UI tests drive the same desk (`ui-tests/`, mounted). The launcher forwards loopback 18443/3040/8779 to Core, sequencer and indexer because the actor, wallet client and sidecars accept only literal-loopback endpoints. The image owns its state directories (a new named volume takes the image directory's owner and mode), so no init container runs |
 | `taker-node` | `images/taker-node` | the Taker's own Basecamp on VNC `127.0.0.1:5902`, as `maker-node`, with the Taker's package `lez_taker_node`: canonical Node, CLI, registry initializer, `lez-btc-taker-actor`, `lez-zec-taker-actor` (supervised by the Node itself: activation, the LEZ lock, the observation of the Maker's legs; its schedule lives in `taker-actor-schedule.sqlite3` beside the registry), the role sidecar, the health probe and the launcher; same loopback forwarders as the Maker. Beside the package: `zec-local-poc-identity` (gen-config.sh derives zebra's miner address with it), the test-only payer `zec-local-poc-transfer` (cargo feature `test-payer`; the harness funds the Taker's Zcash key with it), in the devnet's image and the published one alike. No role package carries either |
 | `heartbeat` (profile `heartbeat`) | `images/lez-wallet-module` | the LEZ finality heartbeat (above); `up.sh` starts it when `LEZ_HEARTBEAT_SECONDS` is not `0` |
-| `tools` (profile `tools`) | `images/lez-wallet-module` | one-shot only (`docker compose --profile tools run --rm tools '…'`): the escrow deployer, the vault claims through the LEZ wallet module (`lez-wallet-vault-claim`) and the identity tool for `start.sh`'s bootstrap; runs as the host user with the market root mounted, never as a service |
+| `tools` (profile `tools`) | `images/lez-wallet-module` | one-shot only (`docker compose --profile tools run --rm tools '…'`): `lez-escrow-deployer` for the market bootstrap and `lez-genesis-identity`, which mints the identities; runs as the host user with the market root mounted, never as a service |
 | `basecamp-ui` (build only, `scale: 0`) | `images/basecamp-ui` | the base image of every Basecamp in the stack (`maker-node`, `taker-node`, `network`, `zebra`, through their `basecamp` build context); runs no container. Portable Basecamp 0.2.0-RC3 **inspector twin** + the release packages installed (desks, runtime modules) + qt-mcp; Xvfb/fluxbox/x11vnc |
 
 Each desk reaches its own Node over the Node's owner socket inside the same
@@ -1159,10 +1178,10 @@ running for weeks needs its old `basecamp_*.log` files removed from outside.
 
 ## Native-arm64 notes
 
-- LEZ services, r0vm (risc0 v3.0.5 tag), maker-node binaries, and bitcoind are
-  aarch64 — rebuilt from the exact upstream pins (the repo's evidence pins are
-  x86_64; the Logos rapidsnark fork's `rapidsnark-linux-aarch64-pic-v0.0.8`
-  release provides the arm64 prover libs).
+- LEZ services, the Bedrock genesis tool, r0vm (risc0 v3.1.0 tag), maker-node
+  binaries, and bitcoind are aarch64 — rebuilt from the exact upstream pins (the repo's
+  evidence pins are x86_64; the Logos rapidsnark fork's
+  `rapidsnark-linux-aarch64-pic-v0.0.8` release provides the arm64 prover libs).
 - `blockchain_module` is the released multi-arch lgx (sha256-pinned in
   `from-scratch.sh`); its `linux-arm64` variant runs here.
 - Basecamp + role packages were built with the module-builder flake for
@@ -1187,7 +1206,7 @@ scripts/swap-through-ui.sh one complete swap driven through the two desks
 scripts/node-hold.sh       hold a Node down inside its running Basecamp, or release it
 scripts/market-bootstrap.sh one-time settlement-chain bootstrap (one throwaway builder container)
 scripts/pin-package-dependencies.sh write the release set: our packages' dependencies pinned, each once
-scripts/package-chat-module.sh the catalog's chat_module: Logos's 0.2.2 release with Delivery pinned to 0.2.x
+scripts/fetch-chat-module.sh   Logos's chat_module 0.4.0 release, checked by sha256: sets the catalog desks' Chat and Delivery requirements
 scripts/stage-basecamp-package.sh install one release package (desk or module) into the Basecamp image
 scripts/export-node-evidence.py publish a completed swap's public evidence from the Nodes
 scripts/reset-swaps.sh     forget every persisted swap on both Nodes (after an actor rebuild)
@@ -1198,19 +1217,21 @@ scripts/btc-miner.sh       regtest mining loop
 scripts/regress.sh         the devnet regression (smoke, refunds, full) that survives finality freezes
 scripts/logos-evidence.py  what a kept Logos phase of ui-e2e.sh logos-happy shows (publishes, relay, the Maker's subscription)
 scripts/lane.sh, lanes.sh  regression lanes 2..N beside the stack (compose.lane.yaml)
-scripts/repair-indexer.sh  rebuild the indexer's database while the LEZ node keeps running
+scripts/repair-indexer.sh  rebuild the indexer's store while the chain keeps running
 scripts/logos-native-acceptance.sh  the packages through logosctl, outside Compose (docs/evidence/logos-native-2026-11-10)
 compose.lane.yaml          overlay for one regression lane
 compose.testnet.yaml       overlay for the public testnets (docs/testnet-run.md)
 images/                    one dir per image (Dockerfile + payloads)
-  basecamp-ui/             the Basecamp every role and the network run in (build only)
-  lez-network-module/      the network Basecamp: blockchain_module + lez_indexer_module
+  basecamp-ui/             the Basecamp every role and the Zcash node run in (build only)
+  lez-network-module/      blockchain_module in a headless logoscore, and the genesis ceremony
+  lez-services/            the LEZ sequencer and indexer
   basecamp-ui/assets/      portable Basecamp bundle, role trees, qt-mcp framework
-  lez-wallet-module/       the LEZ wallet as the Logos lez_core module: vault claims, heartbeat,
-                           the roles' swap signers; also the escrow deployer and identity tool (profile "tools")
-assets/lez-source/         pinned v0.2.0 config templates (bedrock, sequencer, indexer)
+  lez-wallet-module/       the LEZ wallet as the Logos lez_core module: heartbeat, the roles'
+                           swap signers; also lez-escrow-deployer and lez-genesis-identity (profile "tools")
+assets/lez-source/         LEZ v0.4.1's Bedrock node settings and deployment settings, as upstream ships them
 assets/certified-evidence-m5arm-08180005-ui.json  explorer evidence seed until the first Node swap
 builder/Dockerfile         the ephemeral builder image (docker run --rm only; not on the stack)
+builder/genesis-identity/  lez-genesis-identity: mints the devnet's identities; an account's id and initial key state
 ui-tests/verify.mjs        end-to-end UI test (maker + taker) via the QML inspector
   runtime/                   generated state (gitignored; wiped by --wipe)
     evidence/                one exported document per completed swap

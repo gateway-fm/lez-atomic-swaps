@@ -1,0 +1,19 @@
+[workspace]
+
+[package]
+name = "lez-escrow"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+borsh = { version = "=1.6.1", features = ["derive"] }
+lee_core = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1" }
+sha2 = "=0.10.9"
+thiserror = "=2.0.18"
+
+[dev-dependencies]
+# `Response` is `Debug` only with the host feature.
+lee_core = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1", features = ["host"] }

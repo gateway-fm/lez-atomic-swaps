@@ -1,0 +1,27 @@
+# The escrow guest this tree builds and every component pins.
+#
+# `image_id` is the identity the LEZ program loader computes for the deployed
+# bytecode: a program address is the escrow only if its header carries it and
+# is immutable. The address itself is not pinned here: it is the header
+# account of a deployment and differs per chain and per deployer.
+format_version = 2
+program = "lez_escrow"
+
+[source]
+lez_tag = "v0.4.1"
+lez_commit = "347821138182b9daf09b5a8472ef003d959f51b2"
+risc0_version = "3.1.0"
+risc0_guest_builder = "risczero/risc0-guest-builder:r0.1.94.1@sha256:c2f63fdd720337c0727e05c5e1733083baba04c00a864a89b0e3f4f8d92617be"
+
+[artifact]
+# SHA-256 of the program binary (`lez_escrow.bin`, user ELF plus the v1compat kernel).
+binary_sha256 = "483498f65bc0e2798d6ecf88c92697bb188d2690c45b953c3330646a36b50042"
+image_id = "d0cebc709adc3b78dde805913247cbdccc9e3b55022903e8b8ab965f100fcc8d"
+# The loader stores the user ELF in 96 KiB segments, one account each.
+user_elf_bytes = 244728
+segments = 3
+
+[interface]
+# `lez_escrow::Message` variants, borsh tags 0 to 10.
+message_count = 11
+state_version = 4

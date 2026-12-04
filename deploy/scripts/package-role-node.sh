@@ -29,7 +29,7 @@ case "$role" in
   taker) bins=(lez-taker-node lez-taker-cli lez-taker-chat-gateway lez-taker-registry-init lez-btc-taker-actor lez-zec-taker-actor) ;;
   *) echo "role must be maker or taker" >&2; exit 64 ;;
 esac
-bins+=(lez-v02-bridge-poc lez-v02-xmr-stage-a-plan lez-runtime-healthcheck)
+bins+=(lez-bridge-sidecar lez-xmr-stage-a-plan lez-runtime-healthcheck)
 context="images/$role-node"
 launcher="../modules/lez-role-node/node-entrypoint.sh"
 volume="${LEZ_NIX_VOLUME:-lez-build-nix}"
@@ -37,7 +37,7 @@ for b in "${bins[@]}"; do
   [[ -x "$context/$b" ]] || { echo "$context/$b is not staged (from-scratch.sh --only rust, --only stage)" >&2; exit 66; }
 done
 [[ -f "$plugin" ]] || { echo "no plugin package $plugin (from-scratch.sh --only build:role-node-modules)" >&2; exit 66; }
-# The sidecar must come from the same compat/lez-v0_2-sidecar tree the Node
+# The sidecar must come from the same lez/sidecar tree the Node
 # binaries were built beside (from-scratch.sh writes both stamps); a binary
 # left over from an older checkout is refused here.
 [[ "$(cat "$context/sidecar-tree.txt" 2>/dev/null)" == "$(cat "$context/sidecar-expected.txt" 2>/dev/null)" ]] || {
@@ -60,11 +60,20 @@ jq -n --arg role "$role" --arg source "$(cat "$context/build-source.txt" 2>/dev/
 cat >"$work/pack.sh" <<'PACK'
 set -euo pipefail
 apt-get -qq update >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends binutils jq >/dev/null
-lgx="$(find /nix/store -maxdepth 3 -path '/nix/store/*-lgx-[0-9]*/bin/lgx' 2>/dev/null | head -1)"
-[[ -n "$lgx" ]] || { echo "no lgx in the Nix store: build a module first (from-scratch.sh --only build:role-node-modules)" >&2; exit 66; }
+# The store holds the lgx tool of every builder it has built with, all called
+# 0.1.0; an older one refuses the packages the current builder writes
+# ("Forbidden root entry: assets"). Use one that accepts the plugin's package.
+lgx=""
+for candidate in $(find /nix/store -maxdepth 3 -path '/nix/store/*-lgx-[0-9]*/bin/lgx' 2>/dev/null); do
+  if "$candidate" verify /w/plugin.lgx >/dev/null 2>&1; then lgx="$candidate"; break; fi
+done
+[[ -n "$lgx" ]] || { echo "no lgx in the Nix store accepts the plugin package: build a module first (from-scratch.sh --only build:role-node-modules)" >&2; exit 66; }
 variant="$(tar -xzOf /w/plugin.lgx manifest.json | jq -r '.main | keys[0]')"
 main="$(tar -xzOf /w/plugin.lgx manifest.json | jq -r --arg v "$variant" '.main[$v]')"
 "$lgx" extract /w/plugin.lgx -v "$variant" -o /w/x >/dev/null
+# extract lays the package's root assets/ beside the variant's files; they
+# stay the package's own, not a second copy inside the variant
+rm -rf "/w/x/$variant/assets"
 mkdir -p "/w/x/$variant/bin"
 for f in /w/in/*; do
   [[ "$f" == */payload.base.json ]] && continue

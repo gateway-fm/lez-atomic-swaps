@@ -1,0 +1,30 @@
+[15:50:01] === late-claim-unmined (stamp 179639940102)
+[15:50:01] preflight: indexer historical reads
+[15:50:02]   indexer serves historical reads at the tip (2995)
+[15:50:02] preflight: LEZ finality check waived by request
+[15:50:04]   Maker published offer-e2e-179639940102
+[15:50:07]   Taker took offer-e2e-179639940102: swap 65258a1879b3 (not_activated)
+[15:50:08]   Taker locked lez: 3d7b80733535 (replay=False)
+[15:50:09]   [0 s] waiting for the Taker's 65258a1879b3 to reach claim_available (Maker funding): taker awaiting_first_lock (gen 0) | maker leased | LEZ finalized 2998, tip 3004 (6 unfinalized) [heartbeat]
+[15:50:18]   [10 s] waiting for the Taker's 65258a1879b3 to reach claim_available (Maker funding): taker awaiting_second_lock (gen 1) | maker taker_lock_confirmed | LEZ finalized 2998, tip 3004 (6 unfinalized) [heartbeat]
+[15:50:25]   [16 s] waiting for the Taker's 65258a1879b3 to reach claim_available (Maker funding): taker claim_available (gen 2) | maker both_legs_locked | LEZ finalized 2998, tip 3004 (6 unfinalized) [heartbeat]
+[15:50:25]   stopping the miner so the Taker's Bitcoin claim waits in the mempool
+[15:50:37]   stopping the Taker Node
+[15:50:48]   the claim 829f2e86b5aa waits in the mempool with the Taker down; mining empty blocks every 2s until the window closes (1796399824) and the Maker's refund opens at height 2349
+[15:50:49]   [0 s] waiting for the refund path to open with the claim unmined: maker both_legs_locked, height 2124, claim 829f2e86b5aa in the mempool | LEZ finalized 3016, tip 3022 (6 unfinalized) [heartbeat]
+[15:51:50]   [61 s] waiting for the refund path to open with the claim unmined: maker both_legs_locked, height 2148, claim 829f2e86b5aa in the mempool | LEZ finalized 3078, tip 3083 (5 unfinalized) [heartbeat]
+[15:52:51]   [122 s] waiting for the refund path to open with the claim unmined: maker both_legs_locked, height 2172, claim 829f2e86b5aa in the mempool | LEZ finalized 3137, tip 3144 (7 unfinalized) [heartbeat]
+[15:53:52]   [183 s] waiting for the refund path to open with the claim unmined: maker both_legs_locked, height 2196, claim 829f2e86b5aa in the mempool | LEZ finalized 3195, tip 3201 (6 unfinalized) [heartbeat]
+[15:54:52]   [243 s] waiting for the refund path to open with the claim unmined: maker both_legs_locked, height 2220, claim 829f2e86b5aa in the mempool | LEZ finalized 3253, tip 3262 (9 unfinalized) [heartbeat]
+[15:55:54]   [304 s] waiting for the refund path to open with the claim unmined: maker both_legs_locked, height 2244, claim 829f2e86b5aa in the mempool | LEZ finalized 3314, tip 3323 (9 unfinalized) [heartbeat]
+[15:56:54]   [365 s] waiting for the refund path to open with the claim unmined: maker both_legs_locked, height 2268, claim 829f2e86b5aa in the mempool | LEZ finalized 3358, tip 3362 (4 unfinalized) [heartbeat]
+[15:57:56]   [426 s] waiting for the refund path to open with the claim unmined: maker both_legs_locked, height 2292, claim 829f2e86b5aa in the mempool | LEZ finalized 3416, tip 3420 (4 unfinalized) [heartbeat]
+[15:58:56]   [487 s] waiting for the refund path to open with the claim unmined: maker both_legs_locked, height 2316, claim 829f2e86b5aa in the mempool | LEZ finalized 3464, tip 3481 (17 unfinalized) [heartbeat]
+[15:59:58]   [549 s] waiting for the refund path to open with the claim unmined: maker both_legs_locked, height 2340, claim 829f2e86b5aa in the mempool | LEZ finalized 3529, tip 3537 (8 unfinalized) [heartbeat]
+[16:00:22]   the refund path is open at height 2349; the claim was never mined; the Maker is at both_legs_locked
+[16:00:22]   the Maker's refund asked for: {"code": -32009, "message": "maker actor manual action generation is stale"}
+[16:00:33]   [0 s] waiting for both Nodes to settle 65258a1879b3: taker claim_in_progress offering None | maker claim_evidence_available (schedule leased) | LEZ finalized 3572, tip 3579 (7 unfinalized) [heartbeat]
+[16:00:45]   the held claim 829f2e86b5aa was mined after all, at height 2350
+[16:00:47]   balances: maker BTC -1003100 sat, LEZ +1000; taker BTC +999000 sat, LEZ -1000
+[16:00:47]   settled completed: both Nodes and both chains agree
+[16:00:47] === late-claim-unmined: passed in 646s

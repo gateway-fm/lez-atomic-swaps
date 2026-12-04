@@ -1,0 +1,32 @@
+[16:50:53] === xmr-maker-never-funds (stamp 1796403053)
+[16:50:53] preflight: indexer historical reads
+[16:50:53]   indexer serves historical reads at the tip (6382)
+[16:50:53] preflight: LEZ finality check waived by request
+[16:50:58]   the Maker's Monero wallet holds 2497.242 XMR unlocked
+[16:51:12]   Maker CLI published offer-e2e-xmr-1796403053 on its running Node
+[16:51:31]   Taker took offer-e2e-xmr-1796403053: swap 40ddd7510ada (not_activated)
+[16:51:31]   windows: the Maker funds by +320 s, the Taker refunds from +720 s, the Maker punishes from +1000 s
+[16:51:31]   stopping the Maker Node before its Monero funding (it needs the Taker's LEZ lock final first)
+[16:51:41]   [0 s] waiting for the Taker's 40ddd7510ada to reach refunded (Taker LEZ lock, no Monero, the Taker Node's own refund from R): taker awaiting_first_lock (actor lez_locking, gen 0) | maker unreachable | LEZ finalized 6408, tip 6417 (9 unfinalized) [heartbeat]
+[16:51:54]   [12 s] waiting for the Taker's 40ddd7510ada to reach refunded (Taker LEZ lock, no Monero, the Taker Node's own refund from R): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker unreachable | LEZ finalized 6432, tip 6436 (4 unfinalized) [heartbeat]
+[16:53:06]   [85 s] waiting for the Taker's 40ddd7510ada to reach refunded (Taker LEZ lock, no Monero, the Taker Node's own refund from R): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker unreachable | LEZ finalized 6490, tip 6497 (7 unfinalized) [heartbeat]
+[16:54:15]   [154 s] waiting for the Taker's 40ddd7510ada to reach refunded (Taker LEZ lock, no Monero, the Taker Node's own refund from R): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker unreachable | LEZ finalized 6548, tip 6557 (9 unfinalized) [heartbeat]
+[16:55:27]   [226 s] waiting for the Taker's 40ddd7510ada to reach refunded (Taker LEZ lock, no Monero, the Taker Node's own refund from R): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker unreachable | LEZ finalized 6619, tip 6629 (10 unfinalized) [heartbeat]
+[16:56:32]   [291 s] waiting for the Taker's 40ddd7510ada to reach refunded (Taker LEZ lock, no Monero, the Taker Node's own refund from R): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker unreachable | LEZ finalized 6683, tip 6690 (7 unfinalized) [heartbeat]
+[16:57:33]   [351 s] waiting for the Taker's 40ddd7510ada to reach refunded (Taker LEZ lock, no Monero, the Taker Node's own refund from R): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker unreachable | LEZ finalized 6724, tip 6730 (6 unfinalized) [heartbeat]
+[16:58:40]   [419 s] waiting for the Taker's 40ddd7510ada to reach refunded (Taker LEZ lock, no Monero, the Taker Node's own refund from R): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker unreachable | LEZ finalized 6803, tip 6807 (4 unfinalized) [heartbeat]
+[16:59:47]   [486 s] waiting for the Taker's 40ddd7510ada to reach refunded (Taker LEZ lock, no Monero, the Taker Node's own refund from R): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker unreachable | LEZ finalized 6860, tip 6865 (5 unfinalized) [heartbeat]
+[17:00:58]   [556 s] waiting for the Taker's 40ddd7510ada to reach refunded (Taker LEZ lock, no Monero, the Taker Node's own refund from R): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker unreachable | LEZ finalized 6922, tip 6928 (6 unfinalized) [heartbeat]
+[17:02:03]   [621 s] waiting for the Taker's 40ddd7510ada to reach refunded (Taker LEZ lock, no Monero, the Taker Node's own refund from R): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker unreachable | LEZ finalized 6981, tip 6986 (5 unfinalized) [heartbeat]
+[17:03:07]   [686 s] waiting for the Taker's 40ddd7510ada to reach refunded (Taker LEZ lock, no Monero, the Taker Node's own refund from R): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker unreachable | LEZ finalized 7040, tip 7046 (6 unfinalized) [heartbeat]
+[17:03:17]   [695 s] waiting for the Taker's 40ddd7510ada to reach refunded (Taker LEZ lock, no Monero, the Taker Node's own refund from R): taker refund_available (actor refund_available, gen 6) | maker unreachable | LEZ finalized 7040, tip 7046 (6 unfinalized) [heartbeat]
+[17:03:29]   [708 s] waiting for the Taker's 40ddd7510ada to reach refunded (Taker LEZ lock, no Monero, the Taker Node's own refund from R): taker refund_in_progress (actor refund_in_flight, gen 8) | maker unreachable | LEZ finalized 7059, tip 7064 (5 unfinalized) [heartbeat]
+[17:03:41]   [719 s] waiting for the Taker's 40ddd7510ada to reach refunded (Taker LEZ lock, no Monero, the Taker Node's own refund from R): taker refunded (actor refunded, gen 9) | maker unreachable | LEZ finalized 7078, tip 7085 (7 unfinalized) [heartbeat]
+[17:03:41]   the Taker Node refunded by itself: no refund was commanded
+[17:03:54]   [0 s] waiting for the Maker's 40ddd7510ada to reach a terminal state (back up past the funding cutoff): maker expired (schedule terminal) | LEZ finalized 7078, tip 7085 (7 unfinalized) [heartbeat]
+[17:03:54]   [0 s] waiting for LEZ finality to reach block 7098 (the swap's last LEZ transaction): LEZ finalized 7078, tip 7085 (7 unfinalized) [heartbeat] | LEZ finalized 7078, tip 7085 (7 unfinalized) [heartbeat]
+[17:04:02]   LEZ is final through block 7098 after 8s
+[17:04:05]   settled refunded: LEZ moved {'maker': 0, 'taker': 0} as both Nodes say
+[17:04:11]   the Taker's Monero wallet received [] during the swap (lot 1 XMR)
+[17:04:11]   no Monero moved: the Maker's wallet sent nothing, the Taker's received nothing
+[17:04:11] === xmr-maker-never-funds: passed in 799s

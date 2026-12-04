@@ -1,0 +1,196 @@
+[14:59:20] === xmr-kill-maker (stamp 179639636002)
+[14:59:20] preflight: indexer historical reads
+[14:59:20]   indexer serves historical reads at the tip (126)
+[14:59:20] preflight: LEZ finality check waived by request
+[14:59:21]   maker test hook hold-claim-preparations: cleared
+[14:59:21]   maker test hook hold-claim-submissions: cleared
+[14:59:24]   [monero 14:59:24] taker: created its wallet
+[14:59:28]   [monero 14:59:28] maker: created its wallet
+[14:59:53]   [monero 14:59:36] funding: created its wallet
+[14:59:53]   [monero 14:59:44] mined 100 block(s) in 8.6 s → height 100 (coinbase unlocks after 60 blocks; a transfer's ring takes 15 unlocked decoys)
+[14:59:53]   [monero 14:59:49] funding → maker 10 XMR in 6fec450ea6267eec8feff4fedc1de3b21509c2b092aa423aaaaccb8edc884ab1 (fee 2599200000 piconero)
+[14:59:53]   [monero 14:59:50] mined 10 block(s) in 1.0 s → height 110 (the agreement's ten confirmations)
+[14:59:53]   [monero 14:59:53] maker sees it 4.1 s after the transfer: 10 confirmation(s), locked False
+[14:59:53]   funded the Maker's Monero wallet: 6fec450ea6267eec…, 10.000 XMR unlocked
+[15:00:05]   Maker CLI published offer-e2e-xmr-179639636002k00 on its running Node
+[15:00:28]   Taker took offer-e2e-xmr-179639636002k00: swap 434158d9e82b (not_activated)
+[15:00:28]   windows: the Maker funds by +320 s, the Taker refunds from +720 s, the Maker punishes from +1000 s
+[15:00:28]   kill point 'after the take': taker awaiting_first_lock (actor lez_locking), maker leased
+[15:00:28]   killing lez04-l2-maker-node with SIGKILL
+[15:00:29]   lez04-l2-maker-node exited by SIGKILL (exit code 137, not OOM-killed); starting it again
+[15:00:45]   [0 s] waiting for the Taker's 434158d9e82b to complete (kill point after the take): taker awaiting_first_lock (actor lez_locking) | maker offered | LEZ finalized 200, tip 210 (10 unfinalized) [heartbeat]
+[15:00:58]   [13 s] waiting for the Taker's 434158d9e82b to complete (kill point after the take): taker awaiting_second_lock (actor taker_lock_confirmed) | maker taker_lock_confirmed | LEZ finalized 221, tip 227 (6 unfinalized) [heartbeat]
+[15:01:10]   Taker claimed Monero on 434158d9e82b
+[15:01:10]   [25 s] waiting for the Taker's 434158d9e82b to complete (kill point after the take): taker claim_available (actor both_legs_locked) | maker taker_lock_confirmed | LEZ finalized 221, tip 227 (6 unfinalized) [heartbeat]
+[15:01:25]   [40 s] waiting for the Taker's 434158d9e82b to complete (kill point after the take): taker claim_in_progress (actor claim_authorizing) | maker both_legs_locked | LEZ finalized 241, tip 247 (6 unfinalized) [heartbeat]
+[15:01:36]   [51 s] waiting for the Taker's 434158d9e82b to complete (kill point after the take): taker claim_in_progress (actor awaiting_maker_claim) | maker claim_evidence_available | LEZ finalized 241, tip 247 (6 unfinalized) [heartbeat]
+[15:01:50]   [65 s] waiting for the Taker's 434158d9e82b to complete (kill point after the take): taker claim_in_progress (actor sweeping) | maker completed | LEZ finalized 264, tip 269 (5 unfinalized) [heartbeat]
+[15:02:22]   [0 s] waiting for the Taker's 434158d9e82b to reach completed (Maker follow-up claim): taker completed (gen 12) | maker completed | LEZ finalized 286, tip 288 (2 unfinalized) [heartbeat]
+[15:02:22]   both Nodes report 434158d9e82b completed
+[15:02:22]   [0 s] waiting for LEZ finality to reach block 307 (the swap's last LEZ transaction): LEZ finalized 286, tip 288 (2 unfinalized) [heartbeat] | LEZ finalized 286, tip 288 (2 unfinalized) [heartbeat]
+[15:02:24]   [2 s] waiting for LEZ finality to reach block 307 (the swap's last LEZ transaction): LEZ finalized 304, tip 309 (5 unfinalized) [heartbeat] | LEZ finalized 304, tip 309 (5 unfinalized) [heartbeat]
+[15:02:46]   LEZ is final through block 307 after 24s
+[15:02:49]   settled completed: LEZ moved {'maker': 50000, 'taker': -50000} as both Nodes say
+[15:02:54]   the Taker's Monero wallet received [('2687a337ed3953b6', 0.9981916)] during the swap (lot 1 XMR)
+[15:02:55]   LEZ transactions signed by the owner accounts: {'maker': 0, 'taker': 3}; Monero: [('maker_funding', 1), ('taker_sweep', 1)]
+[15:02:59]   the Maker's Monero wallet holds 8.998 XMR unlocked
+[15:03:10]   Maker CLI published offer-e2e-xmr-179639636002k10 on its running Node
+[15:03:27]   Taker took offer-e2e-xmr-179639636002k10: swap 49c01b554cee (not_activated)
+[15:03:27]   windows: the Maker funds by +320 s, the Taker refunds from +720 s, the Maker punishes from +1000 s
+[15:03:28]   [0 s] waiting for the Taker's 49c01b554cee to complete (kill point lock observed): taker awaiting_first_lock (actor lez_locking) | maker leased | LEZ finalized 340, tip 353 (13 unfinalized) [heartbeat]
+[15:03:33]   [5 s] waiting for the Taker's 49c01b554cee to complete (kill point lock observed): taker awaiting_first_lock (actor lez_locking) | maker offered | LEZ finalized 364, tip 371 (7 unfinalized) [heartbeat]
+[15:03:43]   [15 s] waiting for the Taker's 49c01b554cee to complete (kill point lock observed): taker awaiting_second_lock (actor taker_lock_confirmed) | maker offered | LEZ finalized 364, tip 371 (7 unfinalized) [heartbeat]
+[15:03:45]   kill point 'lock observed': taker awaiting_second_lock (actor taker_lock_confirmed), maker taker_lock_confirmed
+[15:03:45]   killing lez04-l2-maker-node with SIGKILL
+[15:03:45]   lez04-l2-maker-node exited by SIGKILL (exit code 137, not OOM-killed); starting it again
+[15:03:58]   [30 s] waiting for the Taker's 49c01b554cee to complete (kill point lock observed): taker awaiting_second_lock (actor taker_lock_confirmed) | maker taker_lock_confirmed | LEZ finalized 387, tip 391 (4 unfinalized) [heartbeat]
+[15:04:17]   Taker claimed Monero on 49c01b554cee
+[15:04:17]   [48 s] waiting for the Taker's 49c01b554cee to complete (kill point lock observed): taker claim_available (actor both_legs_locked) | maker taker_lock_confirmed | LEZ finalized 406, tip 411 (5 unfinalized) [heartbeat]
+[15:04:29]   [61 s] waiting for the Taker's 49c01b554cee to complete (kill point lock observed): taker claim_in_progress (actor claim_authorizing) | maker both_legs_locked | LEZ finalized 406, tip 411 (5 unfinalized) [heartbeat]
+[15:04:42]   [74 s] waiting for the Taker's 49c01b554cee to complete (kill point lock observed): taker claim_in_progress (actor awaiting_maker_claim) | maker claim_evidence_available | LEZ finalized 423, tip 429 (6 unfinalized) [heartbeat]
+[15:05:00]   [92 s] waiting for the Taker's 49c01b554cee to complete (kill point lock observed): taker claim_in_progress (actor sweeping) | maker completed | LEZ finalized 443, tip 449 (6 unfinalized) [heartbeat]
+[15:05:31]   [0 s] waiting for the Taker's 49c01b554cee to reach completed (Maker follow-up claim): taker completed (gen 12) | maker completed | LEZ finalized 456, tip 468 (12 unfinalized) [heartbeat]
+[15:05:31]   both Nodes report 49c01b554cee completed
+[15:05:31]   [0 s] waiting for LEZ finality to reach block 484 (the swap's last LEZ transaction): LEZ finalized 456, tip 468 (12 unfinalized) [heartbeat] | LEZ finalized 456, tip 468 (12 unfinalized) [heartbeat]
+[15:05:37]   LEZ is final through block 484 after 6s
+[15:05:40]   settled completed: LEZ moved {'maker': 50000, 'taker': -50000} as both Nodes say
+[15:05:44]   the Taker's Monero wallet received [('8a7f43b060fc3e51', 0.9981916)] during the swap (lot 1 XMR)
+[15:05:44]   LEZ transactions signed by the owner accounts: {'maker': 0, 'taker': 3}; Monero: [('maker_funding', 1), ('taker_sweep', 1)]
+[15:05:48]   the Maker's Monero wallet holds 7.996 XMR unlocked
+[15:06:00]   Maker CLI published offer-e2e-xmr-179639636002k20 on its running Node
+[15:06:17]   Taker took offer-e2e-xmr-179639636002k20: swap 806ec28cae2b (not_activated)
+[15:06:17]   windows: the Maker funds by +320 s, the Taker refunds from +720 s, the Maker punishes from +1000 s
+[15:06:18]   [0 s] waiting for the Taker's 806ec28cae2b to complete (kill point funding in flight): taker awaiting_first_lock (actor lez_locking) | maker leased | LEZ finalized 503, tip 508 (5 unfinalized) [heartbeat]
+[15:06:23]   [5 s] waiting for the Taker's 806ec28cae2b to complete (kill point funding in flight): taker awaiting_first_lock (actor lez_locking) | maker offered | LEZ finalized 517, tip 523 (6 unfinalized) [heartbeat]
+[15:06:35]   [17 s] waiting for the Taker's 806ec28cae2b to complete (kill point funding in flight): taker awaiting_second_lock (actor taker_lock_confirmed) | maker offered | LEZ finalized 517, tip 523 (6 unfinalized) [heartbeat]
+[15:06:37]   [19 s] waiting for the Taker's 806ec28cae2b to complete (kill point funding in flight): taker awaiting_second_lock (actor taker_lock_confirmed) | maker taker_lock_confirmed | LEZ finalized 517, tip 523 (6 unfinalized) [heartbeat]
+[15:06:46]   kill point 'funding in flight': taker awaiting_second_lock (actor taker_lock_confirmed), maker taker_lock_confirmed
+[15:06:46]   killing lez04-l2-maker-node with SIGKILL
+[15:06:47]   lez04-l2-maker-node exited by SIGKILL (exit code 137, not OOM-killed); starting it again
+[15:07:09]   Taker claimed Monero on 806ec28cae2b
+[15:07:09]   [51 s] waiting for the Taker's 806ec28cae2b to complete (kill point funding in flight): taker claim_available (actor both_legs_locked) | maker taker_lock_confirmed | LEZ finalized 560, tip 564 (4 unfinalized) [heartbeat]
+[15:07:19]   [61 s] waiting for the Taker's 806ec28cae2b to complete (kill point funding in flight): taker claim_in_progress (actor claim_authorizing) | maker both_legs_locked | LEZ finalized 560, tip 564 (4 unfinalized) [heartbeat]
+[15:07:31]   [73 s] waiting for the Taker's 806ec28cae2b to complete (kill point funding in flight): taker claim_in_progress (actor awaiting_maker_claim) | maker both_legs_locked | LEZ finalized 579, tip 583 (4 unfinalized) [heartbeat]
+[15:07:37]   [79 s] waiting for the Taker's 806ec28cae2b to complete (kill point funding in flight): taker claim_in_progress (actor awaiting_maker_claim) | maker claim_evidence_available | LEZ finalized 579, tip 583 (4 unfinalized) [heartbeat]
+[15:07:50]   [92 s] waiting for the Taker's 806ec28cae2b to complete (kill point funding in flight): taker claim_in_progress (actor sweeping) | maker completed | LEZ finalized 600, tip 604 (4 unfinalized) [heartbeat]
+[15:08:16]   [0 s] waiting for the Taker's 806ec28cae2b to reach completed (Maker follow-up claim): taker completed (gen 12) | maker completed | LEZ finalized 619, tip 623 (4 unfinalized) [heartbeat]
+[15:08:16]   both Nodes report 806ec28cae2b completed
+[15:08:16]   [0 s] waiting for LEZ finality to reach block 633 (the swap's last LEZ transaction): LEZ finalized 619, tip 623 (4 unfinalized) [heartbeat] | LEZ finalized 619, tip 623 (4 unfinalized) [heartbeat]
+[15:08:28]   [12 s] waiting for LEZ finality to reach block 633 (the swap's last LEZ transaction): LEZ finalized 631, tip 644 (13 unfinalized) [heartbeat] | LEZ finalized 631, tip 644 (13 unfinalized) [heartbeat]
+[15:08:50]   LEZ is final through block 633 after 34s
+[15:08:52]   settled completed: LEZ moved {'maker': 50000, 'taker': -50000} as both Nodes say
+[15:08:54]   the Taker's Monero wallet received [('6d32a1972dc5ed5a', 0.9981916)] during the swap (lot 1 XMR)
+[15:08:55]   LEZ transactions signed by the owner accounts: {'maker': 0, 'taker': 3}; Monero: [('maker_funding', 1), ('taker_sweep', 1)]
+[15:08:58]   the Maker's Monero wallet holds 42.173 XMR unlocked
+[15:09:15]   Maker CLI published offer-e2e-xmr-179639636002k30 on its running Node
+[15:09:32]   Taker took offer-e2e-xmr-179639636002k30: swap db6958765639 (not_activated)
+[15:09:32]   windows: the Maker funds by +320 s, the Taker refunds from +720 s, the Maker punishes from +1000 s
+[15:09:33]   [0 s] waiting for the Taker's db6958765639 to complete (kill point funded): taker awaiting_first_lock (actor lez_locking) | maker leased | LEZ finalized 693, tip 702 (9 unfinalized) [heartbeat]
+[15:09:38]   [5 s] waiting for the Taker's db6958765639 to complete (kill point funded): taker awaiting_first_lock (actor lez_locking) | maker offered | LEZ finalized 693, tip 702 (9 unfinalized) [heartbeat]
+[15:09:54]   [21 s] waiting for the Taker's db6958765639 to complete (kill point funded): taker awaiting_first_lock (actor lez_locking) | maker taker_lock_confirmed | LEZ finalized 716, tip 722 (6 unfinalized) [heartbeat]
+[15:09:57]   [24 s] waiting for the Taker's db6958765639 to complete (kill point funded): taker awaiting_second_lock (actor taker_lock_confirmed) | maker taker_lock_confirmed | LEZ finalized 716, tip 722 (6 unfinalized) [heartbeat]
+[15:10:13]   [40 s] waiting for the Taker's db6958765639 to complete (kill point funded): taker claim_available (actor both_legs_locked) | maker taker_lock_confirmed | LEZ finalized 716, tip 722 (6 unfinalized) [heartbeat]
+[15:10:18]   kill point 'funded': taker claim_available (actor both_legs_locked), maker both_legs_locked
+[15:10:18]   killing lez04-l2-maker-node with SIGKILL
+[15:10:19]   lez04-l2-maker-node exited by SIGKILL (exit code 137, not OOM-killed); starting it again
+[15:10:32]   Taker claimed Monero on db6958765639
+[15:10:32]   [59 s] waiting for the Taker's db6958765639 to complete (kill point funded): taker claim_available (actor both_legs_locked) | maker both_legs_locked | LEZ finalized 737, tip 744 (7 unfinalized) [heartbeat]
+[15:10:44]   [71 s] waiting for the Taker's db6958765639 to complete (kill point funded): taker claim_in_progress (actor claim_authorizing) | maker both_legs_locked | LEZ finalized 753, tip 765 (12 unfinalized) [heartbeat]
+[15:10:56]   [83 s] waiting for the Taker's db6958765639 to complete (kill point funded): taker claim_in_progress (actor awaiting_maker_claim) | maker both_legs_locked | LEZ finalized 753, tip 765 (12 unfinalized) [heartbeat]
+[15:11:02]   [90 s] waiting for the Taker's db6958765639 to complete (kill point funded): taker claim_in_progress (actor awaiting_maker_claim) | maker claim_evidence_available | LEZ finalized 780, tip 786 (6 unfinalized) [heartbeat]
+[15:11:14]   [101 s] waiting for the Taker's db6958765639 to complete (kill point funded): taker claim_in_progress (actor sweeping) | maker claim_evidence_available | LEZ finalized 780, tip 786 (6 unfinalized) [heartbeat]
+[15:11:29]   [116 s] waiting for the Taker's db6958765639 to complete (kill point funded): taker claim_in_progress (actor sweeping) | maker completed | LEZ finalized 798, tip 806 (8 unfinalized) [heartbeat]
+[15:11:43]   [0 s] waiting for the Taker's db6958765639 to reach completed (Maker follow-up claim): taker completed (gen 12) | maker completed | LEZ finalized 818, tip 825 (7 unfinalized) [heartbeat]
+[15:11:43]   both Nodes report db6958765639 completed
+[15:11:43]   [0 s] waiting for LEZ finality to reach block 828 (the swap's last LEZ transaction): LEZ finalized 818, tip 825 (7 unfinalized) [heartbeat] | LEZ finalized 818, tip 825 (7 unfinalized) [heartbeat]
+[15:12:01]   LEZ is final through block 828 after 18s
+[15:12:04]   settled completed: LEZ moved {'maker': 50000, 'taker': -50000} as both Nodes say
+[15:12:08]   the Taker's Monero wallet received [('78c8daec3da4fce8', 0.9981916)] during the swap (lot 1 XMR)
+[15:12:08]   LEZ transactions signed by the owner accounts: {'maker': 0, 'taker': 3}; Monero: [('maker_funding', 1), ('taker_sweep', 1)]
+[15:12:15]   the Maker's Monero wallet holds 392.939 XMR unlocked
+[15:12:22]   Maker CLI published offer-e2e-xmr-179639636002k40 on its running Node
+[15:12:42]   Taker took offer-e2e-xmr-179639636002k40: swap 3bd469252bf2 (not_activated)
+[15:12:42]   windows: the Maker funds by +320 s, the Taker refunds from +720 s, the Maker punishes from +1000 s
+[15:12:42]   [0 s] waiting for the Taker's 3bd469252bf2 to complete (kill point claim in flight): taker awaiting_first_lock (actor lez_locking) | maker leased | LEZ finalized 857, tip 864 (7 unfinalized) [heartbeat]
+[15:12:48]   [6 s] waiting for the Taker's 3bd469252bf2 to complete (kill point claim in flight): taker awaiting_first_lock (actor lez_locking) | maker offered | LEZ finalized 878, tip 883 (5 unfinalized) [heartbeat]
+[15:13:01]   [19 s] waiting for the Taker's 3bd469252bf2 to complete (kill point claim in flight): taker awaiting_second_lock (actor taker_lock_confirmed) | maker offered | LEZ finalized 878, tip 883 (5 unfinalized) [heartbeat]
+[15:13:02]   [19 s] waiting for the Taker's 3bd469252bf2 to complete (kill point claim in flight): taker awaiting_second_lock (actor taker_lock_confirmed) | maker taker_lock_confirmed | LEZ finalized 878, tip 883 (5 unfinalized) [heartbeat]
+[15:13:13]   Taker claimed Monero on 3bd469252bf2
+[15:13:13]   [31 s] waiting for the Taker's 3bd469252bf2 to complete (kill point claim in flight): taker claim_available (actor both_legs_locked) | maker taker_lock_confirmed | LEZ finalized 895, tip 900 (5 unfinalized) [heartbeat]
+[15:13:14]   [32 s] waiting for the Taker's 3bd469252bf2 to complete (kill point claim in flight): taker claim_in_progress (actor both_legs_locked) | maker taker_lock_confirmed | LEZ finalized 895, tip 900 (5 unfinalized) [heartbeat]
+[15:13:26]   [44 s] waiting for the Taker's 3bd469252bf2 to complete (kill point claim in flight): taker claim_in_progress (actor claim_authorizing) | maker both_legs_locked | LEZ finalized 907, tip 921 (14 unfinalized) [heartbeat]
+[15:13:38]   [55 s] waiting for the Taker's 3bd469252bf2 to complete (kill point claim in flight): taker claim_in_progress (actor awaiting_maker_claim) | maker both_legs_locked | LEZ finalized 907, tip 921 (14 unfinalized) [heartbeat]
+[15:13:43]   kill point 'claim in flight': taker claim_in_progress (actor awaiting_maker_claim), maker claim_evidence_available
+[15:13:43]   killing lez04-l2-maker-node with SIGKILL
+[15:13:43]   lez04-l2-maker-node exited by SIGKILL (exit code 137, not OOM-killed); starting it again
+[15:13:56]   [74 s] waiting for the Taker's 3bd469252bf2 to complete (kill point claim in flight): taker claim_in_progress (actor awaiting_maker_claim) | maker claim_evidence_available | LEZ finalized 936, tip 941 (5 unfinalized) [heartbeat]
+[15:14:11]   [89 s] waiting for the Taker's 3bd469252bf2 to complete (kill point claim in flight): taker claim_in_progress (actor sweeping) | maker claim_evidence_available | LEZ finalized 949, tip 962 (13 unfinalized) [heartbeat]
+[15:14:29]   [107 s] waiting for the Taker's 3bd469252bf2 to complete (kill point claim in flight): taker claim_in_progress (actor sweeping) | maker completed | LEZ finalized 977, tip 981 (4 unfinalized) [heartbeat]
+[15:14:48]   [0 s] waiting for the Taker's 3bd469252bf2 to reach completed (Maker follow-up claim): taker completed (gen 12) | maker completed | LEZ finalized 977, tip 981 (4 unfinalized) [heartbeat]
+[15:14:48]   both Nodes report 3bd469252bf2 completed
+[15:14:48]   [0 s] waiting for LEZ finality to reach block 1000 (the swap's last LEZ transaction): LEZ finalized 977, tip 981 (4 unfinalized) [heartbeat] | LEZ finalized 977, tip 981 (4 unfinalized) [heartbeat]
+[15:14:50]   [2 s] waiting for LEZ finality to reach block 1000 (the swap's last LEZ transaction): LEZ finalized 994, tip 1001 (7 unfinalized) [heartbeat] | LEZ finalized 994, tip 1001 (7 unfinalized) [heartbeat]
+[15:15:14]   LEZ is final through block 1000 after 26s
+[15:15:18]   settled completed: LEZ moved {'maker': 50000, 'taker': -50000} as both Nodes say
+[15:15:23]   the Taker's Monero wallet received [('d57b585ba09d511d', 0.9981916)] during the swap (lot 1 XMR)
+[15:15:24]   LEZ transactions signed by the owner accounts: {'maker': 0, 'taker': 3}; Monero: [('maker_funding', 1), ('taker_sweep', 1)]
+[15:15:24]   maker test hook hold-claim-preparations: 1
+[15:15:34]   the Maker's Monero wallet holds 743.690 XMR unlocked
+[15:15:44]   Maker CLI published offer-e2e-xmr-179639636002k50 on its running Node
+[15:16:00]   Taker took offer-e2e-xmr-179639636002k50: swap aaea00bb9f22 (not_activated)
+[15:16:00]   windows: the Maker funds by +320 s, the Taker refunds from +720 s, the Maker punishes from +1000 s
+[15:16:01]   [0 s] waiting for the Taker's aaea00bb9f22 to complete (kill point claim preparation held): taker awaiting_first_lock (actor lez_locking) | maker leased | LEZ finalized 1053, tip 1061 (8 unfinalized) [heartbeat]
+[15:16:05]   [4 s] waiting for the Taker's aaea00bb9f22 to complete (kill point claim preparation held): taker awaiting_first_lock (actor lez_locking) | maker offered | LEZ finalized 1053, tip 1061 (8 unfinalized) [heartbeat]
+[15:16:21]   [20 s] waiting for the Taker's aaea00bb9f22 to complete (kill point claim preparation held): taker awaiting_second_lock (actor taker_lock_confirmed) | maker offered | LEZ finalized 1071, tip 1079 (8 unfinalized) [heartbeat]
+[15:16:23]   [22 s] waiting for the Taker's aaea00bb9f22 to complete (kill point claim preparation held): taker awaiting_second_lock (actor taker_lock_confirmed) | maker taker_lock_confirmed | LEZ finalized 1071, tip 1079 (8 unfinalized) [heartbeat]
+[15:16:40]   Taker claimed Monero on aaea00bb9f22
+[15:16:40]   [39 s] waiting for the Taker's aaea00bb9f22 to complete (kill point claim preparation held): taker claim_available (actor both_legs_locked) | maker taker_lock_confirmed | LEZ finalized 1093, tip 1099 (6 unfinalized) [heartbeat]
+[15:16:41]   [40 s] waiting for the Taker's aaea00bb9f22 to complete (kill point claim preparation held): taker claim_in_progress (actor both_legs_locked) | maker taker_lock_confirmed | LEZ finalized 1093, tip 1099 (6 unfinalized) [heartbeat]
+[15:16:51]   [50 s] waiting for the Taker's aaea00bb9f22 to complete (kill point claim preparation held): taker claim_in_progress (actor claim_authorizing) | maker both_legs_locked | LEZ finalized 1093, tip 1099 (6 unfinalized) [heartbeat]
+[15:17:00]   [59 s] waiting for the Taker's aaea00bb9f22 to complete (kill point claim preparation held): taker claim_in_progress (actor awaiting_maker_claim) | maker both_legs_locked | LEZ finalized 1113, tip 1117 (4 unfinalized) [heartbeat]
+[15:17:01]   [60 s] waiting for the Taker's aaea00bb9f22 to complete (kill point claim preparation held): taker claim_in_progress (actor awaiting_maker_claim) | maker claim_evidence_available | LEZ finalized 1113, tip 1117 (4 unfinalized) [heartbeat]
+[15:17:07]   the Maker's claim tool waits in its sidecar's hold-claim-preparations
+[15:17:07]   kill point 'claim preparation held': taker claim_in_progress (actor awaiting_maker_claim), maker claim_evidence_available
+[15:17:07]   killing lez04-l2-maker-node with SIGKILL
+[15:17:07]   lez04-l2-maker-node exited by SIGKILL (exit code 137, not OOM-killed); starting it again
+[15:17:47]   [106 s] waiting for the Taker's aaea00bb9f22 to complete (kill point claim preparation held): taker claim_in_progress (actor sweeping) | maker completed | LEZ finalized 1145, tip 1155 (10 unfinalized) [heartbeat]
+[15:18:17]   [0 s] waiting for the Taker's aaea00bb9f22 to reach completed (Maker follow-up claim): taker completed (gen 12) | maker completed | LEZ finalized 1160, tip 1176 (16 unfinalized) [heartbeat]
+[15:18:17]   both Nodes report aaea00bb9f22 completed
+[15:18:17]   [0 s] waiting for LEZ finality to reach block 1188 (the swap's last LEZ transaction): LEZ finalized 1160, tip 1176 (16 unfinalized) [heartbeat] | LEZ finalized 1160, tip 1176 (16 unfinalized) [heartbeat]
+[15:18:25]   LEZ is final through block 1188 after 8s
+[15:18:27]   settled completed: LEZ moved {'maker': 50000, 'taker': -50000} as both Nodes say
+[15:18:32]   the Taker's Monero wallet received [('0dc424c60ac73e56', 0.9981916)] during the swap (lot 1 XMR)
+[15:18:32]   the Maker drove its held claim again and recorded its one tag 15
+[15:18:32]   LEZ transactions signed by the owner accounts: {'maker': 0, 'taker': 3}; Monero: [('maker_funding', 1), ('taker_sweep', 1)]
+[15:18:32]   maker test hook hold-claim-preparations: cleared
+[15:18:32]   maker test hook hold-claim-submissions: 1
+[15:18:37]   the Maker's Monero wallet holds 1094.427 XMR unlocked
+[15:18:47]   Maker CLI published offer-e2e-xmr-179639636002k60 on its running Node
+[15:19:05]   Taker took offer-e2e-xmr-179639636002k60: swap e5f239df2e86 (not_activated)
+[15:19:05]   windows: the Maker funds by +320 s, the Taker refunds from +720 s, the Maker punishes from +1000 s
+[15:19:05]   [0 s] waiting for the Taker's e5f239df2e86 to complete (kill point claim tool running): taker awaiting_first_lock (actor lez_locking) | maker leased | LEZ finalized 1208, tip 1215 (7 unfinalized) [heartbeat]
+[15:19:09]   [4 s] waiting for the Taker's e5f239df2e86 to complete (kill point claim tool running): taker awaiting_first_lock (actor lez_locking) | maker offered | LEZ finalized 1227, tip 1235 (8 unfinalized) [heartbeat]
+[15:19:26]   [20 s] waiting for the Taker's e5f239df2e86 to complete (kill point claim tool running): taker awaiting_second_lock (actor taker_lock_confirmed) | maker taker_lock_confirmed | LEZ finalized 1227, tip 1235 (8 unfinalized) [heartbeat]
+[15:19:44]   Taker claimed Monero on e5f239df2e86
+[15:19:44]   [39 s] waiting for the Taker's e5f239df2e86 to complete (kill point claim tool running): taker claim_available (actor both_legs_locked) | maker taker_lock_confirmed | LEZ finalized 1248, tip 1256 (8 unfinalized) [heartbeat]
+[15:19:45]   [40 s] waiting for the Taker's e5f239df2e86 to complete (kill point claim tool running): taker claim_in_progress (actor both_legs_locked) | maker taker_lock_confirmed | LEZ finalized 1248, tip 1256 (8 unfinalized) [heartbeat]
+[15:19:57]   [52 s] waiting for the Taker's e5f239df2e86 to complete (kill point claim tool running): taker claim_in_progress (actor claim_authorizing) | maker both_legs_locked | LEZ finalized 1269, tip 1277 (8 unfinalized) [heartbeat]
+[15:20:12]   [67 s] waiting for the Taker's e5f239df2e86 to complete (kill point claim tool running): taker claim_in_progress (actor awaiting_maker_claim) | maker both_legs_locked | LEZ finalized 1292, tip 1296 (4 unfinalized) [heartbeat]
+[15:20:18]   [73 s] waiting for the Taker's e5f239df2e86 to complete (kill point claim tool running): taker claim_in_progress (actor awaiting_maker_claim) | maker claim_evidence_available | LEZ finalized 1292, tip 1296 (4 unfinalized) [heartbeat]
+[15:20:24]   the Maker's claim tool waits in its sidecar's hold-claim-submissions
+[15:20:24]   kill point 'claim tool running': taker claim_in_progress (actor awaiting_maker_claim), maker claim_evidence_available
+[15:20:24]   killing lez04-l2-maker-node with SIGKILL
+[15:20:24]   lez04-l2-maker-node exited by SIGKILL (exit code 137, not OOM-killed); starting it again
+[15:21:05]   [120 s] waiting for the Taker's e5f239df2e86 to complete (kill point claim tool running): taker claim_in_progress (actor awaiting_maker_claim) | maker completed | LEZ finalized 1330, tip 1336 (6 unfinalized) [heartbeat]
+[15:21:11]   [125 s] waiting for the Taker's e5f239df2e86 to complete (kill point claim tool running): taker claim_in_progress (actor sweeping) | maker completed | LEZ finalized 1330, tip 1336 (6 unfinalized) [heartbeat]
+[15:21:41]   [0 s] waiting for the Taker's e5f239df2e86 to reach completed (Maker follow-up claim): taker completed (gen 12) | maker completed | LEZ finalized 1372, tip 1377 (5 unfinalized) [heartbeat]
+[15:21:41]   both Nodes report e5f239df2e86 completed
+[15:21:42]   [0 s] waiting for LEZ finality to reach block 1385 (the swap's last LEZ transaction): LEZ finalized 1372, tip 1377 (5 unfinalized) [heartbeat] | LEZ finalized 1372, tip 1377 (5 unfinalized) [heartbeat]
+[15:21:56]   LEZ is final through block 1385 after 14s
+[15:21:57]   settled completed: LEZ moved {'maker': 50000, 'taker': -50000} as both Nodes say
+[15:21:59]   the Taker's Monero wallet received [('95138db6d1253869', 0.9981916)] during the swap (lot 1 XMR)
+[15:21:59]   the Maker drove its held claim again and recorded its one tag 15
+[15:21:59]   LEZ transactions signed by the owner accounts: {'maker': 0, 'taker': 3}; Monero: [('maker_funding', 1), ('taker_sweep', 1)]
+[15:22:00]   maker test hook hold-claim-submissions: cleared
+[15:22:00]   maker killed at 7 points: after the take → completed; lock observed → completed; funding in flight → completed; funded → completed; claim in flight → completed; claim preparation held → completed; claim tool running → completed
+[15:22:00] === xmr-kill-maker: passed in 1360s

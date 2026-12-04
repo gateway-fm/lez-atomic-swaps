@@ -332,7 +332,7 @@ def validate_role_symmetry(compose: str) -> None:
         elif baseline != unit_baseline:
             fail("Maker and Taker systemd hardening baselines drift")
         for attr in (details["ui"], details["ui"] + "-lgx",
-                     details["ui"] + "-install", details["ui"] + "-integration-test"):
+                     details["ui"] + "-install", details["ui"] + "-lgx-portable"):
             if f"{attr} =" not in flake:
                 fail(f"role symmetry {role}: Basecamp output {attr} is absent")
         if f"/usr/local/bin/{details['ui']}" not in ui_image:

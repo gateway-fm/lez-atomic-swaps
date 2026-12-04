@@ -1,0 +1,14 @@
+[18:32:45] === maker-price-module-stale (stamp 179640916502)
+[18:32:46] preflight: indexer historical reads
+[18:32:46]   indexer serves historical reads at the tip (11382)
+[18:32:46] preflight: LEZ finality check waived by request
+[18:33:11]   Maker's Basecamp recreated with price module /var/lib/lez/maker/price-module/lez-test-price-fixture-ok.so
+[18:33:12]   Bitcoin TakerSellsForeign: quote 5/2 at revision 1796409191; offer-e2e-stale-bitcoin-179640916502 published under identity 5a45ba416eab853b… and listed by the Taker
+[18:33:13]   Zcash TakerSellsLez: quote 5/2 at revision 1796409192; offer-e2e-stale-zcash-179640916502 published under identity 5a45ba416eab853b… and listed by the Taker
+[18:33:38]   Maker's Basecamp recreated with price module /var/lib/lez/maker/price-module/lez-test-price-fixture-stale.so
+[18:33:39]   Bitcoin TakerSellsForeign, the module's quote 61 s old: quote and publish-offer answer -32603 'external price source failed validation'; no offer left; offer-e2e-stale-bitcoin-179640916502 still active and listed by the Taker
+[18:33:39]   Zcash TakerSellsLez, the module's quote 61 s old: quote and publish-offer answer -32603 'external price source failed validation'; no offer left; offer-e2e-stale-zcash-179640916502 still active and listed by the Taker
+[18:34:01]   Maker's Basecamp recreated with price module /var/lib/lez/maker/price-module/lez-test-price-fixture-ok.so
+[18:34:01]   the first build back: the quote answers again, revision 1796409241
+[18:34:23]   Maker's Basecamp recreated with no price module
+[18:34:23] === maker-price-module-stale: passed in 98s

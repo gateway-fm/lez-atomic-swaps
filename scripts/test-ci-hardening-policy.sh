@@ -7,9 +7,9 @@ readonly ci_workflow=".github/workflows/ci.yml"
 readonly public_workflow=".github/workflows/public-readiness.yml"
 readonly quality_runner="scripts/run-ci-quality-gates.sh"
 readonly ripgrep_installer="scripts/install-ci-ripgrep.sh"
-readonly provisional_verifier="scripts/verify-lez-v02-provisional.sh"
-readonly provisional_methods_build="compat/lez-v0.2-provisional/escrow/methods/build.rs"
-readonly provisional_artifact_manifest="compat/lez-v0.2-provisional/escrow/methods/guest/deployment-manifest.toml"
+readonly escrow_verifier="scripts/verify-lez-escrow.sh"
+readonly escrow_methods_build="lez/escrow/methods/build.rs"
+readonly escrow_artifact_manifest="lez/escrow/methods/guest/deployment-manifest.toml"
 readonly core_runner="scripts/run-bitcoin-core-e2e.sh"
 readonly core_evidence="docs/evidence/m3-bitcoin-core-smoke-a7393df-20260714.json"
 readonly core_musig_evidence="docs/evidence/m3-bitcoin-core-musig2-f5a9caa-20260715.json"
@@ -61,9 +61,9 @@ assert_trivy_step() {
 for required_path in \
   "$quality_runner" \
   "$ripgrep_installer" \
-  "$provisional_verifier" \
-  "$provisional_methods_build" \
-  "$provisional_artifact_manifest" \
+  "$escrow_verifier" \
+  "$escrow_methods_build" \
+  "$escrow_artifact_manifest" \
   "$core_runner" \
   "$core_evidence" \
   "$core_musig_evidence" \
@@ -71,7 +71,7 @@ for required_path in \
   "$core_adapter_manifest"; do
   [[ -f "$required_path" ]] || fail "missing $required_path"
 done
-[[ -x "$quality_runner" && -x "$ripgrep_installer" && -x "$core_runner" ]] \
+[[ -x "$quality_runner" && -x "$ripgrep_installer" && -x "$core_runner" && -x "$escrow_verifier" ]] \
   || fail "CI runners and installers must remain executable"
 
 for workflow in "$ci_workflow" "$public_workflow"; do
@@ -225,7 +225,10 @@ require_fixed 'cargo clippy --locked --workspace --all-targets' "$ci_workflow"
 require_fixed 'cargo test --locked --workspace --all-targets' "$ci_workflow"
 require_fixed 'cargo run --locked -p lez-xmr-swap-sdk --example full-lifecycle' "$ci_workflow"
 require_fixed 'cargo run --locked -p xmr-reference-actor --example full-lifecycle' "$ci_workflow"
-require_fixed 'cargo test --locked --manifest-path compat/lez-v0.2-provisional/Cargo.toml -p lez-zec-escrow-v02 --lib' "$ci_workflow"
+# The escrow program's own unit tests (the handler's rules) run in the
+# verifier, which the lez-escrow job runs.
+require_fixed '"${escrow_cargo[@]}" test --locked --manifest-path "$program_manifest" --all-targets' "$escrow_verifier"
+require_fixed 'run: ./scripts/verify-lez-escrow.sh' "$ci_workflow"
 # The test payer the release Taker image carries is linted and tested under
 # the release mark (#190). No workflow builds a tool that prepares a Zcash
 # swap for both parties: the two Nodes agree it at take time (#162).
@@ -312,10 +315,10 @@ for paths in CARGO_CACHE_PATHS TOOLS_CACHE_PATHS; do
   [[ "$(rg -Fxc "          path: \${{ env.${paths} }}" "$ci_workflow")" == "$((gates * 2))" ]] \
     || fail "every cache on ${paths} must restore, measure and save the same paths"
 done
-# The lint shard restores the provisional job's cache read-only: same key,
-# same paths, same debug-info setting.
-[[ "$(rg -Fxc '          path: ${{ env.PROVISIONAL_CACHE_PATHS }}' "$ci_workflow")" == 1 ]] \
-  || fail "only the provisional lint shard restores the provisional job's cache"
+# The lint shard restores the escrow job's cache read-only: same key, same
+# paths, same debug-info setting.
+[[ "$(rg -Fxc '          path: ${{ env.ESCROW_CACHE_PATHS }}' "$ci_workflow")" == 1 ]] \
+  || fail "only the escrow program lint shard restores the escrow job's cache"
 env_block() { # env_block NAME: the lines of a multi-line job variable
   awk -v name="$1" '
     $0 == "      " name ": |" { found = 1; next }
@@ -323,14 +326,20 @@ env_block() { # env_block NAME: the lines of a multi-line job variable
     found { exit }
   ' "$ci_workflow"
 }
-[[ -n "$(env_block PROVISIONAL_CACHE_PATHS)" \
-  && "$(env_block PROVISIONAL_CACHE_PATHS)" == "$(awk '/^  lez-v02-provisional:$/ { found = 1 } found' "$ci_workflow" \
+[[ -n "$(env_block ESCROW_CACHE_PATHS)" \
+  && "$(env_block ESCROW_CACHE_PATHS)" == "$(awk '/^  lez-escrow:$/ { found = 1 } found' "$ci_workflow" \
     | awk '$0 == "      CARGO_CACHE_PATHS: |" { f = 1; next } f && /^        / { print; next } f { exit }')" ]] \
-  || fail "the lint shard must restore the provisional cache with the provisional job's exact paths"
-[[ "$(rg -Fc "key: lez-v02-provisional-\${{ runner.os }}-\${{ runner.arch }}-\${{ env.CARGO_PROFILE_DEV_DEBUG }}-rustc-" "$ci_workflow")" == 2 ]] \
-  || fail "the lint shard must restore the provisional job's key"
-! rg -q '^        /tmp/lez-v02-provisional-artifact-target' "$ci_workflow" \
-  || fail "the provisional methods and deployer target is not cached"
+  || fail "the lint shard must restore the escrow cache with the escrow job's exact paths"
+[[ "$(rg -Fc "key: lez-escrow-\${{ runner.os }}-\${{ runner.arch }}-\${{ env.CARGO_PROFILE_DEV_DEBUG }}-rustc-\${{ steps.toolchain.outputs.cachekey }}-\${{ hashFiles('lez/escrow/program/Cargo.lock', 'lez/escrow/methods/Cargo.lock', 'lez/escrow/methods/guest/Cargo.lock', 'lez/escrow/deployer/Cargo.lock') }}" "$ci_workflow")" == 2 ]] \
+  || fail "the lint shard must restore the escrow job's key, which hashes the four escrow lockfiles"
+# Both jobs name the rustc of that key: the escrow crates' toolchain.
+[[ "$(awk '/^  lint-separate:$/ { on = 1 } /^  ci-quality:$/ { on = 0 } on' "$ci_workflow" \
+    | rg -U -c '        id: toolchain\n        with:\n          toolchain: 1\.98\.1\n')" == 1 \
+  && "$(awk '/^  lez-escrow:$/ { on = 1 } /^  bitcoin-core-regtest:$/ { on = 0 } on' "$ci_workflow" \
+    | rg -U -c '        id: toolchain\n        with:\n          toolchain: 1\.98\.1\n')" == 1 ]] \
+  || fail "the escrow cache key must name the escrow crates' toolchain in both jobs"
+! rg -q '^        /tmp/lez-escrow-artifact-target' "$ci_workflow" \
+  || fail "the escrow methods and deployer target, which holds the guest build, is not cached"
 [[ "$(rg -Fxc '          path: ${{ runner.temp }}/basecamp-nix-store/store' "$ci_workflow")" == 2 ]] \
   || fail "the Basecamp Nix store restore and save must name the same directory"
 require_fixed './scripts/ci-cache-gate.sh basecamp-nix-store 384 "${RUNNER_TEMP}/basecamp-nix-store/store"' "$ci_workflow"
@@ -346,34 +355,39 @@ done < <(rg '^ +key: ' "$ci_workflow")
   && "$(rg -Fxc '      CARGO_PROFILE_DEV_DEBUG: "0"' "$ci_workflow")" == 3 \
   && "$(rg -Fxc '      CARGO_INCREMENTAL: "0"' "$ci_workflow")" == 4 ]] \
   || fail "every job with a Cargo cache must set its debug-info and incremental settings"
-require_fixed "key: lez-v02-provisional-tools-\${{ runner.os }}-\${{ runner.arch }}-\${{ hashFiles('scripts/verify-lez-v02-provisional.sh') }}" "$ci_workflow"
+# The tools' versions are pinned in the verifier and in the deployment
+# manifest, so the tools cache key hashes both.
+require_fixed "key: lez-escrow-tools-\${{ runner.os }}-\${{ runner.arch }}-\${{ hashFiles('scripts/verify-lez-escrow.sh', 'lez/escrow/methods/guest/deployment-manifest.toml') }}" "$ci_workflow"
 require_fixed "hashFiles('apps/basecamp/flake.lock', 'apps/basecamp/flake.nix', 'apps/basecamp/*/flake.nix', 'scripts/ci-basecamp-nix-store-cache.sh')" "$ci_workflow"
 ! rg -q 'advisory-db|/bin$' "$ci_workflow" \
   || fail "the cargo-deny advisory database and Cargo bin directories are never cached"
 # Each Cargo cache is pruned after its restore and before Cargo runs.
-# The provisional root target is pruned three times: after the lint shard's
-# restore, after the provisional job's, and before that job's save.
+# The escrow program target is pruned three times: after the lint shard's
+# restore, after the escrow job's, and before that job's save. The guest's
+# target also holds the program crate, a path dependency of the guest.
 for target in 'target Cargo.toml|2' \
-  '/tmp/lez-v02-sidecar-target compat/lez-v0_2-sidecar/Cargo.toml|2' \
-  '/tmp/lez-v02-provisional-target compat/lez-v0.2-provisional/Cargo.toml|3' \
-  '/tmp/lez-v02-provisional-guest-target compat/lez-v0.2-provisional/escrow/methods/guest/Cargo.toml|2'; do
+  '/tmp/lez-sidecar-target lez/sidecar/Cargo.toml|2' \
+  '/tmp/lez-escrow-target lez/escrow/program/Cargo.toml|3' \
+  '/tmp/lez-escrow-guest-target lez/escrow/methods/guest/Cargo.toml lez/escrow/program/Cargo.toml|2'; do
   count="${target##*|}"
   target="${target%|*}"
   [[ "$(rg -Fc -- "./scripts/ci-cargo-cache-prune.sh ${target}" "$ci_workflow")" == "$count" ]] \
     || fail "$ci_workflow must prune ${target%% *} after the restore and before the save"
 done
-provisional_order="$(rg -n -F -e 'Restore the provisional LEZ v0.2 Cargo registry' \
-  -e 'ci-cargo-cache-prune.sh /tmp/lez-v02-provisional-guest-target' \
-  -e 'run: ./scripts/verify-lez-v02-provisional.sh' "$ci_workflow" | cut -d: -f1 | head -n 3 | paste -sd ' ' -)"
-read -r restore_line prune_line verify_line <<<"$provisional_order"
+escrow_order="$(rg -n -F -e 'Restore the LEZ escrow Cargo registry' \
+  -e 'ci-cargo-cache-prune.sh /tmp/lez-escrow-guest-target' \
+  -e 'run: ./scripts/verify-lez-escrow.sh' "$ci_workflow" | cut -d: -f1 | head -n 3 | paste -sd ' ' -)"
+read -r restore_line prune_line verify_line <<<"$escrow_order"
+[[ -n "$restore_line" && -n "$prune_line" && -n "$verify_line" ]] \
+  || fail "the escrow job must restore its Cargo cache, prune it and run the verifier"
 (( restore_line < prune_line && prune_line < verify_line )) \
-  || fail "the provisional guest builds must be pruned after the restore and before the verifier"
+  || fail "the escrow guest builds must be pruned after the restore and before the verifier"
 # actions/cache would still store a `!`-excluded directory below a cached
 # one; what a cache must not hold is removed before the save instead.
 ! rg -q '^ +!/|^ +!~' "$ci_workflow" \
   || fail "$ci_workflow excludes a cache path with !, which actions/cache does not honour below a cached directory"
 require_fixed 'actions/cache does not exclude' "$cache_gate"
-require_fixed 'rm -rf -- "${LEZ_V02_TOOL_DIR}/cargo-home/registry" "${LEZ_V02_TOOL_DIR}/cargo-home/git"' "$ci_workflow"
+require_fixed 'rm -rf -- "${LEZ_ESCROW_TOOL_DIR}/cargo-home/registry" "${LEZ_ESCROW_TOOL_DIR}/cargo-home/git"' "$ci_workflow"
 require_fixed 'rm -rf -- "${target_dir}/riscv-guest" "${target_dir}/docker-guest-source" "${target_dir}/doc" \' "$cargo_prune"
 require_fixed '-name riscv-guest' "$cargo_prune"
 require_fixed "cargo metadata --no-deps --format-version 1 --manifest-path \"\$manifest\"" "$cargo_prune"
@@ -405,7 +419,7 @@ steps_lacking() { # steps_lacking <workflow> <ERE a step runs> <fixed line it ne
 readonly rzup_token_env='          RZUP_GITHUB_TOKEN: ${{ github.token }}'
 readonly nix_token_env='          NIX_CONFIG: access-tokens = github.com=${{ github.token }}'
 for workflow in .github/workflows/*.yml; do
-  lacking="$(steps_lacking "$workflow" 'run: [.]/scripts/verify-lez-v02-provisional[.]sh|rzup install' "$rzup_token_env")"
+  lacking="$(steps_lacking "$workflow" 'run: [.]/scripts/verify-lez-escrow[.]sh|rzup install' "$rzup_token_env")"
   [[ -z "$lacking" ]] || fail "$workflow runs rzup without RZUP_GITHUB_TOKEN: ${lacking}"
   lacking="$(steps_lacking "$workflow" 'nixos/nix:[^\n]*\n[^\n]*bash|NIX_IMAGE" |from-scratch[.]sh [^\n]*--only (nix|build:[a-z-]*-module|build:role-node-modules)' "$nix_token_env")"
   [[ -z "$lacking" ]] || fail "$workflow evaluates flakes without NIX_CONFIG access-tokens: ${lacking}"
@@ -419,18 +433,25 @@ require_fixed '          --env NIX_CONFIG' "$ci_workflow"
   || fail "every Nix container of from-scratch.sh must receive NIX_CONFIG by name"
 [[ "$(rg -Fc -- '-e LGX_FLAKE -e NIX_CONFIG "$NIX_IMAGE"' .github/workflows/release-packages.yml)" == 2 ]] \
   || fail "the release-packages lgx containers must receive NIX_CONFIG by name"
-require_fixed 'rzup_github_token="${RZUP_GITHUB_TOKEN:-}"' "$provisional_verifier"
-require_fixed 'unset RZUP_GITHUB_TOKEN' "$provisional_verifier"
-require_fixed 'GITHUB_TOKEN="$rzup_github_token" "$rzup_bin" install "$@"' "$provisional_verifier"
-[[ "$(rg -Fc '"$rzup_bin" install' "$provisional_verifier")" == 2 ]] \
-  || fail "$provisional_verifier must install through rzup_install only"
+require_fixed 'rzup_github_token="${RZUP_GITHUB_TOKEN:-}"' "$escrow_verifier"
+require_fixed 'unset RZUP_GITHUB_TOKEN' "$escrow_verifier"
+require_fixed 'GITHUB_TOKEN="$rzup_github_token" "$rzup_bin" install "$@"' "$escrow_verifier"
+[[ "$(rg -Fc '"$rzup_bin" install' "$escrow_verifier")" == 2 ]] \
+  || fail "$escrow_verifier must install through rzup_install only"
 ! rg -q 'set -x|set -o xtrace|(echo|printf)[^#]*(rzup_github_token|RZUP_GITHUB_TOKEN|NIX_CONFIG)' \
-  "$provisional_verifier" deploy/scripts/from-scratch.sh scripts/test-m6-basecamp-integration.sh "$nix_store_cache" \
+  "$escrow_verifier" deploy/scripts/from-scratch.sh scripts/test-m6-basecamp-integration.sh "$nix_store_cache" \
   || fail "a script that receives a token traces or prints it"
+# rzup links what it installs under CARGO_HOME and RUSTUP_HOME; every install
+# runs with the tool directory's own, so the caller's toolchains stay as
+# they were.
+[[ "$(rg -c 'RISC0_HOME="\$risc0_home" CARGO_HOME="\$isolated_cargo_home" RUSTUP_HOME="\$isolated_rustup_home" \\$' "$escrow_verifier")" \
+    == "$(rg -c '^ +rzup_install ' "$escrow_verifier")" ]] \
+  && [[ "$(rg -c '^ +rzup_install ' "$escrow_verifier")" == 2 ]] \
+  || fail "$escrow_verifier must run every rzup install with its own RISC0_HOME, CARGO_HOME and RUSTUP_HOME"
 
 readonly cargo_deny_action='uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd'
 readonly cargo_deny_policy='advisories bans licenses sources'
-readonly expected_cargo_deny_steps=10
+readonly expected_cargo_deny_steps=8
 cargo_deny_steps="$(rg -Fc -- "$cargo_deny_action" "$ci_workflow")"
 cargo_deny_policy_steps="$(rg -Fc -- "$cargo_deny_policy" "$ci_workflow")"
 [[ "$cargo_deny_steps" == "$expected_cargo_deny_steps" ]] \
@@ -439,14 +460,24 @@ cargo_deny_policy_steps="$(rg -Fc -- "$cargo_deny_policy" "$ci_workflow")"
   || fail "every cargo-deny step must enforce the complete policy"
 
 for manifest in \
-  compat/lez-v0_2-sidecar/Cargo.toml \
-  compat/lez-v0.2-provisional/Cargo.toml \
-  compat/lez-v0.2-provisional/escrow/methods/Cargo.toml \
-  compat/lez-v0.2-provisional/escrow/methods/guest/Cargo.toml \
-  compat/lez-v0.2-provisional/escrow/deployer/Cargo.toml \
-  compat/lez-v0_2-xmr-release-service/Cargo.toml \
+  lez/sidecar/Cargo.toml \
+  lez/escrow/program/Cargo.toml \
+  lez/escrow/methods/Cargo.toml \
+  lez/escrow/methods/guest/Cargo.toml \
+  lez/escrow/deployer/Cargo.toml \
+  lez/xmr-release-service/Cargo.toml \
   fuzz/Cargo.toml; do
   require_fixed "manifest-path: $manifest" "$ci_workflow"
+  require_fixed "arguments: --all-features --config ${manifest%Cargo.toml}deny.toml" "$ci_workflow"
+done
+# The verifier runs the same policy on the four escrow graphs, and
+# public-readiness.yml audits them and the sidecar's as well.
+require_fixed 'for graph in lez/escrow/program lez/escrow/methods lez/escrow/methods/guest lez/escrow/deployer; do' "$escrow_verifier"
+require_fixed 'check --config "${graph}/deny.toml" advisories bans licenses sources' "$escrow_verifier"
+for graph in lez/sidecar lez/escrow/program lez/escrow/methods lez/escrow/methods/guest lez/escrow/deployer; do
+  rg -U -Fq "audit_graph ${graph}/Cargo.toml \\
+            ${graph}/deny.toml " "$public_workflow" \
+    || fail "$public_workflow does not audit ${graph}"
 done
 
 require_fixed 'actionlint_1.7.12_linux_amd64.tar.gz' "$quality_runner"
@@ -532,8 +563,6 @@ trivy_fail_hard_steps="$(rg -c 'exit-code: "1"' "$ci_workflow")"
 
 rg -F './scripts/check-bitcoin-core-isolation.sh' "$ci_workflow" >/dev/null \
   || fail "Bitcoin isolation contract is not enforced"
-rg -F './scripts/check-lez-v02-docker-isolation.sh' "$ci_workflow" >/dev/null \
-  || fail "LEZ isolation contract is not enforced"
 
 assert_trivy_step \
   'Scan repository-owned runtime base for high and critical vulnerabilities' \
@@ -608,47 +637,49 @@ jq -e '
   and .cleanup.foreign_sentinel_survived_exact_cleanup == true
 ' "$core_musig_evidence" >/dev/null || fail "retained Bitcoin Core MuSig2 evidence invariants failed"
 
-require_fixed 'cargo check --locked --manifest-path "$guest_manifest" --bins' "$provisional_verifier"
-require_fixed 'cargo clippy --locked --manifest-path "$guest_manifest" --bins -- -D warnings' "$provisional_verifier"
-require_fixed 'risc0_rust_version="1.94.1"' "$provisional_verifier"
-require_fixed 'risc0_guest_builder_tag="r0.1.94.1@sha256:c2f63fdd720337c0727e05c5e1733083baba04c00a864a89b0e3f4f8d92617be"' "$provisional_verifier"
-require_fixed 'export RISC0_DOCKER_CONTAINER_TAG="$risc0_guest_builder_tag"' "$provisional_verifier"
-require_fixed 'risc0_build::embed_methods_with_options' "$provisional_methods_build"
-require_fixed 'r0.1.94.1@sha256:c2f63fdd720337c0727e05c5e1733083baba04c00a864a89b0e3f4f8d92617be' "$provisional_methods_build"
-require_fixed '.root_dir("../..")' "$provisional_methods_build"
-require_fixed 'expected_elf_sha256="3a016fd0059390384da2d6f86d366e6f2036b6ffdda3c8b5cd4a7d965bdc47f3"' "$provisional_verifier"
-require_fixed 'expected_image_id="ca66e0dc4118597e0a9010670fd49aec923bba9c332e9e6a26d9208dbdf6af98"' "$provisional_verifier"
-require_fixed 'elf_sha256 = "3a016fd0059390384da2d6f86d366e6f2036b6ffdda3c8b5cd4a7d965bdc47f3"' "$provisional_artifact_manifest"
-require_fixed 'image_id = "ca66e0dc4118597e0a9010670fd49aec923bba9c332e9e6a26d9208dbdf6af98"' "$provisional_artifact_manifest"
-if rg -Fq 'risc0_build::embed_methods();' "$provisional_methods_build"; then
-  fail "v0.2 methods must embed the canonical Docker-built guest"
+# The guest is checked and linted for the zkVM target, built in the
+# digest-pinned builder image and compared with the pinned identity. The pins
+# are in the deployment manifest alone: the verifier and deploy/ read them.
+require_fixed 'guest_cargo check --locked --manifest-path "$guest_manifest" --bins --target riscv32im-risc0-zkvm-elf' "$escrow_verifier"
+require_fixed 'guest_cargo clippy --locked --manifest-path "$guest_manifest" --bins --target riscv32im-risc0-zkvm-elf -- -D warnings' "$escrow_verifier"
+require_fixed 'risc0_guest_builder = "risczero/risc0-guest-builder:r0.1.94.1@sha256:c2f63fdd720337c0727e05c5e1733083baba04c00a864a89b0e3f4f8d92617be"' "$escrow_artifact_manifest"
+require_fixed 'risc0_guest_builder="$(pinned risc0_guest_builder)"' "$escrow_verifier"
+require_fixed 'risc0_guest_builder_tag="${risc0_guest_builder#risczero/risc0-guest-builder:}"' "$escrow_verifier"
+require_fixed 'export RISC0_DOCKER_CONTAINER_TAG="$risc0_guest_builder_tag"' "$escrow_verifier"
+require_fixed 'rg -Fq "\"${risc0_guest_builder_tag}\"" "$methods_build" || {' "$escrow_verifier"
+require_fixed 'risc0_build::embed_methods_with_options' "$escrow_methods_build"
+require_fixed 'r0.1.94.1@sha256:c2f63fdd720337c0727e05c5e1733083baba04c00a864a89b0e3f4f8d92617be' "$escrow_methods_build"
+require_fixed '.root_dir("..")' "$escrow_methods_build"
+require_fixed 'expected_binary_sha256="$(pinned binary_sha256)"' "$escrow_verifier"
+require_fixed 'expected_image_id="$(pinned image_id)"' "$escrow_verifier"
+require_fixed 'check_guest_identity "builder image" "$docker_guest_elf"' "$escrow_verifier"
+require_fixed 'check_guest_identity "methods crate" "${guest_elfs[0]}"' "$escrow_verifier"
+[[ "$(rg -c '^binary_sha256 = "[0-9a-f]{64}"$' "$escrow_artifact_manifest")" == 1 \
+  && "$(rg -c '^image_id = "[0-9a-f]{64}"$' "$escrow_artifact_manifest")" == 1 ]] \
+  || fail "$escrow_artifact_manifest must pin one program binary digest and one ImageID"
+! rg -q '[0-9a-f]{64}' "$escrow_verifier" \
+  || fail "$escrow_verifier repeats a digest; the deployment manifest is the one place that pins them"
+if rg -Fq 'risc0_build::embed_methods();' "$escrow_methods_build"; then
+  fail "the methods crate must embed the guest built in the pinned builder image"
 fi
-require_fixed 'cargo risczero build --manifest-path escrow/methods/guest/Cargo.toml' "$provisional_verifier"
-if rg -Fq 'cargo test --locked --manifest-path "$guest_manifest"' "$provisional_verifier"; then
+require_fixed '"${escrow_cargo[@]}" risczero build --manifest-path methods/guest/Cargo.toml' "$escrow_verifier"
+if rg -q 'test --locked --manifest-path "\$guest_manifest"' "$escrow_verifier"; then
   fail "zkVM guest verifier must not build a host unit-test harness"
 fi
+# Locked sources: LEZ at the manifest's tag and commit, in all four graphs.
+require_fixed 'lez_tag = "v0.4.1"' "$escrow_artifact_manifest"
+require_fixed 'lez_commit = "347821138182b9daf09b5a8472ef003d959f51b2"' "$escrow_artifact_manifest"
+require_fixed 'risc0_version = "3.1.0"' "$escrow_artifact_manifest"
+for graph in program methods guest deployer; do
+  rg -q "^check_locked_sources \"${graph}\" \"lez/escrow/" "$escrow_verifier" \
+    || fail "$escrow_verifier does not check the locked sources of the ${graph} graph"
+  rg -q "^check_policy_advisories \"${graph}\" \"lez/escrow/" "$escrow_verifier" \
+    || fail "$escrow_verifier does not check the accepted advisories of the ${graph} graph"
+done
 
-# RISC Zero's recursion circuit archive comes from this project's
-# build-inputs-1 release, always checked against the SHA-256 the crate and
-# LEZ's flake pin; RISC Zero's bucket is never fetched from.
-readonly zkr_sha256='744b999f0a35b3c86753311c7efb2a0054be21727095cf105af6ee7d3f4d8849'
-readonly zkr_url="https://github.com/gateway-fm/lez-atomic-swaps/releases/download/build-inputs-1/risc0-recursion-zkr-${zkr_sha256}.zip"
 readonly builder_dockerfile="deploy/builder/Dockerfile"
-require_fixed "readonly RISC0_RECURSION_ZKR_SHA256=${zkr_sha256}" deploy/scripts/from-scratch.sh
-require_fixed "readonly RISC0_RECURSION_ZKR_URL=${zkr_url}" deploy/scripts/from-scratch.sh
-require_fixed 'nix-store --check-validity \$zkr 2>/dev/null || nix store prefetch-file --name $RISC0_RECURSION_ZKR_SHA256.zip \\' deploy/scripts/from-scratch.sh
-require_fixed '--expected-hash sha256:$RISC0_RECURSION_ZKR_SHA256 $RISC0_RECURSION_ZKR_URL' deploy/scripts/from-scratch.sh
-require_fixed '--expected-hash "sha256:$zkr_sha256" "$(pin RISC0_RECURSION_ZKR_URL)"' deploy/scripts/build-darwin-packages.sh
-require_fixed 'zkr_sha256="$(pin RISC0_RECURSION_ZKR_SHA256)"' deploy/scripts/build-darwin-packages.sh
 [[ "$(rg -c '^FROM ' "$builder_dockerfile")" == 1 ]] && rg -q '^FROM ubuntu:24\.04@sha256:[0-9a-f]{64}$' "$builder_dockerfile" \
   || fail "$builder_dockerfile must pin its one base image by digest (the layer cache is keyed on it)"
-require_fixed "ARG RISC0_RECURSION_ZKR_URL=${zkr_url}" "$builder_dockerfile"
-require_fixed "ARG RISC0_RECURSION_ZKR_SHA256=${zkr_sha256}" "$builder_dockerfile"
-require_fixed 'ENV RECURSION_SRC_PATH=/opt/lez-tools/risc0-recursion-zkr.zip' "$builder_dockerfile"
-require_fixed 'echo "$RISC0_RECURSION_ZKR_SHA256  $RECURSION_SRC_PATH" | sha256sum -c --strict --quiet' "$builder_dockerfile"
-# the archive is in place before the first Cargo build of the image
-[[ "$(rg -n 'ENV RECURSION_SRC_PATH=' "$builder_dockerfile" | cut -d: -f1)" -lt "$(rg -n 'cargo \+1\.96\.0 install' "$builder_dockerfile" | head -1 | cut -d: -f1)" ]] \
-  || fail "$builder_dockerfile must set RECURSION_SRC_PATH before it builds r0vm and cargo-risczero"
 ! rg -n 'risc0-artifacts\.s3' .github scripts deploy --glob '!scripts/test-ci-hardening-policy.sh' \
   || fail "a build fetches from RISC Zero's bucket; take the build-inputs-1 copy by SHA-256"
 
@@ -676,6 +707,27 @@ require_fixed 'args+=(--cache-to "type=registry,ref=$cache,mode=max,image-manife
 require_fixed "CACHE_WRITE: \${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' }}" "$builder_workflow"
 require_fixed 'if [[ "$CACHE_WRITE" == true ]]; then' "$builder_workflow"
 require_fixed 'docker buildx build --builder lez-builder --platform "linux/$ARCH" "${args[@]}"' "$builder_workflow"
+# rzup runs inside the image build: the build gets the job's token as the
+# RZUP_GITHUB_TOKEN build secret, which the Dockerfile mounts for that step.
+lacking="$(steps_lacking "$builder_workflow" 'docker buildx build' "$rzup_token_env")"
+[[ -z "$lacking" ]] || fail "$builder_workflow builds the image without RZUP_GITHUB_TOKEN: ${lacking}"
+require_fixed 'args+=(--secret "id=RZUP_GITHUB_TOKEN,env=RZUP_GITHUB_TOKEN")' "$builder_workflow"
+require_fixed 'RUN --mount=type=secret,id=RZUP_GITHUB_TOKEN' "$builder_dockerfile"
+# The risc0 tag keeps the circuits' archives in Git LFS; the arm64 source
+# build pulls them, or the circuit build scripts see pointer files.
+require_fixed "git -C /tmp/risc0 lfs pull --include 'risc0/circuit/*/src/zkrs.tar.xz'" "$builder_dockerfile"
+# `rzup build` (arm64) builds LLVM with Ninja: it must be installed before
+# the toolchain step, not in a later layer.
+ninja_line="$(rg -n 'ninja-build' "$builder_dockerfile" | head -1 | cut -d: -f1)"
+rzup_build_line="$(rg -n 'rzup/bin/rzup" build|LEZ_TOOLS/bin/rzup" build' "$builder_dockerfile" | head -1 | cut -d: -f1)"
+[[ -n "$ninja_line" && -n "$rzup_build_line" && "$ninja_line" -lt "$rzup_build_line" ]] \
+  || fail "$builder_dockerfile must install ninja-build before rzup builds the guest toolchain"
+# A guest toolchain `rzup build` made is named v<version>+<commit>-rust-<platform>;
+# the image's own check and from-scratch.sh's pin check accept that name too.
+require_fixed 'guest_rustc=("$RISC0_HOME"/toolchains/v"$RISC0_RUST_VERSION"{,+*}-rust-*/bin/rustc)' "$builder_dockerfile"
+require_fixed 'guest_rustc=(/opt/lez-tools/risc0/toolchains/v"$2"{,+*}-rust-*/bin/rustc)' deploy/scripts/from-scratch.sh
+! rg -n 'toolchains/v"\$[A-Z0-9_]+"-rust-|toolchains/v"\$2"-rust-' "$builder_dockerfile" deploy/scripts/from-scratch.sh \
+  || fail "a guest toolchain glob misses the name of a toolchain rzup built"
 [[ "$(rg -c 'cache-to' "$builder_workflow")" == 1 ]] \
   || fail "$builder_workflow must write the layer cache from exactly one guarded place"
 ! rg -n '^\s*(run: )?docker build ' "$builder_workflow" \

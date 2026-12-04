@@ -159,10 +159,10 @@ fn negotiation_fixture_inner(
         [17; 32],
         [18; 32],
         [15; 32],
-        [16; 32],
+        [0; 32],
         [12; 32],
         [13; 32],
-        [14; 32],
+        [13; 32],
         *participants
             .for_participant(Participant::Maker)
             .lez_owner_account(),
@@ -180,7 +180,7 @@ fn negotiation_fixture_inner(
             SwapDirection::TakerSellsForeign,
         )
         .unwrap();
-        let lez_chain = BtcLezChainIdentityV1::new([18; 32], [17; 32], [15; 32], [16; 32]);
+        let lez_chain = BtcLezChainIdentityV1::new([18; 32], [17; 32], [15; 32], [0; 32]);
         let maker_body = BtcRoleContributionBodyV1::new(
             pre_session,
             Participant::Maker,

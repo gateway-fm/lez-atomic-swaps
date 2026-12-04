@@ -28,19 +28,35 @@ pub const ADAPTOR_SECRET: [u8; 32] = [0x53; 32];
 pub const REFUND_SECRET: [u8; 32] = [0x62; 32];
 pub const LEZ_PREPARED_MESSAGE_BYTES: &[u8] = b"m3-actor-prepared-witnessed-claim";
 
-#[allow(clippy::missing_panics_doc, clippy::must_use_candidate)]
+#[allow(dead_code, clippy::missing_panics_doc, clippy::must_use_candidate)]
 pub fn lez_claim_message_hash() -> [u8; 32] {
-    lez_message_hash(LEZ_PREPARED_MESSAGE_BYTES)
+    lez_claim_message_hash_for(&fixture_aggregate_key())
 }
 
+/// The fixture LEZ chain: channel id and genesis block hash.
+pub const LEZ_CHANNEL_ID: [u8; 32] = [17; 32];
+pub const LEZ_GENESIS_BLOCK_HASH: [u8; 32] = [18; 32];
+
+/// The value the aggregate key signs for the prepared claim message in the
+/// fixture chain's zone.
 #[allow(clippy::missing_panics_doc, clippy::must_use_candidate)]
-pub fn lez_message_hash(exact_message: &[u8]) -> [u8; 32] {
-    let bytes = [
-        b"/LEE/v0.3/Message/Public/\0\0\0\0\0\0\0".as_slice(),
-        exact_message,
-    ]
-    .concat();
-    bitcoin::hashes::sha256::Hash::hash(&bytes).to_byte_array()
+pub fn lez_claim_message_hash_for(aggregate_x_only: &[u8; 32]) -> [u8; 32] {
+    lez_btc_swap_sdk::lez_aggregate_signed_digest(
+        LEZ_PREPARED_MESSAGE_BYTES,
+        &lez_btc_swap_sdk::lez_genesis_zone(&LEZ_CHANNEL_ID, &LEZ_GENESIS_BLOCK_HASH),
+        aggregate_x_only,
+    )
+}
+
+fn fixture_aggregate_key() -> [u8; 32] {
+    AdaptorSessionContext::untweaked(
+        [public_key(MAKER_SECRET), public_key(TAKER_SECRET)],
+        [30; 32],
+        public_key(ADAPTOR_SECRET),
+        [31; 32],
+    )
+    .expect("aggregate context")
+    .output_key()
 }
 
 #[derive(Debug)]
@@ -207,14 +223,7 @@ pub fn swap_fixture_for_bitcoin_network(network: Network) -> SwapFixture {
     );
     let participants = BtcParticipantsV1::new(maker, taker);
     let adaptor_point = public_key(ADAPTOR_SECRET);
-    let aggregate = AdaptorSessionContext::untweaked(
-        [public_key(MAKER_SECRET), public_key(TAKER_SECRET)],
-        [30; 32],
-        adaptor_point,
-        [31; 32],
-    )
-    .expect("aggregate context")
-    .output_key();
+    let aggregate = fixture_aggregate_key();
     let contract = P2trSwapOutput::new(
         TwoPartyAggregateKey::from_bytes(aggregate).expect("aggregate key"),
         RefundXOnlyKey::from_bytes(x_only([0x62; 32])).expect("refund key"),
@@ -270,19 +279,21 @@ pub fn swap_fixture_for_bitcoin_network(network: Network) -> SwapFixture {
         ),
         participants,
         adaptor_point,
+        // The native token program (zero) and one escrow account: the
+        // custody account is the metadata account.
         BtcLezTermsV1::new(
-            [17; 32],
-            [18; 32],
+            LEZ_CHANNEL_ID,
+            LEZ_GENESIS_BLOCK_HASH,
             [15; 32],
-            [16; 32],
+            [0; 32],
             [12; 32],
             [13; 32],
-            [14; 32],
+            [13; 32],
             [10; 32],
             [11; 32],
             5_000,
             1_700_000_100_000,
-            lez_claim_message_hash(),
+            lez_claim_message_hash_for(&aggregate),
         ),
         BtcP2trTermsV1::from_contract(&contract),
         funding_terms,

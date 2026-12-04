@@ -1,0 +1,131 @@
+
+[17:46:11] === zec-concurrent-staggered (TakerSellsLez)
+
+[17:46:11] publishing Zcash offer(s) on the running Maker Node (agreed at take time; no Node recreated)
+   [17:46:13]   Maker CLI published offer-e2e-zectt-1796406372 on its running Node
+
+[17:46:13] Taker desk takes an offer (the Taker Node reserves, plans, signs and activates)
+  [32m✓[0m taker: the Taker's Basecamp shows its desk with a live Node
+  [32m✓[0m taker: wallet-indexed BTC order book is ready
+  [32m✓[0m taker: real Node health
+  [32m✓[0m taker: taking one offer prepares the real Taker BTC action
+4 passed, 0 failed
+   zec-3c1efc03a0514f1baaea9ba493db7e68616e66d9b8aacea609b85529fd3d25b4 awaiting_first_lock 0 -
+
+[17:46:19] The Taker Node drives the first swap's LEZ lock on its own; the Maker Node funds Zcash from its first coinbase output while the Maker desk watches the row
+
+[17:46:19] driving the Taker's ZEC actor on the Node until zec-3c1efc03 shows claim_available
+
+[17:46:19] Maker desk shows zec-3c1efc03 at awaiting_taker_claim
+   [17:46:19]   take-time agreement: Maker funds 2601c7ade21c6108…:0, Zcash anchor 671, refund height 687
+   [17:46:19]   receipt: swap zec-3c1efc03a0514f1baaea9ba493db7e68616e66d9b8aacea609b85529fd3d25b4, actor config /var/lib/lez/taker/btc/swaps/e6db81d876e0980f391e01923d015069295aa6e33e18d93f8edb8dd9548220c8/zec-actor/taker/actor-config.json
+   [17:46:20]   [0 s] waiting for the Taker's zec-3c1efc03 to reach claim_available (zec-drive to claim_available): taker awaiting_first_lock (gen 0) | actor at offered | maker offered | zebra 670 | LEZ finalized 9210, tip 9215 (5 unfinalized) [heartbeat]
+   [17:46:37]   [18 s] waiting for the Taker's zec-3c1efc03 to reach claim_available (zec-drive to claim_available): taker awaiting_second_lock (gen 1) | actor at taker_lock_confirmed | maker offered | zebra 670 | LEZ finalized 9226, tip 9231 (5 unfinalized) [heartbeat]
+   [17:46:44]   zebra: mined 1 block(s) → height 671 (mempool had ['7ca5c9f9b5e0'])
+   [17:46:47]   [28 s] waiting for the Taker's zec-3c1efc03 to reach claim_available (zec-drive to claim_available): taker claim_available (gen 2) | actor at both_legs_locked | maker both_legs_locked | zebra 671 | LEZ finalized 9226, tip 9231 (5 unfinalized) [heartbeat]
+   [17:46:47]   zebra: mined 1 block(s) → height 672 (Maker's funding has 1 confirmation(s); the pre-reveal gate wants 2)
+   [17:46:47]   taker zec-3c1efc03 is claim_available
+  [32m✓[0m maker: the Maker's Basecamp shows its desk with a live Node
+  [32m✓[0m maker: real Node health
+  [32m✓[0m maker: Node-indexed BTC offer inventory
+  label: Waiting for the Taker's Zcash claim
+  Node-owned swap: Maker reached awaiting_taker_claim (awaiting_taker_claim)
+  [32m✓[0m maker: wait awaiting_taker_claim reached by the Node
+4 passed, 0 failed
+
+[17:46:53] publishing Zcash offer(s) on the running Maker Node (agreed at take time; no Node recreated)
+   [17:46:54]   Maker CLI published offer-e2e-zectt-1796406413 on its running Node
+
+[17:46:54] A second Zcash offer is published beside the first: a new Zcash row is on the book while the first swap waits for its Zcash claim; the Taker takes it too
+
+[17:46:54] Taker desk takes an offer (offer-e2e-zectt-1796406413) (the Taker Node reserves, plans, signs and activates)
+  [32m✓[0m taker: the Taker's Basecamp shows its desk with a live Node
+  [32m✓[0m taker: wallet-indexed BTC order book is ready
+  [32m✓[0m taker: real Node health
+  [32m✓[0m taker: taking one offer prepares the real Taker BTC action
+4 passed, 0 failed
+   zec-b8d3ec90533bf58cf466dbc23295ff5623a7417441c5e613e9b19a7e31759cd2 awaiting_first_lock 0 -
+
+[17:47:04] The second swap follows the same path from its own take-time agreement: its LEZ lock, the Maker's Zcash funding from a second coinbase output; the first row stays open beside it
+
+[17:47:04] Maker desk shows zec-b8d3ec90 at awaiting_taker_claim
+
+[17:47:04] driving the Taker's ZEC actor on the Node until zec-b8d3ec90 shows claim_available
+   [17:47:04]   take-time agreement: Maker funds 04419a9d6e797259…:0, Zcash anchor 673, refund height 689
+   [17:47:04]   receipt: swap zec-b8d3ec90533bf58cf466dbc23295ff5623a7417441c5e613e9b19a7e31759cd2, actor config /var/lib/lez/taker/btc/swaps/3d9061a43aa37ee5e66dc0c6c5cddb28b0dde30eb9a725dff692dd5f6d8a17ce/zec-actor/taker/actor-config.json
+   [17:47:05]   [0 s] waiting for the Taker's zec-b8d3ec90 to reach claim_available (zec-drive to claim_available): taker awaiting_first_lock (gen 0) | actor at offered | maker leased | zebra 672 | LEZ finalized 9240, tip 9250 (10 unfinalized) [heartbeat]
+   [17:47:21]   [17 s] waiting for the Taker's zec-b8d3ec90 to reach claim_available (zec-drive to claim_available): taker awaiting_second_lock (gen 1) | actor at taker_lock_confirmed | maker offered | zebra 672 | LEZ finalized 9262, tip 9267 (5 unfinalized) [heartbeat]
+   [17:47:28]   zebra at 672: not mining, the Maker's Zcash funding is not out yet
+   [17:47:31]   zebra: mined 1 block(s) → height 673 (mempool had ['56ac3557c97f'])
+   [17:47:35]   [30 s] waiting for the Taker's zec-b8d3ec90 to reach claim_available (zec-drive to claim_available): taker claim_available (gen 2) | actor at both_legs_locked | maker both_legs_locked | zebra 673 | LEZ finalized 9262, tip 9267 (5 unfinalized) [heartbeat]
+   [17:47:35]   zebra: mined 1 block(s) → height 674 (Maker's funding has 1 confirmation(s); the pre-reveal gate wants 2)
+   [17:47:35]   taker zec-b8d3ec90 is claim_available
+  [32m✓[0m maker: the Maker's Basecamp shows its desk with a live Node
+  [32m✓[0m maker: real Node health
+  [32m✓[0m maker: Node-indexed BTC offer inventory
+  label: Waiting for the Taker's Zcash claim
+  Node-owned swap: Maker reached awaiting_taker_claim (awaiting_taker_claim)
+  [32m✓[0m maker: wait awaiting_taker_claim reached by the Node
+4 passed, 0 failed
+
+[17:47:36] Taker desk: claim_zec on zec-3c1efc03
+  [32m✓[0m taker: the Taker's Basecamp shows its desk with a live Node
+  [32m✓[0m taker: perform claim_zec
+2 passed, 0 failed
+
+[17:47:38] Taker desk: claim_zec on zec-b8d3ec90
+  [32m✓[0m taker: the Taker's Basecamp shows its desk with a live Node
+  [32m✓[0m taker: perform claim_zec
+2 passed, 0 failed
+
+[17:47:40] Both Zcash claims revealed their secrets; the Maker Node claims LEZ for both, one after the other on its one LEZ account, while both desks watch the two swaps complete
+
+[17:47:40] Maker desk shows zec-3c1efc03 at completed
+
+[17:47:40] Taker desk shows zec-3c1efc03 at completed
+
+[17:47:40] driving both Taker ZEC actors on the Node until zec-3c1efc03 and zec-b8d3ec90 show completed
+  [32m✓[0m maker: the Maker's Basecamp shows its desk with a live Node
+  [32m✓[0m maker: real Node health
+  [32m✓[0m maker: Node-indexed BTC offer inventory
+  Node-owned swap: Maker reached completed (completed)
+  [32m✓[0m maker: wait completed reached by the Node
+4 passed, 0 failed
+  [32m✓[0m taker: the Taker's Basecamp shows its desk with a live Node
+  [32m✓[0m taker: swap reaches completed
+2 passed, 0 failed
+   [17:47:40]   take-time agreement: Maker funds 2601c7ade21c6108…:0, Zcash anchor 671, refund height 687
+   [17:47:40]   receipt: swap zec-3c1efc03a0514f1baaea9ba493db7e68616e66d9b8aacea609b85529fd3d25b4, actor config /var/lib/lez/taker/btc/swaps/e6db81d876e0980f391e01923d015069295aa6e33e18d93f8edb8dd9548220c8/zec-actor/taker/actor-config.json
+   [17:47:40]   take-time agreement: Maker funds 04419a9d6e797259…:0, Zcash anchor 673, refund height 689
+   [17:47:40]   receipt: swap zec-b8d3ec90533bf58cf466dbc23295ff5623a7417441c5e613e9b19a7e31759cd2, actor config /var/lib/lez/taker/btc/swaps/3d9061a43aa37ee5e66dc0c6c5cddb28b0dde30eb9a725dff692dd5f6d8a17ce/zec-actor/taker/actor-config.json
+   [17:47:41]   taker zec-3c1efc03a0514f1baaea9ba493db7e68616e66d9b8aacea609b85529fd3d25b4: claim_in_progress (gen 2) | actor at both_legs_locked | maker: claim_evidence_available | zebra 674
+   [17:47:41]   zebra: mined 1 block(s) → height 675 (mempool had ['087cc3569e56', '36439d2215c6'])
+   [17:47:42]   taker zec-b8d3ec90533bf58cf466dbc23295ff5623a7417441c5e613e9b19a7e31759cd2: claim_in_progress (gen 2) | actor at both_legs_locked | maker: claim_evidence_available | zebra 675
+   [17:47:42]   [1 s] waiting for 2 swaps to reach completed (zec-drive to completed): zec-3c1efc03 claim_in_progress (actor at both_legs_locked); zec-b8d3ec90 claim_in_progress (actor at both_legs_locked) | LEZ finalized 9262, tip 9267 (5 unfinalized) [heartbeat]
+   [17:47:52]   taker zec-3c1efc03a0514f1baaea9ba493db7e68616e66d9b8aacea609b85529fd3d25b4: completed (gen 4) | actor at completed | maker: completed | zebra 675
+   [17:47:53]   taker zec-b8d3ec90533bf58cf466dbc23295ff5623a7417441c5e613e9b19a7e31759cd2: claim_in_progress (gen 3) | actor at claim_evidence_available | maker: claim_evidence_available | zebra 675
+   [17:47:53]   [12 s] waiting for 2 swaps to reach completed (zec-drive to completed): zec-3c1efc03 completed (actor at completed); zec-b8d3ec90 claim_in_progress (actor at claim_evidence_available) | LEZ finalized 9278, tip 9282 (4 unfinalized) [heartbeat]
+   [17:48:13]   taker zec-b8d3ec90533bf58cf466dbc23295ff5623a7417441c5e613e9b19a7e31759cd2: completed (gen 4) | actor at completed | maker: completed | zebra 675
+   [17:48:13]   taker zec-3c1efc03 is completed
+   [17:48:13]   taker zec-b8d3ec90 is completed
+
+[17:48:13] Maker desk shows zec-b8d3ec90 at completed
+  [32m✓[0m maker: the Maker's Basecamp shows its desk with a live Node
+  [32m✓[0m maker: real Node health
+  [32m✓[0m maker: Node-indexed BTC offer inventory
+  Node-owned swap: Maker reached completed (completed)
+  [32m✓[0m maker: wait completed reached by the Node
+4 passed, 0 failed
+
+[17:48:15] Taker desk shows zec-b8d3ec90 at completed
+  [32m✓[0m taker: the Taker's Basecamp shows its desk with a live Node
+  [32m✓[0m taker: swap reaches completed
+2 passed, 0 failed
+[17:48:17]   take-time agreement: Maker funds 2601c7ade21c6108…:0, Zcash anchor 671, refund height 687
+[17:48:17]   receipt: swap zec-3c1efc03a0514f1baaea9ba493db7e68616e66d9b8aacea609b85529fd3d25b4, actor config /var/lib/lez/taker/btc/swaps/e6db81d876e0980f391e01923d015069295aa6e33e18d93f8edb8dd9548220c8/zec-actor/taker/actor-config.json
+[17:48:17]   ZEC evidence written to <checkout>/deploy/runtime/evidence/zec/zec-3c1efc03a0514f1baaea9ba493db7e68616e66d9b8aacea609b85529fd3d25b4.json (taker completed, maker completed, funding 671, spend 675)
+[17:48:18]   take-time agreement: Maker funds 04419a9d6e797259…:0, Zcash anchor 673, refund height 689
+[17:48:18]   receipt: swap zec-b8d3ec90533bf58cf466dbc23295ff5623a7417441c5e613e9b19a7e31759cd2, actor config /var/lib/lez/taker/btc/swaps/3d9061a43aa37ee5e66dc0c6c5cddb28b0dde30eb9a725dff692dd5f6d8a17ce/zec-actor/taker/actor-config.json
+[17:48:18]   ZEC evidence written to <checkout>/deploy/runtime/evidence/zec/zec-b8d3ec90533bf58cf466dbc23295ff5623a7417441c5e613e9b19a7e31759cd2.json (taker completed, maker completed, funding 673, spend 675)
+
+[17:48:18] === zec-concurrent-staggered (TakerSellsLez): passed in 127s

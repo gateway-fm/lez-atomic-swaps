@@ -1106,7 +1106,7 @@ fn role_bootstrap_spec(
             "genesis_block_hash": hex::encode([18; 32]),
             "channel_id": hex::encode([17; 32]),
             "escrow_program_id": hex::encode([15; 32]),
-            "authenticated_transfer_program_id": hex::encode([16; 32])
+            "authenticated_transfer_program_id": hex::encode([0; 32])
         },
         "lez_owner_account": hex::encode([owner; 32]),
         "expires_at_unix_seconds": expires_at_unix_seconds
@@ -1130,7 +1130,7 @@ fn agreement_draft_spec(direction: SwapDirection) -> Value {
         "lez": {
             "aggregate_authority_account": hex::encode([12; 32]),
             "metadata_account": hex::encode([13; 32]),
-            "custody_account": hex::encode([14; 32]),
+            "custody_account": hex::encode([13; 32]),
             "amount": 5_000,
             "refund_at_ms": lez_refund_at_ms,
             "prepared_claim_message_hash": hex::encode([19; 32])

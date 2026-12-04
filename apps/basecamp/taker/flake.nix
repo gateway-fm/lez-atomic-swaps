@@ -6,10 +6,11 @@
   # directory). The aggregate flake one level up (../flake.nix) builds both
   # role packages together for the repository's own tests; both pin the same
   # Chat release and build from the same derived source. This flake carries
-  # no lock file: its inputs follow the pinned Chat release's own lock.
+  # no lock file: it names the builder and the Chat release by exact commit
+  # and tag, as the aggregate flake does (ADR 0227).
   inputs = {
-    logos-module-builder.follows = "chat_module/logos-module-builder";
-    chat_module.url = "github:logos-co/logos-chat-module/v0.2.2";
+    logos-module-builder.url = "github:logos-co/logos-module-builder/c1572d8fab858151e2547c752a856dc96215c290";
+    chat_module.url = "github:logos-co/logos-chat-module/v0.4.0";
     logos-delivery-module.follows = "chat_module/logos-delivery-module";
   };
 

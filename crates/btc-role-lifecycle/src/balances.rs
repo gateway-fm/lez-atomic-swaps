@@ -62,10 +62,64 @@ pub struct WalletBalancesV1 {
     pub lez: LezBalanceV1,
 }
 
+/// The native token program's account id in Base58: `[0; 32]`. An account's
+/// native balance is its actor state under this program.
+pub const NATIVE_TOKEN_PROGRAM_BASE58: &str = "11111111111111111111111111111111";
+
+/// One actor state as the LEZ v0.4.1 services encode it: the sequencer as a
+/// JSON array of bytes, the indexer as a base64 string.
 #[derive(Deserialize)]
-struct IndexerAccount {
-    balance: u128,
+#[serde(untagged)]
+enum ActorStateJson {
+    Bytes(Vec<u8>),
+    Base64(String),
+}
+
+#[derive(Deserialize)]
+struct AccountDataJson {
+    actor_states: std::collections::BTreeMap<String, ActorStateJson>,
+}
+
+#[derive(Deserialize)]
+struct AccountJson {
     nonce: u64,
+    data: AccountDataJson,
+}
+
+/// The nonce and the native balance of an account as LEZ v0.4.1's
+/// `getAccount` returns it, from the sequencer or from the indexer:
+/// `{"nonce": n, "data": {"actor_states": {<program>: <state>}}}`. The native
+/// balance is the state under the native token program, a 16-byte
+/// little-endian amount; no state there is a balance of 0. `null` (an
+/// account the chain does not know) is nonce 0 and balance 0.
+///
+/// # Errors
+///
+/// Fails on any other shape, and on a native state that is not 16 bytes.
+pub fn native_balance_and_nonce(account: &serde_json::Value) -> Result<(u128, u64)> {
+    use base64::Engine as _;
+    if account.is_null() {
+        return Ok((0, 0));
+    }
+    let account: AccountJson = serde_json::from_value(account.clone())
+        .context("not a LEZ v0.4.1 account ({nonce, data: {actor_states}})")?;
+    let state = match account.data.actor_states.get(NATIVE_TOKEN_PROGRAM_BASE58) {
+        None => Vec::new(),
+        Some(ActorStateJson::Bytes(bytes)) => bytes.clone(),
+        Some(ActorStateJson::Base64(text)) => base64::engine::general_purpose::STANDARD
+            .decode(text)
+            .context("the native actor state is not base64")?,
+    };
+    let balance = if state.is_empty() {
+        0
+    } else {
+        let length = state.len();
+        let bytes: [u8; 16] = state
+            .try_into()
+            .map_err(|_| anyhow::anyhow!("the native actor state is {length} bytes, not 16"))?;
+        u128::from_le_bytes(bytes)
+    };
+    Ok((balance, account.nonce))
 }
 
 /// The LEZ owner account's balance and nonce from the configured indexer:
@@ -99,13 +153,13 @@ async fn lez_owner_account_at(
         .build(endpoint.as_str())
         .with_context(|| format!("{source} client"))?;
     let account = bs58::encode(runtime.lez_owner_account()).into_string();
-    // Both services answer `getAccount` with the balance and nonce; the
-    // owner field differs in shape between them and is not read.
-    let account: IndexerAccount = client
+    // Both services answer `getAccount` with the LEZ v0.4.1 account: its
+    // nonce and its actor states, the native balance among them.
+    let account: serde_json::Value = client
         .request("getAccount", rpc_params![account])
         .await
         .with_context(|| format!("{source} getAccount"))?;
-    Ok((account.balance, account.nonce))
+    native_balance_and_nonce(&account).with_context(|| format!("{source} getAccount"))
 }
 
 /// Everything the role's own wallets hold, never failing: a wallet that
@@ -160,5 +214,54 @@ pub async fn role_wallet_balances(runtime: &BtcRoleRuntime) -> WalletBalancesV1 
         schema_version: 1,
         bitcoin,
         lez,
+    }
+}
+
+#[cfg(test)]
+mod lez_account_tests {
+    use super::native_balance_and_nonce;
+    use serde_json::json;
+
+    // As the lez04 devnet's v0.4.1 services answered getAccount for a
+    // genesis-funded account (1,000,000,000,000 units, nonce 0).
+    #[test]
+    fn the_sequencers_byte_array_is_read() {
+        let account = json!({"nonce": 0, "data": {"actor_states": {
+            "11111111111111111111111111111111": [0,16,165,212,232,0,0,0,0,0,0,0,0,0,0,0]}}});
+        assert_eq!(
+            native_balance_and_nonce(&account).unwrap(),
+            (1_000_000_000_000, 0)
+        );
+    }
+
+    #[test]
+    fn the_indexers_base64_is_read() {
+        let account = json!({"nonce": 7, "data": {"actor_states": {
+            "11111111111111111111111111111111": "ABCl1OgAAAAAAAAAAAAAAA=="}}});
+        assert_eq!(
+            native_balance_and_nonce(&account).unwrap(),
+            (1_000_000_000_000, 7)
+        );
+    }
+
+    #[test]
+    fn other_programs_states_are_not_the_balance() {
+        let account = json!({"nonce": 2, "data": {"actor_states": {
+            "7NETSts1DqojGHKFPcz76LkiBexzy4hJ2TQVAa2c9BvE": [1, 2, 3]}}});
+        assert_eq!(native_balance_and_nonce(&account).unwrap(), (0, 2));
+        assert_eq!(
+            native_balance_and_nonce(&serde_json::Value::Null).unwrap(),
+            (0, 0)
+        );
+    }
+
+    #[test]
+    fn the_v02_shape_is_refused() {
+        assert!(
+            native_balance_and_nonce(&json!({"balance": 5, "nonce": 1, "program_owner": [0]}))
+                .is_err()
+        );
+        let short = json!({"nonce": 0, "data": {"actor_states": {"11111111111111111111111111111111": [1, 2]}}});
+        assert!(native_balance_and_nonce(&short).is_err());
     }
 }

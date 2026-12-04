@@ -286,8 +286,7 @@ pub struct LezConfigV1 {
     pub channel_id: String,
     pub genesis_block_hash: String,
     pub escrow_program_id: String,
-    pub authenticated_transfer_program_id: String,
-    /// The role sidecar program (`lez-v02-bridge-poc`) the Node spawns per swap.
+    /// The role sidecar program (`lez-bridge-sidecar`) the Node spawns per swap.
     pub sidecar_program: PathBuf,
     /// The LEZ sequencer the sidecars and the Node itself talk to. Under the
     /// `local` route: literal-loopback HTTP with a port
@@ -444,10 +443,8 @@ impl BtcRoleRuntime {
             parse_hex32(&config.lez.genesis_block_hash, "LEZ genesis block hash")?,
             parse_hex32(&config.lez.channel_id, "LEZ channel id")?,
             parse_hex32(&config.lez.escrow_program_id, "LEZ escrow program id")?,
-            parse_hex32(
-                &config.lez.authenticated_transfer_program_id,
-                "LEZ authenticated-transfer program id",
-            )?,
+            // The asset program is the native token program: 32 zero bytes.
+            lez_btc_swap_sdk::LEZ_NATIVE_TOKEN_PROGRAM_ID,
         );
         let lez_owner_account = lez_owner_account(&config.lez)?;
         // Catch a wrong-network address here, not inside a signed agreement.
@@ -538,7 +535,7 @@ impl BtcRoleRuntime {
     pub fn runtime_descriptor(&self) -> RuntimeDescriptor {
         RuntimeDescriptor {
             sidecar_role: bridge_participant(self.role),
-            compatibility: RuntimeCompatibility::LeeV0_2_0,
+            compatibility: RuntimeCompatibility::LeeV0_4_1,
             chain_id: Hex32::from_bytes(*self.lez_identity.channel_id()),
             channel_id: Hex32::from_bytes(*self.lez_identity.channel_id()),
             genesis_block_hash: Hex32::from_bytes(*self.lez_identity.genesis_block_hash()),

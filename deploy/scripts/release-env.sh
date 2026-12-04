@@ -7,7 +7,7 @@
 # taken from it and exported, so every command the sourcing script starts
 # (node-e2e.py, ui-e2e.sh, up.sh, gen-config.sh, the fixtures) resolves the
 # bundle's images and escrow program: LEZ_IMAGE_PREFIX, LEZ_IMAGE_TAG,
-# LEZ_ESCROW_PROGRAM_ID, LEZ_RELEASE_COMMIT, and start.sh's LEZ_MARKET_ROOT and
+# LEZ_ESCROW_IMAGE_ID, LEZ_RELEASE_COMMIT, and start.sh's LEZ_MARKET_ROOT and
 # LEZ_WALLET_IDENTITIES. A bundle never builds: unless
 # LEZ_IMAGES says otherwise it is start.sh's choice, `present` for a
 # developer's own `local` images and `pull` for a release's. LEZ_RELEASE_BUNDLE
@@ -18,7 +18,7 @@
 # lane.sh only in a subshell or only for a lane >= 2.
 release_env_dir="$(dirname "${BASH_SOURCE[0]}")/.."
 if [[ -f "$release_env_dir/release.env" && -f "$release_env_dir/compose.yaml" ]]; then
-  for release_env_key in LEZ_IMAGE_PREFIX LEZ_IMAGE_TAG LEZ_ESCROW_PROGRAM_ID LEZ_RELEASE_COMMIT; do
+  for release_env_key in LEZ_IMAGE_PREFIX LEZ_IMAGE_TAG LEZ_ESCROW_IMAGE_ID LEZ_RELEASE_COMMIT; do
     if [[ -z "${!release_env_key:-}" ]]; then
       release_env_value="$(sed -n "s/^$release_env_key=//p" "$release_env_dir/release.env" | head -1)"
       if [[ -n "$release_env_value" ]]; then

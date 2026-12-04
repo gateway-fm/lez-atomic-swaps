@@ -1,0 +1,91 @@
+
+[17:54:21] === xmr-taker-refund (TakerSellsLez)
+
+[17:54:38] the Taker Node refunds by itself: false
+   [17:54:45]   the Maker's Monero wallet holds 6323.997 XMR unlocked
+
+[17:54:45] Maker desk publishes TakerSellsLez Monero offers from its form until two are pending
+  [32m✓[0m maker: the Maker's Basecamp shows its desk with a live Node
+  [32m✓[0m maker: real Node health
+  [32m✓[0m maker: Node-indexed BTC offer inventory
+3 passed, 0 failed
+
+[17:54:47] Taker desk takes an offer (the Taker Node reserves, plans, signs and activates)
+  [32m✓[0m taker: the Taker's Basecamp shows its desk with a live Node
+  [32m✓[0m taker: wallet-indexed BTC order book is ready
+  [32m✓[0m taker: real Node health
+  [32m✓[0m taker: taking one offer prepares the real Taker BTC action
+4 passed, 0 failed
+   4b90f85f5a79a13918a0428566158de7403cded4ef0d1d9d9e26c66d710bf063 awaiting_first_lock 0 -
+
+[17:55:09] The Taker Node locks its LEZ on its own and the Maker Node funds Monero; the Taker will not claim it
+
+[17:55:09] Taker desk shows 4b90f85f5a79 claimable (not pressed)
+
+[17:55:09] Maker desk shows 4b90f85f5a79 funded
+  [32m✓[0m taker: the Taker's Basecamp shows its desk with a live Node
+  label: Your Monero claim is ready
+  [32m✓[0m taker: swap reaches claim_ready
+2 passed, 0 failed
+  [32m✓[0m maker: the Maker's Basecamp shows its desk with a live Node
+  [32m✓[0m maker: real Node health
+  [32m✓[0m maker: Node-indexed BTC offer inventory
+  Node-owned swap: Maker reached awaiting_taker_claim|claiming_lez|completed (awaiting_taker_claim|claiming_lez|completed)
+  [32m✓[0m maker: wait awaiting_taker_claim|claiming_lez|completed reached by the Node
+4 passed, 0 failed
+
+[17:55:54] waiting for the Taker Node to read 4b90f85f5a79 refund_available (the Nodes drive the swap themselves)
+
+[18:06:52] The Taker never claimed: the refund time (720 s after the take) has passed, the Maker can no longer claim and the Taker desk offers Refund
+
+[18:06:52] Taker desk shows 4b90f85f5a79 with its refund window open
+  [32m✓[0m taker: the Taker's Basecamp shows its desk with a live Node
+  label: Refund window open
+  [32m✓[0m taker: swap reaches refund_ready
+2 passed, 0 failed
+
+[18:06:52] waiting for the Taker Node to read 4b90f85f5a79 attention_required (the Nodes drive the swap themselves)
+
+[18:09:13] Halfway to the punish time (1000 s after the take) with no refund, the Taker desk warns that its refund window is closing
+
+[18:09:13] Taker desk warns that 4b90f85f5a79's refund window is closing
+  [32m✓[0m taker: the Taker's Basecamp shows its desk with a live Node
+  label: Refund window closing
+  [32m✓[0m taker: swap reaches attention_required
+2 passed, 0 failed
+
+
+[18:09:13] Maker desk shows 4b90f85f5a79 sweeping its Monero back
+[18:09:13] Taker desk: refund_lez on 4b90f85f5a79
+  [32m✓[0m taker: the Taker's Basecamp shows its desk with a live Node
+  » The desk offers Refund for the LEZ escrow; pressing it admits the refund, which the Node drives once the escrow's refund time is reached
+  [32m✓[0m taker: perform refund_lez
+2 passed, 0 failed
+  [32m✓[0m maker: the Maker's Basecamp shows its desk with a live Node
+  [32m✓[0m maker: real Node health
+  [32m✓[0m maker: Node-indexed BTC offer inventory
+  label: Refund sweep: recovering your Monero
+  Node-owned swap: Maker reached recovering (recovering)
+  [32m✓[0m maker: wait recovering reached by the Node
+4 passed, 0 failed
+
+[18:09:38] The Taker's LEZ refund is final; the Maker Node has swept its Monero back, and both desks show the swap refunded
+
+[18:09:38] Maker desk shows 4b90f85f5a79 at refunded
+
+[18:09:38] Taker desk shows 4b90f85f5a79 at refunded
+  [32m✓[0m taker: the Taker's Basecamp shows its desk with a live Node
+  [32m✓[0m taker: swap reaches refunded
+2 passed, 0 failed
+  [32m✓[0m maker: the Maker's Basecamp shows its desk with a live Node
+  [32m✓[0m maker: real Node health
+  [32m✓[0m maker: Node-indexed BTC offer inventory
+  Node-owned swap: Maker reached refunded (refunded)
+  [32m✓[0m maker: wait refunded reached by the Node
+4 passed, 0 failed
+
+[18:10:21] the Taker Node refunds by itself: true
+
+[18:10:21] evidence export skipped: a Monero swap's record is node-e2e.py's (node:xmr tests)
+
+[18:10:21] === xmr-taker-refund (TakerSellsLez): passed in 960s

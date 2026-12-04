@@ -16,8 +16,6 @@ use lez_bridge_client::BridgeClient;
 use lez_bridge_protocol::{
     AccountIds, AggregateBip340Signature, ChainClock, ChainPosition, ChainTip,
     ClassifyFinalizedWitnessedAssetClaimV2Request, ClassifyFinalizedWitnessedAssetClaimV2Result,
-    ClassifyFinalizedWitnessedAssetCustodyCreationV2Request,
-    ClassifyFinalizedWitnessedAssetCustodyCreationV2Result,
     ClassifyFinalizedWitnessedAssetFundingV2Request,
     ClassifyFinalizedWitnessedAssetFundingV2Result,
     ClassifyFinalizedWitnessedAssetInitializationV2Request,
@@ -35,27 +33,29 @@ use lez_bridge_protocol::{
     PrepareWitnessedAssetEscrowV2Request, PrepareWitnessedAssetEscrowV2Result,
     PrepareWitnessedAssetRefundV2Request, PrepareWitnessedAssetRefundV2Result, PreparedTransaction,
     PreparedWitnessedClaim, RequestId, RunId, RuntimeCompatibility, RuntimeDescriptor,
-    TokenHoldingFactsV2, TransactionId, WitnessedAssetCustodyFactsV2,
-    WitnessedAssetEffectInstructionFactsV2, WitnessedAssetInitializationCustodyFactsV2,
-    WitnessedAssetObservedPrepareEffectV2, WitnessedAssetPrepareStepV2,
-    WitnessedAssetPreparedEffectV2, WitnessedEscrowMetadataFacts, WitnessedLezAssetV2,
+    TransactionId, WitnessedAssetCustodyFactsV2, WitnessedAssetEffectInstructionFactsV2,
+    WitnessedAssetInitializationCustodyFactsV2, WitnessedAssetObservedPrepareEffectV2,
+    WitnessedAssetPrepareStepV2, WitnessedAssetPreparedEffectV2, WitnessedEscrowMetadataFacts,
+    WitnessedLezAssetV2,
 };
 use lez_btc_swap_sdk::{
     AdaptorSessionContext, BTC_AGREEMENT_SCHEMA_V1, BTC_LEZ_ASSET_EXTENSION_SCHEMA_V1,
     BtcAgreementBodyV1, BtcAgreementRecordV1, BtcAgreementV1, BtcChainPolicyV1, BtcClaimTermsV1,
     BtcFundingTermsV1, BtcLezAssetExtensionBodyV1, BtcLezAssetExtensionRecordV1,
-    BtcLezAssetExtensionV1, BtcLezAssetV1, BtcLezCustomTokenTermsV1, BtcLezTermsV1, BtcP2trTermsV1,
-    BtcParticipantIdentityV1, BtcParticipantsV1, BtcRecoveryPlanV1, CooperativeKeyPathSpend,
-    CsvBlockDelay, P2trSwapOutput, RefundXOnlyKey, TwoPartyAggregateKey,
+    BtcLezAssetExtensionV1, BtcLezAssetV1, BtcLezTermsV1, BtcP2trTermsV1, BtcParticipantIdentityV1,
+    BtcParticipantsV1, BtcRecoveryPlanV1, CooperativeKeyPathSpend, CsvBlockDelay, P2trSwapOutput,
+    RefundXOnlyKey, TwoPartyAggregateKey,
 };
 use lez_swap_core::{Participant, SwapDirection};
 
 const LEZ_CHANNEL: [u8; 32] = [17; 32];
 const LEZ_GENESIS: [u8; 32] = [18; 32];
 const ESCROW_PROGRAM: [u8; 32] = [15; 32];
-const TRANSFER_PROGRAM: [u8; 32] = [16; 32];
+/// The native token program: 32 zero bytes.
+const TRANSFER_PROGRAM: [u8; 32] = [0; 32];
 const METADATA_ACCOUNT: [u8; 32] = [13; 32];
-const CUSTODY_ACCOUNT: [u8; 32] = [14; 32];
+/// One escrow account: the custody is the metadata account.
+const CUSTODY_ACCOUNT: [u8; 32] = METADATA_ACCOUNT;
 const MAKER_ACCOUNT: [u8; 32] = [10; 32];
 const TAKER_ACCOUNT: [u8; 32] = [11; 32];
 const LEZ_AMOUNT: u128 = 5_000;
@@ -67,145 +67,72 @@ fn f7_adapter_exposes_an_exactly_once_bridge_client_transport() {
 }
 
 #[test]
-// Keeping every signed field adjacent makes omissions across the three asset policies visible.
-#[allow(clippy::too_many_lines)]
-fn native_and_two_token_policies_map_every_countersigned_field_in_both_directions() {
+fn native_policy_maps_every_countersigned_field_in_both_directions() {
     for direction in [
         SwapDirection::TakerSellsForeign,
         SwapDirection::TakerSellsLez,
     ] {
         let agreement = agreement(direction);
-        let assets = [
-            BtcLezAssetV1::Native,
-            token_asset(&agreement, 40),
-            token_asset(&agreement, 50),
-        ];
-        for expected_asset in assets {
-            let extension = extension(&agreement, expected_asset.clone());
-            let binding = BtcLezAssetBridgeBindingV2::new(&agreement, &extension, &expected_asset)
-                .expect("policy-bound bridge terms");
-            assert_eq!(binding.depositor(), agreement.lez_depositor());
-            assert_eq!(binding.claimant(), agreement.lez_claimant());
-            match (binding.terms().asset(), expected_asset) {
-                (WitnessedLezAssetV2::Native(actual), BtcLezAssetV1::Native) => {
-                    let signed = agreement.lez_terms();
-                    assert_eq!(actual.swap_id().as_bytes(), agreement.body().swap_id());
-                    assert_eq!(actual.terms_hash().as_bytes(), extension.asset_commitment());
-                    assert_eq!(
-                        actual.depositor(),
-                        bridge_participant(agreement.lez_depositor())
-                    );
-                    assert_eq!(
-                        actual.depositor_account_id().as_bytes(),
-                        signed.depositor_account()
-                    );
-                    assert_eq!(
-                        actual.claimant(),
-                        bridge_participant(agreement.lez_claimant())
-                    );
-                    assert_eq!(
-                        actual.claimant_account_id().as_bytes(),
-                        signed.claimant_account()
-                    );
-                    assert_eq!(
-                        actual.aggregate_authority_account_id().as_bytes(),
-                        signed.aggregate_authority_account()
-                    );
-                    assert_eq!(
-                        actual.aggregate_x_only_public_key().as_bytes(),
-                        &agreement.p2tr_contract().aggregate_internal_key_bytes()
-                    );
-                    assert_eq!(actual.amount().as_u128(), signed.amount());
-                    assert_eq!(actual.refund_at_ms(), signed.refund_at_ms());
-                    assert_eq!(
-                        actual.authenticated_transfer_program_id().as_bytes(),
-                        signed.authenticated_transfer_program_id()
-                    );
-                }
-                (
-                    WitnessedLezAssetV2::CustomToken(actual),
-                    BtcLezAssetV1::CustomToken(expected),
-                ) => {
-                    assert_eq!(actual.swap_id().as_bytes(), agreement.body().swap_id());
-                    assert_eq!(actual.terms_hash().as_bytes(), extension.asset_commitment());
-                    assert_eq!(
-                        actual.depositor(),
-                        bridge_participant(agreement.lez_depositor())
-                    );
-                    assert_eq!(
-                        actual.depositor_owner_account_id().as_bytes(),
-                        expected.depositor_owner_account()
-                    );
-                    assert_eq!(
-                        actual.depositor_ata_account_id().as_bytes(),
-                        expected.depositor_ata_account()
-                    );
-                    assert_eq!(
-                        actual.claimant(),
-                        bridge_participant(agreement.lez_claimant())
-                    );
-                    assert_eq!(
-                        actual.claimant_owner_account_id().as_bytes(),
-                        expected.claimant_owner_account()
-                    );
-                    assert_eq!(
-                        actual.claimant_ata_account_id().as_bytes(),
-                        expected.claimant_ata_account()
-                    );
-                    assert_eq!(
-                        actual.custody_ata_account_id().as_bytes(),
-                        expected.custody_ata_account()
-                    );
-                    assert_eq!(
-                        actual.token_program_id().as_bytes(),
-                        expected.token_program_id()
-                    );
-                    assert_eq!(
-                        actual.ata_program_id().as_bytes(),
-                        expected.ata_program_id()
-                    );
-                    assert_eq!(
-                        actual.token_definition_account_id().as_bytes(),
-                        expected.token_definition_account()
-                    );
-                    assert_eq!(
-                        actual.aggregate_authority_account_id().as_bytes(),
-                        expected.aggregate_authority_account()
-                    );
-                    assert_eq!(
-                        actual.aggregate_x_only_public_key().as_bytes(),
-                        expected.aggregate_x_only_public_key()
-                    );
-                    assert_eq!(actual.amount().as_u128(), expected.amount());
-                    assert_eq!(actual.refund_at_ms(), expected.refund_at_ms());
-                }
-                _ => panic!("asset kind changed at the adapter boundary"),
-            }
-        }
+        let expected_asset = BtcLezAssetV1::Native;
+        let extension = extension(&agreement, expected_asset.clone());
+        let binding = BtcLezAssetBridgeBindingV2::new(&agreement, &extension, &expected_asset)
+            .expect("policy-bound bridge terms");
+        assert_eq!(binding.depositor(), agreement.lez_depositor());
+        assert_eq!(binding.claimant(), agreement.lez_claimant());
+        let WitnessedLezAssetV2::Native(actual) = binding.terms().asset();
+        let signed = agreement.lez_terms();
+        assert_eq!(actual.swap_id().as_bytes(), agreement.body().swap_id());
+        assert_eq!(actual.terms_hash().as_bytes(), extension.asset_commitment());
+        assert_eq!(
+            actual.depositor(),
+            bridge_participant(agreement.lez_depositor())
+        );
+        assert_eq!(
+            actual.depositor_account_id().as_bytes(),
+            signed.depositor_account()
+        );
+        assert_eq!(
+            actual.claimant(),
+            bridge_participant(agreement.lez_claimant())
+        );
+        assert_eq!(
+            actual.claimant_account_id().as_bytes(),
+            signed.claimant_account()
+        );
+        assert_eq!(
+            actual.aggregate_authority_account_id().as_bytes(),
+            signed.aggregate_authority_account()
+        );
+        assert_eq!(
+            actual.aggregate_x_only_public_key().as_bytes(),
+            &agreement.p2tr_contract().aggregate_internal_key_bytes()
+        );
+        assert_eq!(actual.amount().as_u128(), signed.amount());
+        assert_eq!(actual.refund_at_ms(), signed.refund_at_ms());
+        assert_eq!(
+            actual.authenticated_transfer_program_id().as_bytes(),
+            signed.authenticated_transfer_program_id()
+        );
     }
 }
 
 #[test]
-fn cross_agreement_and_local_policy_drift_fail_before_an_adapter_exists() {
+fn cross_agreement_extension_fails_before_an_adapter_exists() {
     let agreement_a = agreement(SwapDirection::TakerSellsForeign);
     let agreement_b = agreement(SwapDirection::TakerSellsLez);
-    let selected = token_asset(&agreement_a, 40);
+    let selected = BtcLezAssetV1::Native;
     let extension = extension(&agreement_a, selected.clone());
     assert!(matches!(
         BtcLezAssetBridgeBindingV2::new(&agreement_b, &extension, &selected),
         Err(BtcLezAssetBridgeBindingV2Error::BaseAgreementMismatch)
     ));
-    assert!(matches!(
-        BtcLezAssetBridgeBindingV2::new(&agreement_a, &extension, &token_asset(&agreement_a, 50),),
-        Err(BtcLezAssetBridgeBindingV2Error::LocalAssetPolicy(_))
-    ));
 }
 
 #[tokio::test]
 #[allow(clippy::too_many_lines)]
-async fn all_eleven_calls_are_once_role_correct_and_preserve_caller_owned_values() {
+async fn all_ten_calls_are_once_role_correct_and_preserve_caller_owned_values() {
     let agreement = agreement(SwapDirection::TakerSellsForeign);
-    let selected = token_asset(&agreement, 40);
+    let selected = BtcLezAssetV1::Native;
     let extension = extension(&agreement, selected.clone());
     let binding =
         BtcLezAssetBridgeBindingV2::new(&agreement, &extension, &selected).expect("binding");
@@ -224,7 +151,7 @@ async fn all_eleven_calls_are_once_role_correct_and_preserve_caller_owned_values
         runtime(Participant::Taker),
     );
     let window = DiscoveryWindow::new(70, 4).expect("window");
-    let effects = token_effects();
+    let effects = native_effects();
     let claim = claim();
     let signature = AggregateBip340Signature::from_bytes([90; 64]);
     let exact_target = FinalizedWitnessedAssetTransactionTargetV2::Exact {
@@ -295,16 +222,6 @@ async fn all_eleven_calls_are_once_role_correct_and_preserve_caller_owned_values
     );
     assert_transport_error(
         &maker
-            .classify_finalized_btc_asset_custody_creation_v2(
-                &binding,
-                rid("classify-custody"),
-                FinalizedWitnessedAssetTransactionTargetV2::DiscoverByTerms {},
-                window,
-            )
-            .await,
-    );
-    assert_transport_error(
-        &maker
             .classify_finalized_btc_asset_funding_v2(
                 &binding,
                 rid("classify-funding"),
@@ -326,7 +243,7 @@ async fn all_eleven_calls_are_once_role_correct_and_preserve_caller_owned_values
     );
 
     let requests = transport.requests.lock().expect("request log");
-    assert_eq!(requests.len(), 11);
+    assert_eq!(requests.len(), 10);
     assert_eq!(
         requests
             .iter()
@@ -355,7 +272,7 @@ async fn all_eleven_calls_are_once_role_correct_and_preserve_caller_owned_values
         request.target,
         NativeRefundObservationTarget::Exact { window: actual, .. } if actual == window
     ));
-    let RecordedRequest::ClassifyClaim(request) = &requests[10] else {
+    let RecordedRequest::ClassifyClaim(request) = &requests[9] else {
         panic!("classify claim request");
     };
     assert_eq!(request.claim, claim);
@@ -363,9 +280,9 @@ async fn all_eleven_calls_are_once_role_correct_and_preserve_caller_owned_values
 }
 
 #[tokio::test]
-async fn wrong_roles_runtime_signer_and_native_custody_classification_are_zero_wire() {
+async fn wrong_roles_and_signer_are_zero_wire() {
     let agreement = agreement(SwapDirection::TakerSellsForeign);
-    let selected = token_asset(&agreement, 40);
+    let selected = BtcLezAssetV1::Native;
     let binding = BtcLezAssetBridgeBindingV2::new(
         &agreement,
         &extension(&agreement, selected.clone()),
@@ -404,7 +321,7 @@ async fn wrong_roles_runtime_signer_and_native_custody_classification_are_zero_w
         Participant::Maker,
         runtime_with(
             Participant::Maker,
-            RuntimeCompatibility::LeeV0_2_0,
+            RuntimeCompatibility::LeeV0_4_1,
             [99; 32],
         ),
     );
@@ -414,45 +331,11 @@ async fn wrong_roles_runtime_signer_and_native_custody_classification_are_zero_w
             .await,
         Err(BtcLezAssetBridgeV2Error::SignerAccountMismatch)
     ));
-    let wrong_runtime = adapter(
-        transport.clone(),
-        Participant::Maker,
-        runtime_with(
-            Participant::Maker,
-            RuntimeCompatibility::NssaV0_1_2,
-            MAKER_ACCOUNT,
-        ),
-    );
-    assert!(matches!(
-        wrong_runtime
-            .prepare_btc_asset_refund_v2(&binding, rid("wrong-runtime"))
-            .await,
-        Err(BtcLezAssetBridgeV2Error::IncompatibleRuntime)
-    ));
-
-    let native = BtcLezAssetV1::Native;
-    let native_binding = BtcLezAssetBridgeBindingV2::new(
-        &agreement,
-        &extension(&agreement, native.clone()),
-        &native,
-    )
-    .expect("native binding");
-    assert!(matches!(
-        maker
-            .classify_finalized_btc_asset_custody_creation_v2(
-                &native_binding,
-                rid("native-custody"),
-                FinalizedWitnessedAssetTransactionTargetV2::DiscoverByTerms {},
-                DiscoveryWindow::new(1, 1).expect("window"),
-            )
-            .await,
-        Err(BtcLezAssetBridgeV2Error::CustodyCreationRequiresCustomToken)
-    ));
     assert!(transport.requests.lock().expect("request log").is_empty());
 }
 
 #[tokio::test]
-async fn finalized_classification_preserves_all_four_conservative_outcomes() {
+async fn finalized_classification_preserves_all_five_conservative_outcomes() {
     let agreement = agreement(SwapDirection::TakerSellsForeign);
     let selected = BtcLezAssetV1::Native;
     let binding = BtcLezAssetBridgeBindingV2::new(
@@ -497,67 +380,15 @@ async fn finalized_classification_preserves_all_four_conservative_outcomes() {
                 ) | (
                     InitializationOutcome::Unavailable,
                     FinalizedWitnessedAssetScanOutcomeV2::Unavailable { .. }
+                ) | (
+                    InitializationOutcome::Reverted,
+                    FinalizedWitnessedAssetScanOutcomeV2::Reverted { .. }
                 )
             ),
             "adapter collapsed {expected:?}"
         );
         assert_eq!(transport.requests.lock().expect("request log").len(), 1);
     }
-}
-
-#[tokio::test]
-async fn custom_token_first_lock_proof_returns_exact_sdk_material() {
-    let agreement = agreement(SwapDirection::TakerSellsLez);
-    let selected = token_asset(&agreement, 40);
-    let binding = BtcLezAssetBridgeBindingV2::new(
-        &agreement,
-        &extension(&agreement, selected.clone()),
-        &selected,
-    )
-    .expect("binding");
-    let preparation = asset_preparation(&binding, token_effects());
-    let transport = RecordingTransport::with_asset_proof(AssetProofMutation::None);
-    let proof = adapter(
-        transport.clone(),
-        Participant::Maker,
-        runtime(Participant::Maker),
-    )
-    .prove_btc_asset_first_lock_v2(
-        &binding,
-        rid("prove-token-first-lock"),
-        &preparation,
-        proof_window(),
-    )
-    .await
-    .expect("exact token proof");
-
-    assert_eq!(proof.finalized_tip().height, 73);
-    assert_eq!(proof.prepared().plan(), proof.evidence().observed_plan());
-    assert_eq!(
-        proof
-            .prepared()
-            .plan()
-            .steps()
-            .iter()
-            .map(|step| step.step().as_str())
-            .collect::<Vec<_>>(),
-        ["lez.initialize", "lez.create_custody_ata", "lez.fund"]
-    );
-    assert_eq!(
-        proof
-            .prepared()
-            .plan()
-            .steps()
-            .iter()
-            .map(|step| step.expected_public_id().as_str())
-            .collect::<Vec<_>>(),
-        vec!["01".repeat(32), "02".repeat(32), "03".repeat(32)]
-    );
-    assert_eq!(proof.evidence().metadata_account(), &[13; 32]);
-    assert_eq!(proof.evidence().amount(), LEZ_AMOUNT);
-    let (prepared, evidence) = proof.into_sdk_parts();
-    assert_eq!(prepared.plan(), evidence.observed_plan());
-    assert_eq!(transport.requests.lock().expect("request log").len(), 1);
 }
 
 #[tokio::test]
@@ -619,14 +450,14 @@ async fn first_lock_proof_fails_closed_on_finality_placement_and_exact_effect_dr
         (AssetProofMutation::MetadataDrift, "metadata account"),
     ] {
         let agreement = agreement(SwapDirection::TakerSellsLez);
-        let selected = token_asset(&agreement, 40);
+        let selected = BtcLezAssetV1::Native;
         let binding = BtcLezAssetBridgeBindingV2::new(
             &agreement,
             &extension(&agreement, selected.clone()),
             &selected,
         )
         .expect("binding");
-        let preparation = asset_preparation(&binding, token_effects());
+        let preparation = asset_preparation(&binding, native_effects());
         let error = adapter(
             RecordingTransport::with_asset_proof(mutation),
             Participant::Maker,
@@ -647,19 +478,19 @@ async fn first_lock_proof_fails_closed_on_finality_placement_and_exact_effect_dr
     }
 }
 
-/// TM-0032: anyone can credit the custody ATA, so a funded custody holding
+/// TM-0032: anyone can credit the escrow account, so a funded custody holding
 /// more than the amount is still the Taker's first lock.
 #[tokio::test]
 async fn first_lock_proof_accepts_a_credited_custody() {
     let agreement = agreement(SwapDirection::TakerSellsLez);
-    let selected = token_asset(&agreement, 40);
+    let selected = BtcLezAssetV1::Native;
     let binding = BtcLezAssetBridgeBindingV2::new(
         &agreement,
         &extension(&agreement, selected.clone()),
         &selected,
     )
     .expect("binding");
-    let preparation = asset_preparation(&binding, token_effects());
+    let preparation = asset_preparation(&binding, native_effects());
     let _proof = adapter(
         RecordingTransport::with_asset_proof(AssetProofMutation::CreditedCustody),
         Participant::Maker,
@@ -678,14 +509,14 @@ async fn first_lock_proof_accepts_a_credited_custody() {
 #[tokio::test]
 async fn first_lock_proof_never_turns_missing_or_unavailable_reads_into_evidence() {
     let agreement = agreement(SwapDirection::TakerSellsLez);
-    let selected = token_asset(&agreement, 40);
+    let selected = BtcLezAssetV1::Native;
     let binding = BtcLezAssetBridgeBindingV2::new(
         &agreement,
         &extension(&agreement, selected.clone()),
         &selected,
     )
     .expect("binding");
-    let preparation = asset_preparation(&binding, token_effects());
+    let preparation = asset_preparation(&binding, native_effects());
 
     for outcome in [AssetProofMutation::Missing, AssetProofMutation::Unavailable] {
         let error = adapter(
@@ -727,13 +558,12 @@ enum Operation {
     PrepareRefund,
     ObserveRefund,
     ClassifyInitialization,
-    ClassifyCustody,
     ClassifyFunding,
     ClassifyClaim,
 }
 
 impl Operation {
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 10] = [
         Self::PrepareEscrow,
         Self::ObserveEscrow,
         Self::PrepareClaim,
@@ -742,7 +572,6 @@ impl Operation {
         Self::PrepareRefund,
         Self::ObserveRefund,
         Self::ClassifyInitialization,
-        Self::ClassifyCustody,
         Self::ClassifyFunding,
         Self::ClassifyClaim,
     ];
@@ -758,7 +587,6 @@ enum RecordedRequest {
     PrepareRefund(Box<PrepareWitnessedAssetRefundV2Request>),
     ObserveRefund(Box<ObserveWitnessedAssetRefundV2Request>),
     ClassifyInitialization(Box<ClassifyFinalizedWitnessedAssetInitializationV2Request>),
-    ClassifyCustody(Box<ClassifyFinalizedWitnessedAssetCustodyCreationV2Request>),
     ClassifyFunding(Box<ClassifyFinalizedWitnessedAssetFundingV2Request>),
     ClassifyClaim(Box<ClassifyFinalizedWitnessedAssetClaimV2Request>),
 }
@@ -774,7 +602,6 @@ impl RecordedRequest {
             Self::PrepareRefund(_) => Operation::PrepareRefund,
             Self::ObserveRefund(_) => Operation::ObserveRefund,
             Self::ClassifyInitialization(_) => Operation::ClassifyInitialization,
-            Self::ClassifyCustody(_) => Operation::ClassifyCustody,
             Self::ClassifyFunding(_) => Operation::ClassifyFunding,
             Self::ClassifyClaim(_) => Operation::ClassifyClaim,
         }
@@ -790,7 +617,6 @@ impl RecordedRequest {
             Self::PrepareRefund(request) => &request.context,
             Self::ObserveRefund(request) => &request.context,
             Self::ClassifyInitialization(request) => &request.context,
-            Self::ClassifyCustody(request) => &request.context,
             Self::ClassifyFunding(request) => &request.context,
             Self::ClassifyClaim(request) => &request.context,
         }
@@ -806,7 +632,6 @@ impl RecordedRequest {
             Self::PrepareRefund(request) => &request.terms,
             Self::ObserveRefund(request) => &request.terms,
             Self::ClassifyInitialization(request) => &request.terms,
-            Self::ClassifyCustody(request) => &request.terms,
             Self::ClassifyFunding(request) => &request.terms,
             Self::ClassifyClaim(request) => &request.terms,
         }
@@ -846,14 +671,16 @@ enum InitializationOutcome {
     Absent,
     Uncertain,
     Unavailable,
+    Reverted,
 }
 
 impl InitializationOutcome {
-    const ALL: [Self; 4] = [
+    const ALL: [Self; 5] = [
         Self::Found,
         Self::Absent,
         Self::Uncertain,
         Self::Unavailable,
+        Self::Reverted,
     ];
 
     const fn request_suffix(self) -> &'static str {
@@ -862,6 +689,7 @@ impl InitializationOutcome {
             Self::Absent => "absent",
             Self::Uncertain => "uncertain",
             Self::Unavailable => "unavailable",
+            Self::Reverted => "reverted",
         }
     }
 }
@@ -944,13 +772,6 @@ impl LezBridgeAssetV2Transport for RecordingTransport {
         } else {
             self.record(RecordedRequest::ClassifyInitialization(Box::new(request)))
         }
-    }
-
-    async fn classify_finalized_witnessed_asset_custody_creation_v2(
-        &self,
-        request: ClassifyFinalizedWitnessedAssetCustodyCreationV2Request,
-    ) -> Result<ClassifyFinalizedWitnessedAssetCustodyCreationV2Result, Self::Error> {
-        self.record(RecordedRequest::ClassifyCustody(Box::new(request)))
     }
 
     async fn classify_finalized_witnessed_asset_funding_v2(
@@ -1037,6 +858,22 @@ fn initialization_result(
                 FinalizedWitnessedAssetUnavailableReasonV2::FinalityUnavailable,
             )
         }
+        InitializationOutcome::Reverted => {
+            let FinalizedWitnessedAssetTransactionTargetV2::Exact { transaction } = &request.target
+            else {
+                panic!("exact fixture target");
+            };
+            ClassifyFinalizedWitnessedAssetInitializationV2Result::reverted(
+                request.context.clone(),
+                request.terms.clone(),
+                request.target.clone(),
+                finalized_clock,
+                request.window,
+                transaction.transaction_id,
+                ChainPosition::new(finalized_hash, end_height, 0),
+            )
+            .expect("protocol-valid reverted classification")
+        }
     }
 }
 
@@ -1045,9 +882,7 @@ fn initialization_facts(
     finalized_hash: Hex32,
     end_height: u64,
 ) -> FinalizedWitnessedAssetInitializationFactsV2 {
-    let WitnessedLezAssetV2::Native(terms) = request.terms.asset() else {
-        panic!("native fixture");
-    };
+    let WitnessedLezAssetV2::Native(terms) = request.terms.asset();
     let FinalizedWitnessedAssetTransactionTargetV2::Exact { transaction } = &request.target else {
         panic!("exact fixture target");
     };
@@ -1063,6 +898,7 @@ fn initialization_facts(
         transaction.exact_bytes.clone(),
         ChainPosition::new(finalized_hash, end_height, 0),
         AccountIds::new(vec![terms.depositor_account_id()]).expect("signer accounts"),
+        true,
         true,
     );
     let instruction = WitnessedAssetEffectInstructionFactsV2::new(
@@ -1091,14 +927,13 @@ fn initialization_facts(
     )
 }
 
-fn token_effects() -> Vec<WitnessedAssetPreparedEffectV2> {
+fn native_effects() -> Vec<WitnessedAssetPreparedEffectV2> {
     vec![
         WitnessedAssetPreparedEffectV2::new(
             WitnessedAssetPrepareStepV2::InitializeWitnessed,
             tx(1),
         ),
-        WitnessedAssetPreparedEffectV2::new(WitnessedAssetPrepareStepV2::CreateCustodyAta, tx(2)),
-        WitnessedAssetPreparedEffectV2::new(WitnessedAssetPrepareStepV2::Fund, tx(3)),
+        WitnessedAssetPreparedEffectV2::new(WitnessedAssetPrepareStepV2::Fund, tx(2)),
     ]
 }
 
@@ -1136,36 +971,19 @@ fn asset_observation(
 fn baseline_asset_observation(
     request: &ObserveWitnessedAssetEscrowV2Request,
 ) -> ObserveWitnessedAssetEscrowV2Result {
-    let (metadata, custody) = match request.terms.asset() {
-        WitnessedLezAssetV2::Native(terms) => (
-            WitnessedEscrowMetadataFacts::from_witnessed_native_terms(
-                Hex32::from_bytes(METADATA_ACCOUNT),
-                request.runtime.escrow_program_id,
-                Hex32::from_bytes(CUSTODY_ACCOUNT),
-                terms,
-                EscrowState::Funded,
-            ),
-            WitnessedAssetCustodyFactsV2::Native(NativeCustodyFacts::new(
-                Hex32::from_bytes(CUSTODY_ACCOUNT),
-                terms.authenticated_transfer_program_id(),
-                terms.amount().as_u128(),
-            )),
-        ),
-        WitnessedLezAssetV2::CustomToken(terms) => (
-            WitnessedEscrowMetadataFacts::from_witnessed_token_terms(
-                Hex32::from_bytes(METADATA_ACCOUNT),
-                request.runtime.escrow_program_id,
-                terms,
-                EscrowState::Funded,
-            ),
-            WitnessedAssetCustodyFactsV2::CustomToken(TokenHoldingFactsV2::new(
-                terms.custody_ata_account_id(),
-                terms.token_program_id(),
-                terms.token_definition_account_id(),
-                terms.amount().as_u128(),
-            )),
-        ),
-    };
+    let WitnessedLezAssetV2::Native(terms) = request.terms.asset();
+    let metadata = WitnessedEscrowMetadataFacts::from_witnessed_native_terms(
+        Hex32::from_bytes(METADATA_ACCOUNT),
+        request.runtime.escrow_program_id,
+        Hex32::from_bytes(CUSTODY_ACCOUNT),
+        terms,
+        EscrowState::Funded,
+    );
+    let custody = WitnessedAssetCustodyFactsV2::Native(NativeCustodyFacts::new(
+        Hex32::from_bytes(CUSTODY_ACCOUNT),
+        terms.authenticated_transfer_program_id(),
+        terms.amount().as_u128(),
+    ));
     let effects = request
         .prepared_effects
         .iter()
@@ -1180,6 +998,7 @@ fn baseline_asset_observation(
                     effect.transaction.exact_bytes.clone(),
                     ChainPosition::new(Hex32::from_bytes([block_byte; 32]), height, 0),
                     AccountIds::new(vec![]).expect("empty signer list is valid"),
+                    true,
                     true,
                 ),
                 request.runtime.escrow_program_id,
@@ -1241,28 +1060,27 @@ fn mutate_asset_observation(
                 ChainPosition::new(Hex32::from_bytes([101; 32]), 70, 1);
         }
         AssetProofMutation::CustodyDrift => {
-            let WitnessedAssetCustodyFactsV2::CustomToken(custody) = &mut result.custody else {
-                unreachable!("token fixture")
-            };
+            let WitnessedAssetCustodyFactsV2::Native(custody) = &mut result.custody;
             custody.account_id = Hex32::from_bytes([77; 32]);
         }
         AssetProofMutation::AmountDrift => {
-            let WitnessedAssetCustodyFactsV2::CustomToken(custody) = &mut result.custody else {
-                unreachable!("token fixture")
-            };
+            let WitnessedAssetCustodyFactsV2::Native(custody) = &mut result.custody;
             custody.balance = NativeAmount::new(LEZ_AMOUNT - 1);
         }
         AssetProofMutation::CreditedCustody => {
-            let WitnessedAssetCustodyFactsV2::CustomToken(custody) = &mut result.custody else {
-                unreachable!("token fixture")
-            };
+            let WitnessedAssetCustodyFactsV2::Native(custody) = &mut result.custody;
             custody.balance = NativeAmount::new(LEZ_AMOUNT + 1);
         }
         AssetProofMutation::MetadataDrift => {
+            // The one escrow account moves as a whole: metadata and custody.
             result.metadata.account_id = Hex32::from_bytes([78; 32]);
+            result.metadata.custody_account_id = result.metadata.account_id;
+            let WitnessedAssetCustodyFactsV2::Native(custody) = &mut result.custody;
+            custody.account_id = result.metadata.account_id;
             for effect in &mut result.effects {
                 let mut accounts: Vec<_> = effect.ordered_account_ids.clone().into();
                 accounts[0] = result.metadata.account_id;
+                accounts[1] = result.metadata.account_id;
                 effect.ordered_account_ids =
                     AccountIds::new(accounts).expect("drift account order remains bounded");
             }
@@ -1272,48 +1090,20 @@ fn mutate_asset_observation(
 }
 
 fn prepare_accounts(asset: &WitnessedLezAssetV2, step: WitnessedAssetPrepareStepV2) -> AccountIds {
-    let accounts = match (asset, step) {
-        (WitnessedLezAssetV2::Native(terms), WitnessedAssetPrepareStepV2::InitializeWitnessed) => {
-            vec![
-                Hex32::from_bytes(METADATA_ACCOUNT),
-                Hex32::from_bytes(CUSTODY_ACCOUNT),
-                terms.depositor_account_id(),
-                terms.claimant_account_id(),
-                terms.aggregate_authority_account_id(),
-            ]
-        }
-        (WitnessedLezAssetV2::Native(terms), WitnessedAssetPrepareStepV2::Fund) => vec![
+    let WitnessedLezAssetV2::Native(terms) = asset;
+    let accounts = match step {
+        WitnessedAssetPrepareStepV2::InitializeWitnessed => vec![
+            Hex32::from_bytes(METADATA_ACCOUNT),
+            Hex32::from_bytes(CUSTODY_ACCOUNT),
+            terms.depositor_account_id(),
+            terms.claimant_account_id(),
+            terms.aggregate_authority_account_id(),
+        ],
+        WitnessedAssetPrepareStepV2::Fund => vec![
             Hex32::from_bytes(METADATA_ACCOUNT),
             Hex32::from_bytes(CUSTODY_ACCOUNT),
             terms.depositor_account_id(),
         ],
-        (
-            WitnessedLezAssetV2::CustomToken(terms),
-            WitnessedAssetPrepareStepV2::InitializeWitnessed,
-        ) => vec![
-            Hex32::from_bytes(METADATA_ACCOUNT),
-            terms.depositor_owner_account_id(),
-            terms.claimant_owner_account_id(),
-            terms.token_definition_account_id(),
-            terms.aggregate_authority_account_id(),
-        ],
-        (
-            WitnessedLezAssetV2::CustomToken(terms),
-            WitnessedAssetPrepareStepV2::CreateCustodyAta,
-        ) => vec![
-            Hex32::from_bytes(METADATA_ACCOUNT),
-            terms.token_definition_account_id(),
-            terms.custody_ata_account_id(),
-        ],
-        (WitnessedLezAssetV2::CustomToken(terms), WitnessedAssetPrepareStepV2::Fund) => vec![
-            Hex32::from_bytes(METADATA_ACCOUNT),
-            terms.depositor_owner_account_id(),
-            terms.depositor_ata_account_id(),
-            terms.custody_ata_account_id(),
-        ],
-        (WitnessedLezAssetV2::Native(_), WitnessedAssetPrepareStepV2::CreateCustodyAta) => {
-            unreachable!("native plan has no custody ATA")
-        }
     };
     AccountIds::new(accounts).expect("prepare account order")
 }
@@ -1352,7 +1142,7 @@ fn adapter(
 fn runtime(role: Participant) -> RuntimeDescriptor {
     runtime_with(
         role,
-        RuntimeCompatibility::LeeV0_2_0,
+        RuntimeCompatibility::LeeV0_4_1,
         match role {
             Participant::Maker => MAKER_ACCOUNT,
             Participant::Taker => TAKER_ACCOUNT,
@@ -1374,23 +1164,6 @@ fn runtime_with(
         Hex32::from_bytes(ESCROW_PROGRAM),
         Hex32::from_bytes(signer),
     )
-}
-
-fn token_asset(agreement: &BtcAgreementV1, base: u8) -> BtcLezAssetV1 {
-    BtcLezAssetV1::CustomToken(Box::new(BtcLezCustomTokenTermsV1::new(
-        [base; 32],
-        [base + 1; 32],
-        [base + 2; 32],
-        *agreement.lez_terms().depositor_account(),
-        [base + 3; 32],
-        *agreement.lez_terms().claimant_account(),
-        [base + 4; 32],
-        [base + 5; 32],
-        agreement.lez_terms().amount(),
-        agreement.lez_terms().refund_at_ms(),
-        *agreement.lez_terms().aggregate_authority_account(),
-        agreement.p2tr_contract().aggregate_internal_key_bytes(),
-    )))
 }
 
 fn extension(agreement: &BtcAgreementV1, asset: BtcLezAssetV1) -> BtcLezAssetExtensionV1 {

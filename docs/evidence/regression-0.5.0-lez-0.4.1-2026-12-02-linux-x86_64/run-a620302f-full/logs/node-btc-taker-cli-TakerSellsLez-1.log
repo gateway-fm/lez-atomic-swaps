@@ -1,0 +1,23 @@
+[00:33:00] === taker-cli (stamp 179625798002)
+[00:33:00] preflight: indexer historical reads
+[00:33:00]   indexer serves historical reads at the tip (10785)
+[00:33:00] preflight: LEZ finality check waived by request
+[00:33:01]   Maker published offer-e2e-179625798002
+[00:33:04]   lez-taker-cli swap take: exit 0 after 4 s
+[00:33:04]   Taker took offer-e2e-179625798002: swap 1adf49c4dd37 (not_activated)
+[00:33:04]   lez-taker-cli swap lock: exit 0 after 0 s
+[00:33:04]   Taker locked lez: e683faab55fa (replay=False)
+[00:33:05]   [0 s] waiting for the Taker's 1adf49c4dd37 to reach claim_available (Maker funding): taker awaiting_first_lock (gen 0) | maker leased | LEZ finalized 10777, tip 10783 (6 unfinalized) [heartbeat]
+[00:33:11]   [6 s] waiting for the Taker's 1adf49c4dd37 to reach claim_available (Maker funding): taker awaiting_second_lock (gen 1) | maker taker_lock_confirmed | LEZ finalized 10795, tip 10801 (6 unfinalized) [heartbeat]
+[00:33:18]   [13 s] waiting for the Taker's 1adf49c4dd37 to reach claim_available (Maker funding): taker claim_available (gen 2) | maker both_legs_locked | LEZ finalized 10795, tip 10801 (6 unfinalized) [heartbeat]
+[00:33:18]   lez-taker-cli swap claim: exit 0 after 0 s
+[00:33:18]   Taker claimed Bitcoin (replay=False)
+[00:33:19]   [0 s] waiting for the Taker's 1adf49c4dd37 to reach completed (Maker follow-up claim): taker claim_in_progress (gen 2) | maker both_legs_locked | LEZ finalized 10795, tip 10801 (6 unfinalized) [heartbeat]
+[00:33:38]   [19 s] waiting for the Taker's 1adf49c4dd37 to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 10812, tip 10815 (3 unfinalized) [heartbeat]
+[00:33:38]   both Nodes report 1adf49c4dd37 completed
+[00:33:39]   the Bitcoin claim 9cae8fe32879 is a Taproot key-path spend: one 64-byte signature, no script
+[00:33:39]   lez-taker-cli swap list: 1adf49c4dd37 completed, the owner RPC's row, among 1 swap(s)
+[00:33:40]   lez-taker-cli health: ready, degraded false, delivery and chat available
+[00:33:40]   lez-taker-cli balances: Core wallet lez-taker (available, 525003637100 sat trusted), LEZ 999665673118 units as the indexer holds
+[00:33:41]   as uid 65534 all 9 owner-RPC commands of lez-taker-cli are refused connecting to /run/lez/taker/node.sock (600 lez)
+[00:33:41] === taker-cli: passed in 41s

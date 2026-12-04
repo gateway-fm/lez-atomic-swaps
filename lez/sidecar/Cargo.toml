@@ -1,0 +1,286 @@
+[workspace]
+
+[package]
+name = "lez-sidecar"
+version = "0.5.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+rust-version = "1.98"
+# Targets are declared one by one: a test, binary or example is listed here
+# once it is ported to LEZ v0.4.1.
+autobins = false
+autotests = false
+autoexamples = false
+
+[features]
+# The devnet's test hooks (src/test_hooks.rs): holds of a claim's preparation
+# and submission, a refusal of the BTC actor's claim submission before its
+# send, and a nonce thief for the Maker's punishment and for an owned LEZ
+# claim, read from
+# LEZ_TEST_HOOKS_DIR. The devnet build
+# enables it only with LEZ_TEST_HOOKS=1 (deploy/scripts/from-scratch.sh); no
+# release build does.
+test-hooks = []
+
+[dependencies]
+base64 = "=0.22.1"
+borsh = { version = "=1.6.1", features = ["derive"] }
+indexer_service_protocol = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1", default-features = false }
+indexer_service_rpc = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1", default-features = false, features = ["client"] }
+lee = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1" }
+lee_core = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1", features = ["host"] }
+lez-escrow = { version = "=0.0.0", path = "../escrow/program" }
+program_loader_core = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1" }
+anyhow = "=1.0.103"
+async-trait = "=0.1.89"
+clap = { version = "=4.6.1", features = ["derive"] }
+hex = "=0.4.3"
+lez-xmr-monero-adapter = { version = "=0.1.0", path = "../../crates/xmr-monero-adapter" }
+lez-xmr-swap-sdk = { version = "=0.1.0", path = "../../crates/xmr-swap-sdk" }
+jsonrpsee = { version = "=0.26.0", features = ["client-core", "http-client", "server"] }
+lez-bridge-client = { version = "=0.1.0", path = "../../crates/lez-bridge-client" }
+lez-bridge-protocol = { version = "=0.1.0", path = "../../crates/lez-bridge-protocol" }
+lez-systemd-credential = { version = "=0.1.0", path = "../../crates/systemd-credential" }
+rusqlite = { version = "=0.43.0", default-features = false, features = ["bundled", "cache"] }
+serde = { version = "=1.0.228", features = ["derive"] }
+serde_json = "=1.0.150"
+sha2 = "=0.10.9"
+thiserror = "=2.0.18"
+tempfile = "=3.27.0"
+tokio = { version = "=1.53.3", features = ["io-util", "macros", "rt-multi-thread", "signal", "sync", "time"] }
+tower = "=0.5.3"
+tower-http = { version = "=0.7.0", features = ["auth"] }
+url = "=2.5.9"
+zeroize = "=1.9.0"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "=1.1.6", features = ["fs", "process"] }
+xmr-reference-actor = { version = "=0.1.0", path = "../../crates/xmr-reference-actor", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+rustix = { version = "=1.1.6", features = ["fs", "process"] }
+xmr-reference-actor = { version = "=0.1.0", path = "../../crates/xmr-reference-actor", default-features = false }
+
+[dev-dependencies]
+tokio = { version = "=1.53.3", features = ["macros", "rt-multi-thread"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+xmr-reference-actor = { version = "=0.1.0", path = "../../crates/xmr-reference-actor", default-features = false, features = ["sessions"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+xmr-reference-actor = { version = "=0.1.0", path = "../../crates/xmr-reference-actor", default-features = false, features = ["sessions"] }
+
+# Every binary, example and test is listed (autobins, autotests and
+# autoexamples are off); a file not listed here is not built.
+[[bin]]
+name = "lez-bridge-sidecar"
+path = "src/bin/lez-bridge-sidecar.rs"
+
+[[bin]]
+name = "lez-heartbeat"
+path = "src/bin/lez-heartbeat.rs"
+
+[[bin]]
+name = "lez-local-clock-driver"
+path = "src/bin/lez-local-clock-driver.rs"
+
+[[bin]]
+name = "lez-custody-credit-probe"
+path = "src/bin/lez-custody-credit-probe.rs"
+
+[[bin]]
+name = "lez-escrow-claim-probe"
+path = "src/bin/lez-escrow-claim-probe.rs"
+
+[[bin]]
+name = "lez-xmr-regtest-fund"
+path = "src/bin/lez-xmr-regtest-fund.rs"
+
+[[bin]]
+name = "lez-xmr-regtest-sweep"
+path = "src/bin/lez-xmr-regtest-sweep.rs"
+
+[[bin]]
+name = "lez-xmr-regtest-verify"
+path = "src/bin/lez-xmr-regtest-verify.rs"
+
+[[bin]]
+name = "lez-xmr-stage-a-compose"
+path = "src/bin/lez-xmr-stage-a-compose.rs"
+
+[[bin]]
+name = "lez-xmr-stage-a-poc"
+path = "src/bin/lez-xmr-stage-a-poc.rs"
+
+[[bin]]
+name = "lez-xmr-stage-a-plan"
+path = "src/bin/lez-xmr-stage-a-plan.rs"
+
+[[bin]]
+name = "lez-xmr-tag13-export"
+path = "src/bin/lez-xmr-tag13-export.rs"
+
+[[bin]]
+name = "lez-xmr-tag17"
+path = "src/bin/lez-xmr-tag17.rs"
+
+[[example]]
+name = "lez-account-codec"
+path = "examples/lez-account-codec.rs"
+
+[[example]]
+name = "lez-account-id"
+path = "examples/lez-account-id.rs"
+
+[[example]]
+name = "lez-local-actor-identity"
+path = "examples/lez-local-actor-identity.rs"
+
+[[test]]
+name = "actor_identity_provisioner"
+path = "tests/actor_identity_provisioner.rs"
+
+[[test]]
+name = "bridge_asset_v2_routes"
+path = "tests/bridge_asset_v2_routes.rs"
+
+[[test]]
+name = "bridge_chain_identity"
+path = "tests/bridge_chain_identity.rs"
+
+[[test]]
+name = "bridge_native_escrow_supersede"
+path = "tests/bridge_native_escrow_supersede.rs"
+
+[[test]]
+name = "bridge_native_refund"
+path = "tests/bridge_native_refund.rs"
+
+[[test]]
+name = "bridge_revealing_claim_supersede"
+path = "tests/bridge_revealing_claim_supersede.rs"
+
+[[test]]
+name = "bridge_witnessed_claim_resend"
+path = "tests/bridge_witnessed_claim_resend.rs"
+
+[[test]]
+name = "bridge_xmr_escrow_prepare"
+path = "tests/bridge_xmr_escrow_prepare.rs"
+
+[[test]]
+name = "bridge_xmr_fund_classification"
+path = "tests/bridge_xmr_fund_classification.rs"
+
+[[test]]
+name = "bridge_xmr_punish_replan"
+path = "tests/bridge_xmr_punish_replan.rs"
+
+[[test]]
+name = "bridge_xmr_v3_routes"
+path = "tests/bridge_xmr_v3_routes.rs"
+
+[[test]]
+name = "current_clock_observation"
+path = "tests/current_clock_observation.rs"
+
+[[test]]
+name = "durable_reservation"
+path = "tests/durable_reservation.rs"
+
+[[test]]
+name = "finalized_asset_observation"
+path = "tests/finalized_asset_observation.rs"
+
+[[test]]
+name = "finalized_clock_observation"
+path = "tests/finalized_clock_observation.rs"
+
+[[test]]
+name = "finalized_native_refund_observation"
+path = "tests/finalized_native_refund_observation.rs"
+
+[[test]]
+name = "finalized_witnessed_claim_observation"
+path = "tests/finalized_witnessed_claim_observation.rs"
+
+[[test]]
+name = "finalized_witnessed_funding_observation"
+path = "tests/finalized_witnessed_funding_observation.rs"
+
+[[test]]
+name = "finalized_xmr_observation"
+path = "tests/finalized_xmr_observation.rs"
+
+[[test]]
+name = "m4_finalized_facts"
+path = "tests/m4_finalized_facts.rs"
+
+[[test]]
+name = "native_prepare"
+path = "tests/native_prepare.rs"
+
+[[test]]
+name = "native_refund_prepare"
+path = "tests/native_refund_prepare.rs"
+
+[[test]]
+name = "runtime_boundary"
+path = "tests/runtime_boundary.rs"
+
+[[test]]
+name = "sequencer_wire"
+path = "tests/sequencer_wire.rs"
+
+[[test]]
+name = "standalone_sequencer"
+path = "tests/standalone_sequencer.rs"
+
+[[test]]
+name = "witnessed_asset_prepare"
+path = "tests/witnessed_asset_prepare.rs"
+
+[[test]]
+name = "witnessed_claim_prepare"
+path = "tests/witnessed_claim_prepare.rs"
+
+[[test]]
+name = "witnessed_escrow_prepare"
+path = "tests/witnessed_escrow_prepare.rs"
+
+[[test]]
+name = "xmr_native_escrow_prepare"
+path = "tests/xmr_native_escrow_prepare.rs"
+
+[[test]]
+name = "xmr_stage_a_future_messages"
+path = "tests/xmr_stage_a_future_messages.rs"
+
+[[test]]
+name = "xmr_stage_a_planner_process"
+path = "tests/xmr_stage_a_planner_process.rs"
+
+[lints.rust]
+missing_debug_implementations = "warn"
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+
+# The Monero Stage-A planner verifies both role packets' cross-curve DLEQ
+# proofs. As in the root workspace, optimize only those portable crypto
+# kernels in development builds: unoptimized, one planner run took 17 s of
+# CPU on the devnet, and a take's Chat round runs it within a 30 s deadline.
+[profile.dev.package.lez-xmr-swap-sdk]
+opt-level = 3
+
+[profile.dev.package.sigma_fun]
+opt-level = 3
+
+[profile.dev.package.secp256kfun]
+opt-level = 3
+
+[profile.dev.package.curve25519-dalek-ng]
+opt-level = 3

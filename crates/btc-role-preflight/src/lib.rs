@@ -355,10 +355,7 @@ pub fn bootstrap_role(spec_file: &Path, output_root: &Path) -> Result<RoleBootst
             parse_hex32(&spec.lez.genesis_block_hash, "LEZ genesis block hash")?,
             parse_hex32(&spec.lez.channel_id, "LEZ channel ID")?,
             parse_hex32(&spec.lez.escrow_program_id, "LEZ escrow program ID")?,
-            parse_hex32(
-                &spec.lez.authenticated_transfer_program_id,
-                "LEZ authenticated-transfer program ID",
-            )?,
+            parse_native_token_program_id(&spec.lez.authenticated_transfer_program_id)?,
         ),
         lez_owner_account: parse_hex32(&spec.lez_owner_account, "LEZ owner account")?,
         bitcoin_claim_destination: spec
@@ -1199,6 +1196,16 @@ fn x_only_public_key(
     let public = keypair.x_only_public_key().0;
     keypair.non_secure_erase();
     Ok(public)
+}
+
+/// The asset program of a LEZ v0.4.1 escrow is the native token program,
+/// 32 zero bytes; any other value is refused.
+fn parse_native_token_program_id(value: &str) -> Result<[u8; 32]> {
+    ensure!(
+        value.len() == 64 && value.bytes().all(|byte| byte == b'0'),
+        "LEZ authenticated-transfer program ID must be the native token program (64 zeros)"
+    );
+    Ok(lez_btc_swap_sdk::LEZ_NATIVE_TOKEN_PROGRAM_ID)
 }
 
 fn parse_hex32(value: &str, name: &str) -> Result<[u8; 32]> {

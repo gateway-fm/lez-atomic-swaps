@@ -1,0 +1,26 @@
+[00:29:39] === outage-before-take (stamp 179625777903)
+[00:29:39] preflight: indexer historical reads
+[00:29:39]   indexer serves historical reads at the tip (10631)
+[00:29:39] preflight: LEZ finality check waived by request
+[00:29:40]   Maker published offer-e2e-179625777903
+[00:29:40]   cutting Logos Chat and Delivery before the take
+[00:29:41]   the Taker's side (uid 4713) is refused: connect EACCES, list Delivery EACCES, 0 descriptors into it
+[00:29:41]   both Nodes report chat and delivery unavailable, and degraded; the Maker holds no Chat connection
+[00:29:42]   lez-maker-cli health: ready, degraded true, delivery and chat unavailable
+[00:29:42]   lez-taker-cli health: ready, degraded true, delivery and chat unavailable
+[00:29:42]   publish-offer under the outage: -32603 'Delivery directory must be an owner-owned non-symlink directory with mode 0700'; the Maker lists offer-e2e-outage-179625777903 active (revision 1); the Taker's offer list is refused (authenticated_delivery_unavailable)
+[00:29:43]   the Taker refused the take: Taker dependency unavailable (authenticated_delivery_unavailable)
+[00:29:43]   no swap on either Node: none in the Taker's list for offer-e2e-179625777903, the Maker's offer record unchanged (active, revision 1) and its history too
+[00:29:46]   the cut held: 2 samples of the Maker's Chat socket, none with a connection; the Taker's side still refused
+[00:29:47]   both dependencies are back and neither Node is degraded
+[00:29:48]   restored, offer-e2e-outage-179625777903 reached the Taker with no second publish; the repeated publish is a replay; withdrawn
+[00:29:51]   restored, the same request e2e-take-179625777903 took offer-e2e-179625777903: swap cdfe7d619f11 (not_activated, replay=False)
+[00:29:52]   Taker locked bitcoin: 9029b328096b (replay=False)
+[00:29:52]   [0 s] waiting for the Taker's cdfe7d619f11 to reach claim_available (Maker funding): taker awaiting_first_lock (gen 0) | maker leased | LEZ finalized 10631, tip 10634 (3 unfinalized) [heartbeat]
+[00:29:55]   [3 s] waiting for the Taker's cdfe7d619f11 to reach claim_available (Maker funding): taker awaiting_second_lock (gen 1) | maker taker_lock_confirmed | LEZ finalized 10631, tip 10634 (3 unfinalized) [heartbeat]
+[00:30:22]   [30 s] waiting for the Taker's cdfe7d619f11 to reach claim_available (Maker funding): taker claim_available (gen 2) | maker taker_lock_confirmed | LEZ finalized 10659, tip 10663 (4 unfinalized) [heartbeat]
+[00:30:24]   Taker claimed LEZ (replay=False)
+[00:30:24]   [0 s] waiting for the Taker's cdfe7d619f11 to reach completed (Maker follow-up claim): taker claim_in_progress (gen 2) | maker both_legs_locked | LEZ finalized 10659, tip 10663 (4 unfinalized) [heartbeat]
+[00:30:37]   [13 s] waiting for the Taker's cdfe7d619f11 to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 10659, tip 10663 (4 unfinalized) [heartbeat]
+[00:30:37]   both Nodes report cdfe7d619f11 completed
+[00:30:37] === outage-before-take: passed in 58s

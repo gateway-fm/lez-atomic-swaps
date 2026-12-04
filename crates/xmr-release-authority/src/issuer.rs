@@ -332,10 +332,11 @@ const fn bridge_participant_tag(participant: BridgeParticipant) -> u8 {
     }
 }
 
+/// Tag of the runtime generation inside the release target. The retired
+/// generations held 0 (NSSA v0.1.2) and 1 (LEE v0.2.0); they are never reused.
 const fn compatibility_tag(compatibility: RuntimeCompatibility) -> u8 {
     match compatibility {
-        RuntimeCompatibility::NssaV0_1_2 => 0,
-        RuntimeCompatibility::LeeV0_2_0 => 1,
+        RuntimeCompatibility::LeeV0_4_1 => 2,
     }
 }
 
@@ -349,6 +350,11 @@ const fn monero_network_tag(network: MoneroNetwork) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_v041_runtime_never_reuses_a_retired_generation_tag() {
+        assert_eq!(compatibility_tag(RuntimeCompatibility::LeeV0_4_1), 2);
+    }
 
     #[test]
     fn run_digest_is_domain_separated_and_stable() {

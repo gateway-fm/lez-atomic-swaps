@@ -1,0 +1,30 @@
+[20:15:14] === zec-balance-refusal (stamp 179641531402)
+[20:15:14] preflight: indexer historical reads
+[20:15:16]   indexer serves historical reads at the tip (28)
+[20:15:16] preflight: LEZ finality check waived by request
+[20:15:16]   Maker LEZ account holds 0, below the 50000 lot
+[20:15:16]   the Maker's key paid the Taker's: ba8488fcf38fd6bb…
+[20:15:16]   zebra: mined 1 block(s) → height 981 (the payment to the Taker's key)
+[20:15:17]   zebra: mined 100 block(s) → height 1081 (the Taker's payment matures into a funder output)
+[20:15:18]   Maker CLI published offer-e2e-zectt-179641531602 on its running Node
+[20:15:28]   Taker took offer-e2e-zectt-179641531602: swap zec-f0265598 (not_activated)
+[20:15:28]   take-time agreement: Taker funds ba8488fcf38fd6bb…:0, Zcash anchor 1082, refund height 1090
+[20:15:29]   receipt: swap zec-f02655987d72f9db5677fa425b37c818361b06d15afa20646e1d94539f402aa7, actor config /var/lib/lez/taker/btc/swaps/f369e48d6a414994965b19f2d49057eb6ceb3995c22399220cff8aa3c403a258/zec-actor/taker/actor-config.json
+[20:15:29]   [0 s] waiting for the Maker's balance refusal: maker zec-f0265598: schedule leased, reason None, class None, phase leased | LEZ finalized 42, tip 74 (32 unfinalized) [heartbeat]
+[20:15:39]   [10 s] waiting for the Maker's balance refusal: maker zec-f0265598: schedule leased, reason None, class None, phase offered | LEZ finalized 42, tip 74 (32 unfinalized) [heartbeat]
+[20:15:39]   zebra: mined 1 block(s) → height 1082 (mempool had ['a52ec185a16a'])
+[20:15:49]   [20 s] waiting for the Maker's balance refusal: maker zec-f0265598: schedule backoff, reason lez_depositor_balance_insufficient, class lez_depositor_balance_insufficient, phase taker_lock_confirmed | LEZ finalized 82, tip 90 (8 unfinalized) [heartbeat]
+[20:16:35]   45 s later the Maker's row still names the refusal (the supervisor backs off, nothing locked)
+[20:16:35]   funding the Maker's account: scripts/bootstrap-market.sh has funder-01 pay it its allocation
+[20:16:48]   Maker LEZ account holds 1000000000000 (funded by 0727ca4fb42347dc…, final, receipt success)
+[20:16:48]   [0 s] waiting for the Taker's zec-f0265598 to reach claim_available (Taker Zcash funding → Maker LEZ lock → the Taker's revealing LEZ claim offered): taker awaiting_second_lock (gen 1) | actor at taker_lock_confirmed | maker both_legs_locked | zebra 1082 | LEZ finalized 118, tip 124 (6 unfinalized) [heartbeat]
+[20:16:48]   zebra: mined 1 block(s) → height 1083 (Taker's funding has 1 confirmation(s); the pre-reveal gate wants 2)
+[20:16:55]   [7 s] waiting for the Taker's zec-f0265598 to reach claim_available (Taker Zcash funding → Maker LEZ lock → the Taker's revealing LEZ claim offered): taker claim_available (gen 2) | actor at taker_lock_confirmed | maker both_legs_locked | zebra 1083 | LEZ finalized 132, tip 138 (6 unfinalized) [heartbeat]
+[20:16:56]   Taker claimed LEZ on zec-f0265598 (replay=False)
+[20:16:57]   [0 s] waiting for the Taker's zec-f0265598 to reach completed (claim inclusion): taker claim_in_progress (gen 2) | actor at both_legs_locked | maker both_legs_locked | zebra 1083 | LEZ finalized 132, tip 138 (6 unfinalized) [heartbeat]
+[20:17:00]   zebra: mined 1 block(s) → height 1084 (mempool had ['4b84f1898ac6'])
+[20:17:03]   [7 s] waiting for the Taker's zec-f0265598 to reach completed (claim inclusion): taker claim_in_progress (gen 3) | actor at claim_evidence_available | maker completed | zebra 1084 | LEZ finalized 132, tip 138 (6 unfinalized) [heartbeat]
+[20:17:07]   [10 s] waiting for the Taker's zec-f0265598 to reach completed (claim inclusion): taker completed (gen 4) | actor at completed | maker completed | zebra 1084 | LEZ finalized 132, tip 138 (6 unfinalized) [heartbeat]
+[20:17:07]   [0 s] waiting for the Taker's zec-f0265598 to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 132, tip 138 (6 unfinalized) [heartbeat]
+[20:17:07]   both Nodes report zec-f0265598 completed
+[20:17:07] === zec-balance-refusal: passed in 113s

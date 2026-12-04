@@ -819,6 +819,10 @@ impl SwapLez {
             result.transaction_id == transaction.transaction_id,
             "the sidecar submitted another transaction"
         );
+        let _outcome = lez_btc_role_lifecycle::lez::ensure_not_reverted(
+            &transaction.transaction_id,
+            result.outcome,
+        )?;
         Ok(())
     }
 
@@ -917,6 +921,22 @@ impl SwapLez {
                 }
                 FinalizedNativeXmrScanOutcomeV3::Unavailable { reason } => {
                     anyhow::bail!("finalized LEZ history unavailable: {reason:?}");
+                }
+                // The exact transaction is included and reverted: its bytes
+                // are spent, it never becomes final, and it is never resent.
+                FinalizedNativeXmrScanOutcomeV3::Reverted { transaction_id, .. }
+                    if matches!(target, FinalizedNativeXmrTransactionTargetV3::Exact { .. }) =>
+                {
+                    anyhow::bail!(
+                        "LEZ transaction {} is final and reverted; its bytes are spent and are \
+                         never resent",
+                        hex::encode(transaction_id.as_bytes())
+                    );
+                }
+                // Discovery: a reverted transaction is no effect; the scan
+                // goes on from the block after it.
+                FinalizedNativeXmrScanOutcomeV3::Reverted { position, .. } => {
+                    cursor = position.height.saturating_add(1).max(cursor);
                 }
             }
         }

@@ -27,16 +27,15 @@ impl LezInclusionStatusV1 {
     }
 }
 
-/// Exact generated escrow funding instruction decoded from the public transaction.
+/// Version byte of the escrow state the LEZ v0.4.1 escrow program writes
+/// (`lez_escrow::ESCROW_STATE_VERSION`).
+pub const LEZ_ESCROW_STATE_VERSION: u8 = 4;
+
+/// The escrow funding message decoded from the public transaction.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum LezFundInstructionV1 {
-    /// Native authenticated-transfer funding.
+    /// Native funding (`FundNative`).
     Native {
-        /// Exact on-chain swap identifier.
-        swap_id: [u8; 32],
-    },
-    /// Fungible-token ATA funding.
-    Token {
         /// Exact on-chain swap identifier.
         swap_id: [u8; 32],
     },
@@ -93,11 +92,16 @@ impl LezStableTipV1 {
 }
 
 /// Primitive facts decoded from the canonical public fund transaction.
+///
+/// `program_id` is the account id of the program the root call addresses.
+/// `accounts` is the escrow account as the holder of the state, the escrow
+/// account as the custody, then the depositor: the first two are the same
+/// account.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct LezFundTransactionSnapshotV1 {
     transaction_id: [u8; 32],
-    program_id: [u32; 8],
+    program_id: [u8; 32],
     signer: [u8; 32],
     accounts: Vec<[u8; 32]>,
     instruction: LezFundInstructionV1,
@@ -115,7 +119,7 @@ impl LezFundTransactionSnapshotV1 {
     #[must_use]
     pub fn new(
         transaction_id: [u8; 32],
-        program_id: [u32; 8],
+        program_id: [u8; 32],
         signer: [u8; 32],
         accounts: Vec<[u8; 32]>,
         instruction: LezFundInstructionV1,
@@ -142,7 +146,7 @@ impl LezFundTransactionSnapshotV1 {
     }
 }
 
-/// Exact decoded SPEL escrow status.
+/// Exact decoded escrow status.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum LezEscrowStatusV1 {
     /// Initialized but empty.
@@ -155,7 +159,12 @@ pub enum LezEscrowStatusV1 {
     Refunded,
 }
 
-/// Primitive decoded contents of the SPEL `EscrowMetadata` account.
+/// Primitive decoded contents of the escrow state on the escrow account.
+///
+/// `custody` is the escrow account itself, `asset_program` and
+/// `custody_program` are the native token program (32 zero bytes),
+/// `depositor_asset` and `claimant_asset` are the depositor and the claimant,
+/// and `asset_definition` is zero.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct LezEscrowMetadataSnapshotV1 {
@@ -168,8 +177,8 @@ pub struct LezEscrowMetadataSnapshotV1 {
     claimant: [u8; 32],
     claimant_asset: [u8; 32],
     custody: [u8; 32],
-    asset_program: [u32; 8],
-    custody_program: [u32; 8],
+    asset_program: [u8; 32],
+    custody_program: [u8; 32],
     asset_definition: [u8; 32],
     amount: u128,
     refund_at: u64,
@@ -177,7 +186,7 @@ pub struct LezEscrowMetadataSnapshotV1 {
 }
 
 impl LezEscrowMetadataSnapshotV1 {
-    /// Creates an untrusted decoded SPEL metadata snapshot.
+    /// Creates an untrusted decoded escrow-state snapshot.
     #[allow(clippy::too_many_arguments)]
     #[must_use]
     pub const fn new(
@@ -190,8 +199,8 @@ impl LezEscrowMetadataSnapshotV1 {
         claimant: [u8; 32],
         claimant_asset: [u8; 32],
         custody: [u8; 32],
-        asset_program: [u32; 8],
-        custody_program: [u32; 8],
+        asset_program: [u8; 32],
+        custody_program: [u8; 32],
         asset_definition: [u8; 32],
         amount: u128,
         refund_at: u64,
@@ -220,20 +229,12 @@ impl LezEscrowMetadataSnapshotV1 {
 /// Primitive funded custody account state.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum LezCustodySnapshotV1 {
-    /// Native authenticated-transfer custody.
+    /// The escrow account's native balance.
     Native {
-        /// Actual account program owner.
-        program_owner: [u32; 8],
+        /// The program whose actor state holds the balance: the native token
+        /// program, 32 zero bytes.
+        program_owner: [u8; 32],
         /// Exact native balance.
-        balance: u128,
-    },
-    /// Fungible-token custody ATA.
-    Token {
-        /// Actual Token program owner.
-        program_owner: [u32; 8],
-        /// Decoded token definition.
-        definition: [u8; 32],
-        /// Exact token balance.
         balance: u128,
     },
 }
@@ -247,7 +248,7 @@ pub struct LezNodeSnapshotV1 {
     genesis_block_hash: [u8; 32],
     tip: LezStableTipV1,
     transaction: LezFundTransactionSnapshotV1,
-    metadata_program_owner: [u32; 8],
+    metadata_program_owner: [u8; 32],
     metadata_account: [u8; 32],
     metadata: LezEscrowMetadataSnapshotV1,
     custody_account: [u8; 32],
@@ -264,7 +265,7 @@ impl LezNodeSnapshotV1 {
         genesis_block_hash: [u8; 32],
         tip: LezStableTipV1,
         transaction: LezFundTransactionSnapshotV1,
-        metadata_program_owner: [u32; 8],
+        metadata_program_owner: [u8; 32],
         metadata_account: [u8; 32],
         metadata: LezEscrowMetadataSnapshotV1,
         custody_account: [u8; 32],
@@ -379,8 +380,8 @@ pub(crate) struct ExpectedAccountBinding {
     pub(crate) claimant: [u8; 32],
     pub(crate) depositor_asset: [u8; 32],
     pub(crate) claimant_asset: [u8; 32],
-    pub(crate) asset_program: [u32; 8],
-    pub(crate) custody_program: [u32; 8],
+    pub(crate) asset_program: [u8; 32],
+    pub(crate) custody_program: [u8; 32],
     pub(crate) definition: [u8; 32],
     pub(crate) transaction_accounts: Vec<[u8; 32]>,
 }
@@ -405,27 +406,6 @@ impl ExpectedAccountBinding {
                     *terms.metadata_account(),
                     *terms.custody_account(),
                     depositor,
-                ],
-            },
-            LezAssetV1::FungibleToken {
-                definition_account,
-                token_program_id,
-                ata_program_id,
-                depositor_ata,
-                claimant_ata,
-            } => Self {
-                depositor,
-                claimant,
-                depositor_asset: *depositor_ata,
-                claimant_asset: *claimant_ata,
-                asset_program: *token_program_id,
-                custody_program: *ata_program_id,
-                definition: *definition_account,
-                transaction_accounts: vec![
-                    *terms.metadata_account(),
-                    depositor,
-                    *depositor_ata,
-                    *terms.custody_account(),
                 ],
             },
         }
@@ -500,9 +480,6 @@ fn validate_fund_transaction(
             (
                 LezAssetV1::Native { .. },
                 LezFundInstructionV1::Native { swap_id }
-            ) | (
-                LezAssetV1::FungibleToken { .. },
-                LezFundInstructionV1::Token { swap_id }
             ) if swap_id == *agreement.onchain_swap_id()
         )
     {
@@ -547,7 +524,7 @@ pub(crate) fn expected_escrow_metadata(
 ) -> LezEscrowMetadataSnapshotV1 {
     let terms = agreement.lez_terms();
     LezEscrowMetadataSnapshotV1::new(
-        expected_metadata_version(terms.chain().environment()),
+        LEZ_ESCROW_STATE_VERSION,
         *agreement.onchain_swap_id(),
         *agreement.agreement_commitment(),
         *agreement.secret_digest(),
@@ -563,13 +540,6 @@ pub(crate) fn expected_escrow_metadata(
         agreement.lez_refund_at_ms(),
         status,
     )
-}
-
-const fn expected_metadata_version(environment: LezEnvironmentV1) -> u8 {
-    match environment {
-        LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility => 1,
-        LezEnvironmentV1::DeterministicLocalV0_2 | LezEnvironmentV1::PublicTestnetV0_2 => 2,
-    }
 }
 
 pub(crate) fn custody_matches(
@@ -593,23 +563,6 @@ pub(crate) fn custody_matches(
                     balance,
                 },
             ) => program_owner == *authenticated_transfer_program_id && balance >= minimum_balance,
-            (
-                LezAssetV1::FungibleToken {
-                    definition_account,
-                    token_program_id,
-                    ..
-                },
-                LezCustodySnapshotV1::Token {
-                    program_owner,
-                    definition,
-                    balance,
-                },
-            ) => {
-                program_owner == *token_program_id
-                    && definition == *definition_account
-                    && balance >= minimum_balance
-            }
-            _ => false,
         }
 }
 
@@ -932,23 +885,4 @@ pub enum LezObservationError {
     /// Stable removal tip is older than the durable observation tip.
     #[error("LEZ stable tip regressed")]
     TipRegression,
-}
-
-#[cfg(test)]
-mod metadata_version_tests {
-    use super::*;
-
-    #[test]
-    fn signed_environment_selects_exact_metadata_generation() {
-        assert_eq!(
-            expected_metadata_version(LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility),
-            1
-        );
-        for environment in [
-            LezEnvironmentV1::DeterministicLocalV0_2,
-            LezEnvironmentV1::PublicTestnetV0_2,
-        ] {
-            assert_eq!(expected_metadata_version(environment), 2);
-        }
-    }
 }

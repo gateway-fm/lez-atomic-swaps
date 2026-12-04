@@ -19,8 +19,8 @@ pkgs.runCommand "lez-${role}-ui-source" {
   chmod -R u+w $out
   cp ${commonSource}/qml/*.qml $out/src/qml/
   # the interfaces the desks call in Basecamp (dependency_overrides): lez_core
-  # for a role's signer, lez_swap_node for a role's Node, blockchain_module and
-  # lez_indexer_module for the LEZ Network desk
+  # for a role's signer, lez_swap_node for a role's Node, blockchain_module for the
+  # LEZ Network desk
   mkdir -p $out/deps
   cp ${commonSource}/deps/*.lidl $out/deps/
   qmllint --bare \
