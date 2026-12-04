@@ -1,8 +1,16 @@
 # LEZ compute units: initialise, fund, claim and refund (RFP Performance 01)
 
 Measured against **LEZ v0.4.1** (`logos-blockchain/logos-execution-zone`, tag
-`v0.4.1`, commit `34782113`) on the escrow guest with image id
-`c9f70441…a27d`, on 2026-12-01, x86_64 Linux.
+`v0.4.1`, commit `34782113`) on the escrow guest that
+`lez/escrow/methods/guest/deployment-manifest.toml` pins (image id
+`d0cebc70…fcc8d`, binary SHA-256 `483498f6…0042`), on 2026-12-04, x86_64
+Linux, at commit `3ea85b20`.
+
+The guest measured first, on 2026-12-01, was `c9f70441…a27d`. `e03fde7f`
+re-pinned it after `905d096f` moved `pin-project-lite` to 0.2.19 in the
+guest's lockfile (it reaches the guest through `tracing`). The handler's code
+did not change, and on `d0cebc70…fcc8d` every message below costs the same
+number of cycles as on `c9f70441…a27d`.
 
 ## The unit
 
@@ -52,19 +60,27 @@ the SPEL framework; the v0.4.1 handler decodes one state.
 
 ## Deployment
 
-Measured on a v0.4.1 sequencer run locally with mocked Bedrock
-(`sequencer_service` built with the `standalone` feature), base fees at their
-minimum of 8, by `lez-escrow-deployer deploy`:
+The deployment of the pinned guest (`d0cebc70…fcc8d`) on the Docker devnet's
+v0.4.1 sequencer (with Bedrock), at commit `3ea85b20` on 2026-12-04, base
+fees at their minimum of 8, by `lez-escrow-deployer deploy` in the market
+bootstrap (the deployer's own report, `market/bootstrap/deployment.json`):
 
 | Transaction | Gas (execution) | Gas (storage, bytes) | Fee paid, units |
 |---|---:|---:|---:|
-| `WriteSegment`, last 48 KiB | 0 | 48,845 | 390,760 |
+| `WriteSegment`, last 48 KiB | 0 | 48,812 | 390,496 |
 | `WriteSegment`, 96 KiB | 48,126 | 99,028 | 1,177,232 |
 | `WriteSegment`, 96 KiB | 98,342 | 99,028 | 1,578,960 |
 | `CreateHeader`, immutable | 244,810 | 720 | 1,964,240 |
 
 The guest's user ELF is 244,728 bytes, so three segments. Deploying the
-escrow cost 5,111,192 units in four transactions.
+escrow cost 5,110,928 units in four transactions.
+
+The first measurement, of guest `c9f70441…a27d` on a v0.4.1 sequencer run
+locally with mocked Bedrock (`sequencer_service` built with the `standalone`
+feature), gave the same figures except the first transaction: 48,845 bytes of
+storage and 390,760 units, 5,111,192 in all. Why that transaction is 33 bytes
+longer there was not investigated; the other three, and every execution
+figure, are the same.
 
 ## How to reproduce
 
