@@ -1,0 +1,63 @@
+[17:13:48] === taker-cli-refund (stamp 179640442802)
+[17:13:48] preflight: indexer historical reads
+[17:13:48]   indexer serves historical reads at the tip (7626)
+[17:13:48] preflight: LEZ finality check waived by request
+[17:13:49]   Maker published offer-e2e-179640442802
+[17:13:51]   lez-taker-cli swap take: exit 0 after 3 s
+[17:13:51]   Taker took offer-e2e-179640442802: swap f30700843ccd (not_activated)
+[17:13:51]   stopping the Maker Node so it never funds
+[17:14:02]   lez-taker-cli swap lock: exit 0 after 0 s
+[17:14:02]   Taker locked bitcoin: a7182d7951fe (replay=False)
+[17:14:03]   mined 421 blocks past the lock; the Maker cutoff is 240s after the take, the Taker's refund opens 240s after it
+[17:14:03]   [0 s] waiting for the Taker's refund of f30700843ccd to land: taker awaiting_first_lock (refund admitted) | maker unreachable | LEZ finalized 7626, tip 7632 (6 unfinalized) [heartbeat]
+[17:14:03]   lez-taker-cli swap refund: exit 2 after 0 s: local RPC error -32016: Taker action unavailable {"category":"taker_action_unavailable"}
+[17:14:03]   refund not yet accepted (attempt 1: taker_action_unavailable); taker awaiting_first_lock | maker: unreachable
+[17:14:13]   [10 s] waiting for the Taker's refund of f30700843ccd to land: taker awaiting_second_lock (refund taker_action_unavailable) | maker unreachable | LEZ finalized 7648, tip 7652 (4 unfinalized) [heartbeat]
+[17:14:14]   lez-taker-cli swap refund: exit 2 after 0 s: local RPC error -32016: Taker action unavailable {"category":"taker_action_unavailable"}
+[17:14:24]   lez-taker-cli swap refund: exit 2 after 0 s: local RPC error -32016: Taker action unavailable {"category":"taker_action_unavailable"}
+[17:14:34]   lez-taker-cli swap refund: exit 2 after 0 s: local RPC error -32016: Taker action unavailable {"category":"taker_action_unavailable"}
+[17:14:45]   lez-taker-cli swap refund: exit 2 after 0 s: local RPC error -32016: Taker action unavailable {"category":"taker_action_unavailable"}
+[17:14:55]   lez-taker-cli swap refund: exit 2 after 0 s: local RPC error -32016: Taker action unavailable {"category":"taker_action_unavailable"}
+[17:14:55]   refund not yet accepted (attempt 6: taker_action_unavailable); taker awaiting_second_lock | maker: unreachable
+[17:15:06]   lez-taker-cli swap refund: exit 2 after 0 s: local RPC error -32016: Taker action unavailable {"category":"taker_action_unavailable"}
+[17:15:16]   [73 s] waiting for the Taker's refund of f30700843ccd to land: taker awaiting_second_lock (refund taker_action_unavailable) | maker unreachable | LEZ finalized 7704, tip 7706 (2 unfinalized) [heartbeat]
+[17:15:16]   lez-taker-cli swap refund: exit 2 after 0 s: local RPC error -32016: Taker action unavailable {"category":"taker_action_unavailable"}
+[17:15:27]   lez-taker-cli swap refund: exit 2 after 0 s: local RPC error -32016: Taker action unavailable {"category":"taker_action_unavailable"}
+[17:15:37]   lez-taker-cli swap refund: exit 2 after 0 s: local RPC error -32016: Taker action unavailable {"category":"taker_action_unavailable"}
+[17:15:47]   lez-taker-cli swap refund: exit 2 after 0 s: local RPC error -32016: Taker action unavailable {"category":"taker_action_unavailable"}
+[17:15:47]   refund not yet accepted (attempt 11: taker_action_unavailable); taker awaiting_second_lock | maker: unreachable
+[17:15:58]   lez-taker-cli swap refund: exit 2 after 0 s: local RPC error -32016: Taker action unavailable {"category":"taker_action_unavailable"}
+[17:16:08]   lez-taker-cli swap refund: exit 2 after 0 s: local RPC error -32016: Taker action unavailable {"category":"taker_action_unavailable"}
+[17:16:19]   [136 s] waiting for the Taker's refund of f30700843ccd to land: taker awaiting_second_lock (refund taker_action_unavailable) | maker unreachable | LEZ finalized 7756, tip 7760 (4 unfinalized) [heartbeat]
+[17:16:19]   lez-taker-cli swap refund: exit 2 after 0 s: local RPC error -32016: Taker action unavailable {"category":"taker_action_unavailable"}
+[17:16:29]   lez-taker-cli swap refund: exit 2 after 0 s: local RPC error -32016: Taker action unavailable {"category":"taker_action_unavailable"}
+[17:16:40]   lez-taker-cli swap refund: exit 2 after 0 s: local RPC error -32016: Taker action unavailable {"category":"taker_action_unavailable"}
+[17:16:40]   refund not yet accepted (attempt 16: taker_action_unavailable); taker awaiting_second_lock | maker: unreachable
+[17:16:50]   lez-taker-cli swap refund: exit 2 after 0 s: local RPC error -32016: Taker action unavailable {"category":"taker_action_unavailable"}
+[17:17:01]   lez-taker-cli swap refund: exit 2 after 0 s: local RPC error -32016: Taker action unavailable {"category":"taker_action_unavailable"}
+[17:17:11]   lez-taker-cli swap refund: exit 2 after 0 s: local RPC error -32016: Taker action unavailable {"category":"taker_action_unavailable"}
+[17:17:21]   [198 s] waiting for the Taker's refund of f30700843ccd to land: taker awaiting_second_lock (refund taker_action_unavailable) | maker unreachable | LEZ finalized 7810, tip 7815 (5 unfinalized) [heartbeat]
+[17:17:22]   lez-taker-cli swap refund: exit 2 after 0 s: local RPC error -32016: Taker action unavailable {"category":"taker_action_unavailable"}
+[17:17:32]   lez-taker-cli swap refund: exit 2 after 0 s: local RPC error -32016: Taker action unavailable {"category":"taker_action_unavailable"}
+[17:17:32]   refund not yet accepted (attempt 21: taker_action_unavailable); taker awaiting_second_lock | maker: unreachable
+[17:17:42]   lez-taker-cli swap refund: exit 2 after 0 s: local RPC error -32016: Taker action unavailable {"category":"taker_action_unavailable"}
+[17:17:53]   lez-taker-cli swap refund: exit 0 after 0 s
+[17:17:53]   refund request admitted (attempt 23, state awaiting_second_lock)
+[17:18:03]   [240 s] waiting for the Taker's refund of f30700843ccd to land: taker refund_in_progress (refund admitted) | maker unreachable | LEZ finalized 7825, tip 7835 (10 unfinalized) [heartbeat]
+[17:18:04]   lez-taker-cli swap refund: exit 0 after 0 s
+[17:18:15]   lez-taker-cli swap refund: exit 0 after 0 s
+[17:18:25]   lez-taker-cli swap refund: exit 0 after 0 s
+[17:18:25]   refund request replayed (attempt 26, state refund_in_progress)
+[17:18:36]   lez-taker-cli swap refund: exit 0 after 1 s
+[17:18:47]   lez-taker-cli swap refund: exit 0 after 1 s
+[17:18:58]   lez-taker-cli swap refund: exit 0 after 0 s
+[17:19:09]   [305 s] waiting for the Taker's refund of f30700843ccd to land: taker refund_in_progress (refund admitted) | maker unreachable | LEZ finalized 7911, tip 7915 (4 unfinalized) [heartbeat]
+[17:19:10]   lez-taker-cli swap refund: exit 0 after 1 s
+[17:19:21]   lez-taker-cli swap refund: exit 0 after 1 s
+[17:19:21]   refund request replayed (attempt 31, state refund_in_progress)
+[17:19:33]   lez-taker-cli swap refund: exit 0 after 1 s
+[17:19:43]   Taker refunded; Taker Node balances {'btc_trusted_sat': 525001993900, 'lez_units': 999800309944} → {'btc_trusted_sat': 525001989800, 'lez_units': 999800309944}
+[17:19:53]   [0 s] waiting for the Maker to reconcile the refunded swap to a terminal state: maker taker_lock_confirmed (schedule leased) | LEZ finalized 7948, tip 7954 (6 unfinalized) [heartbeat]
+[17:19:58]   Maker reconciled to refunded
+[17:19:59]   the Bitcoin refund f2649b672285 is a script-path spend: three witness items
+[17:19:59] === taker-cli-refund: passed in 371s

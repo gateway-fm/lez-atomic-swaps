@@ -1,0 +1,63 @@
+[17:18:36] === zec-kill-maker-claim (stamp 1796404716)
+[17:18:36] preflight: indexer historical reads
+[17:18:36]   indexer serves historical reads at the tip (7874)
+[17:18:36] preflight: LEZ finality check waived by request
+[17:18:36]   maker test hook hold-claim-preparations: cleared
+[17:18:36]   maker test hook hold-claim-submissions: cleared
+[17:18:38]   Maker CLI published offer-e2e-zectt-1796404717 on its running Node
+[17:18:39]   Taker took offer-e2e-zectt-1796404717: swap zec-742d0378 (not_activated)
+[17:18:40]   take-time agreement: Maker funds de11220d5893bd03…:0, Zcash anchor 343, refund height 359
+[17:18:40]   receipt: swap zec-742d0378b34cd6142db0034ce47aa60faeddebc0b798b9921cd60b9232c89276, actor config /var/lib/lez/taker/btc/swaps/8f73c724f8ff9989dd2c80e2c4af54a2e989dba92183a60455a9c28be9cb3659/zec-actor/taker/actor-config.json
+[17:18:40]   [0 s] waiting for the Taker's zec-742d0378 to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker not_activated (gen 0) | actor at - | maker leased | zebra 342 | LEZ finalized 7867, tip 7875 (8 unfinalized) [heartbeat]
+[17:18:43]   [3 s] waiting for the Taker's zec-742d0378 to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker awaiting_first_lock (gen 0) | actor at offered | maker offered | zebra 342 | LEZ finalized 7867, tip 7875 (8 unfinalized) [heartbeat]
+[17:19:00]   [20 s] waiting for the Taker's zec-742d0378 to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker awaiting_second_lock (gen 1) | actor at taker_lock_confirmed | maker offered | zebra 342 | LEZ finalized 7889, tip 7895 (6 unfinalized) [heartbeat]
+[17:19:00]   zebra at 342: not mining, the Maker's Zcash funding is not out yet
+[17:19:10]   zebra: mined 1 block(s) → height 343 (mempool had ['34c3f8693c78'])
+[17:19:13]   zebra: mined 1 block(s) → height 344 (Maker's funding has 1 confirmation(s); the Taker's pre-reveal gate wants 2 (actor at taker_lock_confirmed))
+[17:19:17]   [37 s] waiting for the Taker's zec-742d0378 to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker claim_available (gen 2) | actor at both_legs_locked | maker both_legs_locked | zebra 344 | LEZ finalized 7911, tip 7915 (4 unfinalized) [heartbeat]
+[17:19:17]   maker test hook hold-claim-preparations: 1
+[17:19:17]   Taker claimed Zcash (replay=False); the Maker's LEZ claim is to wait in its sidecar's hold-claim-preparations
+[17:19:18]   [0 s] waiting for the Maker's sidecar to take the hold hold-claim-preparations on zec-742d0378: maker both_legs_locked, hook 1 | LEZ finalized 7911, tip 7915 (4 unfinalized) [heartbeat]
+[17:19:21]   kill point 'claim preparation held': the Maker's LEZ claim waits in its sidecar; taker claim_in_progress, maker claim_evidence_available
+[17:19:21]   killing lez04-maker-node with SIGKILL
+[17:19:22]   lez04-maker-node exited by SIGKILL (exit code 137, not OOM-killed); starting it again
+[17:19:31]   maker test hook hold-claim-preparations: cleared
+[17:19:31]   [0 s] waiting for the Taker's zec-742d0378 to reach completed (claim inclusion): taker claim_in_progress (gen 2) | actor at both_legs_locked | maker claim_evidence_available | zebra 344 | LEZ finalized 7932, tip 7935 (3 unfinalized) [heartbeat]
+[17:19:32]   zebra: mined 1 block(s) → height 345 (mempool had ['b2f3a2be725d'])
+[17:19:38]   [7 s] waiting for the Taker's zec-742d0378 to reach completed (claim inclusion): taker claim_in_progress (gen 3) | actor at claim_evidence_available | maker claim_evidence_available | zebra 345 | LEZ finalized 7932, tip 7935 (3 unfinalized) [heartbeat]
+[17:19:42]   [10 s] waiting for the Taker's zec-742d0378 to reach completed (claim inclusion): taker completed (gen 4) | actor at completed | maker completed | zebra 345 | LEZ finalized 7932, tip 7935 (3 unfinalized) [heartbeat]
+[17:19:42]   [0 s] waiting for the Taker's zec-742d0378 to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 7932, tip 7935 (3 unfinalized) [heartbeat]
+[17:19:43]   both Nodes report zec-742d0378 completed
+[17:19:43]   [0 s] waiting for LEZ finality to reach block 7947 (the swap's last LEZ transaction): LEZ finalized 7932, tip 7935 (3 unfinalized) [heartbeat] | LEZ finalized 7932, tip 7935 (3 unfinalized) [heartbeat]
+[17:19:53]   LEZ is final through block 7947 after 10s
+[17:19:54]   settled completed: LEZ moved {'maker': 50000, 'taker': -50000} as both Nodes say
+[17:19:55]   Maker CLI published offer-e2e-zectt-1796404794 on its running Node
+[17:19:58]   Taker took offer-e2e-zectt-1796404794: swap zec-29d8fa46 (not_activated)
+[17:19:58]   take-time agreement: Maker funds 234f2281060c5aef…:0, Zcash anchor 346, refund height 362
+[17:19:58]   receipt: swap zec-29d8fa468d288e0645a8ed22e79fa4c07df71cd537f977bb83ef7d198b7f3636, actor config /var/lib/lez/taker/btc/swaps/064e42e4bfeb9be5e3d4d4d1433a0ea13fcc9853d0ec96a2089663aca6e6c3eb/zec-actor/taker/actor-config.json
+[17:19:59]   [0 s] waiting for the Taker's zec-29d8fa46 to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker not_activated (gen 0) | actor at - | maker leased | zebra 345 | LEZ finalized 7948, tip 7954 (6 unfinalized) [heartbeat]
+[17:20:02]   [4 s] waiting for the Taker's zec-29d8fa46 to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker awaiting_first_lock (gen 0) | actor at offered | maker offered | zebra 345 | LEZ finalized 7948, tip 7954 (6 unfinalized) [heartbeat]
+[17:20:21]   [22 s] waiting for the Taker's zec-29d8fa46 to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker awaiting_second_lock (gen 1) | actor at offered | maker taker_lock_confirmed | zebra 345 | LEZ finalized 7968, tip 7972 (4 unfinalized) [heartbeat]
+[17:20:24]   [25 s] waiting for the Taker's zec-29d8fa46 to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker awaiting_second_lock (gen 1) | actor at taker_lock_confirmed | maker taker_lock_confirmed | zebra 345 | LEZ finalized 7968, tip 7972 (4 unfinalized) [heartbeat]
+[17:20:28]   zebra: mined 1 block(s) → height 346 (mempool had ['3a1738733f6e'])
+[17:20:31]   [32 s] waiting for the Taker's zec-29d8fa46 to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker claim_available (gen 2) | actor at both_legs_locked | maker both_legs_locked | zebra 346 | LEZ finalized 7968, tip 7972 (4 unfinalized) [heartbeat]
+[17:20:31]   zebra: mined 1 block(s) → height 347 (Maker's funding has 1 confirmation(s); the pre-reveal gate wants 2)
+[17:20:31]   maker test hook hold-claim-submissions: 1
+[17:20:32]   Taker claimed Zcash (replay=False); the Maker's LEZ claim is to wait in its sidecar's hold-claim-submissions
+[17:20:32]   [0 s] waiting for the Maker's sidecar to take the hold hold-claim-submissions on zec-29d8fa46: maker both_legs_locked, hook 1 | LEZ finalized 7968, tip 7972 (4 unfinalized) [heartbeat]
+[17:20:36]   [3 s] waiting for the Maker's sidecar to take the hold hold-claim-submissions on zec-29d8fa46: maker claim_evidence_available, hook 1 | LEZ finalized 7968, tip 7972 (4 unfinalized) [heartbeat]
+[17:20:39]   kill point 'claim submission in flight': the Maker's LEZ claim waits in its sidecar; taker claim_in_progress, maker claim_evidence_available
+[17:20:39]   killing lez04-maker-node with SIGKILL
+[17:20:40]   lez04-maker-node exited by SIGKILL (exit code 137, not OOM-killed); starting it again
+[17:20:52]   maker test hook hold-claim-submissions: cleared
+[17:20:53]   [0 s] waiting for the Taker's zec-29d8fa46 to reach completed (claim inclusion): taker claim_in_progress (gen 2) | actor at both_legs_locked | maker claim_evidence_available | zebra 347 | LEZ finalized 7980, tip 7991 (11 unfinalized) [heartbeat]
+[17:20:53]   zebra: mined 1 block(s) → height 348 (mempool had ['68fcca5ffefa'])
+[17:20:59]   [7 s] waiting for the Taker's zec-29d8fa46 to reach completed (claim inclusion): taker claim_in_progress (gen 3) | actor at claim_evidence_available | maker claim_evidence_available | zebra 348 | LEZ finalized 7980, tip 7991 (11 unfinalized) [heartbeat]
+[17:21:04]   [12 s] waiting for the Taker's zec-29d8fa46 to reach completed (claim inclusion): taker completed (gen 4) | actor at claim_evidence_available | maker completed | zebra 348 | LEZ finalized 8005, tip 8011 (6 unfinalized) [heartbeat]
+[17:21:05]   [0 s] waiting for the Taker's zec-29d8fa46 to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 8005, tip 8011 (6 unfinalized) [heartbeat]
+[17:21:05]   both Nodes report zec-29d8fa46 completed
+[17:21:06]   [0 s] waiting for LEZ finality to reach block 8015 (the swap's last LEZ transaction): LEZ finalized 8005, tip 8011 (6 unfinalized) [heartbeat] | LEZ finalized 8005, tip 8011 (6 unfinalized) [heartbeat]
+[17:21:24]   LEZ is final through block 8015 after 18s
+[17:21:24]   settled completed: LEZ moved {'maker': 50000, 'taker': -50000} as both Nodes say
+[17:21:24]   the Maker killed at claim preparation held → completed; claim submission in flight → completed
+[17:21:24] === zec-kill-maker-claim: passed in 169s

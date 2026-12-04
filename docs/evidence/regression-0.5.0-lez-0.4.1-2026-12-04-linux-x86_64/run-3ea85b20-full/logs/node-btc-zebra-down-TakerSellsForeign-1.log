@@ -1,0 +1,54 @@
+[18:25:47] === zebra-down (stamp 179640874703)
+[18:25:47] preflight: indexer historical reads
+[18:25:47]   indexer serves historical reads at the tip (11052)
+[18:25:47] preflight: LEZ finality check waived by request
+[18:25:47]   Maker published offer-e2e-179640874703-down
+[18:25:48]   stopping lez04-l3-zebra
+[18:26:18]   lez04-l3-zebra stopped; neither Node reaches 127.0.0.1:18232 any more
+[18:26:18]   restarting the maker Node with Zcash's chain down
+[18:26:38]   restarting the taker Node with Zcash's chain down
+[18:26:55]   both Nodes started again with Zcash's chain down
+[18:26:56]   the Maker withdrew offer-e2e-179640874703-down and refuses to publish on Zcash: chain dependency is unavailable for route
+[18:26:56]   the Taker refuses a take on Zcash: {"code": -32010, "message": "Taker dependency unavailable", "data": {"category": "chain_unavailable", "pair": "Zcash"}}
+[18:26:57]   Maker published offer-e2e-179640874703-btc
+[18:26:59]   Taker took offer-e2e-179640874703-btc: swap 0d3c266ae3a1 (not_activated)
+[18:27:00]   Taker locked bitcoin: 29ed764d3e8d (replay=False)
+[18:27:00]   [0 s] waiting for the Taker's 0d3c266ae3a1 to reach claim_available (Maker funding): taker awaiting_first_lock (gen 0) | maker leased | LEZ finalized 11107, tip 11111 (4 unfinalized) [heartbeat]
+[18:27:04]   [3 s] waiting for the Taker's 0d3c266ae3a1 to reach claim_available (Maker funding): taker awaiting_second_lock (gen 1) | maker taker_lock_confirmed | LEZ finalized 11107, tip 11111 (4 unfinalized) [heartbeat]
+[18:27:36]   [35 s] waiting for the Taker's 0d3c266ae3a1 to reach claim_available (Maker funding): taker claim_available (gen 2) | maker taker_lock_confirmed | LEZ finalized 11117, tip 11129 (12 unfinalized) [heartbeat]
+[18:27:41]   Taker claimed LEZ (replay=False)
+[18:27:43]   [0 s] waiting for the Taker's 0d3c266ae3a1 to reach completed (Maker follow-up claim): taker claim_in_progress (gen 2) | maker both_legs_locked | LEZ finalized 11140, tip 11145 (5 unfinalized) [heartbeat]
+[18:27:58]   [14 s] waiting for the Taker's 0d3c266ae3a1 to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 11140, tip 11145 (5 unfinalized) [heartbeat]
+[18:27:58]   both Nodes report 0d3c266ae3a1 completed
+[18:27:58]   the Bitcoin swap completed with Zebra stopped, both Nodes ready throughout, the Maker's Zcash routes unavailable and Bitcoin's available
+[18:27:59]   [0 s] waiting for lez04-l3-zebra to be healthy again: starting | LEZ finalized 11140, tip 11145 (5 unfinalized) [heartbeat]
+[18:28:26]   lez04-l3-zebra started again
+[18:28:27]   the Maker's key paid the Taker's: 0a086b33251057bd…
+[18:28:27]   zebra: mined 1 block(s) → height 1493 (the payment to the Taker's key)
+[18:28:28]   zebra: mined 100 block(s) → height 1593 (the Taker's payment matures into a funder output)
+[18:28:28]   Maker CLI published offer-e2e-zectt-179640890603 on its running Node
+[18:28:38]   Taker took offer-e2e-zectt-179640890603: swap zec-ea4e3c8a (not_activated)
+[18:28:38]   take-time agreement: Taker funds 0a086b33251057bd…:0, Zcash anchor 1594, refund height 1602
+[18:28:38]   receipt: swap zec-ea4e3c8a7b82d8506947281569c573c4d421effc457b94d85197a826d6e86219, actor config /var/lib/lez/taker/btc/swaps/914478c50a29d513080b81ed52ac46e1f716fca7c2d45c8465ac6a35fc45e21e/zec-actor/taker/actor-config.json
+[18:28:39]   [0 s] waiting for the Taker's zec-ea4e3c8a to reach claim_available (Taker Zcash funding → Maker LEZ lock → the Taker's revealing LEZ claim offered): taker not_activated (gen 0) | actor at - | maker leased | zebra 1593 | LEZ finalized 11173, tip 11177 (4 unfinalized) [heartbeat]
+[18:28:46]   [6 s] waiting for the Taker's zec-ea4e3c8a to reach claim_available (Taker Zcash funding → Maker LEZ lock → the Taker's revealing LEZ claim offered): taker awaiting_first_lock (gen 0) | actor at offered | maker offered | zebra 1593 | LEZ finalized 11173, tip 11177 (4 unfinalized) [heartbeat]
+[18:28:49]   zebra: mined 1 block(s) → height 1594 (mempool had ['aafbdf139d8c'])
+[18:28:56]   [17 s] waiting for the Taker's zec-ea4e3c8a to reach claim_available (Taker Zcash funding → Maker LEZ lock → the Taker's revealing LEZ claim offered): taker awaiting_second_lock (gen 1) | actor at taker_lock_confirmed | maker taker_lock_confirmed | zebra 1594 | LEZ finalized 11186, tip 11194 (8 unfinalized) [heartbeat]
+[18:29:00]   zebra: mined 1 block(s) → height 1595 (Taker's funding has 1 confirmation(s); the pre-reveal gate wants 2)
+[18:29:07]   [28 s] waiting for the Taker's zec-ea4e3c8a to reach claim_available (Taker Zcash funding → Maker LEZ lock → the Taker's revealing LEZ claim offered): taker claim_available (gen 2) | actor at taker_lock_confirmed | maker both_legs_locked | zebra 1595 | LEZ finalized 11186, tip 11194 (8 unfinalized) [heartbeat]
+[18:29:07]   Taker's Zcash funding aafbdf139d8c64bf9ea3fea7b0090b9e0cccb9743d7d446af07fcdcdc454bfee is in zebra block 1594
+[18:29:10]   Taker claimed LEZ (replay=False)
+[18:29:11]   [0 s] waiting for the Taker's zec-ea4e3c8a to reach completed (claim inclusion): taker claim_in_progress (gen 2) | actor at both_legs_locked | maker both_legs_locked | zebra 1595 | LEZ finalized 11205, tip 11210 (5 unfinalized) [heartbeat]
+[18:29:14]   [3 s] waiting for the Taker's zec-ea4e3c8a to reach completed (claim inclusion): taker claim_in_progress (gen 3) | actor at claim_evidence_available | maker claim_evidence_available | zebra 1595 | LEZ finalized 11205, tip 11210 (5 unfinalized) [heartbeat]
+[18:29:18]   zebra: mined 1 block(s) → height 1596 (mempool had ['5fa0c3f81276'])
+[18:29:21]   [10 s] waiting for the Taker's zec-ea4e3c8a to reach completed (claim inclusion): taker completed (gen 4) | actor at completed | maker completed | zebra 1596 | LEZ finalized 11205, tip 11210 (5 unfinalized) [heartbeat]
+[18:29:21]   Maker's Zcash claim 5fa0c3f812767aa335d5abb2c66d67d5e9f05250936548ebb177b1c7730f01c9 is in zebra block 1596
+[18:29:21]   the Maker's actor submitted ['zcash_followup_claim']
+[18:29:22]   [0 s] waiting for the Taker's zec-ea4e3c8a to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 11205, tip 11210 (5 unfinalized) [heartbeat]
+[18:29:22]   both Nodes report zec-ea4e3c8a completed
+[18:29:22]   restarting the Maker Node after the completed swap (claim-journal revalidation)
+[18:29:42]   Maker restarted and still reports the swap completed
+[18:29:42]   zec-ea4e3c8a: the Taker re-planned its LEZ lock 0 times
+[18:29:42]   Maker lock attempt count 3 (projected the Taker's lock 1 time(s); 16 supervisor attempts over the swap); Taker LEZ re-plan count 0
+[18:29:43]   the Bitcoin claim fd7ce0a793e5 is a Taproot key-path spend: one 64-byte signature, no script
+[18:29:43] === zebra-down: passed in 236s

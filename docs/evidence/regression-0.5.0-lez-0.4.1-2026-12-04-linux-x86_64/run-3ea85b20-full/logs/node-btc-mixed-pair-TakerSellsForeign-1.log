@@ -1,0 +1,34 @@
+[18:21:11] === mixed-pair (stamp 179640847103)
+[18:21:11] preflight: indexer historical reads
+[18:21:11]   indexer serves historical reads at the tip (10832)
+[18:21:11] preflight: LEZ finality check waived by request
+[18:21:12]   the Maker's key paid the Taker's: fa54836f2c8a4d3c…
+[18:21:12]   zebra: mined 1 block(s) → height 1389 (the payment to the Taker's key)
+[18:21:13]   zebra: mined 100 block(s) → height 1489 (the Taker's payment matures into a funder output)
+[18:21:14]   Maker CLI published offer-e2e-zectt-179640847103 on its running Node
+[18:21:14]   Maker published offer-e2e-179640847103-btc
+[18:21:18]   Taker took offer-e2e-179640847103-btc: swap e513e986e92a (not_activated)
+[18:21:18]   Taker locked bitcoin: 997af6b54806 (replay=False)
+[18:21:26]   Taker took offer-e2e-zectt-179640847103: swap zec-d47fda9e (not_activated)
+[18:21:26]   take-time agreement: Taker funds fa54836f2c8a4d3c…:0, Zcash anchor 1490, refund height 1498
+[18:21:27]   receipt: swap zec-d47fda9e2f3449e0a79e429762e0b2781ae1cd7061f3e224207c34a792816cb8, actor config /var/lib/lez/taker/btc/swaps/43302aca22c3f2cbfdd40d19733ed1d7d6e2cd27f1f63f6b8797203897d239ab/zec-actor/taker/actor-config.json
+[18:21:27]   both taken, both in flight: Taker {'Bitcoin': 'awaiting_second_lock', 'Zcash': 'not_activated'}, Maker {'Bitcoin': 'taker_lock_confirmed', 'Zcash': 'queued'}
+[18:21:28]   [0 s] waiting for the Taker's e513e986e92a to reach claim_available (Maker funding): taker awaiting_second_lock (gen 1) | maker taker_lock_confirmed | LEZ finalized 10844, tip 10850 (6 unfinalized) [heartbeat]
+[18:21:52]   [24 s] waiting for the Taker's e513e986e92a to reach claim_available (Maker funding): taker claim_available (gen 2) | maker taker_lock_confirmed | LEZ finalized 10861, tip 10866 (5 unfinalized) [heartbeat]
+[18:21:53]   Taker claimed LEZ (replay=False)
+[18:21:54]   the Bitcoin claim sent, both in flight: Taker {'Bitcoin': 'claim_in_progress', 'Zcash': 'awaiting_first_lock'}, Maker {'Bitcoin': 'both_legs_locked', 'Zcash': 'offered'}
+[18:21:55]   [0 s] waiting for the Taker's zec-d47fda9e to reach claim_available (Taker Zcash funding → Maker LEZ lock → the Taker's revealing LEZ claim offered): taker awaiting_first_lock (gen 0) | actor at offered | maker offered | zebra 1489 | LEZ finalized 10861, tip 10866 (5 unfinalized) [heartbeat]
+[18:21:55]   zebra: mined 1 block(s) → height 1490 (mempool had ['8cf57180dc4e'])
+[18:22:02]   [7 s] waiting for the Taker's zec-d47fda9e to reach claim_available (Taker Zcash funding → Maker LEZ lock → the Taker's revealing LEZ claim offered): taker awaiting_second_lock (gen 1) | actor at taker_lock_confirmed | maker taker_lock_confirmed | zebra 1490 | LEZ finalized 10861, tip 10866 (5 unfinalized) [heartbeat]
+[18:22:05]   zebra: mined 1 block(s) → height 1491 (Taker's funding has 1 confirmation(s); the pre-reveal gate wants 2)
+[18:22:30]   [35 s] waiting for the Taker's zec-d47fda9e to reach claim_available (Taker Zcash funding → Maker LEZ lock → the Taker's revealing LEZ claim offered): taker claim_available (gen 2) | actor at taker_lock_confirmed | maker both_legs_locked | zebra 1491 | LEZ finalized 10892, tip 10897 (5 unfinalized) [heartbeat]
+[18:22:31]   Taker claimed LEZ on zec-d47fda9e (replay=False)
+[18:22:31]   [0 s] waiting for the Taker's zec-d47fda9e to reach completed (claim inclusion): taker claim_in_progress (gen 2) | actor at both_legs_locked | maker both_legs_locked | zebra 1491 | LEZ finalized 10892, tip 10897 (5 unfinalized) [heartbeat]
+[18:22:38]   [7 s] waiting for the Taker's zec-d47fda9e to reach completed (claim inclusion): taker claim_in_progress (gen 3) | actor at claim_evidence_available | maker claim_evidence_available | zebra 1491 | LEZ finalized 10892, tip 10897 (5 unfinalized) [heartbeat]
+[18:22:38]   zebra: mined 1 block(s) → height 1492 (mempool had ['4b7da17081aa'])
+[18:22:42]   [10 s] waiting for the Taker's zec-d47fda9e to reach completed (claim inclusion): taker completed (gen 4) | actor at completed | maker completed | zebra 1492 | LEZ finalized 10892, tip 10897 (5 unfinalized) [heartbeat]
+[18:22:42]   [0 s] waiting for the Taker's zec-d47fda9e to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 10892, tip 10897 (5 unfinalized) [heartbeat]
+[18:22:42]   both Nodes report zec-d47fda9e completed
+[18:22:43]   [0 s] waiting for the Taker's e513e986e92a to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 10892, tip 10897 (5 unfinalized) [heartbeat]
+[18:22:43]   both Nodes report e513e986e92a completed
+[18:22:43] === mixed-pair: passed in 92s

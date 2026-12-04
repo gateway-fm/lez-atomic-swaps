@@ -1,0 +1,16 @@
+[17:59:29] === replay (stamp 179640716902)
+[17:59:29] preflight: indexer historical reads
+[17:59:30]   indexer serves historical reads at the tip (9834)
+[17:59:30] preflight: LEZ finality check waived by request
+[17:59:30]   Maker published offer-e2e-179640716902
+[17:59:34]   take replayed for 34d6470a1a94
+[17:59:34]   Taker locked lez: ecb1ecff9118 (replay=False)
+[17:59:34]   Taker locked lez: ecb1ecff9118 (replay=True)
+[17:59:35]   [0 s] waiting for the Taker's 34d6470a1a94 to reach claim_available: taker awaiting_first_lock (gen 0) | maker leased | LEZ finalized 9836, tip 9840 (4 unfinalized) [heartbeat]
+[17:59:45]   [10 s] waiting for the Taker's 34d6470a1a94 to reach claim_available: taker awaiting_second_lock (gen 1) | maker taker_lock_confirmed | LEZ finalized 9836, tip 9840 (4 unfinalized) [heartbeat]
+[17:59:54]   [20 s] waiting for the Taker's 34d6470a1a94 to reach claim_available: taker claim_available (gen 2) | maker both_legs_locked | LEZ finalized 9851, tip 9855 (4 unfinalized) [heartbeat]
+[17:59:55]   claim replayed
+[17:59:56]   [0 s] waiting for the Taker's 34d6470a1a94 to reach completed (Maker follow-up claim): taker claim_in_progress (gen 3) | maker both_legs_locked | LEZ finalized 9851, tip 9855 (4 unfinalized) [heartbeat]
+[18:00:14]   [18 s] waiting for the Taker's 34d6470a1a94 to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 9851, tip 9855 (4 unfinalized) [heartbeat]
+[18:00:14]   both Nodes report 34d6470a1a94 completed
+[18:00:14] === replay: passed in 45s
