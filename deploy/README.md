@@ -1089,7 +1089,7 @@ nothing across a restart), which `scripts/ui-e2e.sh` starts before it moves
 the Basecamps to this transport ([ADR 0230](../docs/architecture/0230-the-logos-transport-uses-a-devnet-contact-registry.md)).
 The `local` transport's Basecamps name a loopback address nothing listens on
 (ADR 0229), so their Chat does not start. The three tests passed on LEZ v0.4.1
-in the [full regression](../docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-02-linux-x86_64/).
+in the [full regression](../docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-04-linux-x86_64/).
 Each role starts its Chat gateway (`lez-<role>-chat-gateway`, in its package) on
 `LEZ_LOGOS_CHAT_GATEWAY_SOCKET` (under `/run/lez/<role>`), the socket its desk's
 Logos Chat bridge uses; offers travel over Logos Delivery into the Taker desk's

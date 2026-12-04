@@ -96,7 +96,7 @@ passes, that set records it.
   describes (issue #184). No public-network release is made while it stands.
   M5 ran on LEZ v0.2.4; since the port to LEZ v0.4.1 the pin is RISC Zero
   3.1.0 and the exemption is gone; the full devnet regression on v0.4.1 is
-  [regression-0.5.0-lez-0.4.1-2026-12-02-linux-x86_64](evidence/regression-0.5.0-lez-0.4.1-2026-12-02-linux-x86_64/)
+  [regression-0.5.0-lez-0.4.1-2026-12-04-linux-x86_64](evidence/regression-0.5.0-lez-0.4.1-2026-12-04-linux-x86_64/)
   ([LIMITATIONS](../submission/LIMITATIONS.md#lez-v041)).
 - **The price module boundary.** The external price source is a shared
   object that exports this repository's C ABI and is loaded by a one-shot

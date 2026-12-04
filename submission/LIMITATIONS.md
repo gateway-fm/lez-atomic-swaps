@@ -96,9 +96,13 @@ The tree targets LEZ tag `v0.4.1`
 ([ADR 0221](../docs/architecture/0221-one-escrow-actor-per-swap-with-its-custody.md)
 to [ADR 0226](../docs/architecture/0226-the-wallet-signs-a-transaction-message.md)).
 The milestone runs recorded above ran on LEZ v0.2.4. On v0.4.1 the full
-devnet regression has run once, in three invocations
-([regression-0.5.0-lez-0.4.1-2026-12-02-linux-x86_64](../docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-02-linux-x86_64/)). Each limit
-below is open unless it says otherwise.
+devnet regression has run twice: on the escrow guest the deployment manifest
+pins (`d0cebc70…fcc8d`,
+[regression-0.5.0-lez-0.4.1-2026-12-04-linux-x86_64](../docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-04-linux-x86_64/)),
+and before that, in three invocations, on the guest it replaced
+(`c9f70441…a27d`,
+[regression-0.5.0-lez-0.4.1-2026-12-02-linux-x86_64](../docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-02-linux-x86_64/)).
+Each limit below is open unless it says otherwise.
 
 Where it runs:
 
@@ -117,8 +121,16 @@ Where it runs:
   the aggregate budget, a refund, a reverted claim and a transaction of
   another zone refused); the root workspace and Node crate tests; the
   signer patch's FFI tests; and the full devnet regression
-  (`regress.sh full`, 200 tests, [the evidence set](../docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-02-linux-x86_64/)). Every test of
-  its tier passed on the code of `6b7c7a2d`: 198 in a full run on
+  (`regress.sh full`, 200 tests). On `3ea85b20`, with guest `d0cebc70…fcc8d`
+  deployed and checked on each chain, all 200 passed in one run, 199 on the
+  first try; the first try of the other was void, the LEZ chain's finality
+  having stopped, and it passed on the next chain
+  ([the evidence set](../docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-04-linux-x86_64/)).
+  That run needed one devnet fix first: `up.sh --build` had not rebuilt the
+  image that holds the escrow deployer, so the bootstrap ran the old guest's
+  deployer and refused it (`8db9187f`). On the earlier guest
+  ([that set](../docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-02-linux-x86_64/)) every test of
+  the tier passed on the code of `6b7c7a2d`: 198 in a full run on
   `a620302f` (197 on the first try; `zec-claim-collision:TakerSellsForeign`
   passed on its third, after two tries in which the race it needs did not
   happen) and the two `zec-balance-refusal` tests in a run of their own on
@@ -128,10 +140,11 @@ Where it runs:
   harness and are fixed; that set records them. The regression includes
   the desks under Basecamp 0.4.0 with `lez_core` 0.8.0-sign.1, the XMR
   claim and punishment probes against the chain, and the three Logos
-  transport tests. The devnet also builds from nothing on the final code:
-  `from-scratch.sh --swap` into an empty workspace on `62bf3116`, then one
-  swap of each pair and a Logos-transport swap, each on its first try
-  (recorded in that set's `PROVENANCE.md`).
+  transport tests. The devnet also built from nothing on `62bf3116`:
+  `from-scratch.sh --swap` into an empty workspace, then one swap of each
+  pair and a Logos-transport swap, each on its first try (recorded in that
+  set's `PROVENANCE.md`). The host's images were not removed for that run,
+  and one of them, the one with the escrow deployer, was not rebuilt by it.
 - Not run on v0.4.1: any public network; a second operator or host (one
   operator ran both roles on one Linux host); a macOS host.
 
@@ -577,7 +590,7 @@ Evidence:
   and LEZ v0.2.4. M5 adds no public-network run of any pair. The RISC Zero
   3.0 exemption of the M4 boundary applied to that run; it is gone since
   the port to LEZ v0.4.1, whose full regression is
-  [regression-0.5.0-lez-0.4.1-2026-12-02-linux-x86_64](../docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-02-linux-x86_64/)
+  [regression-0.5.0-lez-0.4.1-2026-12-04-linux-x86_64](../docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-04-linux-x86_64/)
   ([LEZ v0.4.1](#lez-v041)).
 
 The daemon and its installation:
