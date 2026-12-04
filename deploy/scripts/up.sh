@@ -232,6 +232,19 @@ case "${LEZ_IMAGES:-build}" in
         install -m 0644 ../tests/e2e/monero/Dockerfile images/monerod/Dockerfile
       docker compose --profile monero build monerod
     fi
+    # The wallet-module image is outside the default profile too (services
+    # `tools` and `heartbeat`). It carries the escrow deployer and the identity
+    # tool the market bootstrap runs, so it is rebuilt with the others: built
+    # only when missing, it kept the deployer of the checkout that first made
+    # it, and a re-pinned escrow guest never reached the bootstrap.
+    if [[ "$BUILD" == 1 ]] || ! docker image inspect "${LEZ_IMAGE_PREFIX:-lez}-wallet-module:${LEZ_IMAGE_TAG:-local}" >/dev/null 2>&1; then
+      for attempt in 1 2 3; do
+        docker compose --profile tools build tools && break
+        [[ "$attempt" -lt 3 ]] || { echo "the wallet-module image build failed three times" >&2; exit 1; }
+        echo "  wallet-module image build failed (registry deadline?); retrying in 30 s"
+        sleep 30
+      done
+    fi
     ;;
   pull)
     echo "  pulling ${LEZ_IMAGE_PREFIX:-lez}-*:${LEZ_IMAGE_TAG:-local}…"
