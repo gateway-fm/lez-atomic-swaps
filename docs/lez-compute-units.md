@@ -60,27 +60,28 @@ the SPEL framework; the v0.4.1 handler decodes one state.
 
 ## Deployment
 
-The deployment of the pinned guest (`d0cebc70…fcc8d`) on the Docker devnet's
-v0.4.1 sequencer (with Bedrock), at commit `3ea85b20` on 2026-12-04, base
-fees at their minimum of 8, by `lez-escrow-deployer deploy` in the market
-bootstrap (the deployer's own report, `market/bootstrap/deployment.json`):
+The deployment of the pinned guest (`d0cebc70…fcc8d`) on a new chain of the
+Docker devnet (v0.4.1 sequencer with Bedrock), at commit `3ea85b20` on
+2026-12-04, base fees at their minimum of 8, by `lez-escrow-deployer deploy`
+in the market bootstrap (the deployer's own report,
+`market/bootstrap/deployment.json`):
 
 | Transaction | Gas (execution) | Gas (storage, bytes) | Fee paid, units |
 |---|---:|---:|---:|
-| `WriteSegment`, last 48 KiB | 0 | 48,812 | 390,496 |
+| `WriteSegment`, last 48 KiB | 0 | 48,845 | 390,760 |
 | `WriteSegment`, 96 KiB | 48,126 | 99,028 | 1,177,232 |
 | `WriteSegment`, 96 KiB | 98,342 | 99,028 | 1,578,960 |
 | `CreateHeader`, immutable | 244,810 | 720 | 1,964,240 |
 
 The guest's user ELF is 244,728 bytes, so three segments. Deploying the
-escrow cost 5,110,928 units in four transactions.
+escrow cost 5,111,192 units in four transactions: the same figures as the
+first measurement, of guest `c9f70441…a27d` on a v0.4.1 sequencer run locally
+with mocked Bedrock (`sequencer_service` built with the `standalone` feature).
 
-The first measurement, of guest `c9f70441…a27d` on a v0.4.1 sequencer run
-locally with mocked Bedrock (`sequencer_service` built with the `standalone`
-feature), gave the same figures except the first transaction: 48,845 bytes of
-storage and 390,760 units, 5,111,192 in all. Why that transaction is 33 bytes
-longer there was not investigated; the other three, and every execution
-figure, are the same.
+The same deployer on the devnet chain made on 2026-12-03, an hour earlier,
+paid 48,812 bytes and 390,496 units for the first transaction (5,110,928 in
+all) and the same for the other three. Why that transaction was 33 bytes
+shorter there was not investigated.
 
 ## How to reproduce
 
