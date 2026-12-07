@@ -213,11 +213,54 @@ impl MoneroWalletRpcLock {
     }
 }
 
-/// Whether the wallet-rpc answered a transfer whose outcome is looked up.
+/// Whether a transfer whose outcome is looked up can have reached monerod:
+/// what a lookup that finds nothing proves.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Answered {
-    Yes,
-    No,
+enum Submission {
+    /// The wallet-rpc answered with an error that wallet2 raises only before
+    /// it submits ([`refused_before_submission`]): nothing was sent.
+    Excluded,
+    /// The answer was lost, or is an error wallet2 can raise once monerod
+    /// may hold the transaction: an empty lookup proves nothing.
+    Possible,
+}
+
+/// Whether a JSON-RPC error `code` of the wallet-rpc's `transfer` proves the
+/// transaction never went to monerod (Monero v0.18.5.1,
+/// `src/wallet/wallet_rpc_server.cpp` `on_transfer`, `validate_transfer`,
+/// `fill_response` and `handle_rpc_exception`; `src/wallet/wallet2.cpp`
+/// `create_transactions_2` and `commit_tx`).
+///
+/// Wallet2 sends the transaction (`commit_tx`, `/sendrawtransaction`) before
+/// it records it or marks its inputs spent. When monerod's answer to that
+/// submission is lost (a closed connection, an HTTP error, a busy or failed
+/// status), wallet2 raises `no_connection_to_daemon` (-38),
+/// `daemon_busy` (-3) or another error the wallet-rpc answers as
+/// `GENERIC_TRANSFER_ERROR` (-4); after the submission the answer can also
+/// fail as `UNKNOWN_ERROR` (-1). monerod may have accepted the transaction
+/// by then, and the wallet holds no record of it, so those codes, and any
+/// other, leave the transfer in doubt. The codes below are answered only by
+/// the checks and the transaction construction that come before any
+/// submission.
+const fn refused_before_submission(code: i64) -> bool {
+    matches!(
+        code,
+        -2  // WRONG_ADDRESS: validate_transfer
+            | -5 // WRONG_PAYMENT_ID: validate_transfer
+            | -7 // DENIED: restricted mode
+            | -13 // NOT_OPEN: no wallet open
+            | -14 // ACCOUNT_INDEX_OUT_OF_BOUNDS: create_transactions_2
+            | -15 // ADDRESS_INDEX_OUT_OF_BOUNDS: create_transactions_2
+            | -16 // TX_NOT_POSSIBLE: create_transactions_2, or none created
+            | -17 // NOT_ENOUGH_MONEY: create_transactions_2
+            | -18 // TX_TOO_LARGE: more than one transaction created
+            | -19 // NOT_ENOUGH_OUTS_TO_MIX: create_transactions_2
+            | -20 // ZERO_DESTINATION: validate_transfer, create_transactions_2
+            | -37 // NOT_ENOUGH_UNLOCKED_MONEY: create_transactions_2
+            | -46 // ZERO_AMOUNT: create_transactions_2
+            | -48 // DISABLED: multisig not enabled
+            | -50 // NONZERO_UNLOCK_TIME: on_transfer
+    )
 }
 
 /// The role's own wallet on its wallet-rpc.
@@ -268,15 +311,16 @@ enum RawCallError {
     /// It may have run the method: the answer was lost or cut off, came with
     /// a 5xx status, or was not a JSON-RPC answer.
     MayHaveRun(String),
-    /// It answered the call with a JSON-RPC error: the wallet-rpc process
-    /// that ran (or refused) it is the one a lookup then reads.
-    ErrorReply(String),
+    /// It answered the call with a JSON-RPC error (its code, when it has
+    /// one): the wallet-rpc process that ran (or refused) it is the one a
+    /// lookup then reads.
+    ErrorReply(Option<i64>, String),
 }
 
 impl fmt::Display for RawCallError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotRun(cause) | Self::MayHaveRun(cause) | Self::ErrorReply(cause) => {
+            Self::NotRun(cause) | Self::MayHaveRun(cause) | Self::ErrorReply(_, cause) => {
                 formatter.write_str(cause)
             }
         }
@@ -356,9 +400,10 @@ impl RawWalletRpc {
         let mut reply: serde_json::Value = serde_json::from_slice(&bytes)
             .map_err(|error| RawCallError::MayHaveRun(format!("{method}: {error}")))?;
         if let Some(error) = reply.get("error") {
-            return Err(RawCallError::ErrorReply(format!(
-                "{method}: wallet-rpc error: {error}"
-            )));
+            return Err(RawCallError::ErrorReply(
+                error["code"].as_i64(),
+                format!("{method}: wallet-rpc error: {error}"),
+            ));
         }
         Ok(reply["result"].take())
     }
@@ -542,12 +587,16 @@ impl MoneroRegtestWalletEffects {
     /// The transfer goes as one raw JSON-RPC call ([`RawWalletRpc`]), whose
     /// failure says whether the wallet-rpc can have run it. One it did not
     /// run is [`MoneroWalletEffectError::RequestNotSent`]. One it may have
-    /// run (the answer lost, cut off or not a transfer receipt) is looked up
-    /// in the wallet's outgoing and pending transfers by destination and
-    /// amount before the caller may send again: the wallet-rpc runs one
-    /// request at a time, so the lookup sees the transfer's outcome. Found,
-    /// it is the funding; not found, nothing was sent; a lookup that fails
-    /// leaves the transfer in doubt.
+    /// run (an error answer, or the answer lost, cut off or not a transfer
+    /// receipt) is looked up in the wallet's outgoing and pending transfers
+    /// by destination and amount: the wallet-rpc runs one request at a time,
+    /// so the lookup sees what the wallet recorded. Found, it is the funding.
+    /// Not found, nothing was sent only when the error is one wallet2 raises
+    /// before it submits the transaction to monerod
+    /// ([`refused_before_submission`]); after any other error or a lost
+    /// answer, and when the lookup fails, the transfer is in doubt
+    /// ([`MoneroWalletEffectError::Rpc`]) and is never sent again: monerod
+    /// may hold a transaction whose answer wallet2 lost, unrecorded.
     async fn submit_exact(
         &self,
         destination: Address,
@@ -579,16 +628,24 @@ impl MoneroRegtestWalletEffects {
             }
             // The wallet-rpc answered: it ran the transfer to an error, or
             // refused it, and the lookup reads the same process's record.
-            Err(RawCallError::ErrorReply(cause)) => {
+            // Only an error wallet2 raises before it submits proves nothing
+            // was sent: monerod may have accepted a transaction whose answer
+            // wallet2 lost, which it then neither records nor marks spent.
+            Err(RawCallError::ErrorReply(code, cause)) => {
+                let submission = if code.is_some_and(refused_before_submission) {
+                    Submission::Excluded
+                } else {
+                    Submission::Possible
+                };
                 return self
-                    .look_up_transfer(destination, amount, &cause, Answered::Yes)
+                    .look_up_transfer(destination, amount, &cause, submission)
                     .await;
             }
             // Lost on the way: a wallet-rpc restarted meanwhile may have
             // relayed the transfer and lost its unsaved record of it.
             Err(RawCallError::MayHaveRun(cause)) => {
                 return self
-                    .look_up_transfer(destination, amount, &cause, Answered::No)
+                    .look_up_transfer(destination, amount, &cause, Submission::Possible)
                     .await;
             }
         };
@@ -598,7 +655,7 @@ impl MoneroRegtestWalletEffects {
                     destination,
                     amount,
                     "transfer answer has no transaction hash",
-                    Answered::No,
+                    Submission::Possible,
                 )
                 .await;
         };
@@ -613,16 +670,19 @@ impl MoneroRegtestWalletEffects {
     /// `amount` to `destination` is the funding.
     ///
     /// An empty lookup proves nothing was sent only after the wallet-rpc
-    /// answered the transfer with a JSON-RPC error (`Answered::Yes`). After an
-    /// answer lost on the way, the wallet-rpc may have relayed the transfer
-    /// and restarted without its record: the funding stays in doubt, for the
-    /// observer to find on the chain.
+    /// answered the transfer with an error wallet2 raises before it submits
+    /// (`Submission::Excluded`). After any other error, monerod may have
+    /// accepted a transaction whose answer wallet2 lost (wallet2 records it
+    /// only after that answer), and after an answer lost on the way the
+    /// wallet-rpc may have relayed the transfer and restarted without its
+    /// record: the funding stays in doubt, for the observer to find on the
+    /// chain.
     async fn look_up_transfer(
         &self,
         destination: Address,
         amount: NonZeroU64,
         cause: &str,
-        answered: Answered,
+        submission: Submission,
     ) -> Result<MoneroTransactionId, MoneroWalletEffectError> {
         let in_doubt = |lookup: String| MoneroWalletEffectError::Rpc {
             operation: OP_FUND_EXACT_TRANSFER,
@@ -672,15 +732,17 @@ impl MoneroRegtestWalletEffects {
         found.sort_unstable();
         found.dedup();
         match found.as_slice() {
-            [] if answered == Answered::Yes => Err(MoneroWalletEffectError::RequestNotSent {
-                operation: OP_FUND_EXACT_TRANSFER,
-                cause: bounded_cause(&format!(
-                    "{cause}; the wallet holds no transfer of the amount to the destination"
-                )),
-            }),
+            [] if submission == Submission::Excluded => {
+                Err(MoneroWalletEffectError::RequestNotSent {
+                    operation: OP_FUND_EXACT_TRANSFER,
+                    cause: bounded_cause(&format!(
+                        "{cause}; the wallet holds no transfer of the amount to the destination"
+                    )),
+                })
+            }
             [] => Err(in_doubt(
-                "lookup: no transfer of the amount to the destination yet, after an answer \
-                 lost on the way"
+                "lookup: no transfer of the amount to the destination, after an answer lost \
+                 on the way or an error that can follow its submission to monerod"
                     .to_owned(),
             )),
             [transaction_id] => Ok((*transaction_id).into()),
@@ -1147,8 +1209,10 @@ pub enum MoneroWalletEffectError {
     #[error("Monero wallet-rpc lock could not be acquired")]
     WalletRpcLock,
     /// The wallet-rpc did not run the call that sends money (`operation`):
-    /// it could not be reached or refused the request, or the wallet holds
-    /// no transfer it made. Nothing was sent; the call may be made again.
+    /// it could not be reached or refused the request, or (a transfer) it
+    /// answered with an error wallet2 raises before any submission to monerod
+    /// and the wallet holds no transfer it made. Nothing was sent; the call
+    /// may be made again.
     #[error("Monero wallet-effect operation `{operation}` sent nothing: {cause}")]
     RequestNotSent {
         /// The operation, a fixed name.
@@ -1256,7 +1320,7 @@ fn raw_call_error(operation: &'static str) -> impl FnOnce(RawCallError) -> Moner
             operation,
             cause: bounded_cause(&cause),
         },
-        RawCallError::MayHaveRun(cause) | RawCallError::ErrorReply(cause) => {
+        RawCallError::MayHaveRun(cause) | RawCallError::ErrorReply(_, cause) => {
             MoneroWalletEffectError::Rpc {
                 operation,
                 cause: bounded_cause(&cause),
@@ -2309,7 +2373,17 @@ mod tests {
 
     fn wallet_that_refused_the_transfer(method: &str) -> serde_json::Value {
         if method == "transfer" {
-            return serde_json::json!({ "error": { "code": -4, "message": "not enough unlocked money" } });
+            return serde_json::json!({ "error": { "code": -37, "message": "not enough unlocked money" } });
+        }
+        wallet_that_sent_nothing(method)
+    }
+
+    /// The wallet-rpc after monerod's answer to `/sendrawtransaction` was
+    /// lost (Monero v0.18.5.1): wallet2 answers `code` and has recorded
+    /// nothing, although monerod may hold the transaction.
+    fn wallet_that_lost_the_daemon_answer<const CODE: i64>(method: &str) -> serde_json::Value {
+        if method == "transfer" {
+            return serde_json::json!({ "error": { "code": CODE, "message": "no connection to daemon" } });
         }
         wallet_that_sent_nothing(method)
     }
@@ -2413,8 +2487,8 @@ mod tests {
             ["get_address", "transfer", "get_transfers"]
         );
 
-        // Answered with a JSON-RPC error, and nothing in the same process's
-        // record: nothing was sent.
+        // Answered with an error wallet2 raises only before it submits, and
+        // nothing in the same process's record: nothing was sent.
         let refused = FakeRpc::spawn(wallet_that_refused_the_transfer).await;
         let failed = effects(&daemon, &refused)
             .fund_exact_and_confirm(&mining(&daemon), address(AddressType::Standard), 5_000)
@@ -2452,6 +2526,72 @@ mod tests {
         );
         // Nothing is mined after a funding that did not go out or is in doubt.
         assert_eq!(daemon.methods(), ["generateblocks"]);
+    }
+
+    /// Issue #212, measured on Monero v0.18.5.1 Regtest
+    /// (`scripts/run-monero-funding-fault-e2e.sh`): monerod accepted the
+    /// transfer and its answer to the wallet-rpc was lost; the wallet-rpc
+    /// answered `-38 no connection to daemon` and recorded nothing, so the
+    /// lookup was empty. That error can follow a submission: the funding is
+    /// in doubt, never "not sent", and is not sent again.
+    #[tokio::test]
+    async fn an_error_that_can_follow_the_submission_leaves_the_transfer_in_doubt() {
+        let daemon = FakeRpc::spawn(daemon_answer).await;
+        // no_connection_to_daemon, daemon_busy, tx_rejected and the rest
+        // (GENERIC_TRANSFER_ERROR), and a failure after the submission.
+        let lost: [(i64, fn(&str) -> serde_json::Value); 4] = [
+            (-38, wallet_that_lost_the_daemon_answer::<{ -38 }>),
+            (-3, wallet_that_lost_the_daemon_answer::<{ -3 }>),
+            (-4, wallet_that_lost_the_daemon_answer::<{ -4 }>),
+            (-1, wallet_that_lost_the_daemon_answer::<{ -1 }>),
+        ];
+        for (code, answer) in lost {
+            let wallet = FakeRpc::spawn(answer).await;
+            let failed = effects(&daemon, &wallet)
+                .fund_exact_and_confirm(&mining(&daemon), address(AddressType::Standard), 5_000)
+                .await
+                .map(|_| ())
+                .unwrap_err();
+            assert!(
+                matches!(&failed, MoneroWalletEffectError::Rpc { operation, cause }
+                    if *operation == OP_FUND_EXACT_TRANSFER
+                        && cause.contains("can follow its submission")),
+                "{code}: {failed}"
+            );
+            assert!(!failed.funding_not_sent(), "{code}");
+            assert_eq!(
+                wallet.methods(),
+                ["get_address", "transfer", "get_transfers"],
+                "{code}"
+            );
+        }
+        // An error without a code proves nothing either.
+        let wallet = FakeRpc::spawn(|method: &str| {
+            if method == "transfer" {
+                return serde_json::json!({ "error": "lost" });
+            }
+            wallet_that_sent_nothing(method)
+        })
+        .await;
+        let failed = effects(&daemon, &wallet)
+            .fund_exact_and_confirm(&mining(&daemon), address(AddressType::Standard), 5_000)
+            .await
+            .map(|_| ())
+            .unwrap_err();
+        assert!(!failed.funding_not_sent(), "{failed}");
+        // Nothing is mined after a transfer in doubt.
+        assert!(daemon.methods().is_empty());
+
+        // Only the checks and the construction before `commit_tx` answer
+        // these; the submission's own failures are never among them.
+        for code in [
+            -2, -5, -7, -13, -14, -15, -16, -17, -18, -19, -20, -37, -46, -48, -50,
+        ] {
+            assert!(refused_before_submission(code), "{code}");
+        }
+        for code in [-1, -3, -4, -38, -32_603, 0] {
+            assert!(!refused_before_submission(code), "{code}");
+        }
     }
 
     #[test]
