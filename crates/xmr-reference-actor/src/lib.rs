@@ -22,6 +22,8 @@ mod effect_input_custody;
 #[cfg(feature = "sessions")]
 mod effect_route;
 #[cfg(feature = "sessions")]
+mod lifecycle_port;
+#[cfg(feature = "sessions")]
 mod maker_refund_activation;
 #[cfg(feature = "sessions")]
 mod monero_funding;
@@ -143,6 +145,11 @@ use lez_xmr_swap_sdk::{
     MAX_XMR_ACTIVATION_WIRE_BYTES, MAX_XMR_UNSIGNED_STAGE_B_WIRE_BYTES,
     ReconstructedMoneroSpendKey, ValidatedXmrActivationBodyV1, XmrActivatedAgreementV1,
     XmrActivationBodyV1, XmrSessionTranscriptV1,
+};
+#[cfg(feature = "sessions")]
+pub use lifecycle_port::{
+    XMR_LIFECYCLE_RECORD_FILE, XmrEscrowObservationV1, XmrEscrowStateV1, XmrLifecycleChainsV1,
+    XmrLifecycleRecordV1, XmrMoneroFundingV1, XmrReferenceActorError, XmrReferenceRoleActor,
 };
 #[cfg(feature = "sessions")]
 pub use maker_refund_activation::{
