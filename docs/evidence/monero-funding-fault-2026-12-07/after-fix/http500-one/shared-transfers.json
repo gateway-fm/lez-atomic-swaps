@@ -1,0 +1,31 @@
+{
+  "id": "0",
+  "jsonrpc": "2.0",
+  "result": {
+    "in": [{
+      "address": "42STnxcwVxWikggmn7qWgjTXD1avnKSB1esL8Kr18ig68VksbjsQKDw6DD3vpg3TEv7srX8ont6wbQg6gaPegyt9BrVozpq",
+      "amount": 20000000000000,
+      "amounts": [20000000000000],
+      "confirmations": 10,
+      "double_spend_seen": false,
+      "fee": 1808400000,
+      "height": 102,
+      "locked": false,
+      "note": "",
+      "payment_id": "0000000000000000",
+      "subaddr_index": {
+        "major": 0,
+        "minor": 0
+      },
+      "subaddr_indices": [{
+        "major": 0,
+        "minor": 0
+      }],
+      "suggested_confirmations_threshold": 1,
+      "timestamp": 1796666325,
+      "txid": "192a6378e2235e6881bb28dbec310bc74b3878cbc995bb3f25dc1f4231468adc",
+      "type": "in",
+      "unlock_time": 0
+    }]
+  }
+}

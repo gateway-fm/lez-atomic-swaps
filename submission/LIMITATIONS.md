@@ -188,7 +188,11 @@ The Maker Node:
   with a fault-injecting proxy between the wallet-rpc and monerod
   (`scripts/run-monero-funding-fault-e2e.sh`) the earlier classification
   paid the shared address twice when the wallet had a second unlocked
-  output, and otherwise ended `expired` with the payment confirmed. A
+  output, and otherwise ended `expired` with the payment confirmed; with the
+  current classification each of the four faulted cases ended in doubt with
+  one confirmed payment, the Maker actor reading `maker_funding_in_doubt`
+  ([evidence](../docs/evidence/monero-funding-fault-2026-12-07/), 6 of 6
+  cases on the first try, at `2a3127ea`). A
   funding in doubt that monerod never accepted is never found: the swap
   keeps reading `maker_funding_in_doubt` (no tool closes it), the Taker
   refunds at R, and nothing of the Maker's moved.

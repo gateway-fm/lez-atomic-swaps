@@ -1,0 +1,1 @@
+Maker Monero funding: Monero wallet-effect operation `fund exact transfer` sent nothing: transfer: wallet-rpc error: {"code":-38,"message":"no connection to daemon"}; the wallet holds no transfer of the amount to the destination; nothing was sent (attempt 1 of 3); trying again

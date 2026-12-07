@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "result": "passed",
+  "verified_at": "2026-12-07T17:55:05Z",
+  "release": {
+    "version": "0.18.5.1",
+    "source_repository": "https://github.com/monero-project/monero.git",
+    "source_tag": "v0.18.5.1",
+    "source_tag_object": "fe7ebfe689234a885ab2f478b0303ce930810e3b",
+    "source_commit": "4f92268d7c16741cfb41e5bbe2aa46cc260a9ea5"
+  },
+  "consumed_archive": {
+    "architecture": "x86_64",
+    "name": "monero-linux-x64-v0.18.5.1.tar.bz2",
+    "url": "https://downloads.getmonero.org/cli/monero-linux-x64-v0.18.5.1.tar.bz2",
+    "sha256": "22a7dda7b0cb699fdd6b7674c3b4a4465b337cc98a54983523b759e1e7cc9958",
+    "size_bytes": 84575716
+  },
+  "signed_manifest": {
+    "url": "https://www.getmonero.org/downloads/hashes.txt",
+    "sha256": "a6a7afab3c26147b31ffd264d8c5939e50c05d43555fc48d9f0112c1093a2afb",
+    "retained_snapshot": "tests/e2e/monero/release/hashes-v0.18.5.1.txt",
+    "signing_key_url": "https://raw.githubusercontent.com/monero-project/monero/v0.18.5.1/utils/gpg_keys/binaryfate.asc",
+    "signing_key_sha256": "7dcb19c87d41a4399b4877054111f7dbfd30531545678bc2be218bd56903904c",
+    "retained_signing_key": "tests/e2e/monero/release/binaryfate-v0.18.5.1.asc",
+    "signer_primary_fingerprint": "81AC591FE9C4B65C5806AFC3F0AF4D462A0BDF92"
+  },
+  "extracted_binaries": {
+    "monerod_sha256": "9b3b2676ea7868c1a7186feea9569c2cf7683ae79d2fcc769c846a91c810a1f5",
+    "wallet_rpc_sha256": "c1e3aff7c72837e6f29045c439b772a82b5cd7324c8b831fa825a6ce2019a656",
+    "version_output_matched": true
+  },
+  "external_resources": [
+    "https://downloads.getmonero.org/cli/monero-linux-x64-v0.18.5.1.tar.bz2",
+    "https://www.getmonero.org/downloads/hashes.txt",
+    "https://raw.githubusercontent.com/monero-project/monero/v0.18.5.1/utils/gpg_keys/binaryfate.asc",
+    "https://github.com/monero-project/monero.git"
+  ]
+}
