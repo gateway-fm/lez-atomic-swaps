@@ -214,15 +214,23 @@ The Maker Node:
 
 The Taker Node:
 
-- A sweep it has started and cannot prove unsent is marked in doubt and never
-  sent again; recovering the Monero from it is by hand, and no tool does it.
+- A sweep it has started and cannot prove unsent is marked in doubt and
+  reconciled on the chain by the shared output's key image before it is sent
+  again (at most five times, only once the output is proven unspent with
+  nothing in the pool); tested against fake wallet-rpc and monerod origins,
+  not seen on the devnet. The files to keep and the steps by hand
+  (`xmr-reference-actor recover-monero`) are in the
+  [SDK guide](../docs/sdk-lez-xmr.md#recovering-the-monero); that tool takes
+  the LEZ signature from the files the Nodes keep and does not read it from
+  the chain itself.
 - Its read-only Monero steps wait at most 30 s for the role's wallet-rpc and
   take at most 2 minutes; a claim sweep has no overall bound, as one cut off
   after its transfer would read as never sent. Every swap's refund runs
   before any of them.
 - It records a claim sweep as in doubt before it takes the wallet lock and
-  creates the sweep's wallet file; a crash in between leaves a sweep that
-  never went out marked in doubt, recovered by hand like one that did.
+  creates the sweep's wallet file; a crash in between leaves no wallet file,
+  and the reconciliation restores it from the rebuilt key, finds the output
+  unspent and sends the sweep.
 
 On Monero Stagenet (the [Stagenet guide](../docs/monero-stagenet-guide.md#a-daemon-the-node-does-not-run)
 and TM-0033 to TM-0036):

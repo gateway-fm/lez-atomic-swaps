@@ -579,7 +579,7 @@ when the owner is needed (`crates/taker-node/src/taker_service/xmr_supervisor.rs
 | `both_legs_locked` | `claim_available` | `claim` | both legs locked, before R |
 | `claim_authorizing` | `claim_in_progress` | — | tag 14 sent, not yet final |
 | `awaiting_maker_claim` | `claim_in_progress` | — | tag 14 final; waiting for the Maker's tag 15 |
-| `sweeping` | `claim_in_progress`, or `attention_required` (`xmr_claim_sweep_in_doubt`) | — | the Maker claimed; the Monero is being swept: the swap's output by its key image, so other outputs at the shared address are left alone. A sweep that sent nothing (no unspent output of the swap's amount yet) is retried after 15 s, doubling per attempt up to 15 min |
+| `sweeping` | `claim_in_progress`, or `attention_required` (`xmr_claim_sweep_in_doubt`) | — | the Maker claimed; the Monero is being swept: the swap's output by its key image, so other outputs at the shared address are left alone. A sweep that sent nothing (no unspent output of the swap's amount yet) is retried after 15 s, doubling per attempt up to 15 min; one whose outcome is unknown is reconciled on the chain first (below) |
 | `completed` | `completed` | — | the swept output is in the role wallet |
 | `refund_available` | `refund_available`, or `attention_required` (`xmr_maker_did_not_claim` from R after a tag 14 the Maker did not answer; `refund_window_closing` from R + (P − R)/2) | `refund` | the refund window [R, P) is open |
 | `refund_in_flight` | `refund_in_progress` | — | tag 16 sent, not yet final; sent again, the same bytes, while the finalized LEZ time is before P |
@@ -588,11 +588,15 @@ when the owner is needed (`crates/taker-node/src/taker_service/xmr_supervisor.rs
 | `punish_open` | `punished`, or `attention_required` (`xmr_watching_for_maker_claim`, or `xmr_maker_claim_scan_failing` while that look fails) | — | P passed without a refund: the Maker can take the LEZ; the Monero stays locked. After an authorised claim (tag 14) the row stays `attention_required` until the Maker's punishment (tag 17) is final: a Maker that claimed before R (tag 15 not yet seen) leaves the Monero to sweep, and the row turns `sweeping` once its claim is found |
 
 `xmr_claim_sweep_in_doubt` means a sweep was started and its outcome not
-recorded; it is **never resent**. Its `status_detail` names the wallet file
-(`xmr-<swap id>-claim-<attempt>` on the role's `monero-wallet-rpc`) that holds
-the shared spend key; recovering the Monero from it is by hand (its password is
-derived from the Taker's own share, `claim_wallet_password` in the same file),
-no tool in the tree does it, and it has not been exercised.
+recorded. The Node reconciles it: it rebuilds the shared spend key from the
+swap's files and the Maker's claim, restores or reopens the attempt's wallet
+file `xmr-<swap id>-claim-<attempt>` (one a crash kept from being made is
+restored), and asks `monerod` for the shared output's key image; a spend in a
+block is recorded as the sweep, one in the pool is waited for, and only an
+output proven unspent is swept again, at most five times. `status_detail`
+says which. The files to keep and the steps by hand
+(`xmr-reference-actor recover-monero`) are in the
+[SDK guide](../sdk-lez-xmr.md#recovering-the-monero).
 `xmr_maker_did_not_claim` carries the `status_detail` "the claim was
 authorised on LEZ (tag 14) and the Maker did not claim before the refund time,
 so it no longer can: refund (tag 16) before the punish time, or the Maker takes
