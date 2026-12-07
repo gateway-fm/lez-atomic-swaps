@@ -172,6 +172,23 @@ The Maker Node:
   stops, failing closed.
 - Its funding tool makes three attempts five seconds apart; a wallet-rpc
   that answers none of them ends the swap `expired` (refunded, nothing lost).
+  It attempts again only after a failure that proves nothing was sent: a
+  transfer the wallet-rpc refused or did not run, or one it answered with an
+  error that Monero v0.18.5.1's wallet2 raises only before it submits the
+  transaction to monerod (not enough unlocked money, too few ring members, a
+  wrong address and the like). Wallet2 submits before it records the
+  transaction, so when monerod accepts it and its answer is lost (a closed
+  connection or an HTTP 500), the wallet-rpc answers `no connection to
+  daemon` and holds no record of the payment; such an error, and any other
+  that can follow the submission, leaves the funding in doubt: never sent
+  again, and observed at the shared address until it is found. On Regtest
+  with a fault-injecting proxy between the wallet-rpc and monerod
+  (`scripts/run-monero-funding-fault-e2e.sh`) the earlier classification
+  paid the shared address twice when the wallet had a second unlocked
+  output, and otherwise ended `expired` with the payment confirmed. A
+  funding in doubt that monerod never accepted is never found: the swap
+  keeps reading `maker_funding_in_doubt` (no tool closes it), the Taker
+  refunds at R, and nothing of the Maker's moved.
 - A funding it sent and cannot record (its daemon refused as not
   synchronized or stale, or the output missed by its view-only wallet)
   still lets it find and record the Taker's refund from R; the sweep back
