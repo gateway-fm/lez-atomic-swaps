@@ -172,9 +172,9 @@ cargo run -p lez-xmr-swap-sdk --example full-lifecycle
 | Swap | What happens | Information lost, and what still works |
 | --- | --- | --- |
 | 1, completed | Stage A, both sessions, Stage B, tag 13, the Maker's lock check before C (a lock final after C refused), the Monero funding and the Taker's check of it with its view key; tag 14 (another partial refused), tag 15, the Taker's sweep | The Maker restarts after tag 14 without its adaptor journal and claims from Stage B and the published partial with its share. The Taker rebuilds the key from its journal, restarts without it, and rebuilds the same key with `recover_claim_spend_key` |
-| 2, refunded | No claim; tag 16 before R and tag 17 before P refused; tag 16 in [R, P); tag 17 after it refused; the Maker's sweep back | The Taker loses its journal before tag 14: its withheld claim partial is gone, it cannot authorise, and it refunds from Stage B's refund presignature and its share. The Maker rebuilds the key from its journal, restarts without it, and rebuilds the same key with `recover_refund_spend_key` |
+| 2, refunded | No claim; tag 16 before R and tag 17 before P refused; tag 16 from R; tag 17 after it refused; the Maker's sweep back | The Taker loses its journal before tag 14: its withheld claim partial is gone, it cannot authorise, and it refunds from Stage B's refund presignature and its share. The Maker rebuilds the key from its journal, restarts without it, and rebuilds the same key with `recover_refund_spend_key` |
 | 3, refunded after tag 14 | Tag 14, no tag 15 before R (the Maker's tag 15 at R refused), tag 16 from `XmrClaimAuthorized` | The Maker, restarted without its journal, rebuilds the key with `recover_refund_spend_key` |
-| 4, punished | The Taker silent; tag 16 at P and a tag 17 by the Taker refused; tag 17 by the Maker from P | Neither role can rebuild the key: no tag 15 or 16 reveals a share, and the Monero stays at the shared address |
+| 4, punished | The Taker silent through P; a tag 17 by the Taker refused; tag 17 by the Maker from P lands first, and the Taker's tag 16 after it is refused | Neither role can rebuild the key: no tag 15 or 16 reveals a share, and the Monero stays at the shared address |
 
 After each recovery the SDK refuses another own share, a partial Stage B does
 not commit to and the other session's signature, and a second sweep of the
@@ -190,7 +190,12 @@ fixed seed; the `MuSig2` nonces come from the operating system. It prints
 public values only.
 
 [`tests/full_lifecycle.rs`](../crates/xmr-swap-sdk/tests/full_lifecycle.rs)
-runs the same swaps (the shared code is `tests/support/lifecycle.rs`) and
+runs the same swaps (the shared code is `tests/support/lifecycle.rs`), and
+one more, `refunded_after_punish_time`: the Taker silent through P refunds
+after it with no punishment landed, the Maker's tag 17 after that refund is
+refused, and the Maker sweeps its Monero back (the refund is valid from R
+with no end and races the punishment from P,
+[ADR 0218](architecture/0218-xmr-refund-stays-valid-until-the-punishment-lands.md)). It
 asserts each outcome: the escrow state, who received the LEZ and who swept
 the Monero, every refusal, and that every rebuilt key, from the journal and
 after the restart, equals the shared address's private spend key computed
@@ -211,7 +216,7 @@ the types the Nodes run (this SDK, `xmr-reference-actor`,
 | Escrow creation | Both MuSig2 adaptor sessions (rounds R3 to R6) run on the role runner's seats with each role's SQLite adaptor journal, the Taker's claim partial withheld (asserted absent from every byte sent) and committed in Stage B; tag 13 locks the LEZ; the lock candidate passes `validate_lez_lock_candidate` before C |
 | Monero lock | The shared address is funded from the lane's funding wallet, ten blocks are mined, and the Taker's view-only wallet checks the exact output with `MoneroOutputVerifier` |
 | Claim (swap 1) | Tag 14 publishes the Taker's partial, checked against its commitment; the Maker completes tag 15 with its share; the Taker extracts the Maker's share and sweeps the Monero with `ReconstructedMoneroSpendKey`. Ends `Completed` |
-| Refund (swap 2) | The Taker completes tag 16 with its share in [R, P); the Maker extracts the Taker's share and sweeps its Monero back. Ends `Refunded` |
+| Refund (swap 2) | The Taker completes tag 16 with its share from R; the Maker extracts the Taker's share and sweeps its Monero back. Ends `Refunded` |
 | Partial information loss | Before it recovers, the recovering role drops its session state and deletes its adaptor journal, keeping only its share, the view key and the Stage A and Stage B bytes. From those and the public escrow, through `recover_claim_spend_key` (Stage B's Maker partial and nonces plus the tag-14 partial, then tag 15) or `recover_refund_spend_key` (Stage B's refund pre-signature and tag 16), it extracts the other share and rebuilds the spend key; that key is the one that sweeps |
 
 The escrow also refuses a wrong tag-14 partial, tag 16 before R and after

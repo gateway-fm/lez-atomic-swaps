@@ -450,7 +450,8 @@ finalized LEZ time is before C; the Taker verifies the output at ten
 confirmations and authorises the Maker's claim (tag 14) before R; the Maker
 claims (tag 15) only on a tag 14 it sees final before its claim deadline
 D = R − (R − C)/2, so that tag 15 lands before R; the Taker refunds (tag 16)
-in [R, P); from P the Maker punishes (tag 17).
+from R, with no end; from P the Maker may punish (tag 17), and the two race:
+whichever lands first ends the escrow ([ADR 0218](architecture/0218-xmr-refund-stays-valid-until-the-punishment-lands.md)).
 
 Assumptions, for Stagenet and the devnet's LEZ:
 
@@ -469,9 +470,9 @@ Assumptions, for Stagenet and the devnet's LEZ:
   a public node that stalls does not hold a refund back.
 - A late Monero confirmation costs liveness, not funds: a tag 14 seen after D
   is not claimed, and the swap falls back to the Taker's refund at R, in
-  which the Maker sweeps its Monero back. A Taker that cannot land its
-  refund in [R, P) loses its LEZ (TM-0031); P − R is the only window whose
-  shortness costs funds.
+  which the Maker sweeps its Monero back. A Taker whose refund has not
+  landed by P can lose its LEZ to a punishment that lands first (TM-0031);
+  P − R is the only window whose shortness costs funds.
 
 What each window must hold:
 
@@ -492,8 +493,9 @@ confirmations, the Maker's claim and the Taker's sweep with its own ten
 confirmations: about an hour. A refund cannot start before R, two hours
 after the take, and a punishment before P, four hours after it. P − R is the
 Taker's safety window: a Taker Node down for less than two hours from R
-still refunds, and a longer wait for the punishment costs the Maker only
-time. The Node-driven run of 2026-11-22 ran under these windows; the first
+still refunds before any punishment is valid; one down for longer still
+refunds when it is back, unless the Maker's punishment landed first. A longer
+wait for the punishment costs the Maker only time. The Node-driven run of 2026-11-22 ran under these windows; the first
 run, of 2026-11-21, under an earlier draft of the profile, P = +2.5 h
 (P − R 30 minutes).
 
@@ -783,9 +785,11 @@ taker-sells-lez --minimum-foreign-units 10000000000 --maximum-foreign-units
 A swap the Taker does not claim is refunded from R: by the Taker Node
 itself, or, with its own refund off (`xmr-automatic-refund`), by the owner's
 `taker_swap_refund_v1`; the Maker rebuilds the key from the refund signature
-and sweeps its Monero back. A swap the Taker neither claims nor refunds
-before P is punished: the Maker takes the LEZ and the Monero stays at the
-shared address.
+and sweeps its Monero back. From P the Maker may punish a swap
+the Taker has neither claimed nor refunded; the Taker Node keeps sending its
+refund until it is final or the escrow shows the punishment, and whichever
+lands first ends the swap. A punishment that lands first gives the Maker the
+LEZ, and the Monero stays at the shared address.
 
 ## A daemon the Node does not run
 
@@ -1076,8 +1080,8 @@ What to expect, in order (the run's own lines are in
 6. Swap 1: tags 14 and 15, the Maker's claim, the Taker drops its state,
    rebuilds the key from the claim signature and sweeps the shared output to
    the funding wallet; the sweep waits for its own ten confirmations. Swap 2
-   (it has not completed on Stagenet): no claim, the Taker's refund in
-   [R, P), the Maker rebuilds the key from the refund signature and sweeps
+   (it has not completed on Stagenet): no claim, the Taker's refund from
+   R, the Maker rebuilds the key from the refund signature and sweeps
    its Monero back.
 7. The two outcome lines and `private_key_bytes_printed=false`.
 
@@ -1191,8 +1195,9 @@ Stagenet keys; delete them with the volumes.
 - Ten confirmations is a constant of the agreement: a reorganisation deeper
   than that after the Taker's authorisation takes the Monero side (TM-0034).
 - P − R is two hours on Stagenet: a Taker Node down for longer from R loses
-  its LEZ (TM-0031), as swap C2 of the run of 2026-11-22 and swap C of the run
-  of 2026-11-26 show.
+  its LEZ if the Maker's punishment lands before its refund (TM-0031), as
+  swap C2 of the run of 2026-11-22 and swap C of the run of 2026-11-26 show
+  (under the program before [ADR 0218](architecture/0218-xmr-refund-stays-valid-until-the-punishment-lands.md), whose refund ended at P).
 - The role wallets have no password; the Maker's needs one unlocked output
   per swap in flight; fees are the wallet-rpc's default (TM-0035).
 - A Maker Node pins each swap's actor program: a swap taken under one build

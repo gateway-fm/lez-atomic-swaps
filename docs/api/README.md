@@ -395,8 +395,8 @@ States include `initiating`, `not_activated`, `awaiting_first_lock`,
 `refund_available`, `claim_in_progress`, `refund_in_progress`, `completed`,
 `refunded`, `expired`, `punished`, `attention_required`. `completed`,
 `refunded`, `expired` (a Monero take whose LEZ lock window closed with nothing
-locked) and `punished` (a Monero swap whose refund window closed with the LEZ
-still locked) are terminal. `awaiting_second_lock` carries
+locked) and `punished` (a Monero swap whose LEZ the Maker's punishment, tag 17,
+took, final before any refund) are terminal. `awaiting_second_lock` carries
 `available_action: "refund"` only once the Maker's second-lock cutoff
 (`terms.maker_second_lock_cutoff_unix_seconds`) has passed; before it the
 Maker's lock is still awaited and no action is offered. `both_legs_locked` with no
@@ -558,8 +558,10 @@ the punish branch are in [protocol-design.md](../milestone-1/protocol-design.md#
 - **Refund.** The Node refunds by itself: from R by the finalized LEZ time,
   while the Maker's LEZ claim (tag 15) has not landed, its supervisor sends
   the LEZ refund (tag 16) with no owner's command, and sends it again until
-  it is final; it is valid only before P, and from P the Maker can take the
-  LEZ (tag 17) and the Monero stays locked for good. `available_action:
+  it is final or the escrow at the sequencer tip shows the Maker's claim or
+  punishment. The refund has no end, but from P the Maker can punish
+  (tag 17): whichever lands first ends the escrow, and a punishment that lands
+  first takes the LEZ and leaves the Monero locked for good ([ADR 0218](../architecture/0218-xmr-refund-stays-valid-until-the-punishment-lands.md)). `available_action:
   "refund"` is offered from R as well, and `taker_swap_refund_v1` admits it
   for the supervisor's next pass. Setting `initiation.xmr_automatic_refund`
   to `false` in the Node's configuration leaves the refund to that command.
@@ -581,11 +583,12 @@ when the owner is needed (`crates/taker-node/src/taker_service/xmr_supervisor.rs
 | `awaiting_maker_claim` | `claim_in_progress` | — | tag 14 final; waiting for the Maker's tag 15 |
 | `sweeping` | `claim_in_progress`, or `attention_required` (`xmr_claim_sweep_in_doubt`) | — | the Maker claimed; the Monero is being swept: the swap's output by its key image, so other outputs at the shared address are left alone. A sweep that sent nothing (no unspent output of the swap's amount yet) is retried after 15 s, doubling per attempt up to 15 min; one whose outcome is unknown is reconciled on the chain first (below) |
 | `completed` | `completed` | — | the swept output is in the role wallet |
-| `refund_available` | `refund_available`, or `attention_required` (`xmr_maker_did_not_claim` from R after a tag 14 the Maker did not answer; `refund_window_closing` from R + (P − R)/2) | `refund` | the refund window [R, P) is open |
-| `refund_in_flight` | `refund_in_progress` | — | tag 16 sent, not yet final; sent again, the same bytes, while the finalized LEZ time is before P |
-| `refund_not_final` | `attention_required` (`xmr_refund_not_final_by_punish_time`) | — | P passed with tag 16 sent and not seen final: one that landed before P still turns the row `refunded`; otherwise the Maker can take the LEZ |
+| `refund_available` | `refund_available`, or `attention_required` (`xmr_maker_did_not_claim` from R after a tag 14 the Maker did not answer; `refund_window_closing` from R + (P − R)/2) | `refund` | the refund is valid, from R; until P no punishment can race it |
+| `refund_in_flight` | `refund_in_progress` | — | tag 16 sent, not yet final; sent again, the same bytes, until it is final or the escrow at the sequencer tip shows the Maker's claim or punishment |
+| `refund_not_final` | `attention_required` (`xmr_refund_not_final_by_punish_time`) | — | P passed with tag 16 sent and not seen final: the Node sends it again until it is final, and from P it races the Maker's punishment; the row turns `refunded` or `punished` on whichever is final first |
 | `refunded` | `refunded` | — | the LEZ is back |
-| `punish_open` | `punished`, or `attention_required` (`xmr_watching_for_maker_claim`, or `xmr_maker_claim_scan_failing` while that look fails) | — | P passed without a refund: the Maker can take the LEZ; the Monero stays locked. After an authorised claim (tag 14) the row stays `attention_required` until the Maker's punishment (tag 17) is final: a Maker that claimed before R (tag 15 not yet seen) leaves the Monero to sweep, and the row turns `sweeping` once its claim is found |
+| `refund_after_punish_time` | `attention_required` (`xmr_refund_racing_punishment`, or `xmr_maker_claim_scan_failing` after an authorised claim while the look for the Maker's claim fails) | `refund` | P passed with no refund sent: the refund (tag 16) is still valid and races the Maker's punishment (tag 17), whichever lands first taking the LEZ; the Node refunds by itself unless its automatic refund is off. Before sending, it reads the escrow at the sequencer tip and holds the refund back for good if the Maker's claim or punishment is there. After an authorised claim (tag 14) a Maker that claimed before R (tag 15 not yet seen) leaves the Monero to sweep, and the row turns `sweeping` once its claim is found |
+| `punished` | `punished` | — | the Maker's punishment (tag 17) is final, before any refund: the Maker has the LEZ and the Monero stays locked. Only a final tag 17 ends a row `punished`, never the clock |
 
 `xmr_claim_sweep_in_doubt` means a sweep was started and its outcome not
 recorded. The Node reconciles it: it rebuilds the shared spend key from the
@@ -599,8 +602,9 @@ says which. The files to keep and the steps by hand
 [SDK guide](../sdk-lez-xmr.md#recovering-the-monero).
 `xmr_maker_did_not_claim` carries the `status_detail` "the claim was
 authorised on LEZ (tag 14) and the Maker did not claim before the refund time,
-so it no longer can: refund (tag 16) before the punish time, or the Maker takes
-the LEZ and the Monero stays locked".
+so it no longer can: refund (tag 16) before the punish time; from it the Maker
+can punish (tag 17), and whichever of the two lands first takes the LEZ (after
+a punishment the Monero stays locked)".
 
 On the Maker, `maker_actor_monitor_v1`'s `progress.observation.phase` is the
 Monero actor's phase: `offered`, `taker_lock_confirmed` (funding Monero),
@@ -656,8 +660,11 @@ monero: 2.000000000001 XMR (2000000000001 piconero), unlocked 2.000000000001 XMR
 ```
 
 A swap past half its refund window prints `needs you: the refund window is
-half over: refund now, or from the punish time the Maker takes your LEZ and the
-Monero stays locked`, and `detail: …` when the Node gives one. `swap lock` on a
+half over: refund now; from the punish time the Maker can punish, and if its
+punishment lands first it takes your LEZ and the Monero stays locked`; one past
+P with no refund prints `needs you: the punish time passed with no refund:
+refund now; your refund still lands until the Maker's punishment does, and
+whichever lands first takes the LEZ`, and `detail: …` when the Node gives one. `swap lock` on a
 Monero swap fails and says that the Taker Node locks the LEZ by itself right
 after the take. The CLIs' Monero rows are covered by unit tests in
 `lez-taker-cli.rs`; the devnet scenarios publish through `lez-maker-cli` and

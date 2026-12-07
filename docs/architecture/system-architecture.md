@@ -2149,17 +2149,17 @@ sequenceDiagram
             Maker->>LezSeq: Tag 15 completes the claim with the Maker share
             LezIdx-->>Taker: Final tag 15 reveals the Maker share
             Taker->>Monero: Sweep with both shares to the Taker wallet
-        else Taker owner refunds in R to P
+        else Taker Node refunds from R, landing before any tag 17
             Taker->>LezSeq: Tag 16 completes the refund with the Taker share
             LezIdx-->>Maker: Final tag 16 reveals the Taker share
             Maker->>Monero: Sweep with both shares back to the Maker wallet
-        else No claim or refund before P
+        else No claim, and tag 17 from P lands before any refund
             Maker->>LezSeq: Tag 17 punish, the Maker takes the LEZ
             Note over Monero: The Monero stays locked, neither party holds both shares
         end
     else Maker does not fund by C
         Note over Maker: Maker actor ends expired
-        Taker->>LezSeq: Tag 16 refund in R to P on the owner's command
+        Taker->>LezSeq: Tag 16 refund from R, by the Taker Node or its owner
     end
 ```
 
@@ -2167,20 +2167,26 @@ sequenceDiagram
 
 The Maker receives LEZ either by completing the claim signature (tag 15),
 which publishes the Maker's Monero share and so hands the Taker the Monero, or
-by the punish (tag 17) from P. The Taker recovers its LEZ only with tag 16 in
-[R, P), which publishes the Taker's share and so hands the Maker its Monero
+by the punish (tag 17) from P. The Taker recovers its LEZ only with tag 16 from
+R, landed before any tag 17 (ADR 0218), which publishes the Taker's share and so hands the Maker its Monero
 back. The cross-curve DLEQ proofs bind each share's secp256k1 adaptor point to
 its Ed25519 public spend share, so a completed LEZ signature is exactly the
 missing Monero key.
 
 **The punish path is not atomic by design**: a Taker that neither completes nor
-refunds before P loses its LEZ and the Monero stays locked for good. The
+lands its refund before the Maker's punishment from P lands loses its LEZ, and
+the Monero stays locked for good. From P tags 16 and 17 race, and whichever
+lands first ends the escrow. The
 escrow allows tag 17 whether or not the Maker funded Monero; the reference
 Maker Node punishes only swaps it funded. The Taker Node refunds by itself
-from R (finalized LEZ time) while the Maker has not claimed, and its owner can
+from R (finalized LEZ time), also past P, while the escrow at the sequencer
+tip shows neither the Maker's claim nor its punishment, and its owner can
 send the refund as well; it warns (`refund_window_closing` from R + (P − R)/2)
-while a funded swap is not refunded. A Taker Node that is down through [R, P)
-loses the LEZ.
+while a funded swap is not refunded, and from P reads
+`xmr_refund_racing_punishment` until its refund or the punishment is final.
+A Taker Node that is down through P refunds when it is back, and loses the
+LEZ only if the punishment landed first. The reference Maker's punishment
+gives way to a refund final first, and the Maker sweeps its Monero back.
 
 **Replay/idempotency:** the Maker's actor consumes each effect's one
 invocation in its workflow journal before running it, so a restarted Maker

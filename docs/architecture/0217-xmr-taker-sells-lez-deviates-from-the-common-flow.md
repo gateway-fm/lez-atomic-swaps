@@ -260,7 +260,7 @@ first residual risk below.
 
 - **Unfunded punishment.** A Maker running other software than this
   repository's Maker Node can send tag 17 from P on a swap it never funded
-  ([PUNISH](../milestone-1/protocol-design.md#punish-a-taker-that-does-not-act-before-p-loses-its-lez),
+  ([PUNISH](../milestone-1/protocol-design.md#punish-a-taker-whose-refund-has-not-landed-loses-its-lez-to-a-punishment),
   TM-0031). The Taker bears it; what bounds it is the Taker's refund in [R, P), which
   the Taker Node sends by itself from R, so a Taker Node that runs through
   [R, P) keeps its LEZ. The Taker Node marks a funded swap not yet
