@@ -76,7 +76,7 @@ pub use topology::{
 };
 pub use wallet_effect::{
     ConfirmedMoneroFunding, ConfirmedMoneroSweep, MoneroRegtestWalletEffects,
-    MoneroWalletEffectError, MoneroWalletRpcLock, SubmittedMoneroSweep,
+    MoneroWalletEffectError, MoneroWalletRpcLock, SharedSweepReconciliation, SubmittedMoneroSweep,
 };
 
 /// Canonical Monero standard-address type used by exact output terms.
