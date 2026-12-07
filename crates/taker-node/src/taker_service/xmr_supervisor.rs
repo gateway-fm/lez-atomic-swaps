@@ -13,10 +13,13 @@
 //! command, and by itself unless the Node is configured otherwise
 //! (`initiation.xmr_automatic_refund`); halfway through `[R, P)` a swap still
 //! not refunded needs attention
-//! (`refund_window_closing`), and from the punish time `P` it can no longer be
-//! refunded (the Maker may take the LEZ). The refund's window is read from the
-//! finalized LEZ time, not the host's clock, and a refund not yet final is
-//! sent again, the same bytes, while that time is before `P`.
+//! (`refund_window_closing`), and from the punish time `P` the Maker may
+//! punish (tag 17): the refund stays valid until the punishment lands, and
+//! whichever of the two lands first ends the escrow
+//! (`xmr_refund_racing_punishment`, ADR 0218). The refund's start is read
+//! from the finalized LEZ time, not the host's clock, and a refund not yet
+//! final is sent again, the same bytes, until it is final or the escrow at
+//! the sequencer tip shows the Maker's claim or punishment.
 //!
 //! The LEZ effects go through the swap's own sidecar, in process: the Taker's
 //! effect-tool profile has no tag-13 slot, and its tag-14 tool does not exist
@@ -215,7 +218,8 @@ impl XmrWindows {
         }
     }
 
-    /// Halfway through `[R, P)`: a swap still not refunded needs attention.
+    /// Halfway through `[R, P)`: a swap still not refunded needs attention
+    /// before the Maker's punishment can race its refund.
     const fn refund_attention_ms(self) -> u64 {
         self.refund_ms + (self.punish_ms.saturating_sub(self.refund_ms)) / 2
     }
@@ -295,11 +299,23 @@ pub(super) fn xmr_taker_view(
     if progress.refunded.is_some() {
         return view(Phase::Refunded, 9, State::Refunded, None, None, "refunded");
     }
+    // The Maker's punishment (tag 17) is final: it landed before any refund,
+    // and the LEZ is the Maker's. Only this ends a swap punished, never the
+    // clock: until it lands the refund is still valid (ADR 0218).
+    if progress.maker_punished.is_some() {
+        return view(
+            Phase::MakerRecoveryAvailable,
+            10,
+            State::Punished,
+            None,
+            None,
+            "punished",
+        );
+    }
     if progress.refund_submitted.is_some() {
         if now_ms >= windows.punish_ms {
-            // Sent and not seen final by P: one that landed before P is
-            // still recorded once seen final; otherwise it can no longer
-            // land and the Maker may punish.
+            // Sent and not seen final by P: it is still sent until it lands,
+            // and races the Maker's punishment, which is valid from P.
             return view(
                 Phase::TakerLegRefunded,
                 8,
@@ -365,36 +381,25 @@ pub(super) fn xmr_taker_view(
             "lez_locking",
         );
     }
-    if now_ms >= windows.punish_ms
-        && progress.claim_authorization.is_some()
-        && progress.maker_punished.is_none()
-    {
-        // The claim was authorised: the Maker may have claimed before R (its
-        // tag 15 not seen yet, the Monero then the Taker's to sweep) or may
-        // punish. Until the chain shows which, the swap is not over.
-        return view(
-            Phase::MakerRecoveryAvailable,
-            10,
-            State::AttentionRequired,
-            None,
-            Some(if progress.maker_claim_scan_failing {
-                "xmr_maker_claim_scan_failing"
-            } else {
-                "xmr_watching_for_maker_claim"
-            }),
-            "punish_open",
-        );
-    }
     if now_ms >= windows.punish_ms {
-        // Tag 16 is valid only in [R, P): the LEZ is the Maker's to take by
-        // its punishment, and nothing the Taker does changes that.
+        // Past P with no refund sent: the refund (tag 16) is still valid and
+        // races the Maker's punishment (tag 17); whichever lands first ends
+        // the escrow (ADR 0218). After an authorised claim the Maker may also
+        // have claimed before R (its tag 15 not seen yet): the refund step
+        // reads the escrow at the sequencer tip and sends nothing then.
         return view(
-            Phase::MakerRecoveryAvailable,
-            10,
-            State::Punished,
-            None,
-            None,
-            "punish_open",
+            Phase::MakerLegRefunded,
+            7,
+            State::AttentionRequired,
+            refund,
+            Some(
+                if progress.claim_authorization.is_some() && progress.maker_claim_scan_failing {
+                    "xmr_maker_claim_scan_failing"
+                } else {
+                    "xmr_refund_racing_punishment"
+                },
+            ),
+            "refund_after_punish_time",
         );
     }
     if now_ms >= windows.refund_attention_ms() {
@@ -587,18 +592,23 @@ pub(super) fn overlay_view(view: &mut crate::TakerSwapViewV1, files: &XmrSwapFil
         match status.attention_reason {
             Some("xmr_maker_did_not_claim") => {
                 view.status_detail = Some(
-                    "the claim was authorised on LEZ (tag 14) and the Maker did not claim before the refund time, so it no longer can: refund (tag 16) before the punish time, or the Maker takes the LEZ and the Monero stays locked".to_owned(),
+                    "the claim was authorised on LEZ (tag 14) and the Maker did not claim before the refund time, so it no longer can: refund (tag 16) before the punish time; from it the Maker can punish (tag 17), and whichever of the two lands first takes the LEZ (after a punishment the Monero stays locked)".to_owned(),
                 );
             }
             Some("xmr_progress_unreadable") => {
                 view.status_detail = Some(format!(
-                    "the swap's progress record {} cannot be read, so the Node does not drive this swap; it is kept as it is for repair. If LEZ is locked, its refund (tag 16) is still due before the punish time",
+                    "the swap's progress record {} cannot be read, so the Node does not drive this swap; it is kept as it is for repair. If LEZ is locked, its refund (tag 16) is still due, before the punish time, from which the Maker's punishment (tag 17) races it",
                     files.swap_root.join(PROGRESS_FILE).display()
                 ));
             }
             Some("xmr_refund_not_final_by_punish_time") => {
                 view.status_detail = Some(
-                    "the refund (tag 16) was sent and not seen final by the punish time: one that landed before it is recorded once seen final; otherwise it can no longer land, and the Maker can punish (tag 17) and take the LEZ".to_owned(),
+                    "the refund (tag 16) was sent and not seen final by the punish time: the Node sends it again until it is final, and from the punish time the Maker's punishment (tag 17) races it; whichever lands first takes the LEZ".to_owned(),
+                );
+            }
+            Some("xmr_refund_racing_punishment") => {
+                view.status_detail = Some(
+                    "the punish time passed with no refund: the refund (tag 16) is still valid until the Maker's punishment (tag 17) lands, and whichever lands first takes the LEZ; refund now".to_owned(),
                 );
             }
             Some("xmr_claim_sweep_in_doubt") => {
@@ -1627,12 +1637,13 @@ pub(super) trait XmrRefundChains: Sync {
 /// is read from the finalized LEZ time, never from the host's clock: the
 /// refund is first sent once the finalized LEZ time is at or past `R` (every
 /// block still to come is later than the finalized one; the finality lag is
-/// the margin), and while it is not final and the finalized LEZ time is
-/// before `P` the identical bytes are sent again on every step. The sidecar
-/// decides each of those submissions on the chain (already known once
-/// included, sent again otherwise); the refund is completed once and nothing
-/// is re-signed. From `P` it can no longer land and is only looked for. The
-/// caller holds the swap's actor lock.
+/// the margin), and while it is not final the identical bytes are sent again
+/// on every step, also past `P`: the refund has no end and races the Maker's
+/// punishment from `P` (ADR 0218). The sidecar decides each of those
+/// submissions on the chain (already known once included, sent again
+/// otherwise); the refund is completed once and nothing is re-signed. The
+/// escrow at the sequencer tip stops it for good once it shows the Maker's
+/// claim or punishment. The caller holds the swap's actor lock.
 pub(super) async fn refund_step<C: XmrRefundChains>(
     chains: &C,
     files: &XmrSwapFiles,
@@ -1644,7 +1655,7 @@ pub(super) async fn refund_step<C: XmrRefundChains>(
     }
     let lez_ms = chains.lez_time_ms().await?;
     if progress.refund_submitted.is_none()
-        && !(windows.refund_ms <= lez_ms && lez_ms < windows.punish_ms)
+        && lez_ms < windows.refund_ms
         && !cheat("cheat-refund-before-r")
     {
         return Ok(());
@@ -1654,9 +1665,13 @@ pub(super) async fn refund_step<C: XmrRefundChains>(
     // the Maker the Taker's share while it holds its own: both would hold
     // the shared spend key and race for the Monero. So the escrow is read at
     // the sequencer tip, beyond what is final, before the refund is completed
-    // or sent: a claim there (Claimed; from P also the punishment) holds the
-    // refund back for good, and the claim's watch sweeps the Monero once the
-    // claim is final. Our own refund there is followed, not sent again.
+    // or sent: a claim there (Claimed; from P also the punishment, which
+    // reads the same) holds the refund back for good, and the claim's watch
+    // sweeps the Monero once the claim is final, or the punishment's watch
+    // records it. Past P that also keeps the Taker's share from being handed
+    // out once the punishment landed: the Maker would hold the LEZ and the
+    // key to its own Monero. Our own refund there is followed, not sent
+    // again.
     //
     // What this cannot see is a tag 15 in the sequencer's mempool. It can no
     // longer land: tag 15 is valid only in blocks before R, and the refund
@@ -1692,9 +1707,7 @@ pub(super) async fn refund_step<C: XmrRefundChains>(
         Some(recorded) => ensure!(*recorded == id, "the sidecar completed another refund"),
     }
     // A failed send does not stop the look for an earlier one.
-    let sent = if (lez_ms < windows.punish_ms || cheat("cheat-refund-before-r"))
-        && tip != Some(XmrNativeEscrowStateV3::Refunded)
-    {
+    let sent = if tip != Some(XmrNativeEscrowStateV3::Refunded) {
         chains.submit_refund(&refund).await
     } else {
         Ok(())
@@ -2582,6 +2595,7 @@ fn refund_runs(
     row && progress.funded.is_some()
         && (progress.maker_claim.is_none() || cheat("cheat-refund-after-claim"))
         && progress.refunded.is_none()
+        && progress.maker_punished.is_none()
         && (automatic || refund_admitted || progress.refund_submitted.is_some())
 }
 
@@ -2614,6 +2628,18 @@ async fn settle_step<CC: XmrClaimChains, RC: XmrRefundChains>(
         }
         _ => Ok(()),
     };
+    // Past P with no claim authorised the Maker's punishment is the one
+    // other ending, and it races the refund: it is looked for here, as the
+    // claim's watch does once tag 14 is out, so that a swap ends punished on
+    // the chain's word, never on the clock's (ADR 0218).
+    let progress = files.progress()?;
+    let watched = match &progress.funded {
+        Some(funded) if progress.claim_authorization.is_none() && progress.refunded.is_none() => {
+            look_for_punishment(claim, files, windows, now_ms, funded.block_id).await
+        }
+        _ => Ok(()),
+    };
+    let claimed = claimed.and(watched);
     let progress = files.progress()?;
     if refund_ran
         || !refund_runs(
@@ -2686,7 +2712,8 @@ pub(super) trait XmrSweep: Sync {
 }
 
 /// One sweep: every swap's refund first, then every swap's tick. From `R`
-/// the refund is the step with a deadline (tag 16 lands only before `P`),
+/// the refund is the step with a deadline (from `P` the Maker's punishment
+/// races it),
 /// and a swap's Monero reads may each take the full time-outs of a public
 /// daemon that stalls: so no refund waits behind any Monero I/O, its own
 /// swap's or another's.
@@ -2864,7 +2891,8 @@ fn drives_adaptor_material(progress: &XmrTakerProgressV1, automatic_refund: bool
         || (automatic_refund
             && progress.funded.is_some()
             && progress.refunded.is_none()
-            && progress.maker_claim.is_none())
+            && progress.maker_claim.is_none()
+            && progress.maker_punished.is_none())
 }
 
 /// Whether a bound swap has an owner transaction in flight, read from its
@@ -3019,9 +3047,23 @@ mod tests {
             closing.available_action,
             Some(TakerTerminalActionV1::Refund)
         );
-        // From P the LEZ is the Maker's to take: terminal, nothing offered,
-        // nothing to attend to.
-        let punished = at(&progress, WINDOWS.punish_ms);
+        // From P the refund is still offered: it races the Maker's
+        // punishment, which ends the swap only once it is final (ADR 0218).
+        let racing = at(&progress, WINDOWS.punish_ms);
+        assert_eq!(racing.state, State::AttentionRequired);
+        assert!(!racing.state.is_terminal());
+        assert_eq!(
+            racing.attention_reason,
+            Some("xmr_refund_racing_punishment")
+        );
+        assert_eq!(racing.available_action, Some(TakerTerminalActionV1::Refund));
+        assert_eq!(
+            at(&progress, WINDOWS.punish_ms * 10).available_action,
+            Some(TakerTerminalActionV1::Refund)
+        );
+        let mut punished = progress.clone();
+        punished.maker_punished = effect(WINDOWS.punish_ms + 1);
+        let punished = at(&punished, WINDOWS.punish_ms + 2);
         assert_eq!(punished.state, State::Punished);
         assert!(punished.state.is_terminal());
         assert_eq!(punished.attention_reason, None);
@@ -3230,12 +3272,17 @@ mod tests {
             unclaimed.available_action,
             Some(TakerTerminalActionV1::Refund)
         );
-        // From P it is over only once the chain shows the punishment.
+        // From P it is over only once the chain shows the punishment; until
+        // then the refund is still offered and races it.
         let watching = at(&progress, WINDOWS.punish_ms);
         assert_eq!(watching.state, State::AttentionRequired);
         assert_eq!(
             watching.attention_reason,
-            Some("xmr_watching_for_maker_claim")
+            Some("xmr_refund_racing_punishment")
+        );
+        assert_eq!(
+            watching.available_action,
+            Some(TakerTerminalActionV1::Refund)
         );
         let mut punished = progress.clone();
         punished.maker_punished = effect(WINDOWS.punish_ms + 5);
@@ -3682,21 +3729,76 @@ mod tests {
         assert_eq!(row.actor_phase, "sweeping");
         assert_eq!(chains.calls("find_punishment"), 0);
 
-        // Not claimed: watched until the punishment is final.
+        // Not claimed: watched until the punishment is final, the refund
+        // offered meanwhile.
         let (_directory, files) = swap(&authorised);
         let chains = StubChains::default();
         step(&chains, &files, now, false).await.unwrap();
         let row = xmr_taker_view(&files.progress().unwrap(), WINDOWS, now);
         assert_eq!(row.state, TakerSwapStateV1::AttentionRequired);
-        assert_eq!(row.attention_reason, Some("xmr_watching_for_maker_claim"));
+        assert_eq!(row.attention_reason, Some("xmr_refund_racing_punishment"));
         *chains.punished.lock().unwrap() = true;
         step(&chains, &files, now, false).await.unwrap();
         let row = xmr_taker_view(&files.progress().unwrap(), WINDOWS, now);
         assert_eq!(row.state, TakerSwapStateV1::Punished);
 
-        // Never authorised: the Maker cannot have claimed; punished from P.
+        // Never authorised: the Maker cannot have claimed. Past P the clock
+        // alone does not end it: the refund is offered until the punishment
+        // is found final, which the step looks for.
         let row = xmr_taker_view(&locked(), WINDOWS, now);
-        assert_eq!(row.state, TakerSwapStateV1::Punished);
+        assert_eq!(row.state, TakerSwapStateV1::AttentionRequired);
+        assert_eq!(row.available_action, Some(TakerTerminalActionV1::Refund));
+    }
+
+    /// Past P the refund is still valid until the Maker's punishment lands
+    /// (ADR 0218): a Taker Node that was down through [R, P) and returns
+    /// refunds by itself, also on a swap the Maker never funded, and the
+    /// swap ends punished only once the punishment is final; a punishment
+    /// already at the sequencer tip holds the refund back, so the Taker's
+    /// share is not handed to a Maker that already has the LEZ.
+    #[tokio::test]
+    async fn past_p_the_node_refunds_until_the_punishment_lands() {
+        let now = WINDOWS.punish_ms + 60_000;
+        let mut unfunded = locked();
+        unfunded.monero_funding_transaction = None;
+        for progress in [locked(), unfunded] {
+            // Back after P, nothing landed yet: the refund goes out and lands.
+            let (_directory, files) = swap(&progress);
+            let claim = StubChains::default();
+            let refund = StubRefund::at(now);
+            settle(&claim, &refund, &files, now, None, true).await.unwrap();
+            assert_eq!(refund.calls("submit"), 1);
+            *refund.final_at.lock().unwrap() = Some(now);
+            settle(&claim, &refund, &files, now + 1_000, None, true)
+                .await
+                .unwrap();
+            let row = xmr_taker_view(&files.progress().unwrap(), WINDOWS, now + 1_000);
+            assert_eq!(row.state, TakerSwapStateV1::Refunded);
+
+            // The punishment at the tip first: nothing is completed or sent,
+            // and once it is final the swap reads punished.
+            let (_directory, files) = swap(&progress);
+            let claim = StubChains::default();
+            let refund = StubRefund::at(now);
+            *refund.tip.lock().unwrap() = Some(XmrNativeEscrowStateV3::Claimed);
+            settle(&claim, &refund, &files, now, None, true).await.unwrap();
+            assert_eq!((refund.calls("complete"), refund.calls("submit")), (0, 0));
+            assert_eq!(files.progress().unwrap().maker_punished, None);
+            *claim.punished.lock().unwrap() = true;
+            settle(&claim, &refund, &files, now + 1_000, None, true)
+                .await
+                .unwrap();
+            let progress = files.progress().unwrap();
+            assert!(progress.maker_punished.is_some());
+            assert_eq!(
+                xmr_taker_view(&progress, WINDOWS, now + 1_000).state,
+                TakerSwapStateV1::Punished
+            );
+            settle(&claim, &refund, &files, now + 2_000, None, true)
+                .await
+                .unwrap();
+            assert_eq!((refund.calls("complete"), refund.calls("submit")), (0, 0));
+        }
     }
 
     /// A finalized tag 15 without an aggregate signature, or with one that
@@ -3910,7 +4012,7 @@ mod tests {
 
     /// The refund's window is the chain's: a Taker whose clock runs ahead of
     /// LEZ time sends nothing before LEZ time reaches R, and sends it then;
-    /// from P by LEZ time it is no longer sent, only looked for.
+    /// from P by LEZ time it is still sent until it lands (ADR 0218).
     #[tokio::test]
     async fn a_host_clock_ahead_of_lez_time_does_not_send_the_refund_early() {
         let (_directory, files) = swap(&locked());
@@ -3931,18 +4033,19 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(chains.calls("submit"), 2);
-        // LEZ time at P: it can no longer land, it is only looked for.
+        // LEZ time at P and past it: still sent, for it still lands.
         *chains.lez_ms.lock().unwrap() = WINDOWS.punish_ms;
         refund_tick(&chains, &files, WINDOWS.punish_ms)
             .await
             .unwrap();
-        assert_eq!(chains.calls("submit"), 2);
+        assert_eq!(chains.calls("submit"), 3);
         assert_eq!(chains.calls("find"), 3);
     }
 
     /// Past P a refund that is not final is no longer "in flight": the row
-    /// says it did not land before the punish time and offers nothing, and a
-    /// refund seen final afterwards still reads refunded.
+    /// says it did not land before the punish time (it is still sent, and
+    /// races the punishment), and a refund seen final afterwards still reads
+    /// refunded.
     #[test]
     fn a_refund_not_final_at_p_says_so() {
         use TakerSwapStateV1 as State;

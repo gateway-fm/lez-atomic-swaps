@@ -1143,13 +1143,17 @@ fn xmr_phase_words(phase: &str) -> Option<&'static str> {
         }
         "refund_in_flight" => "your LEZ refund is sent; the Node sends it again until it is final",
         "refund_not_final" => {
-            "your LEZ refund was sent and is not final at the punish time; the Node keeps \
-             looking for it"
+            "your LEZ refund was sent and is not final at the punish time; the Node sends it \
+             again until it is final, racing the Maker's punishment"
+        }
+        "refund_after_punish_time" => {
+            "the punish time passed with no refund: your LEZ refund (tag 16) still lands until \
+             the Maker's punishment (tag 17) does; refund now"
         }
         "refunded" => "refunded: your LEZ is back",
-        "punish_open" => {
-            "punished: the refund window closed without a refund; your LEZ is the Maker's to \
-             take and the Monero stays locked"
+        "punished" => {
+            "punished: the Maker's punishment (tag 17) landed before a refund; your LEZ is the \
+             Maker's and the Monero stays locked"
         }
         _ => return None,
     })
@@ -1166,23 +1170,24 @@ fn xmr_attention_words(reason: &str) -> Option<&'static str> {
             "your LEZ lock may have landed after the window closed: the Node keeps looking"
         }
         "refund_window_closing" => {
-            "the refund window is half over: refund now, or from the punish time the Maker \
-             takes your LEZ and the Monero stays locked"
+            "the refund window is half over: refund now; from the punish time the Maker can \
+             punish, and if its punishment lands first it takes your LEZ and the Monero stays \
+             locked"
         }
         "xmr_maker_did_not_claim" => {
             "Maker did not claim before the refund time: refund before the punish time"
+        }
+        "xmr_refund_racing_punishment" => {
+            "the punish time passed with no refund: refund now; your refund still lands until \
+             the Maker's punishment does, and whichever lands first takes the LEZ"
         }
         "xmr_claim_sweep_in_doubt" => {
             "the Monero sweep was started and not recorded, so it is never resent: recover it \
              by hand from the wallet file named in the detail"
         }
         "xmr_refund_not_final_by_punish_time" => {
-            "your refund did not land before the punish time: unless it is still found final, \
-             the Maker can punish and take your LEZ"
-        }
-        "xmr_watching_for_maker_claim" => {
-            "the punish time passed after your claim: the Node looks for the Maker's claim, \
-             which hands you the Monero, and for its punishment"
+            "your refund did not land before the punish time: the Node sends it again until it \
+             is final; if the Maker's punishment lands first, it takes your LEZ"
         }
         "xmr_maker_claim_scan_failing" => {
             "the Node cannot look for the Maker's claim: if the Maker claimed before the \
@@ -2269,8 +2274,9 @@ mod xmr_words_tests {
                 "refund_available",
                 "refund_window_closing",
                 refund,
-                "needs you: the refund window is half over: refund now, or from the punish time \
-                 the Maker takes your LEZ and the Monero stays locked",
+                "needs you: the refund window is half over: refund now; from the punish time the \
+                 Maker can punish, and if its punishment lands first it takes your LEZ and the \
+                 Monero stays locked",
             ),
             (
                 "refund_available",
@@ -2290,11 +2296,19 @@ mod xmr_words_tests {
                 "refund_not_final",
                 "xmr_refund_not_final_by_punish_time",
                 None,
-                "needs you: your refund did not land before the punish time: unless it is still \
-                 found final, the Maker can punish and take your LEZ",
+                "needs you: your refund did not land before the punish time: the Node sends it \
+                 again until it is final; if the Maker's punishment lands first, it takes your \
+                 LEZ",
             ),
             (
-                "punish_open",
+                "refund_after_punish_time",
+                "xmr_refund_racing_punishment",
+                refund,
+                "needs you: the punish time passed with no refund: refund now; your refund still \
+                 lands until the Maker's punishment does, and whichever lands first takes the LEZ",
+            ),
+            (
+                "refund_after_punish_time",
                 "xmr_maker_claim_scan_failing",
                 None,
                 "needs you: the Node cannot look for the Maker's claim: if the Maker claimed \
