@@ -11,14 +11,14 @@ pub const CHECKED_M4_ESCROW_PROGRAM_ID_HEX: &str =
 
 /// Word encoding of [`CHECKED_M4_ESCROW_PROGRAM_ID_HEX`] accepted by official LEZ v0.2.
 pub const CHECKED_M4_ESCROW_PROGRAM_ID: [u32; 8] = [
-    0xdce0_66ca,
-    0x7e59_1841,
-    0x6710_900a,
-    0xec9a_d40f,
-    0x9cba_3b92,
-    0x6a9e_2e33,
-    0x8d20_d926,
-    0x98af_f6bd,
+    0x2ee0_aec3,
+    0xe3aa_cde5,
+    0x6274_af1d,
+    0x843c_e73f,
+    0xebfd_0ca1,
+    0x2e7e_2d13,
+    0x4a85_931d,
+    0x4337_67d8,
 ];
 
 const FINALIZED_SNAPSHOT_BRACKET: &str =
