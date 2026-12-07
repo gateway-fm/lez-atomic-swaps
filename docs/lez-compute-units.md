@@ -1,7 +1,11 @@
 # LEZ compute units: initialise, claim and refund (RFP Performance 01)
 
-Measured against **LEZ v0.2.4** on the escrow program the deployment manifest
-pins (program id `ca66e0dc…`). LEZ testnet 0.2 runs the program before the
+Measured against **LEZ v0.2.4** on the escrow program `ca66e0dc…`, which the
+deployment manifest pinned until
+[ADR 0218](architecture/0218-xmr-refund-stays-valid-until-the-punishment-lands.md).
+The manifest now pins `c3aee02e…`, whose only change is the validity window of
+`RefundNativeXmr` (tag 16), open from R with no end; the counts below were not
+measured yet on `c3aee02e…`. LEZ testnet 0.2 runs the program before the
 custody fix of TM-0032 (`c22d61fc…`, deployed in block 10566); the fix added
 165 to 185 cycles to every operation that reads the custody and 45 to
 `AuthorizeNativeXmrClaim`.
@@ -134,6 +138,7 @@ program rather than to new ones.
 | Program | `zec_escrow_v02`, the one escrow program of every pair |
 | ImageID / program id | `ca66e0dc4118597e0a9010670fd49aec923bba9c332e9e6a26d9208dbdf6af98` |
 | Guest ELF SHA-256 | `3a016fd0059390384da2d6f86d366e6f2036b6ffdda3c8b5cd4a7d965bdc47f3` (488,748 bytes, stripped) |
+| Program the manifest pins now | ImageID `c3aee02ee5cdaae31daf74623fe73c84a10cfdeb132d7e2e1d93854ad8673743`, guest ELF `45edd4bbbbb760e880a0365cbc3a28349848f831e947b3c8399e04e34478b3cd` (489,020 bytes, stripped); not measured yet |
 | LEZ | v0.2.4, commit `47eba256479f6f785acbd138834340703cd03401` |
 | spel | commit `7f13e71f91372a32e26b71d19dbbb60532711048` |
 | RISC Zero | 3.0.5 (`r0vm` 3.0.5, guest builder `r0.1.94.1@sha256:c2f63fdd…`) |

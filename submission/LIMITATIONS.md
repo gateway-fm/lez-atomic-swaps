@@ -130,14 +130,16 @@ Scope:
 - No third-party review of the construction (DLEQ and adaptor composition);
   S12 and S13 are M7.
 
-Protocol, by design ([ADR 0217](../docs/architecture/0217-xmr-taker-sells-lez-deviates-from-the-common-flow.md)):
+Protocol, by design ([ADR 0217](../docs/architecture/0217-xmr-taker-sells-lez-deviates-from-the-common-flow.md),
+[ADR 0218](../docs/architecture/0218-xmr-refund-stays-valid-until-the-punishment-lands.md)):
 
-- The Taker's refund is open only in [R, P) (a departure from F5). From P the
-  Maker's punishment takes the LEZ and the Monero stays locked for good (a
-  departure from F6).
+- The Taker's refund is valid from R with no end, but from P the Maker's
+  punishment races it, and whichever lands first ends the escrow. A
+  punishment that lands first takes the LEZ and the Monero stays locked for
+  good (a departure from F6).
 - TM-0031: a Maker running other software can punish from P a swap it never
-  funded; a Taker Node down through all of [R, P) loses its LEZ, funded or
-  not.
+  funded; the Taker loses its LEZ only if that punishment lands before its
+  refund, which its Node sends from R.
 - TM-0019: the Taker's claim partial is committed, not verifiably encrypted;
   a Taker that never authorises leaves the Maker's Monero to its refund.
 - The escrow verifies no DLEQ proof on chain; each party verifies both proofs
@@ -147,13 +149,14 @@ Protocol, by design ([ADR 0217](../docs/architecture/0217-xmr-taker-sells-lez-de
   when it sweeps.
 - The single LEZ sequencer sees every refund in its mempool, and with it the
   Taker's share. An operator colluding with the Maker could include a
-  backdated claim after seeing a refund; a refund it drops until P leaves the
-  Maker the LEZ.
+  backdated claim after seeing a refund; a refund it holds back until P and
+  then puts after the Maker's punishment leaves the Maker the LEZ.
 
 The escrow (TM-0032):
 
-- The custody-credit fix holds only for escrows under ImageID `ca66e0dc…`.
-  An escrow made under the program of v0.3.4 (`c22d61fc…`) can still be
+- The custody-credit fix holds only for escrows under ImageID `c3aee02e…`
+  (the program `main` pins) or `ca66e0dc…` (the one before ADR 0218). An
+  escrow made under the program of v0.3.4 (`c22d61fc…`) can still be
   locked for good by a stranger's credit to its custody.
 - A token escrow whose custody ATA a stranger creates in the same block as
   its `InitializeToken` is refused by the sidecar's initialization
