@@ -206,11 +206,11 @@ fn v02_escrow_guest_generated_client_and_deployment_inputs_exist() {
     );
     assert_eq!(
         manifest["artifact"]["elf_sha256"].as_str(),
-        Some("3a016fd0059390384da2d6f86d366e6f2036b6ffdda3c8b5cd4a7d965bdc47f3")
+        Some("45edd4bbbbb760e880a0365cbc3a28349848f831e947b3c8399e04e34478b3cd")
     );
     assert_eq!(
         manifest["artifact"]["image_id"].as_str(),
-        Some("ca66e0dc4118597e0a9010670fd49aec923bba9c332e9e6a26d9208dbdf6af98")
+        Some("c3aee02ee5cdaae31daf74623fe73c84a10cfdeb132d7e2e1d93854ad8673743")
     );
     assert_eq!(
         manifest["artifact"]["program_id_words"]

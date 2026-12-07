@@ -206,13 +206,12 @@ fn require_xmr_witness_authority(
     state: &EscrowMetadata,
     purpose: XmrWitnessPurpose,
     aggregate_authority: AccountId,
-) -> Result<u64, SpelError> {
+) -> Result<(), SpelError> {
     let ClaimAuthority::XmrDualAdaptor {
         claim_aggregate_x_only_public_key,
         claim_aggregate_account_id,
         refund_aggregate_x_only_public_key,
         refund_aggregate_account_id,
-        punish_at,
         ..
     } = state.claim_authority
     else {
@@ -241,7 +240,7 @@ fn require_xmr_witness_authority(
             "XMR aggregate witness account binding mismatch",
         ));
     }
-    Ok(punish_at)
+    Ok(())
 }
 
 fn write_metadata(
@@ -500,7 +499,7 @@ fn validated_xmr_native_witness_state(
     aggregate_authority: &AccountWithMetadata,
     swap_id: [u8; 32],
     purpose: XmrWitnessPurpose,
-) -> Result<(EscrowMetadata, u64), SpelError> {
+) -> Result<EscrowMetadata, SpelError> {
     let mut state = read_metadata(metadata)?;
     let status_allowed = match purpose {
         XmrWitnessPurpose::Claim => state.status == EscrowStatus::XmrClaimAuthorized,
@@ -534,12 +533,12 @@ fn validated_xmr_native_witness_state(
             "XMR native witness account binding mismatch",
         ));
     }
-    let punish_at = require_xmr_witness_authority(&state, purpose, aggregate_authority.account_id)?;
+    require_xmr_witness_authority(&state, purpose, aggregate_authority.account_id)?;
     state.status = match purpose {
         XmrWitnessPurpose::Claim => EscrowStatus::Claimed,
         XmrWitnessPurpose::Refund => EscrowStatus::Refunded,
     };
-    Ok((state, punish_at))
+    Ok(state)
 }
 
 fn validated_xmr_claim_authorization_state(
@@ -1424,7 +1423,7 @@ mod zec_escrow {
         #[account(signer)] claim_aggregate_authority: AccountWithMetadata,
         swap_id: [u8; 32],
     ) -> SpelResult {
-        let (state, _) = validated_xmr_native_witness_state(
+        let state = validated_xmr_native_witness_state(
             &metadata,
             &custody,
             &claimant,
@@ -1459,7 +1458,7 @@ mod zec_escrow {
         #[account(signer)] refund_aggregate_authority: AccountWithMetadata,
         swap_id: [u8; 32],
     ) -> SpelResult {
-        let (state, punish_at) = validated_xmr_native_witness_state(
+        let state = validated_xmr_native_witness_state(
             &metadata,
             &custody,
             &depositor,
@@ -1477,17 +1476,14 @@ mod zec_escrow {
         );
         let mut metadata = metadata;
         write_metadata(&mut metadata, &state)?;
-        SpelOutput::execute(
+        // Open from R with no end (ADR 0218): the punishment from P does not
+        // close it. Tags 16 and 17 both need `Funded` or `XmrClaimAuthorized`
+        // and each leaves it, so whichever lands first ends the escrow.
+        Ok(SpelOutput::execute(
             vec![metadata, custody, depositor, refund_aggregate_authority],
             vec![transfer],
         )
-        .try_with_timestamp_validity_window(state.refund_at..punish_at)
-        .map_err(|_| {
-            custom_error(
-                ERROR_INVALID_TERMS,
-                "invalid XMR signed refund validity window",
-            )
-        })
+        .with_timestamp_validity_window(state.refund_at..))
     }
 
     #[instruction]
@@ -2416,7 +2412,8 @@ mod tests {
         )
         .expect("refund aggregate witness releases fixed custody to Taker");
         assert_eq!(metadata_from(&refund).status, EscrowStatus::Refunded);
-        assert_timestamp_only_window(&refund, Some(REFUND_AT), Some(PUNISH_AT));
+        // Open from R with no end: the refund is not closed by P (ADR 0218).
+        assert_timestamp_only_window(&refund, Some(REFUND_AT), None);
         assert_eq!(
             refund.chained_calls[0].pre_states[1].account_id,
             AccountId::new([1; 32])
@@ -2435,6 +2432,32 @@ mod tests {
         assert_eq!(
             punish.chained_calls[0].pre_states[1].account_id,
             AccountId::new([2; 32])
+        );
+
+        // From P both are valid; whichever lands first ends the escrow and
+        // the other is refused.
+        assert!(
+            zec_escrow::refund_native_xmr(
+                context(),
+                committed_metadata(&punish),
+                funded_custody(),
+                account([1; 32], AUTHENTICATED_TRANSFER, 125, false),
+                actor(refund_authority.into_value(), true),
+                SWAP_ID,
+            )
+            .is_err(),
+            "no refund once the punishment landed"
+        );
+        assert!(
+            zec_escrow::punish_native_xmr(
+                context(),
+                committed_metadata(&refund),
+                funded_custody(),
+                account([2; 32], AUTHENTICATED_TRANSFER, 10, true),
+                SWAP_ID,
+            )
+            .is_err(),
+            "no punishment once the refund landed"
         );
     }
 
