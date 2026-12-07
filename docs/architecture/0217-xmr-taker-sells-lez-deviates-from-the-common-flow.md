@@ -1,6 +1,10 @@
 # ADR 0217 — XMR selling LEZ keeps its own order, an exception to the common flow
 
-Status: Accepted, 2026-11-21 (proposed 2026-11-20). Relates to issue #161 (the XMR leg, RFP-003 M4)
+Status: Accepted, 2026-11-21 (proposed 2026-11-20); amended by
+[ADR 0218](0218-xmr-refund-stays-valid-until-the-punishment-lands.md)
+(2026-12-07): the Taker's refund (tag 16) is valid from R until the
+Maker's punishment lands, not only in [R, P). What follows describes the
+flow before that amendment wherever it names the [R, P) window. Relates to issue #161 (the XMR leg, RFP-003 M4)
 and to [ADR 0216](0216-zec-taker-reveals-first-in-both-directions.md), which
 fixes the common flow for BTC and ZEC and leaves XMR as it is. It changes no
 code, no escrow instruction and no profile. Threat-model delta: TM-0031, the

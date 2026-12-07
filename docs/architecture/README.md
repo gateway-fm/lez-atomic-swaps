@@ -57,7 +57,8 @@ here.
 | [0214](0214-third-party-owner-api.md) | Third-party maker/taker API boundary and revision-guarded publication |
 | [0215](0215-publish-prebuilt-images-and-basecamp-packages.md) | Prebuilt arm64 stack images, the release bundle with `start.sh`, and the Basecamp apps as Logos catalog modules |
 | [0216](0216-zec-taker-reveals-first-in-both-directions.md) | ZEC follows the common flow: the Taker holds the preimage and claims the Maker-funded leg first in both directions; supersedes ADR 0008's ZEC order |
-| [0217](0217-xmr-taker-sells-lez-deviates-from-the-common-flow.md) | XMR `TakerSellsLez` keeps the COMIT order (the Taker authorises, the Maker claims LEZ first) as the one exception to the common flow; XMR offers no `TakerSellsForeign` |
+| [0217](0217-xmr-taker-sells-lez-deviates-from-the-common-flow.md) | XMR `TakerSellsLez` keeps the COMIT order (the Taker authorises, the Maker claims LEZ first) as the one exception to the common flow; XMR offers no `TakerSellsForeign`; its refund window amended by [0218](0218-xmr-refund-stays-valid-until-the-punishment-lands.md) |
+| [0218](0218-xmr-refund-stays-valid-until-the-punishment-lands.md) | The XMR refund (tag 16) is valid from R with no end and races the punishment (tag 17) from P; whichever lands first ends the escrow |
 
 The [system architecture](system-architecture.md) and
 [deployment/RPC map](deployment-components-and-rpcs.md) are the detailed M3
