@@ -39,7 +39,7 @@ the same file unless stated otherwise; they run in CI under
 | Cross-curve DLEQ | `CrossCurveScalar::{generate, from_monero_little_endian, adaptor_scalar_big_endian, monero_public_key}`, `CrossCurveDleqProofV1::{prove, verify, verify_scalar, to_wire_bytes, from_wire_bytes}` | `cross_curve.rs` | [`tests/cross_curve_vectors.rs`](../crates/xmr-swap-sdk/tests/cross_curve_vectors.rs): `dleq_vectors_reproduce_and_verify_from_fixed_bytes`, `tampered_proof_and_commitment_are_rejected`, `wrong_point_on_either_curve_is_rejected`, `truncated_and_over_long_encodings_are_rejected`, `trailing_proof_bytes_are_rejected`, `non_minimal_inner_proof_encoding_is_rejected`, `alternate_generators_are_the_published_nums_points`, `proofs_interoperate_with_the_eigenwallet_parameters`, `archived_xmr_btc_swap_basepoint_parameters_are_refused` |
 | Shared address and key-share recovery | `MoneroPrivateViewKey`, `MoneroSharedAddressV1::{derive, derive_from_public_view_key}`, `ReconstructedMoneroSpendKey::reconstruct`, `MoneroAddressNetworkV1` | `shared_spend.rs` | `claim_and_signed_refund_reveal_orders_reconstruct_the_same_spend_key`, `unrelated_extracted_or_retained_share_cannot_open_the_funded_address`; `tests/cross_curve_vectors.rs`: `recovery_vector_reconstructs_the_same_key_on_both_paths`, `share_that_does_not_match_is_rejected` |
 | Recovery without the adaptor journal | `XmrActivatedAgreementV1::{recover_claim_spend_key, recover_refund_spend_key}` | `agreement_v1.rs` | `a_role_without_its_journal_recovers_the_spend_key_from_public_data`; [`tests/full_lifecycle.rs`](../crates/xmr-swap-sdk/tests/full_lifecycle.rs): `a_taker_without_its_session_state_recovers_the_original_key_after_the_claim`, `a_maker_without_its_session_state_recovers_the_original_key_after_the_refund`, `a_refund_after_an_unanswered_authorisation_recovers_the_original_key`, `a_punished_swap_reveals_no_share_and_no_key_can_be_recovered` |
-| A lifecycle facade | `XmrPairSdk`, `ActiveXmrSwap`, `XmrRoleActorPort`, `XmrNegotiationEnvelopeV1`, `XmrLifecyclePhaseV1` | `sdk.rs` | `lifecycle_transition_graph_accepts_claim_refund_and_exact_replay`, `negotiation_envelope_rejects_empty_trailing_and_unknown_schema`; see [the facade](#the-facade-is-not-what-the-nodes-run) |
+| A lifecycle facade | `XmrPairSdk`, `ActiveXmrSwap`, `XmrRoleActorPort`, `XmrNegotiationEnvelopeV1`, `XmrLifecyclePhaseV1` | `sdk.rs` | `lifecycle_transition_graph_accepts_claim_refund_and_exact_replay`, `negotiation_envelope_rejects_empty_trailing_and_unknown_schema`; see [the facade](#the-facade-on-the-actor-layer) |
 
 ### The agreement stages
 
@@ -268,19 +268,60 @@ cargo run --locked -p lez-xmr-swap-sdk --example dleq-spike
 It needs no feature flag and no network. CI runs it in the `rust` job. The refund order, and an
 unrelated share being refused, are the unit tests named in the table above.
 
-## The facade is not what the Nodes run
+## The facade on the actor layer
 
 `XmrPairSdk` composes Delivery, Chat and an `XmrRoleActorPort` and hands back
 an `ActiveXmrSwap` whose `advance`, `claim` and `refund` delegate every effect
-to the actor port. No Node uses it: the Maker and Taker Nodes run the
-take-time Chat rounds and their Monero actors directly on
-`xmr-reference-actor`, which uses the agreement, DLEQ and recovery types
-above. [`examples/lifecycle-wiring.rs`](../crates/xmr-swap-sdk/examples/lifecycle-wiring.rs)
-is a **type-checked skeleton**, not a runnable lifecycle: its actor port's
-`activate` and `drive` are `unreachable!()`. The runnable lifecycles are
-[the full-lifecycle example](#the-full-lifecycle-example) and
-[the actor layer's](#the-actor-layers-full-lifecycle-example), which use the
-types the Nodes use and not this facade.
+to the actor port. The actor layer implements that port:
+[`XmrReferenceRoleActor`](../crates/xmr-reference-actor/src/lifecycle_port.rs)
+in `xmr-reference-actor` works on the role roots the take-time rounds R1 to
+R6 leave behind, one per swap. `activate` requires the negotiated Stage A and
+Stage B to be the role root's own bytes and validates Stage B with the role's
+view key; the actor keeps the swap's lifecycle record (`lifecycle.json` in
+the role root, replaced atomically, each effect's intent recorded before the
+effect) and computes every signature and key itself: the Taker's tag-14
+partial (from its adaptor journal, the one thing only the journal holds until
+tag 14 publishes it) and its tag-16 signature from Stage B and its share, the
+Maker's tag-15 signature from Stage B and the published partial, and the
+Monero spend key with `recover_claim_spend_key` or `recover_refund_spend_key`.
+After tag 14 it reads no adaptor journal. Reading the LEZ escrow, sending
+tags 13 to 17 and the Monero funding, check and sweep go through the narrow
+`XmrLifecycleChainsV1` trait; the actor makes every protocol check on what the
+chains return. A sweep or a Monero funding that was started and not recorded
+is not made again by the actor: it stops with an error that says so.
+
+[`examples/lifecycle-wiring.rs`](../crates/xmr-reference-actor/examples/lifecycle-wiring.rs)
+in `xmr-reference-actor` runs the facade end to end for both roles: a
+completed and a refunded swap through `publish_offer`, `discover_offers`,
+`negotiate`, `activate`, `resume`, `advance`, `claim` and `refund`. Its Chat
+runs R1 to R6 between two role roots on the actor layer's own functions; each
+recovering role restarts with a new actor, resumes from the identity the
+application kept, and has its adaptor journal deleted before it recovers:
+
+```sh
+LEZ_XMR_EXAMPLE_MONERO=off cargo run --locked -p xmr-reference-actor --example lifecycle-wiring
+```
+
+What it models, and why: the LEZ escrow and its clock (the escrow's sidecars
+run inside the Node containers and are not reachable from the host; the model,
+`examples/support/model_escrow.rs`, is the one
+[the actor layer's full-lifecycle example](#the-actor-layers-full-lifecycle-example)
+uses), the LEZ facts the Stage-A planner derives (`examples/support/take.rs`),
+and Delivery and Chat, which are function calls. Its Monero leg is the
+devnet's regtest through `lez-xmr-monero-adapter` with
+`LEZ_XMR_EXAMPLE_MONERO=live` (the default; same endpoints and logins as the
+full-lifecycle example, regtest only), or off. CI runs it with the Monero leg
+off; [`tests/lifecycle_port.rs`](../crates/xmr-reference-actor/tests/lifecycle_port.rs)
+asserts both outcomes, restarts and replays, the recovery without the
+journal, a Taker that lost its journal before tag 14 refunding from R, and
+that another role's root or another take's Stage B is refused.
+
+The Nodes do not run the facade: the Maker and Taker Nodes run the take-time
+Chat rounds and their Monero actors directly on `xmr-reference-actor`, which
+uses the agreement, DLEQ and recovery types above. The facade's lifecycle
+graph has no step from `ClaimAuthorized` to a refund, so a Taker whose tag 14
+was not answered by R refunds through its Node, not through the facade (the
+actor stops with an error that says so).
 
 ## How the Nodes use it
 
