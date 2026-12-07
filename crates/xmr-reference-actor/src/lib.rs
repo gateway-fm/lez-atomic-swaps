@@ -771,10 +771,10 @@ pub enum Action {
         /// `manifest.json` (the Taker Node's `<swap>/xmr`).
         #[arg(long, value_name = "PRIVATE_ROOT")]
         private_root: PathBuf,
-        /// Stage A [default: `<PRIVATE_ROOT>/stage-a.wire`].
+        /// Stage A (default: `<PRIVATE_ROOT>/stage-a.wire`).
         #[arg(long, value_name = "STAGE_A")]
         agreement_stage_a: Option<PathBuf>,
-        /// Stage B [default: `<PRIVATE_ROOT>/stage-b.wire`].
+        /// Stage B (default: `<PRIVATE_ROOT>/stage-b.wire`).
         #[arg(long, value_name = "STAGE_B")]
         activation_stage_b: Option<PathBuf>,
         /// The finalized LEZ signature, 64 bytes of hex: the Maker's tag-15

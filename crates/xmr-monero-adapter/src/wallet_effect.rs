@@ -2933,7 +2933,8 @@ mod tests {
         let daemon = FakeRpc::spawn(daemon_answer).await;
         // no_connection_to_daemon, daemon_busy, tx_rejected and the rest
         // (GENERIC_TRANSFER_ERROR), and a failure after the submission.
-        let lost: [(i64, fn(&str) -> serde_json::Value); 4] = [
+        type WalletAnswer = fn(&str) -> serde_json::Value;
+        let lost: [(i64, WalletAnswer); 4] = [
             (-38, wallet_that_lost_the_daemon_answer::<{ -38 }>),
             (-3, wallet_that_lost_the_daemon_answer::<{ -3 }>),
             (-4, wallet_that_lost_the_daemon_answer::<{ -4 }>),

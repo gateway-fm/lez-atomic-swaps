@@ -25,6 +25,7 @@ use lez_adaptor_role_runner::{ValidatedSession, read_final_signature_packet_byte
 use lez_xmr_monero_adapter::{
     LoopbackRpcEndpoint, MoneroChainIdentityAttestor, MoneroRegtestMining,
     MoneroRegtestWalletEffects, MoneroWalletRpcLock, SharedSweepReconciliation,
+    SubmittedMoneroSweep,
 };
 use lez_xmr_swap_sdk::{
     CrossCurveScalar, MAX_XMR_ACTIVATION_WIRE_BYTES, MAX_XMR_AGREEMENT_WIRE_BYTES,
@@ -41,7 +42,7 @@ use crate::{
 };
 
 /// How long the tool waits for the role's wallet-rpc lock.
-const WALLET_LOCK_WAIT: Duration = Duration::from_secs(60);
+const WALLET_LOCK_WAIT: Duration = Duration::from_mins(1);
 const MAX_LOGIN_BYTES: u64 = 256;
 const MAX_PACKET_BYTES: usize = 4 * 1024;
 
@@ -310,6 +311,32 @@ pub async fn recover_monero_report(request: &RecoverMoneroRequest) -> Result<ser
     Ok(report)
 }
 
+/// The password of the wallet the sweep restores: the file's when given,
+/// otherwise the Taker's claim wallet password derived from its share; the
+/// Maker's has no such default.
+fn sweep_wallet_password(
+    rpc: &RecoverMoneroRpc,
+    role: ActorRole,
+    retained: &RetainedSwap,
+) -> Result<Zeroizing<String>> {
+    match (&rpc.wallet_password_file, role) {
+        (Some(path), _) => read_login(path, "wallet password"),
+        (None, ActorRole::Taker) => Ok(xmr_taker_claim_wallet_password(&retained.share)),
+        (None, ActorRole::Maker) => {
+            bail!("the Maker's sweep wallet needs --wallet-password-file")
+        }
+    }
+}
+
+fn sweep_report(state: &str, sweep: &SubmittedMoneroSweep) -> serde_json::Value {
+    json!({
+        "state": state,
+        "transaction_id": hex::encode(sweep.transaction_id().0),
+        "received_piconero": sweep.received_amount_piconero(),
+        "fee_piconero": sweep.fee_piconero(),
+    })
+}
+
 async fn reconcile_and_sweep(
     request: &RecoverMoneroRequest,
     rpc: &RecoverMoneroRpc,
@@ -335,13 +362,7 @@ async fn reconcile_and_sweep(
         Some(height) => height,
         None => agreement_restore_height(agreement, &attestor).await?,
     };
-    let wallet_password = match (&rpc.wallet_password_file, request.role) {
-        (Some(path), _) => read_login(path, "wallet password")?,
-        (None, ActorRole::Taker) => xmr_taker_claim_wallet_password(&retained.share),
-        (None, ActorRole::Maker) => {
-            bail!("the Maker's sweep wallet needs --wallet-password-file")
-        }
-    };
+    let wallet_password = sweep_wallet_password(rpc, request.role, retained)?;
     let role_password = rpc
         .role_wallet_password_file
         .as_deref()
@@ -398,12 +419,7 @@ async fn reconcile_and_sweep(
                     {
                         effects.mine_confirmations(&mining, destination).await?;
                     }
-                    Ok(json!({
-                        "state": "swept",
-                        "transaction_id": hex::encode(sweep.transaction_id().0),
-                        "received_piconero": sweep.received_amount_piconero(),
-                        "fee_piconero": sweep.fee_piconero(),
-                    }))
+                    Ok(sweep_report("swept", &sweep))
                 }
                 Err(error) => Err(anyhow::Error::new(error).context(
                     "the sweep failed; run `status` with the same --wallet-name before anything else",
@@ -413,12 +429,7 @@ async fn reconcile_and_sweep(
         Ok(SharedSweepReconciliation::Unspent) => Ok(json!({ "state": "unspent" })),
         Ok(SharedSweepReconciliation::SpendPending) => Ok(json!({ "state": "spend_pending" })),
         Ok(SharedSweepReconciliation::OutputNotFound) => Ok(json!({ "state": "output_not_found" })),
-        Ok(SharedSweepReconciliation::Spent(sweep)) => Ok(json!({
-            "state": "spent",
-            "transaction_id": hex::encode(sweep.transaction_id().0),
-            "received_piconero": sweep.received_amount_piconero(),
-            "fee_piconero": sweep.fee_piconero(),
-        })),
+        Ok(SharedSweepReconciliation::Spent(sweep)) => Ok(sweep_report("spent", &sweep)),
         Err(error) => Err(anyhow::Error::new(error).context("reconcile the shared output")),
     };
     // The role wallet is what every other user of this wallet-rpc expects.
