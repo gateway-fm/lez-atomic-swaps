@@ -144,7 +144,7 @@ tier_tests() { # tier_tests <tier>
         xmr-refund-after-punish-time xmr-maker-never-funds-late-refund; do echo "node:xmr:$s:TakerSellsLez"; done
       # Monero offers from the Maker desk's form, taken on the Taker desk: claimed, refunded, two at once,
       # punished (the Taker's Basecamp down through [R, P))
-      for s in xmr-happy xmr-taker-refund xmr-concurrent xmr-punish; do echo "ui:xmr:$s:TakerSellsLez"; done
+      for s in xmr-happy xmr-taker-refund xmr-concurrent xmr-punish xmr-maker-never-funds; do echo "ui:xmr:$s:TakerSellsLez"; done
       for d in "${directions[@]}"; do echo "node:zec:zec-balance-refusal:$d"; done ;;
     *) echo "unknown tier: $1 (smoke, refunds, full)" >&2; return 64 ;;
   esac
@@ -427,7 +427,7 @@ expected_seconds() { # expected_seconds <test>
       # a refunded swap, then a completed one waited past its R
       node:xmr:xmr-taker-cheats:*) seconds=2100 ;;
       node:xmr:xmr-taker-clock-ahead:*|node:xmr:xmr-maker-claim-without-authorization:*) seconds=1100 ;;
-      node:xmr:xmr-wallet-restart:*|node:xmr:xmr-taker-refund*|node:xmr:xmr-custody-credit-refund:*|node:xmr:xmr-maker-never-funds:*|ui:xmr:xmr-taker-refund:*) seconds=1020 ;;
+      node:xmr:xmr-wallet-restart:*|node:xmr:xmr-taker-refund*|node:xmr:xmr-custody-credit-refund:*|node:xmr:xmr-maker-never-funds:*|ui:xmr:xmr-taker-refund:*|ui:xmr:xmr-maker-never-funds:*) seconds=1020 ;;
       node:xmr:*|ui:xmr:*) seconds=600 ;;
       # ~2 min a try, and its provoked race may need several (NOT-EXERCISED):
       # started early, its tries do not hold one lane while the others idle

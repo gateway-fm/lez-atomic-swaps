@@ -1101,6 +1101,42 @@ scenario_xmr_taker_refund() {
   taker_own_refund true
   export_evidence "$swap"
 }
+# RFP-003 D1's abandonment case (issue #215): the Maker abandons the swap
+# and never funds the Monero. Once the take is agreed the Maker's Basecamp
+# (desk, signer and Node) is stopped, before its Node can see the Taker's LEZ
+# lock final, and stays down. The Taker desk shows its LEZ locked and waiting
+# for the Maker's Monero; from the agreement's refund time R it offers Refund,
+# and the Taker presses it (tag 16; the Taker Node's own refund is off for the
+# journey, as in xmr-taker-refund, so the desk's button shows): the timelock
+# refund returns its LEZ. The Maker's Basecamp is started again; its desk
+# shows the swap expired, nothing of its Monero having moved. The wait up to R
+# is the host's, so the recording holds no idle minutes.
+scenario_xmr_maker_never_funds() {
+  local swap
+  require_fast
+  taker_own_refund false
+  xmr_publish
+  take swap
+  log "stopping the Maker's Basecamp (desk, signer and Node): it abandons the swap before funding the Monero"
+  stop_node "$maker_node" || fail "stopping $maker_node"
+  note "The Maker has abandoned the swap: its Node is down and will never fund the Monero. The Taker Node locks its LEZ on its own"
+  step "Taker desk shows ${swap:0:12} waiting for the Maker's Monero" taker INTERACTIVE_ACTION=wait \
+    INTERACTIVE_STATE=awaiting_maker_lock "INTERACTIVE_SWAP_ID=$swap" "INTERACTIVE_EXPECT_LABEL=Waiting for the Maker's Monero"
+  xmr_wait "$swap" refund_available "$(( LEZ_XMR_REFUND_SECONDS + 120 ))"
+  note "No Monero came: the refund time (${LEZ_XMR_REFUND_SECONDS} s after the take) has passed and the Taker desk offers the timelock refund of its LEZ"
+  step "Taker desk shows ${swap:0:12} with its refund window open" taker INTERACTIVE_ACTION=wait INTERACTIVE_STATE=refund_ready \
+    "INTERACTIVE_SWAP_ID=$swap" "INTERACTIVE_EXPECT_LABEL=Refund window open"
+  taker_act "$refund_action" "$swap"
+  note "The Taker's LEZ refund (tag 16) is final: its LEZ is back"
+  step "Taker desk shows ${swap:0:12} refunded" taker INTERACTIVE_ACTION=wait INTERACTIVE_STATE=refunded "INTERACTIVE_SWAP_ID=$swap"
+  log "starting the Maker's Basecamp again"
+  start_node "$maker_node"
+  note "The Maker's Basecamp is back: past its funding cutoff with nothing funded, its swap is expired and none of its Monero moved"
+  step "Maker desk shows ${swap:0:12} expired" maker INTERACTIVE_ACTION=wait INTERACTIVE_STATE=expired \
+    "INTERACTIVE_SWAP_ID=$swap" "INTERACTIVE_EXPECT_LABEL=Expired"
+  taker_own_refund true
+  export_evidence "$swap"
+}
 # The Maker funds the Monero and the Taker neither claims nor refunds: once
 # the Taker desk has shown the claim ready, the Taker's Basecamp (desk, signer
 # and Node) is stopped, as node-e2e.py xmr-punish stops the Taker Node, and
@@ -1243,6 +1279,7 @@ run_one() {
     xmr-taker-refund) [[ "$pair" == Monero ]] || fail "xmr-taker-refund needs --pair Monero"; scenario_xmr_taker_refund ;;
     xmr-concurrent) [[ "$pair" == Monero ]] || fail "xmr-concurrent needs --pair Monero"; scenario_xmr_concurrent ;;
     xmr-punish) [[ "$pair" == Monero ]] || fail "xmr-punish needs --pair Monero"; scenario_xmr_punish ;;
+    xmr-maker-never-funds) [[ "$pair" == Monero ]] || fail "xmr-maker-never-funds needs --pair Monero"; scenario_xmr_maker_never_funds ;;
     *) echo "unknown scenario: $name" >&2; exit 64 ;;
   esac
   join_video
