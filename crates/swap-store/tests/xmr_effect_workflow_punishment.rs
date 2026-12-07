@@ -108,12 +108,9 @@ fn punishment_is_a_distinct_maker_branch_with_exactly_once_restart_semantics() {
             .is_err(),
         "claim cannot replace the durable punishment branch"
     );
-    assert!(
-        journal
-            .select_branch(&identity, XmrWorkflowBranch::Refund)
-            .is_err(),
-        "refund cannot replace the durable punishment branch"
-    );
+    // A refund may still replace it until tag 17 is reconciled (ADR 0218,
+    // `an_unreconciled_maker_punishment_gives_way_only_to_the_refund`); after
+    // that, below, it cannot.
     assert!(
         journal
             .prepare_step(&identity, XmrWorkflowStep::ClaimLezTag15)
@@ -160,6 +157,12 @@ fn punishment_is_a_distinct_maker_branch_with_exactly_once_restart_semantics() {
             .load_reconciliation(&identity, XmrWorkflowStep::PunishLezTag17)
             .unwrap(),
         Some(finality)
+    );
+    assert!(
+        reopened
+            .select_branch(&identity, XmrWorkflowBranch::Refund)
+            .is_err(),
+        "refund cannot replace a reconciled punishment"
     );
 }
 
