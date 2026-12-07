@@ -165,7 +165,10 @@ Maker may start to race its refund, not the end of the refund.
   its sentence that the Taker's refund is "open only in `[R, P)`" is
   replaced by this ADR, and so are the departure from F5 it recorded (the
   refund now has no end; it can lose a race from `P`) and the Taker Node's
-  `xmr_refund_not_final_by_punish_time` meaning (the refund is still sent).
+  `xmr_refund_not_final_by_punish_time` status, which is removed: a refund
+  sent and not final reads `refund_in_progress` (actor phase
+  `refund_in_flight`) before `P` and after it, for the Node still sends it
+  and nothing needs the owner.
 - The Taker Node's statuses: `xmr_refund_racing_punishment` (new, past `P`,
   refund offered), `punished` only on a final tag 17 (actor phase
   `punished`), `xmr_watching_for_maker_claim` removed (past `P` after tag 14

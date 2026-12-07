@@ -328,18 +328,10 @@ pub(super) fn xmr_taker_view(
         );
     }
     if progress.refund_submitted.is_some() {
-        if now_ms >= windows.punish_ms {
-            // Sent and not seen final by P: it is still sent until it lands,
-            // and races the Maker's punishment, which is valid from P.
-            return view(
-                Phase::TakerLegRefunded,
-                8,
-                State::AttentionRequired,
-                None,
-                Some("xmr_refund_not_final_by_punish_time"),
-                "refund_not_final",
-            );
-        }
+        // Sent and not seen final: in flight whatever the clock says. From P
+        // it races the Maker's punishment and is still sent until one of the
+        // two lands (ADR 0218); P is no cutoff for the refund, and nothing
+        // needs the owner while the Node sends it.
         return view(
             Phase::TakerLegRefunded,
             8,
@@ -615,11 +607,6 @@ pub(super) fn overlay_view(view: &mut crate::TakerSwapViewV1, files: &XmrSwapFil
                     "the swap's progress record {} cannot be read, so the Node does not drive this swap; it is kept as it is for repair. If LEZ is locked, its refund (tag 16) is still due, before the punish time, from which the Maker's punishment (tag 17) races it",
                     files.swap_root.join(PROGRESS_FILE).display()
                 ));
-            }
-            Some("xmr_refund_not_final_by_punish_time") => {
-                view.status_detail = Some(
-                    "the refund (tag 16) was sent and not seen final by the punish time: the Node sends it again until it is final, and from the punish time the Maker's punishment (tag 17) races it; whichever lands first takes the LEZ".to_owned(),
-                );
             }
             Some("xmr_refund_racing_punishment") => {
                 view.status_detail = Some(
@@ -4507,32 +4494,34 @@ mod tests {
         assert_eq!(chains.calls("find"), 3);
     }
 
-    /// Past P a refund that is not final is no longer "in flight": the row
-    /// says it did not land before the punish time (it is still sent, and
-    /// races the punishment), and a refund seen final afterwards still reads
-    /// refunded.
+    /// A refund sent and not final is in flight before P and past it: P is
+    /// no cutoff for the refund (ADR 0218), so the row needs no owner while
+    /// the Node sends it, and turns refunded or punished on whichever lands.
     #[test]
-    fn a_refund_not_final_at_p_says_so() {
+    fn a_refund_not_final_past_p_is_still_in_flight() {
         use TakerSwapStateV1 as State;
         let mut progress = locked();
         progress.refund_submitted = Some("16".repeat(32));
         let at = |progress: &XmrTakerProgressV1, now| xmr_taker_view(progress, WINDOWS, now);
-        assert_eq!(
-            at(&progress, WINDOWS.punish_ms - 1).actor_phase,
-            "refund_in_flight"
-        );
-        let late = at(&progress, WINDOWS.punish_ms);
-        assert_eq!(late.state, State::AttentionRequired);
-        assert_eq!(late.actor_phase, "refund_not_final");
-        assert_eq!(
-            late.attention_reason,
-            Some("xmr_refund_not_final_by_punish_time")
-        );
-        assert_eq!(late.available_action, None);
-        progress.refunded = effect(WINDOWS.punish_ms - 1);
-        let refunded = at(&progress, WINDOWS.punish_ms + 1);
+        for now in [
+            WINDOWS.punish_ms - 1,
+            WINDOWS.punish_ms,
+            WINDOWS.punish_ms * 10,
+        ] {
+            let in_flight = at(&progress, now);
+            assert_eq!(in_flight.state, State::RefundInProgress, "at {now}");
+            assert_eq!(in_flight.actor_phase, "refund_in_flight", "at {now}");
+            assert_eq!(in_flight.attention_reason, None, "at {now}");
+            assert_eq!(in_flight.available_action, None, "at {now}");
+        }
+        let late = at(&progress, WINDOWS.punish_ms + 1);
+        let mut refunded = progress.clone();
+        refunded.refunded = effect(WINDOWS.punish_ms + 1);
+        let refunded = at(&refunded, WINDOWS.punish_ms + 2);
         assert_eq!(refunded.state, State::Refunded);
         assert!(refunded.revision >= late.revision);
+        progress.maker_punished = effect(WINDOWS.punish_ms + 1);
+        assert_eq!(at(&progress, WINDOWS.punish_ms + 2).state, State::Punished);
     }
 
     /// One tick's claim and refund, the Node's automatic refund on or off.

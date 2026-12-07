@@ -1141,10 +1141,9 @@ fn xmr_phase_words(phase: &str) -> Option<&'static str> {
         "refund_available" => {
             "the refund window is open: refund your LEZ (tag 16) before the punish time"
         }
-        "refund_in_flight" => "your LEZ refund is sent; the Node sends it again until it is final",
-        "refund_not_final" => {
-            "your LEZ refund was sent and is not final at the punish time; the Node sends it \
-             again until it is final, racing the Maker's punishment"
+        "refund_in_flight" => {
+            "your LEZ refund is sent; the Node sends it again until it is final (from the punish \
+             time it races the Maker's punishment)"
         }
         "refund_after_punish_time" => {
             "the punish time passed with no refund: your LEZ refund (tag 16) still lands until \
@@ -1184,10 +1183,6 @@ fn xmr_attention_words(reason: &str) -> Option<&'static str> {
         "xmr_claim_sweep_in_doubt" => {
             "the Monero sweep was started and not recorded, so it is never resent: recover it \
              by hand from the wallet file named in the detail"
-        }
-        "xmr_refund_not_final_by_punish_time" => {
-            "your refund did not land before the punish time: the Node sends it again until it \
-             is final; if the Maker's punishment lands first, it takes your LEZ"
         }
         "xmr_maker_claim_scan_failing" => {
             "the Node cannot look for the Maker's claim: if the Maker claimed before the \
@@ -2291,14 +2286,6 @@ mod xmr_words_tests {
                 None,
                 "needs you: the Monero sweep was started and not recorded, so it is never \
                  resent: recover it by hand from the wallet file named in the detail",
-            ),
-            (
-                "refund_not_final",
-                "xmr_refund_not_final_by_punish_time",
-                None,
-                "needs you: your refund did not land before the punish time: the Node sends it \
-                 again until it is final; if the Maker's punishment lands first, it takes your \
-                 LEZ",
             ),
             (
                 "refund_after_punish_time",
