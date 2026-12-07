@@ -33,6 +33,16 @@ What has run on Stagenet, and what has not:
   ([its run](#the-sdk-examples-run-of-2026-11-21)). CI starts the same
   `monerod` on Stagenet in every run, without syncing it to the tip
   ([below](#in-ci)).
+- **Setup followed as written, without coins.** On 2026-12-07, on an x86_64
+  Linux host, each route was followed from an empty `$WORK` through
+  [the release](#the-pinned-release), the verifier, [the image](#the-image),
+  [the shared setup](#shared-setup) and the route, to the funding wallet's
+  address and balance in [Stagenet coins](#stagenet-coins), and stopped
+  before the faucet; the Docker objects were named `m4fix-stagenet-*`
+  instead of `lez-m4-stagenet-*`, which another run on the host held. Route
+  1's `monerod` synced 19,920 blocks in six minutes and was then removed, the
+  SDK's three Stagenet tests passing on it; route 2's wallet-rpc and
+  forwarder answered through `stagenet.xmr-tw.org` and `node.monerodevs.org`.
 - **Not run.** LEZ was the devnet's, not LEZ testnet, and one operator ran
   both Nodes, and the one `monerod` both read, on one host. No Monero testnet
   or mainnet run exists.
@@ -1116,7 +1126,10 @@ docker image rm lez-m4-stagenet-monero:0.18.5.1
 ```
 
 These commands were not run in the session, apart from removing the
-self-hosted node's container and chain volume. The wallet volumes hold
+self-hosted node's container and chain volume. On 2026-12-07 all but the
+first line removed what each route's setup had made (under the names
+`m4fix-stagenet-*`); a name the route had not made is reported missing and
+skipped. The wallet volumes hold
 Stagenet keys; delete them with the volumes.
 
 ## Known limits
