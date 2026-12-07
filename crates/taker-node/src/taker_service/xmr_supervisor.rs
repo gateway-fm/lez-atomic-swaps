@@ -2372,11 +2372,8 @@ fn claim_wallet_name(swap_id: &SwapId, attempt: u32) -> String {
 }
 
 fn claim_wallet_password(share: &[u8; 32]) -> Zeroizing<String> {
-    let digest = Sha256::new()
-        .chain_update(b"lez-xmr-taker-claim-wallet-password/v1\0")
-        .chain_update(share)
-        .finalize();
-    Zeroizing::new(hex::encode(digest))
+    // The operator's `recover-monero` derives it the same way.
+    xmr_reference_actor::xmr_taker_claim_wallet_password(share)
 }
 
 /// Whether a sweep error proves the transfer never reached the wallet: the
