@@ -2930,10 +2930,10 @@ mod tests {
     /// in doubt, never "not sent", and is not sent again.
     #[tokio::test]
     async fn an_error_that_can_follow_the_submission_leaves_the_transfer_in_doubt() {
+        type WalletAnswer = fn(&str) -> serde_json::Value;
         let daemon = FakeRpc::spawn(daemon_answer).await;
         // no_connection_to_daemon, daemon_busy, tx_rejected and the rest
         // (GENERIC_TRANSFER_ERROR), and a failure after the submission.
-        type WalletAnswer = fn(&str) -> serde_json::Value;
         let lost: [(i64, WalletAnswer); 4] = [
             (-38, wallet_that_lost_the_daemon_answer::<{ -38 }>),
             (-3, wallet_that_lost_the_daemon_answer::<{ -3 }>),

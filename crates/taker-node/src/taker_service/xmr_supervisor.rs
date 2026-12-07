@@ -1738,10 +1738,10 @@ pub(super) async fn refund_step<C: XmrRefundChains>(
         Some(recorded) => ensure!(*recorded == id, "the sidecar completed another refund"),
     }
     // A failed send does not stop the look for an earlier one.
-    let sent = if tip != Some(XmrNativeEscrowStateV3::Refunded) {
-        chains.submit_refund(&refund).await
-    } else {
+    let sent = if tip == Some(XmrNativeEscrowStateV3::Refunded) {
         Ok(())
+    } else {
+        chains.submit_refund(&refund).await
     };
     let cursor = progress
         .scan_from
