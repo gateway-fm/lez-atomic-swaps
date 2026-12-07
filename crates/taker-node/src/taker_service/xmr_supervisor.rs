@@ -4069,7 +4069,9 @@ mod tests {
             let (_directory, files) = swap(&progress);
             let claim = StubChains::default();
             let refund = StubRefund::at(now);
-            settle(&claim, &refund, &files, now, None, true).await.unwrap();
+            settle(&claim, &refund, &files, now, None, true)
+                .await
+                .unwrap();
             assert_eq!(refund.calls("submit"), 1);
             *refund.final_at.lock().unwrap() = Some(now);
             settle(&claim, &refund, &files, now + 1_000, None, true)
@@ -4084,7 +4086,9 @@ mod tests {
             let claim = StubChains::default();
             let refund = StubRefund::at(now);
             *refund.tip.lock().unwrap() = Some(XmrNativeEscrowStateV3::Claimed);
-            settle(&claim, &refund, &files, now, None, true).await.unwrap();
+            settle(&claim, &refund, &files, now, None, true)
+                .await
+                .unwrap();
             assert_eq!((refund.calls("complete"), refund.calls("submit")), (0, 0));
             assert_eq!(files.progress().unwrap().maker_punished, None);
             *claim.punished.lock().unwrap() = true;

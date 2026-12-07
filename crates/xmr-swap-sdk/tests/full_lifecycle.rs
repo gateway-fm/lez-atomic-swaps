@@ -146,8 +146,8 @@ fn a_punished_swap_reveals_no_share_and_no_key_can_be_recovered() {
 #[test]
 fn a_refund_after_the_punish_time_lands_while_no_punishment_did() {
     let mut narrator = Narrator::new("refunded after P", false);
-    let settlement = lifecycle::refunded_after_punish_time(DEFAULT_SEED, &mut narrator)
-        .expect("refunded swap");
+    let settlement =
+        lifecycle::refunded_after_punish_time(DEFAULT_SEED, &mut narrator).expect("refunded swap");
     assert_eq!(settlement.swap.escrow.state, EscrowState::Refunded);
     assert_eq!(settlement.swap.escrow.lez_paid_to, Some(XmrRoleV1::Taker));
     assert_eq!(settlement.swap.output.swept_by, Some(XmrRoleV1::Maker));
