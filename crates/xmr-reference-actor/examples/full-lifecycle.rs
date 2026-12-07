@@ -1283,11 +1283,11 @@ impl ModelEscrow {
     }
 
     /// Tag 16 `RefundNativeXmr`: Funded or `XmrClaimAuthorized` to Refunded,
-    /// in [R, P).
+    /// from R with no end; from P it races tag 17 (ADR 0218).
     fn refund(&mut self, signature: [u8; 64], now_ms: u64) -> Result<()> {
         ensure!(
-            (self.plan.refund_at_ms()..self.plan.punish_at_ms()).contains(&now_ms),
-            "tag 16 is valid only in [R, P)"
+            now_ms >= self.plan.refund_at_ms(),
+            "tag 16 is valid only from R"
         );
         ensure!(
             matches!(
