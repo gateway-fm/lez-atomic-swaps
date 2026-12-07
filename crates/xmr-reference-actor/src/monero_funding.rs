@@ -22,7 +22,7 @@ use lez_xmr_monero_adapter::{
     MoneroTopologyVerifier, MoneroTransactionId, MoneroWalletEffectError as MoneroEffectError,
     MoneroWalletRpcLock, REQUIRED_MONERO_CONFIRMATIONS,
 };
-use lez_xmr_swap_sdk::{MoneroPrivateViewKey, XmrAgreementV1};
+use lez_xmr_swap_sdk::{MoneroPrivateViewKey, MoneroSharedAddressV1, XmrAgreementV1};
 
 use crate::{
     M4_MONERO_RECEIPT_SCHEMA, MoneroEvidenceScope, MoneroReceiptEvidenceV2, XmrEffectChildPlanV1,
@@ -190,45 +190,14 @@ pub async fn fund_maker_monero(
     // wallet-rpc two to seven seconds on the devnet).
     let open = MoneroRegtestWalletEffects::new(rpc.daemon(), rpc.wallet())
         .context(MoneroFundingNotSent)?;
-    let mut attempt = 1;
-    let funding = loop {
-        // A prior swap may have mined after spending from this wallet: refresh
-        // so its unlocked change is visible to this one transfer.
-        let result = async {
-            role.open_role_wallet().await?;
-            role.refresh_from_height(ROLE_WALLET_REFRESH_FROM).await?;
-            let (shared, amount) = (
-                agreement.shared_address(),
-                agreement.body().monero().amount_piconero(),
-            );
-            match &mining {
-                Some(mining) => open
-                    .fund_shared_exact_and_confirm(mining, shared, amount)
-                    .await
-                    .map(|funding| funding.transaction_id()),
-                None => open.fund_shared_exact_once(shared, amount).await,
-            }
-        }
-        .await;
-        match result {
-            Ok(funding) => break funding,
-            Err(error) if failed_before_transfer(&error) && attempt < FUNDING_ATTEMPTS => {
-                eprintln!(
-                    "Maker Monero funding: {error}; nothing was sent (attempt {attempt} of {FUNDING_ATTEMPTS}); trying again"
-                );
-                attempt += 1;
-                std::thread::sleep(FUNDING_RETRY_PAUSE);
-            }
-            Err(error) if failed_before_transfer(&error) => {
-                return Err(anyhow::Error::new(error)
-                    .context("fund the exact Stage-A shared address")
-                    .context(MoneroFundingNotSent));
-            }
-            Err(error) => {
-                return Err(error).context("fund the exact Stage-A shared address");
-            }
-        }
-    };
+    let funding = send_maker_funding(
+        &role,
+        &open,
+        mining.as_ref(),
+        agreement.shared_address(),
+        agreement.body().monero().amount_piconero(),
+    )
+    .await?;
     if mining.is_none() {
         eprintln!(
             "Maker Monero funding: sent {} in {}; the network's miners confirm it, the observer records it at {REQUIRED_MONERO_CONFIRMATIONS} confirmations",
@@ -251,6 +220,74 @@ pub async fn fund_maker_monero(
     recorded?
         .context("the confirmed Monero funding is not yet observable")
         .map(Some)
+}
+
+/// The funding's transfer, attempted while it fails without sending: each
+/// attempt reopens and refreshes the role wallet (a prior swap may have mined
+/// after spending from it, and its unlocked change must be visible), sends
+/// `amount` to `shared` from the open wallet and, on Regtest, mines its
+/// confirmations. Only a failure that proves nothing was sent
+/// ([`MoneroEffectError::funding_not_sent`]) is tried again; any other ends
+/// the attempts at once, in doubt, for the observer to find on the chain: a
+/// funding that may have been sent is never sent again.
+///
+/// # Errors
+///
+/// Fails with [`MoneroFundingNotSent`] in its context once the attempts are
+/// spent without sending; any other failure may follow a sent transfer.
+pub async fn send_maker_funding(
+    role: &MoneroRegtestWalletEffects,
+    open: &MoneroRegtestWalletEffects,
+    mining: Option<&MoneroRegtestMining>,
+    shared: &MoneroSharedAddressV1,
+    amount: u64,
+) -> Result<MoneroTransactionId> {
+    attempt_funding(
+        || async {
+            role.open_role_wallet().await?;
+            role.refresh_from_height(ROLE_WALLET_REFRESH_FROM).await?;
+            match mining {
+                Some(mining) => open
+                    .fund_shared_exact_and_confirm(mining, shared, amount)
+                    .await
+                    .map(|funding| funding.transaction_id()),
+                None => open.fund_shared_exact_once(shared, amount).await,
+            }
+        },
+        FUNDING_RETRY_PAUSE,
+    )
+    .await
+}
+
+async fn attempt_funding<F, Fut>(
+    mut attempt_once: F,
+    pause: std::time::Duration,
+) -> Result<MoneroTransactionId>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<MoneroTransactionId, MoneroEffectError>>,
+{
+    let mut attempt = 1;
+    loop {
+        match attempt_once().await {
+            Ok(funding) => return Ok(funding),
+            Err(error) if failed_before_transfer(&error) && attempt < FUNDING_ATTEMPTS => {
+                eprintln!(
+                    "Maker Monero funding: {error}; nothing was sent (attempt {attempt} of {FUNDING_ATTEMPTS}); trying again"
+                );
+                attempt += 1;
+                std::thread::sleep(pause);
+            }
+            Err(error) if failed_before_transfer(&error) => {
+                return Err(anyhow::Error::new(error)
+                    .context("fund the exact Stage-A shared address")
+                    .context(MoneroFundingNotSent));
+            }
+            Err(error) => {
+                return Err(error).context("fund the exact Stage-A shared address");
+            }
+        }
+    }
 }
 
 /// The daemon's proof of its network, attempted as the transfer is: nothing
@@ -658,6 +695,71 @@ mod tests {
         assert_eq!(calls.get(), super::FUNDING_ATTEMPTS);
         assert!(
             refused
+                .downcast_ref::<super::MoneroFundingNotSent>()
+                .is_some()
+        );
+    }
+
+    /// The funding's transfer is attempted again only after a failure that
+    /// proves nothing was sent; one in doubt (issue #212: monerod accepted
+    /// the transfer and the wallet-rpc lost its answer) ends the attempts at
+    /// once, without [`super::MoneroFundingNotSent`], so the Maker actor
+    /// observes the funding and never pays the shared address again.
+    #[tokio::test]
+    async fn only_a_transfer_that_sent_nothing_is_attempted_again() {
+        use lez_xmr_monero_adapter::{MoneroTransactionId, MoneroWalletEffectError};
+        let not_sent = || MoneroWalletEffectError::RequestNotSent {
+            operation: "fund exact transfer",
+            cause: "transfer: wallet-rpc error: {\"code\":-37}".to_owned(),
+        };
+        let in_doubt = || MoneroWalletEffectError::Rpc {
+            operation: "fund exact transfer",
+            cause: "transfer: wallet-rpc error: {\"code\":-38}".to_owned(),
+        };
+        let calls = std::cell::Cell::new(0);
+        let attempt = |failures: Vec<MoneroWalletEffectError>| {
+            let failures = std::cell::RefCell::new(failures.into_iter());
+            let calls = &calls;
+            move || {
+                calls.set(calls.get() + 1);
+                let next = failures.borrow_mut().next();
+                async move { next.map_or(Ok(MoneroTransactionId::from([7; 32])), Err) }
+            }
+        };
+
+        let funded = super::attempt_funding(
+            attempt(vec![not_sent(), not_sent()]),
+            std::time::Duration::ZERO,
+        )
+        .await
+        .unwrap();
+        assert_eq!(funded, MoneroTransactionId::from([7; 32]));
+        assert_eq!(calls.get(), 3);
+
+        calls.set(0);
+        let doubt = super::attempt_funding(
+            attempt(vec![not_sent(), in_doubt(), not_sent()]),
+            std::time::Duration::ZERO,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(calls.get(), 2);
+        assert!(
+            doubt
+                .downcast_ref::<super::MoneroFundingNotSent>()
+                .is_none()
+        );
+
+        calls.set(0);
+        let spent = super::attempt_funding(
+            attempt(vec![not_sent(), not_sent(), not_sent(), not_sent()]),
+            std::time::Duration::ZERO,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(calls.get(), super::FUNDING_ATTEMPTS);
+        assert!(
+            spent
                 .downcast_ref::<super::MoneroFundingNotSent>()
                 .is_some()
         );
