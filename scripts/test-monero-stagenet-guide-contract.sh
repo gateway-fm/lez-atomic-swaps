@@ -145,6 +145,78 @@ else:
         if f"`{tool}`" not in release:
             errors.append(f"the guide does not name the verifier's tool {tool}")
 
+# The Nodes' wallet-rpcs: each route's block makes what it mounts and reads,
+# each login goes to its own wallet-rpc's port, and the Maker is funded from
+# the funding wallet.
+roles = re.search(r"^### Each role's wallet-rpc\n(.*?)(?=^### )", guide, re.S | re.M)
+if roles is None:
+    errors.append("missing subsection '### Each role's wallet-rpc'")
+    roles_text = ""
+else:
+    roles_text = roles.group(1)
+role_blocks = []
+position = 0
+for match in re.finditer(r"```sh\n(.*?)```", roles_text, re.S):
+    prose = roles_text[position:match.start()]
+    position = match.end()
+    if "On route 2" in prose:
+        route = "route 2"
+    elif "self-hosted route" in prose:
+        route = "route 1"
+    else:
+        route = "either route"
+    role_blocks.append((route, match.group(1)))
+made = {"route 1": set(re.findall(r">\s*([\w.-]+)", shell(route1))),
+        "route 2": set(re.findall(r">\s*([\w.-]+)", shell(route2)))}
+made_shared = set(re.findall(r">\s*([\w.-]+)", shared))
+for route in ("route 1", "route 2"):
+    if not any(r == route for r, _ in role_blocks):
+        errors.append(f"the role wallet-rpcs have no block for {route}")
+def created(commands):
+    """Files a block writes, with a `$role` loop expanded."""
+    names = set(re.findall(r">\s*([\w.$-]+)", commands))
+    names |= set(re.findall(r"^\s*cp \S+ ([\w.-]+)$", commands, re.M))
+    return {n.replace("$role", r) for n in names for r in ("maker", "taker")}
+
+
+by_route = {r: set() for r in ("route 1", "route 2", "either route")}
+for route, commands in role_blocks:
+    by_route[route] |= created(commands)
+for route, commands in role_blocks:
+    available = made_shared | created(commands)
+    if route == "either route":
+        # What follows the route blocks may read what both routes made.
+        available |= (made["route 1"] | by_route["route 1"]) & (made["route 2"] | by_route["route 2"])
+    else:
+        available |= made[route] | by_route[route]
+    reads = set(re.findall(r'-v "\$PWD/([\w.-]+):', commands))
+    reads |= set(re.findall(r"-K ([\w.-]+)", commands))
+    reads |= set(re.findall(r"\$\(cat ([\w.-]+)\)", commands))
+    reads |= set(re.findall(r"^\s*(?:sed [^\n]*?|cp )(?<![\w$.-])([\w.-]+\.(?:conf|pass|login|curlrc))\b", commands, re.M))
+    for read in sorted(reads):
+        if "$" not in read and read not in available:
+            errors.append(f"the role wallet-rpcs' {route} block reads {read}, which {route} does not create")
+    for login, port in re.findall(r"-K ([\w.-]+) \"?http://127\.0\.0\.1:(\$?\w+)/", commands):
+        expected = {"wallet.curlrc": "$WALLET_PORT", "maker-wallet.curlrc": "38083",
+                    "taker-wallet.curlrc": "38085", "daemon.curlrc": "38081"}.get(login)
+        if expected != port:
+            errors.append(f"the role wallet-rpcs' {route} block sends {login} to port {port}, expected {expected}")
+    if re.search(r'"method":"transfer"|method:"transfer"', commands):
+        if not re.search(r'-K wallet\.curlrc "http://127\.0\.0\.1:\$WALLET_PORT/json_rpc" -d "\$\(jq [^\n]*\n[^\n]*method:"transfer"', commands):
+            errors.append("the Maker's funding transfer is not sent from the funding wallet-rpc on WALLET_PORT")
+        if "open_wallet" not in commands or "funding" not in commands:
+            errors.append("the Maker's funding transfer does not open the funding wallet first")
+    for variable in re.findall(r"\$([A-Z][A-Z0-9_]+)", commands):
+        if variable not in ("WORK", "REPO", "PWD", "WALLET_PORT") and not re.search(
+                r"(^|[\s;])" + variable + r"=", "\n".join(c for _, c in role_blocks)):
+            errors.append(f"the role wallet-rpcs use ${variable}, which the guide never sets")
+for role, port in (("maker", "38083"), ("taker", "38085")):
+    for route, commands in role_blocks:
+        if route == "route 1" and not re.search(
+                r"--name lez-m4-stagenet-wallet-" + role + r" [^\n]*\n[^\n]*\n\s*-p 127\.0\.0\.1:" + port + ":38083",
+                commands):
+            errors.append(f"route 1 does not start the {role} wallet-rpc on {port}")
+
 # The removal names every container, volume and network the guide creates.
 removal = shell(section("Stopping and removing"))
 everything = shell(guide)

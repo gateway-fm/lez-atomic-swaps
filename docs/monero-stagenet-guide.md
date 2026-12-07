@@ -546,14 +546,19 @@ wallets, under a lock no other process holds. The role wallets are named
 after the roles (`maker`, `taker`) and have no password, as on regtest. The
 Maker's wallet must hold unlocked Stagenet coins, one output of at least the
 lot and its fee per swap in flight: a funding's change is locked for ten
-blocks.
+blocks. On either route the Maker's wallet-rpc answers on `127.0.0.1:38083`
+behind the login in `maker-wallet-rpc.pass` (`maker-wallet-rpc.login`,
+`maker-wallet.curlrc`) and the Taker's on `127.0.0.1:38085` behind
+`taker-wallet-rpc.pass`; [the stack](#the-stack) reads the two `.login`
+files.
 
 On the self-hosted route both wallet-rpcs read the operator's `monerod`:
-`wallet-maker.conf` and `wallet-taker.conf` are `wallet-self.conf`, each with
-its role's own login (`maker-wallet-rpc.pass`, `taker-wallet-rpc.pass`), the
-same `daemon-address=monerod:38081`, `daemon-login` and `trusted-daemon=1`.
-Each mounts its role's wallet volume, and a wallet volume is mounted by one
-wallet-rpc at a time:
+`wallet-maker.conf` and `wallet-taker.conf` are route 1's `wallet-self.conf`,
+each with its role's own login, the same `daemon-address=monerod:38081`,
+`daemon-login` and `trusted-daemon=1`. Each mounts its role's wallet volume,
+and a wallet volume is mounted by one wallet-rpc at a time. Route 1's funding
+wallet-rpc (`lez-m4-stagenet-wallet-self`, port 38084) keeps serving the
+funding wallet:
 
 ```sh
 for role in maker taker; do
@@ -569,18 +574,42 @@ docker run -d --name lez-m4-stagenet-wallet-maker --network lez-m4-stagenet-net 
   --cap-drop ALL --security-opt no-new-privileges:true --restart unless-stopped \
   --entrypoint /usr/local/bin/monero-wallet-rpc lez-m4-stagenet-monero:0.18.5.1 \
   --config-file=/run-config/wallet.conf
+docker run -d --name lez-m4-stagenet-wallet-taker --network lez-m4-stagenet-net \
+  -v lez-m4-stagenet-wallet-taker:/var/lib/monero-wallet -v "$PWD/wallet-taker.conf:/run-config/wallet.conf:ro" \
+  -p 127.0.0.1:38085:38083 --cpus 1 --memory 1g --read-only --tmpfs /tmp \
+  --cap-drop ALL --security-opt no-new-privileges:true --restart unless-stopped \
+  --entrypoint /usr/local/bin/monero-wallet-rpc lez-m4-stagenet-monero:0.18.5.1 \
+  --config-file=/run-config/wallet.conf
 ```
 
-and the same for the Taker, `lez-m4-stagenet-wallet-taker` on the volume
-`lez-m4-stagenet-wallet-taker` and `127.0.0.1:38085`.
-
-On route 2, route 2's wallet-rpc serves the Maker; a second one serves the
-Taker (`wallet-taker.conf` is `wallet-self.conf` with the Taker's login and a
-public node as `daemon-address`, `untrusted-daemon=1` instead of
-`trusted-daemon=1`, and no `daemon-login`):
+On route 2, route 2's wallet-rpc (`lez-m4-stagenet-wallet-rpc`, port 38083)
+serves the Maker as well as the funding wallet, so the Maker's login files
+are copies of the [shared setup](#shared-setup)'s. A second wallet-rpc
+serves the Taker, on its own public node (another than the Maker's, since a
+public node limits the connections of one address), with a configuration of
+its own: `untrusted-daemon=1` and no `daemon-login`:
 
 ```sh
+umask 077
+cp wallet-rpc.pass maker-wallet-rpc.pass
+cp wallet.login maker-wallet-rpc.login
+cp wallet.curlrc maker-wallet.curlrc
 openssl rand -hex 24 > taker-wallet-rpc.pass
+printf 'operator:%s\n' "$(cat taker-wallet-rpc.pass)" > taker-wallet-rpc.login
+printf 'digest\nuser = "operator:%s"\nheader = "content-type: application/json"\n' "$(cat taker-wallet-rpc.pass)" > taker-wallet.curlrc
+cat > wallet-taker.conf <<EOF
+stagenet=1
+wallet-dir=/var/lib/monero-wallet
+rpc-bind-ip=0.0.0.0
+rpc-bind-port=38083
+confirm-external-bind=1
+rpc-login=operator:$(cat taker-wallet-rpc.pass)
+daemon-address=node.monerodevs.org:38089
+untrusted-daemon=1
+non-interactive=1
+log-level=0
+EOF
+chmod 644 wallet-taker.conf
 docker volume create lez-m4-stagenet-wallet-taker
 docker run -d --name lez-m4-stagenet-wallet-taker --network lez-m4-stagenet-net \
   -v lez-m4-stagenet-wallet-taker:/var/lib/monero-wallet -v "$PWD/wallet-taker.conf:/run-config/wallet.conf:ro" \
@@ -588,17 +617,36 @@ docker run -d --name lez-m4-stagenet-wallet-taker --network lez-m4-stagenet-net 
   --cap-drop ALL --security-opt no-new-privileges:true \
   --entrypoint /usr/local/bin/monero-wallet-rpc lez-m4-stagenet-monero:0.18.5.1 \
   --config-file=/run-config/wallet.conf
-curl -s -K wallet.curlrc http://127.0.0.1:38083/json_rpc \
+```
+
+Then, on either route, wait for both, create the role wallets, read the
+Maker's address and put the logins where [the stack](#the-stack) reads them
+(on route 2 `monerod.login` is any `user:password`, since a public node has
+no login):
+
+```sh
+until curl -s -K maker-wallet.curlrc http://127.0.0.1:38083/json_rpc -d '{"jsonrpc":"2.0","id":0,"method":"get_version"}'; do sleep 2; done
+until curl -s -K taker-wallet.curlrc http://127.0.0.1:38085/json_rpc -d '{"jsonrpc":"2.0","id":0,"method":"get_version"}'; do sleep 2; done
+curl -s -K maker-wallet.curlrc http://127.0.0.1:38083/json_rpc \
   -d '{"jsonrpc":"2.0","id":0,"method":"create_wallet","params":{"filename":"maker","password":"","language":"English"}}'
 curl -s -K taker-wallet.curlrc http://127.0.0.1:38085/json_rpc \
   -d '{"jsonrpc":"2.0","id":0,"method":"create_wallet","params":{"filename":"taker","password":"","language":"English"}}'
+MAKER_ADDRESS=$(curl -s -K maker-wallet.curlrc http://127.0.0.1:38083/json_rpc \
+  -d '{"jsonrpc":"2.0","id":0,"method":"get_address"}' | jq -r .result.address)
+mkdir -p logins
+if [ -f daemon.login ]; then cp daemon.login logins/monerod.login; else echo 'public:public' > logins/monerod.login; fi
+cp maker-wallet-rpc.login taker-wallet-rpc.login logins/
 ```
 
 Fund `maker` from the funding wallet, several outputs at once (here four of
-0.015 XMR), and wait the ten blocks of their unlock:
+0.015 XMR), and wait the ten blocks of their unlock. The funding wallet is
+on the route's `WALLET_PORT`; open it first, since on route 2 the same
+wallet-rpc now has `maker` open:
 
 ```sh
-curl -s -K wallet.curlrc http://127.0.0.1:38083/json_rpc -d "$(jq -cn --arg a "$MAKER_ADDRESS" \
+req=$(jq -cn --arg p "$(cat wallet.pass)" '{jsonrpc:"2.0",id:0,method:"open_wallet",params:{filename:"funding",password:$p}}')
+curl -s -K wallet.curlrc "http://127.0.0.1:$WALLET_PORT/json_rpc" -d "$req"
+curl -s -K wallet.curlrc "http://127.0.0.1:$WALLET_PORT/json_rpc" -d "$(jq -cn --arg a "$MAKER_ADDRESS" \
   '{jsonrpc:"2.0",id:0,method:"transfer",params:{destinations:[range(4)|{address:$a,amount:15000000000}],priority:0}}')"
 ```
 
