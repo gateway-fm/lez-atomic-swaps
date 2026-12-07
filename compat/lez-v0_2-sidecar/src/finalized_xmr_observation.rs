@@ -468,8 +468,9 @@ impl FinalizedNativeXmrEffectObserver {
                 BridgeRuntimeError::InvalidObservation,
             ));
         }
+        // Tag 16 is valid from R with no end, tag 17 from P (ADR 0218).
         let effect_window_valid = !((effect == XmrNativeEffectV3::Refund
-            && !(input.refund_at_ms..input.punish_at_ms).contains(&block.timestamp))
+            && block.timestamp < input.refund_at_ms)
             || (effect == XmrNativeEffectV3::Punish && block.timestamp < input.punish_at_ms));
         let observed_instruction = risc0_zkvm::serde::from_slice::<ZecEscrowInstruction, u32>(
             &public.message().instruction_data,
