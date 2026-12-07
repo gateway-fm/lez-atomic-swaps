@@ -21,6 +21,7 @@ use std::{
 
 use anyhow::{Context as _, Result, bail, ensure};
 use clap::ValueEnum;
+use lez_adaptor_role_runner::{ValidatedSession, read_final_signature_packet_bytes};
 use lez_xmr_monero_adapter::{
     LoopbackRpcEndpoint, MoneroChainIdentityAttestor, MoneroRegtestMining,
     MoneroRegtestWalletEffects, MoneroWalletRpcLock, SharedSweepReconciliation,
@@ -42,6 +43,7 @@ use crate::{
 /// How long the tool waits for the role's wallet-rpc lock.
 const WALLET_LOCK_WAIT: Duration = Duration::from_secs(60);
 const MAX_LOGIN_BYTES: u64 = 256;
+const MAX_PACKET_BYTES: usize = 4 * 1024;
 
 /// What `recover-monero` does.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
@@ -77,7 +79,8 @@ pub struct RecoverMoneroRequest {
     pub private_root: PathBuf,
     pub agreement_stage_a: Option<PathBuf>,
     pub activation_stage_b: Option<PathBuf>,
-    pub lez_signature: String,
+    pub lez_signature: Option<String>,
+    pub lez_signature_packet: Option<PathBuf>,
     pub published_claim_partial: Option<String>,
     pub mode: RecoverMoneroMode,
     pub rpc: Option<RecoverMoneroRpc>,
@@ -256,7 +259,29 @@ pub async fn recover_monero_report(request: &RecoverMoneroRequest) -> Result<ser
         request.agreement_stage_a.as_deref(),
         request.activation_stage_b.as_deref(),
     )?;
-    let signature = hex_array::<64>(&request.lez_signature, "--lez-signature")?;
+    let signature = match (&request.lez_signature, &request.lez_signature_packet) {
+        (Some(text), None) => hex_array::<64>(text, "--lez-signature")?,
+        (None, Some(packet)) => {
+            let agreement = &retained.agreement;
+            let descriptor = match request.role {
+                ActorRole::Taker => agreement.claim_session_descriptor(),
+                ActorRole::Maker => agreement.refund_session_descriptor(),
+            };
+            let session = ValidatedSession::from_untweaked_context(
+                descriptor.context().context("the session descriptor")?,
+            )
+            .context("the session")?;
+            let bytes = fs::read(packet)
+                .with_context(|| format!("read the signature packet {}", packet.display()))?;
+            ensure!(
+                bytes.len() <= MAX_PACKET_BYTES,
+                "the signature packet is oversized"
+            );
+            read_final_signature_packet_bytes(&bytes, &session)
+                .context("the signature packet is not this swap's")?
+        }
+        _ => bail!("give exactly one of --lez-signature and --lez-signature-packet"),
+    };
     let partial = request
         .published_claim_partial
         .as_deref()
@@ -503,7 +528,8 @@ mod tests {
             private_root: root.to_path_buf(),
             agreement_stage_a: None,
             activation_stage_b: None,
-            lez_signature: hex::encode(signature),
+            lez_signature: Some(hex::encode(signature)),
+            lez_signature_packet: None,
             published_claim_partial: partial.map(hex::encode),
             mode: RecoverMoneroMode::Key,
             rpc: None,
@@ -562,6 +588,25 @@ mod tests {
         ] {
             assert!(recover_monero_report(&refused).await.is_err());
         }
+        // The signature as the Node keeps it, a final-signature packet of
+        // the right session only.
+        let packet = round.maker_root.join("claim-final-signature.json");
+        let mut from_packet = request(
+            ActorRole::Taker,
+            &round.taker_root,
+            claim_signature,
+            Some(partial),
+        );
+        from_packet.lez_signature = None;
+        from_packet.lez_signature_packet = Some(packet.clone());
+        assert_eq!(
+            recover_monero_report(&from_packet).await.unwrap()["key_opens_shared_address"],
+            true
+        );
+        let mut crossed = request(ActorRole::Maker, &round.maker_root, refund_signature, None);
+        crossed.lez_signature = None;
+        crossed.lez_signature_packet = Some(packet);
+        assert!(recover_monero_report(&crossed).await.is_err());
         // status and sweep need the role's RPC.
         let mut status = request(ActorRole::Maker, &round.maker_root, refund_signature, None);
         status.mode = RecoverMoneroMode::Status;
@@ -596,7 +641,7 @@ mod tests {
             "--wallet-name",
             "xmr-s-claim-1",
             "--wallet-lock-file",
-            "/var/lib/lez/taker/monero-wallet-rpc.lock",
+            "/var/lib/lez/taker/monero-rpc/wallet.lock",
         ])
         .unwrap();
         assert!(matches!(

@@ -773,8 +773,16 @@ pub enum Action {
         /// The finalized LEZ signature, 64 bytes of hex: the Maker's tag-15
         /// claim signature for the Taker, the Taker's tag-16 refund
         /// signature for the Maker.
-        #[arg(long, value_name = "HEX64")]
-        lez_signature: String,
+        #[arg(
+            long,
+            value_name = "HEX64",
+            required_unless_present = "lez_signature_packet"
+        )]
+        lez_signature: Option<String>,
+        /// The same signature as the Node keeps it, a final-signature packet
+        /// (the Maker's `xmr-effect/evidence/finalized-refund-signature.json`).
+        #[arg(long, value_name = "JSON", conflicts_with = "lez_signature")]
+        lez_signature_packet: Option<PathBuf>,
         /// Taker only: the claim partial tag 14 published, 32 bytes of hex.
         #[arg(long, value_name = "HEX32")]
         published_claim_partial: Option<String>,
@@ -812,7 +820,7 @@ pub enum Action {
         #[arg(long)]
         restore_height: Option<u64>,
         /// The role's wallet-rpc lock file, held while the tool runs (the
-        /// Node's `monero-wallet-rpc.lock`).
+        /// Node's `<state>/monero-rpc/wallet.lock`, beside its swaps root).
         #[arg(long, value_name = "FILE")]
         wallet_lock_file: Option<PathBuf>,
     },
@@ -1596,6 +1604,7 @@ pub fn execute(cli: Cli) -> Result<()> {
             agreement_stage_a,
             activation_stage_b,
             lez_signature,
+            lez_signature_packet,
             published_claim_partial,
             mode,
             monerod_url,
@@ -1644,6 +1653,7 @@ pub fn execute(cli: Cli) -> Result<()> {
                 agreement_stage_a,
                 activation_stage_b,
                 lez_signature,
+                lez_signature_packet,
                 published_claim_partial,
                 mode,
                 rpc,
