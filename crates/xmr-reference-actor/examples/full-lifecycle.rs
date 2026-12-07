@@ -58,7 +58,7 @@
 //! `Funded`, `XmrClaimAuthorized`, `Claimed`, `Refunded` and `Punished`, the
 //! claim-partial commitment check of tag 14, the BIP340 check of the claim
 //! and refund signatures under the per-swap aggregate keys, tags 13 to 15
-//! before R, tag 16 in \[R, P), tag 17 from P. Its clock is a model LEZ
+//! before R, tag 16 from R with no end, tag 17 from P (ADR 0218). Its clock is a model LEZ
 //! consensus clock, not wall time; the windows are the `fast` profile's
 //! (C, R, P = +320, +720, +1000 s). The LEZ accounts, program ids and the
 //! three message hashes are fixed stand-ins for what the Stage-A planner
@@ -106,17 +106,22 @@ use lez_xmr_swap_sdk::{
     CrossCurveDleqProofV1, CrossCurveScalar, MoneroAddressNetworkV1, MoneroPrivateViewKey,
     MoneroSharedAddressV1, ReconstructedMoneroSpendKey, ValidatedXmrActivationBodyV1,
     ValidatedXmrAgreementBodyV1, XmrActivatedAgreementV1, XmrActivationBodyV1, XmrAgreementBodyV1,
-    XmrAgreementV1, XmrLezInitializePlanV1, XmrLezLockCandidateV1, XmrLezLockStatusV1,
-    XmrLezTermsV1, XmrMessagesV1, XmrMoneroTermsV1, XmrNamedProfileV1, XmrParticipantIdentityV1,
-    XmrParticipantsV1, XmrSessionTranscriptV1, XmrSwapDirectionV1, XmrWindowsV1,
+    XmrAgreementV1, XmrLezLockCandidateV1, XmrLezLockStatusV1, XmrLezTermsV1, XmrMessagesV1,
+    XmrMoneroTermsV1, XmrNamedProfileV1, XmrParticipantIdentityV1, XmrParticipantsV1,
+    XmrSessionTranscriptV1, XmrSwapDirectionV1, XmrWindowsV1,
 };
 use rand_chacha::{
     ChaCha20Rng,
     rand_core::{RngCore as _, SeedableRng as _},
 };
-use secp256k1::{Keypair, Message, PublicKey, Secp256k1, SecretKey, XOnlyPublicKey, schnorr};
+use secp256k1::{Keypair, Message, PublicKey, Secp256k1, SecretKey};
 use sha2::{Digest as _, Sha256};
 use zeroize::Zeroizing;
+
+#[path = "support/model_escrow.rs"]
+mod model_escrow;
+
+use model_escrow::{ModelEscrow, PublicEscrow};
 
 /// The model LEZ clock's anchor (the take), Unix seconds.
 const ANCHOR_S: u64 = 1_900_000_000;
@@ -131,9 +136,6 @@ const ESCROW_PROGRAM_ID: [u32; 8] = [0xe5c0; 8];
 const TRANSFER_PROGRAM_ID: [u32; 8] = [0x7a5f; 8];
 /// The genesis an offline run commits in place of monerod's.
 const OFFLINE_MONERO_GENESIS: [u8; 32] = [0x4d; 32];
-/// The escrow guest's tag-14 commitment domain
-/// (`compat/lez-v0.2-provisional/escrow/src/lib.rs`).
-const CLAIM_PARTIAL_DOMAIN: &[u8] = b"logos.gateway.lez-xmr.claim-partial-commitment.v1\0";
 /// The password of the per-swap regtest wallets this example restores.
 const EXAMPLE_WALLET_PASSWORD: &str = "lez-full-lifecycle-example";
 const ADAPTOR_JOURNAL: &str = "adaptor.sqlite3";
@@ -1073,7 +1075,7 @@ async fn settle_refund(
         escrow.punish(maker.lez_account, at_ms(700)),
     );
 
-    // Tag 16 in [R, P): the Taker completes Stage B's refund presignature
+    // Tag 16 from R: the Taker completes Stage B's refund presignature
     // with its Monero share (`xmr-reference-tag16`).
     let (_, refund_session) = taker.sessions()?;
     let presignature =
@@ -1176,177 +1178,8 @@ fn report_refusal(facts: &Facts, at_s: u64, what: &str, result: Result<()>) {
     }
 }
 
-// ---------------------------------------------------------- the LEZ escrow
-
-/// The escrow states tags 13 to 17 move between. The guest records a tag 17
-/// as `Claimed`; the model names it `Punished` to tell the branches apart.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum EscrowState {
-    Funded,
-    XmrClaimAuthorized,
-    Claimed,
-    Refunded,
-    Punished,
-}
-
-/// An in-memory stand-in for the LEZ v0.2 escrow's native-XMR instructions.
-struct ModelEscrow {
-    plan: XmrLezInitializePlanV1,
-    state: EscrowState,
-    funded_at_ms: u64,
-    funding_transaction: [u8; 32],
-    claim_partial: Option<[u8; 32]>,
-    claim_signature: Option<[u8; 64]>,
-    refund_signature: Option<[u8; 64]>,
-}
-
-/// What anyone reads from the escrow account and its transactions.
-struct PublicEscrow {
-    claim_partial: Option<[u8; 32]>,
-    claim_signature: Option<[u8; 64]>,
-    refund_signature: Option<[u8; 64]>,
-}
-
-impl ModelEscrow {
-    /// Tag 13 `InitializeNativeXmr` and the native fund, before R.
-    fn lock(plan: XmrLezInitializePlanV1, signer: [u8; 32], now_ms: u64) -> Result<Self> {
-        ensure!(
-            signer == plan.depositor_account(),
-            "tag 13 is the Taker owner's"
-        );
-        ensure!(
-            now_ms < plan.refund_at_ms(),
-            "tag 13 is valid only before R"
-        );
-        ensure!(plan.claim_partial_commitment() != [0; 32] && plan.amount() > 0);
-        let funding_transaction = tagged_hash(b"lez-fund-tx", &plan.swap_id());
-        Ok(Self {
-            plan,
-            state: EscrowState::Funded,
-            funded_at_ms: now_ms,
-            funding_transaction,
-            claim_partial: None,
-            claim_signature: None,
-            refund_signature: None,
-        })
-    }
-
-    /// Tag 14 `AuthorizeNativeXmrClaim`: Funded to `XmrClaimAuthorized`.
-    fn authorize_claim(&mut self, signer: [u8; 32], partial: [u8; 32], now_ms: u64) -> Result<()> {
-        ensure!(
-            signer == self.plan.depositor_account(),
-            "tag 14 is the Taker owner's"
-        );
-        ensure!(
-            now_ms < self.plan.refund_at_ms(),
-            "tag 14 is valid only before R"
-        );
-        ensure!(
-            self.state == EscrowState::Funded,
-            "the escrow is {:?}, not Funded",
-            self.state
-        );
-        let commitment: [u8; 32] = Sha256::new()
-            .chain_update(CLAIM_PARTIAL_DOMAIN)
-            .chain_update(self.plan.claim_partial_context_binding())
-            .chain_update(partial)
-            .finalize()
-            .into();
-        ensure!(
-            partial != [0; 32] && commitment == self.plan.claim_partial_commitment(),
-            "the claim partial does not open the stored commitment"
-        );
-        self.claim_partial = Some(partial);
-        self.state = EscrowState::XmrClaimAuthorized;
-        Ok(())
-    }
-
-    /// Tag 15 `ClaimNativeXmr`: `XmrClaimAuthorized` to Claimed, before R.
-    fn claim(&mut self, signature: [u8; 64], now_ms: u64) -> Result<()> {
-        ensure!(
-            now_ms < self.plan.refund_at_ms(),
-            "tag 15 is valid only before R"
-        );
-        ensure!(
-            self.state == EscrowState::XmrClaimAuthorized,
-            "the escrow is {:?}, not XmrClaimAuthorized",
-            self.state
-        );
-        verify_bip340(
-            self.plan.claim_aggregate_x_only_key(),
-            self.plan.claim_message_hash(),
-            signature,
-        )?;
-        self.claim_signature = Some(signature);
-        self.state = EscrowState::Claimed;
-        Ok(())
-    }
-
-    /// Tag 16 `RefundNativeXmr`: Funded or `XmrClaimAuthorized` to Refunded,
-    /// from R with no end; from P it races tag 17 (ADR 0218).
-    fn refund(&mut self, signature: [u8; 64], now_ms: u64) -> Result<()> {
-        ensure!(
-            now_ms >= self.plan.refund_at_ms(),
-            "tag 16 is valid only from R"
-        );
-        ensure!(
-            matches!(
-                self.state,
-                EscrowState::Funded | EscrowState::XmrClaimAuthorized
-            ),
-            "the escrow is {:?}",
-            self.state
-        );
-        verify_bip340(
-            self.plan.refund_aggregate_x_only_key(),
-            self.plan.refund_message_hash(),
-            signature,
-        )?;
-        self.refund_signature = Some(signature);
-        self.state = EscrowState::Refunded;
-        Ok(())
-    }
-
-    /// Tag 17 `PunishNativeXmr`: from P, by the Maker's owner.
-    fn punish(&mut self, signer: [u8; 32], now_ms: u64) -> Result<()> {
-        ensure!(
-            signer == self.plan.claimant_account(),
-            "tag 17 is the Maker owner's"
-        );
-        ensure!(
-            now_ms >= self.plan.punish_at_ms(),
-            "tag 17 is valid only from P"
-        );
-        ensure!(
-            matches!(
-                self.state,
-                EscrowState::Funded | EscrowState::XmrClaimAuthorized
-            ),
-            "the escrow is {:?}",
-            self.state
-        );
-        self.state = EscrowState::Punished;
-        Ok(())
-    }
-
-    const fn public_view(&self) -> PublicEscrow {
-        PublicEscrow {
-            claim_partial: self.claim_partial,
-            claim_signature: self.claim_signature,
-            refund_signature: self.refund_signature,
-        }
-    }
-}
-
-fn verify_bip340(x_only_key: [u8; 32], message: [u8; 32], signature: [u8; 64]) -> Result<()> {
-    Secp256k1::verification_only()
-        .verify_schnorr(
-            &schnorr::Signature::from_slice(&signature)?,
-            &Message::from_digest(message),
-            &XOnlyPublicKey::from_slice(&x_only_key)?,
-        )
-        .context("the signature does not verify under the aggregate key")
-}
+// The escrow model is `support/model_escrow.rs`, shared with
+// `lifecycle-wiring`.
 
 // ------------------------------------------------------------- the Monero leg
 
