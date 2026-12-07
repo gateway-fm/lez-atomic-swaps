@@ -156,5 +156,7 @@ done
 
 # The Zcash Testnet guide keeps the facts it was last walked with (no network).
 ./scripts/test-zcash-testnet-guide-contract.sh
+# The Monero Stagenet guide's routes, coins and verifier steps fit together (no network).
+./scripts/test-monero-stagenet-guide-contract.sh
 
 echo "CI shell, workflow, Dockerfile, and Compose quality gates passed"

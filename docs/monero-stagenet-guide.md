@@ -53,28 +53,73 @@ the same signed file lists. Both run on Stagenet; 0.18.5.1 follows Stagenet's
 current hard fork, version 16.
 
 `$REPO` is the repository's checkout and `$WORK` an empty, private
-directory for the downloads, configuration and logins:
+directory, named by an absolute path, for the downloads, configuration and
+logins. Every command below runs in `$WORK`. First name the archive of the
+host's architecture and the directory it unpacks to; run the line of your
+host:
 
 ```sh
 cd "$WORK"
-curl -fsSLO https://downloads.getmonero.org/cli/monero-linux-armv8-v0.18.5.1.tar.bz2
+# arm64 hosts (an Apple-silicon Mac, an arm64 Linux host):
+MONERO_ARCHIVE=monero-linux-armv8-v0.18.5.1.tar.bz2 MONERO_ROOT=monero-aarch64-linux-gnu-v0.18.5.1
+# x86_64 hosts:
+MONERO_ARCHIVE=monero-linux-x64-v0.18.5.1.tar.bz2 MONERO_ROOT=monero-x86_64-linux-gnu-v0.18.5.1
+```
+
+Then fetch and check it:
+
+```sh
+curl -fsSLO "https://downloads.getmonero.org/cli/$MONERO_ARCHIVE"
 mkdir -m 700 gnupg
 LC_ALL=C gpg --homedir gnupg --import "$REPO/tests/e2e/monero/release/binaryfate-v0.18.5.1.asc"
 LC_ALL=C gpg --homedir gnupg --verify "$REPO/tests/e2e/monero/release/hashes-v0.18.5.1.txt"
-grep linux-armv8 "$REPO/tests/e2e/monero/release/hashes-v0.18.5.1.txt"
-shasum -a 256 monero-linux-armv8-v0.18.5.1.tar.bz2
+grep -F "$MONERO_ARCHIVE" "$REPO/tests/e2e/monero/release/hashes-v0.18.5.1.txt"
+shasum -a 256 "$MONERO_ARCHIVE"
 ```
 
 `gpg` prints `Good signature from "binaryFate <binaryfate@getmonero.org>"`
 and the key fingerprint above (GnuPG 2.4 labels it `Primary key
 fingerprint:`, 2.5 prints it alone on the next line), with a warning that the
 key is not certified, which only says that you have not signed it yourself.
-The archive's SHA-256 must equal the line `grep` prints. On x86_64 replace
-`linux-armv8` by `linux-x64`.
-`scripts/verify-monero-release.sh` does all of this for the archive of the
-host's architecture (`MONERO_ARCH`, by default `uname -m`), and also checks
-the source tag on GitHub, the archive's members and the binaries'
-`--version`.
+The archive's SHA-256 must equal the line `grep` prints.
+
+### The verifier
+
+[`scripts/verify-monero-release.sh`](../scripts/verify-monero-release.sh)
+does all of this for the archive of one architecture (`MONERO_ARCH`:
+`x86_64` or `aarch64`, by default `uname -m`), and also checks the source
+tag on GitHub (`git ls-remote`), the archive's size and members, and the
+binaries' `--version`. It runs on Linux only: it uses GNU `stat -c` and
+`cp --reflink`, and it runs the extracted Linux binaries, so the host must be
+a Linux host of the archive's architecture (on a Mac, run the commands above
+instead, or the script in a Linux container of the image's architecture). It
+needs `awk`, `bzip2` (for `tar -j`), `chmod`, `cp`, `curl`, `date`, `diff`,
+`git`, `gpg`, `gpgconf`, `jq`, `mkdir`, `mktemp`, `mv`, `rg` (ripgrep), `rm`,
+`sha256sum`, `sort`, `stat` and `tar`, and HTTPS access to
+downloads.getmonero.org and github.com. It takes three absolute paths, none
+of them a symbolic link:
+
+- `MONERO_CACHE_DIR`: a directory for the downloaded archive and its member
+  list; it is created if missing, set to mode 0700 and reused by later runs
+  (a cached archive is checked again, not downloaded again).
+- `MONERO_BUILD_CONTEXT`: a directory that must not exist yet; the script
+  creates it with `bin/monerod` and `bin/monero-wallet-rpc`, the layout the
+  image's Dockerfile builds from.
+- `MONERO_PROVENANCE_EVIDENCE`: a JSON file that must not exist yet; the
+  script writes what it checked there, and sets the directory holding it to
+  mode 0700.
+
+```sh
+MONERO_CACHE_DIR="$WORK/monero-cache" \
+MONERO_BUILD_CONTEXT="$WORK/monero-verified" \
+MONERO_PROVENANCE_EVIDENCE="$WORK/monero-provenance.json" \
+  "$REPO/scripts/verify-monero-release.sh"
+```
+
+It ends with `Monero 0.18.5.1 (x86_64) release provenance verified:` and
+the evidence file's path (`aarch64` on an arm64 host). Run again, it refuses
+to overwrite the build context and the evidence: give it new paths, or remove
+both.
 
 ## The image
 
@@ -84,13 +129,52 @@ image's:
 
 ```sh
 mkdir -p ctx/bin
-tar -xjf monero-linux-armv8-v0.18.5.1.tar.bz2
-cp monero-aarch64-linux-gnu-v0.18.5.1/monerod monero-aarch64-linux-gnu-v0.18.5.1/monero-wallet-rpc ctx/bin/
+tar -xjf "$MONERO_ARCHIVE"
+cp "$MONERO_ROOT/monerod" "$MONERO_ROOT/monero-wallet-rpc" ctx/bin/
 docker build -q -f "$REPO/tests/e2e/monero/Dockerfile" -t lez-m4-stagenet-monero:0.18.5.1 ctx
 docker run --rm lez-m4-stagenet-monero:0.18.5.1
 ```
 
-The last command prints `Monero 'Fluorine Fermi' (v0.18.5.1-release)`.
+On x86_64 the `cp` line reads `cp
+monero-x86_64-linux-gnu-v0.18.5.1/monerod
+monero-x86_64-linux-gnu-v0.18.5.1/monero-wallet-rpc ctx/bin/`, on arm64 `cp
+monero-aarch64-linux-gnu-v0.18.5.1/monerod
+monero-aarch64-linux-gnu-v0.18.5.1/monero-wallet-rpc ctx/bin/`. The
+verifier's `$WORK/monero-verified` holds the same two files and can be the
+build context instead of `ctx`. The last command prints `Monero 'Fluorine
+Fermi' (v0.18.5.1-release)`.
+
+## Shared setup
+
+Both routes and the [Stagenet coins](#stagenet-coins) use one Docker network
+and one funding wallet-rpc, behind a Digest login, holding a wallet whose
+file is encrypted with a password. Make them before choosing a route:
+
+```sh
+umask 077
+openssl rand -hex 24 > wallet-rpc.pass
+openssl rand -hex 24 > wallet.pass
+printf 'operator:%s\n' "$(cat wallet-rpc.pass)" > wallet.login
+printf 'digest\nuser = "operator:%s"\nheader = "content-type: application/json"\n' "$(cat wallet-rpc.pass)" > wallet.curlrc
+docker network create lez-m4-stagenet-net
+```
+
+The two passwords do different things:
+
+- `wallet-rpc.pass` authenticates RPC: it is the password of the
+  wallet-rpc's login `operator` (its `rpc-login`), which every request to the
+  wallet-rpc must present. `wallet.login` (`operator:<password>`, for the
+  SDK's tests and example) and `wallet.curlrc` (for `curl -K`) carry it.
+- `wallet.pass` protects the wallet file: it encrypts the `funding` wallet's
+  keys file on the wallet volume ([Stagenet coins](#stagenet-coins) creates
+  it with this password). Whoever reaches the wallet-rpc can use the wallet
+  while it is open; the password is needed to open the file again
+  (`open_wallet`), and the SDK example reads it
+  (`LEZ_XMR_FUNDING_WALLET_PASSWORD_FILE`). The role wallets and route 1's
+  `self-hosted` wallet have no password.
+
+Each route sets `WALLET_PORT`, the host port of its funding wallet-rpc:
+38084 on route 1, 38083 on route 2. The coins section uses it.
 
 ## Route 1: a self-hosted monerod
 
@@ -101,11 +185,8 @@ login. The login sits in a config file, not on the command line, so that
 ```sh
 umask 077
 openssl rand -hex 24 > daemon.pass
-openssl rand -hex 24 > wallet-rpc.pass
 printf 'daemon:%s\n' "$(cat daemon.pass)" > daemon.login
-printf 'operator:%s\n' "$(cat wallet-rpc.pass)" > wallet.login
 printf 'digest\nuser = "daemon:%s"\nheader = "content-type: application/json"\n' "$(cat daemon.pass)" > daemon.curlrc
-printf 'digest\nuser = "operator:%s"\nheader = "content-type: application/json"\n' "$(cat wallet-rpc.pass)" > wallet.curlrc
 cat > monerod.conf <<EOF
 stagenet=1
 data-dir=/var/lib/monero
@@ -124,7 +205,6 @@ check-updates=disabled
 log-level=0
 EOF
 chmod 644 monerod.conf
-docker network create lez-m4-stagenet-net
 docker run -d --name lez-m4-stagenet-monerod --network lez-m4-stagenet-net --network-alias monerod \
   -v lez-m4-stagenet:/var/lib/monero -v "$PWD/monerod.conf:/run-config/monerod.conf:ro" \
   -p 127.0.0.1:38081:38081 --cpus 3 --memory 3g --read-only --tmpfs /tmp \
@@ -192,10 +272,11 @@ the tip: its topology check refuses a daemon still syncing
 on 2 CPUs, reached height 647,823 of 2,255,424 and was stopped and removed
 when the host's Docker disk ran full.
 
-A wallet-rpc on the self-hosted node, behind the wallet-rpc login made
-above:
+A wallet-rpc on the self-hosted node, behind the wallet-rpc login of the
+[shared setup](#shared-setup), on host port 38084:
 
 ```sh
+WALLET_PORT=38084
 cat > wallet-self.conf <<EOF
 stagenet=1
 wallet-dir=/var/lib/monero-wallet
@@ -216,12 +297,13 @@ docker run -d --name lez-m4-stagenet-wallet-self --network lez-m4-stagenet-net \
   --cap-drop ALL --security-opt no-new-privileges:true \
   --entrypoint /usr/local/bin/monero-wallet-rpc lez-m4-stagenet-monero:0.18.5.1 \
   --config-file=/run-config/wallet.conf
-curl -s -K wallet.curlrc http://127.0.0.1:38084/json_rpc -d '{"jsonrpc":"2.0","id":0,"method":"get_version"}'
-curl -s -K wallet.curlrc http://127.0.0.1:38084/json_rpc \
+until curl -s -K wallet.curlrc "http://127.0.0.1:$WALLET_PORT/json_rpc" -d '{"jsonrpc":"2.0","id":0,"method":"get_version"}'; do sleep 2; done
+curl -s -K wallet.curlrc "http://127.0.0.1:$WALLET_PORT/json_rpc" \
   -d '{"jsonrpc":"2.0","id":0,"method":"create_wallet","params":{"filename":"self-hosted","password":"","language":"English"}}'
 ```
 
-`get_version` answers `{"release":true,"version":65567}`.
+The wallet-rpc takes a few seconds to listen; the loop waits for it, and
+`get_version` then answers `{"release":true,"version":65567}`.
 `trusted-daemon=1` is right only for a daemon you run yourself.
 
 The SDK and the adapter on this route: the Stagenet tests CI runs, pointed at
@@ -259,8 +341,11 @@ answered on 2026-11-21, all at the same Stagenet height:
 (`"restricted":true`), which serves what a wallet and the project's verifier
 read and refuses mining and administration.
 
+Its wallet-rpc, behind the login of the [shared setup](#shared-setup), on
+host port 38083:
+
 ```sh
-openssl rand -hex 24 > wallet.pass
+WALLET_PORT=38083
 docker run -d --name lez-m4-stagenet-wallet-rpc --network lez-m4-stagenet-net \
   -v lez-m4-stagenet-wallet:/var/lib/monero-wallet -p 127.0.0.1:38083:38083 --cpus 1 --memory 1g \
   --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
@@ -268,6 +353,7 @@ docker run -d --name lez-m4-stagenet-wallet-rpc --network lez-m4-stagenet-net \
   --stagenet --wallet-dir=/var/lib/monero-wallet --rpc-bind-ip=0.0.0.0 --rpc-bind-port=38083 \
   --confirm-external-bind --rpc-login=operator:$(cat wallet-rpc.pass) \
   --daemon-address=stagenet.xmr-tw.org:38081 --untrusted-daemon --non-interactive --log-level=0
+until curl -s -K wallet.curlrc "http://127.0.0.1:$WALLET_PORT/json_rpc" -d '{"jsonrpc":"2.0","id":0,"method":"get_version"}'; do sleep 2; done
 ```
 
 (Here the login is on the command line; use a config file as on route 1 where
@@ -303,13 +389,15 @@ on the tip for a moment, which the verifier reads as "not yet" and rereads.
 
 ## Stagenet coins
 
-Create a wallet and read its address (a Stagenet address starts with `5`):
+On either route, in `$WORK` with the route's `WALLET_PORT` set, create the
+funding wallet, encrypted with `wallet.pass`, and read its address (a
+Stagenet address starts with `5`):
 
 ```sh
 req=$(jq -cn --arg p "$(cat wallet.pass)" \
   '{jsonrpc:"2.0",id:0,method:"create_wallet",params:{filename:"funding",password:$p,language:"English"}}')
-curl -s -K wallet.curlrc http://127.0.0.1:38083/json_rpc -d "$req"
-curl -s -K wallet.curlrc http://127.0.0.1:38083/json_rpc \
+curl -s -K wallet.curlrc "http://127.0.0.1:$WALLET_PORT/json_rpc" -d "$req"
+curl -s -K wallet.curlrc "http://127.0.0.1:$WALLET_PORT/json_rpc" \
   -d '{"jsonrpc":"2.0","id":0,"method":"get_address"}' | jq -r .result.address | tee funding.address
 ```
 
@@ -329,9 +417,9 @@ address. Watch the coins arrive and unlock (ten blocks after the block that
 holds them):
 
 ```sh
-curl -s -K wallet.curlrc http://127.0.0.1:38083/json_rpc \
+curl -s -K wallet.curlrc "http://127.0.0.1:$WALLET_PORT/json_rpc" \
   -d '{"jsonrpc":"2.0","id":0,"method":"get_transfers","params":{"in":true,"pool":true}}'
-curl -s -K wallet.curlrc http://127.0.0.1:38083/json_rpc \
+curl -s -K wallet.curlrc "http://127.0.0.1:$WALLET_PORT/json_rpc" \
   -d '{"jsonrpc":"2.0","id":0,"method":"get_balance"}' | jq -c '.result|{balance,unlocked_balance,blocks_to_unlock}'
 ```
 
@@ -893,7 +981,7 @@ so any value) and `funding.login` (`operator:<wallet-rpc password>`); from
 ```sh
 LEZ_XMR_EXAMPLE_NETWORK=stagenet \
 LEZ_XMR_MONEROD_URL=http://127.0.0.1:38089/ \
-LEZ_XMR_FUNDING_WALLET_URL=http://127.0.0.1:38083/ \
+LEZ_XMR_FUNDING_WALLET_URL="http://127.0.0.1:$WALLET_PORT/" \
 LEZ_XMR_MONERO_LOGINS="$WORK/logins" \
 LEZ_XMR_FUNDING_WALLET=funding \
 LEZ_XMR_FUNDING_WALLET_PASSWORD_FILE="$WORK/wallet.pass" \
@@ -902,8 +990,8 @@ LEZ_XMR_EXAMPLE_SEED="$(openssl rand -hex 32)" \
 ```
 
 On the self-hosted route, once it is at the tip, point `LEZ_XMR_MONEROD_URL`
-at `http://127.0.0.1:38081/` with its login and `LEZ_XMR_FUNDING_WALLET_URL`
-at the wallet-rpc of route 1. The keys come from the seeded stream named by
+at `http://127.0.0.1:38081/` with its login; `LEZ_XMR_FUNDING_WALLET_URL`
+follows the route's `WALLET_PORT`. The keys come from the seeded stream named by
 `LEZ_XMR_EXAMPLE_SEED`: anyone who knows the seed can rebuild the shared
 spend key and sweep the output first, so on Stagenet the example refuses to
 run without a seed of your own of at least 32 characters (regtest keeps the
@@ -1020,7 +1108,8 @@ ended.
 ```sh
 (cd "$REPO/deploy" && bash scripts/down.sh --wipe)    # the second stack, from its own deploy directory
 docker rm -f lez-m4-stagenet-monerod lez-m4-stagenet-wallet-rpc lez-m4-stagenet-wallet-self \
-  lez-m4-stagenet-wallet-taker lez-m4-stagenet-remote-node lez-m4-stagenet-remote-node-taker
+  lez-m4-stagenet-wallet-maker lez-m4-stagenet-wallet-taker lez-m4-stagenet-remote-node \
+  lez-m4-stagenet-remote-node-taker
 docker network rm lez-m4-stagenet-net
 docker volume rm lez-m4-stagenet lez-m4-stagenet-wallet lez-m4-stagenet-wallet-self lez-m4-stagenet-wallet-taker
 docker image rm lez-m4-stagenet-monero:0.18.5.1
