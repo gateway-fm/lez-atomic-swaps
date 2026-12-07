@@ -56,6 +56,11 @@ name = "full-lifecycle"
 path = "examples/full-lifecycle.rs"
 required-features = ["sessions"]
 
+[[example]]
+name = "monero-funding-fault"
+path = "examples/monero-funding-fault.rs"
+required-features = ["sessions"]
+
 [[bin]]
 name = "xmr-reference-tag15"
 path = "src/bin/xmr-reference-tag15.rs"
