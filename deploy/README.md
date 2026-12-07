@@ -72,7 +72,7 @@ bundle:
 
 - they need the devnet test hooks (`LEZ_TEST_HOOKS=1`):
   `node:xmr:xmr-taker-clock-ahead`, `node:xmr:xmr-punish-replans`,
-  `node:xmr:xmr-taker-cheats`, `node:xmr:xmr-kill-maker` (its claim kill
+  `node:xmr:xmr-refund-after-punish-time`, `node:xmr:xmr-taker-cheats`, `node:xmr:xmr-kill-maker` (its claim kill
   points hold the claim in the Maker's sidecar), `node:zec:zec-kill-maker-claim`
   and `node:zec:zec-activate-after-expiry`;
 - they need the Zcash dealer test fixture: `node:zec:zec-regenerated-catalog`

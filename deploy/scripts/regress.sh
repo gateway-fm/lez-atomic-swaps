@@ -140,7 +140,8 @@ tier_tests() { # tier_tests <tier>
       for s in xmr-happy xmr-taker-refund xmr-maker-never-funds xmr-punish xmr-concurrent xmr-kill-taker xmr-kill-maker xmr-taker-refund-kill \
         xmr-monerod-down xmr-wallet-restart xmr-outage-before-take xmr-cut-after-lock mixed-three-pair \
         xmr-taker-clock-ahead xmr-punish-replans xmr-maker-claim-without-authorization xmr-maker-early-punish \
-        xmr-unfunded-punish xmr-taker-cheats xmr-shared-address-dust; do echo "node:xmr:$s:TakerSellsLez"; done
+        xmr-unfunded-punish xmr-taker-cheats xmr-shared-address-dust \
+        xmr-refund-after-punish-time xmr-maker-never-funds-late-refund; do echo "node:xmr:$s:TakerSellsLez"; done
       # Monero offers from the Maker desk's form, taken on the Taker desk: claimed, refunded, two at once,
       # punished (the Taker's Basecamp down through [R, P))
       for s in xmr-happy xmr-taker-refund xmr-concurrent xmr-punish; do echo "ui:xmr:$s:TakerSellsLez"; done
@@ -418,6 +419,8 @@ expected_seconds() { # expected_seconds <test>
       node:xmr:xmr-punish:*|ui:xmr:xmr-punish:*) seconds=1340 ;;
       # P, then six taken nonces, each a Maker drive or two
       node:xmr:xmr-punish-replans:*) seconds=2100 ;;
+      # each to past P, then the refund and (the first) the sweep back
+      node:xmr:xmr-refund-after-punish-time:*|node:xmr:xmr-maker-never-funds-late-refund:*) seconds=1500 ;;
       node:xmr:xmr-maker-early-punish:*) seconds=1400 ;;
       # two swaps, each to P
       node:xmr:xmr-unfunded-punish:*) seconds=2700 ;;
