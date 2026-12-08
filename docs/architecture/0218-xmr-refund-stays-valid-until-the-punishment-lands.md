@@ -170,7 +170,8 @@ Maker may start to race its refund, not the end of the refund.
   `refund_in_flight`) before `P` and after it, for the Node still sends it
   and nothing needs the owner.
 - The Taker Node's statuses: `xmr_refund_racing_punishment` (new, past `P`,
-  refund offered), `punished` only on a final tag 17 (actor phase
+  refund offered; the row reads `refund_available`, not `attention_required`:
+  the Node sends the refund itself, and only a final punishment ends it), `punished` only on a final tag 17 (actor phase
   `punished`), `xmr_watching_for_maker_claim` removed (past `P` after tag 14
   the refund is offered too, and the tip read keeps it back if the Maker
   claimed). The Taker CLI and the desks say that from `P` the refund races

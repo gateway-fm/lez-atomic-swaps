@@ -394,18 +394,26 @@ pub(super) fn xmr_taker_view(
         // the escrow (ADR 0218). After an authorised claim the Maker may also
         // have claimed before R (its tag 15 not seen yet): the refund step
         // reads the escrow at the sequencer tip and sends nothing then.
+        // Nothing needs the owner until the punishment lands: the Node sends
+        // the refund itself, and the row stays refund_available (the reason
+        // says it races the punishment). Only a claim scan that keeps failing
+        // needs the owner.
+        let scan_failing =
+            progress.claim_authorization.is_some() && progress.maker_claim_scan_failing;
         return view(
             Phase::MakerLegRefunded,
             7,
-            State::AttentionRequired,
+            if scan_failing {
+                State::AttentionRequired
+            } else {
+                State::RefundAvailable
+            },
             refund,
-            Some(
-                if progress.claim_authorization.is_some() && progress.maker_claim_scan_failing {
-                    "xmr_maker_claim_scan_failing"
-                } else {
-                    "xmr_refund_racing_punishment"
-                },
-            ),
+            Some(if scan_failing {
+                "xmr_maker_claim_scan_failing"
+            } else {
+                "xmr_refund_racing_punishment"
+            }),
             "refund_after_punish_time",
         );
     }
@@ -3302,7 +3310,7 @@ mod tests {
         // From P the refund is still offered: it races the Maker's
         // punishment, which ends the swap only once it is final (ADR 0218).
         let racing = at(&progress, WINDOWS.punish_ms);
-        assert_eq!(racing.state, State::AttentionRequired);
+        assert_eq!(racing.state, State::RefundAvailable);
         assert!(!racing.state.is_terminal());
         assert_eq!(
             racing.attention_reason,
@@ -3527,7 +3535,7 @@ mod tests {
         // From P it is over only once the chain shows the punishment; until
         // then the refund is still offered and races it.
         let watching = at(&progress, WINDOWS.punish_ms);
-        assert_eq!(watching.state, State::AttentionRequired);
+        assert_eq!(watching.state, State::RefundAvailable);
         assert_eq!(
             watching.attention_reason,
             Some("xmr_refund_racing_punishment")
@@ -4025,7 +4033,7 @@ mod tests {
         let chains = StubChains::default();
         step(&chains, &files, now, false).await.unwrap();
         let row = xmr_taker_view(&files.progress().unwrap(), WINDOWS, now);
-        assert_eq!(row.state, TakerSwapStateV1::AttentionRequired);
+        assert_eq!(row.state, TakerSwapStateV1::RefundAvailable);
         assert_eq!(row.attention_reason, Some("xmr_refund_racing_punishment"));
         *chains.punished.lock().unwrap() = true;
         step(&chains, &files, now, false).await.unwrap();
@@ -4036,7 +4044,7 @@ mod tests {
         // alone does not end it: the refund is offered until the punishment
         // is found final, which the step looks for.
         let row = xmr_taker_view(&locked(), WINDOWS, now);
-        assert_eq!(row.state, TakerSwapStateV1::AttentionRequired);
+        assert_eq!(row.state, TakerSwapStateV1::RefundAvailable);
         assert_eq!(row.available_action, Some(TakerTerminalActionV1::Refund));
     }
 
@@ -4492,6 +4500,28 @@ mod tests {
             .unwrap();
         assert_eq!(chains.calls("submit"), 3);
         assert_eq!(chains.calls("find"), 3);
+    }
+
+    /// Past P with no refund sent yet (a Node back up after P, before its
+    /// first tick) the refund is offered and the row needs no owner: only a
+    /// final punishment ends it, as punished (ADR 0218).
+    #[test]
+    fn past_p_with_no_refund_sent_the_row_is_refund_available_until_punished() {
+        use TakerSwapStateV1 as State;
+        let mut progress = locked();
+        let at = |progress: &XmrTakerProgressV1, now| xmr_taker_view(progress, WINDOWS, now);
+        for now in [
+            WINDOWS.punish_ms,
+            WINDOWS.punish_ms + 1,
+            WINDOWS.punish_ms * 10,
+        ] {
+            let row = at(&progress, now);
+            assert_eq!(row.state, State::RefundAvailable, "at {now}");
+            assert_eq!(row.actor_phase, "refund_after_punish_time", "at {now}");
+            assert_eq!(row.available_action, Some(TakerTerminalActionV1::Refund));
+        }
+        progress.maker_punished = effect(WINDOWS.punish_ms + 1);
+        assert_eq!(at(&progress, WINDOWS.punish_ms + 2).state, State::Punished);
     }
 
     /// A refund sent and not final is in flight before P and past it: P is
