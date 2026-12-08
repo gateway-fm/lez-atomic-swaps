@@ -1,0 +1,87 @@
+{
+  "corridor": "take-time-1796691247",
+  "direction": "TakerSellsLez",
+  "exported_at_unix_seconds": 1796691335,
+  "maker": {
+    "error": null,
+    "node_view": {
+      "actor_kind": "zcash",
+      "attempt_count": 14,
+      "lease_generation": 14,
+      "manual_action": null,
+      "progress": {
+        "observation": {
+          "next_action": "complete",
+          "phase": "completed",
+          "revision": 6,
+          "state": "active"
+        },
+        "observed_at": 1796691323,
+        "source_generation": 14
+      },
+      "schedule_state": "terminal",
+      "schema_version": 1,
+      "swap_id": "zec-432606241b16707035bc9a335c3f5cd9d33c4c4a6baf02cf1262f028fb0b78f8"
+    }
+  },
+  "offer_id": "offer-e2e-zectt-179669124003-1",
+  "pair": "Zcash",
+  "profile": "deterministic-local-devnet-v7",
+  "schema_version": 1,
+  "swap_id": "zec-432606241b16707035bc9a335c3f5cd9d33c4c4a6baf02cf1262f028fb0b78f8",
+  "taker": {
+    "actor_status": {
+      "lez_first_lock_replans": [
+        {
+          "replan_index": 1,
+          "replanned_nonce": 72,
+          "replanned_transaction_id": "969a1eab8f18b8a7f91eaa25cc5072e2a6d74029b45984c636bfa7977fd48fa7",
+          "step": "lez_initialize",
+          "superseded_nonce": 71,
+          "superseded_transaction_id": "845593a816eb0e4d81d2dc24f9e1b8d72c2039cba3f6507f85ac53ca58d33d55"
+        }
+      ],
+      "lez_refund_at_ms": 1796691967000,
+      "next_action": "complete",
+      "phase": "completed",
+      "required_margin_ms": 120000,
+      "revealing_claim_hold_attention_ms": 240000,
+      "revision": 4,
+      "role": "taker",
+      "schema_version": 1,
+      "state": "active"
+    },
+    "node_view": {
+      "actor_phase": "completed",
+      "available_action": null,
+      "foreign_units": 100000000,
+      "lez_units": 50000,
+      "offer_id": "offer-e2e-zectt-179669124003-1",
+      "privacy_guidance": "shield_received_transparent_zec_separately",
+      "progress_generation": 4,
+      "route": {
+        "direction": "TakerSellsLez",
+        "pair": "Zcash"
+      },
+      "schema_version": 1,
+      "state": "completed",
+      "swap_id": "zec-432606241b16707035bc9a335c3f5cd9d33c4c4a6baf02cf1262f028fb0b78f8"
+    }
+  },
+  "zcash_refund_height": 454,
+  "zebra": {
+    "funding_output_spend": {
+      "height": 441,
+      "transaction_id": "5f8d29890472077f631bed43653b6dd6ac654ebcd51cec3b013f32f417d8650c"
+    },
+    "maker_funding": {
+      "height": 439,
+      "transaction_id": "c4a6053b1f0cbefbb9fe4838f796656da03bc8dfa15fa6809199d490cb80b455"
+    },
+    "provisioned_outpoint": {
+      "output_index": 0,
+      "transaction_id": "c185b5863c0517e7dc27ee2e8cff416f64f4ece61604efd3efdd17e236284347"
+    },
+    "tip_height": 441
+  }
+}

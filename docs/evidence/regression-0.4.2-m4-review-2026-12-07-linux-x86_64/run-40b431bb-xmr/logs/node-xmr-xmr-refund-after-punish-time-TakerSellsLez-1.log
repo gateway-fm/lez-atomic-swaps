@@ -1,0 +1,28 @@
+[02:40:07] === xmr-refund-after-punish-time (stamp 1796697607)
+[02:40:07] preflight: indexer historical reads
+[02:40:08]   indexer serves historical reads at the tip (231)
+[02:40:08] preflight: LEZ finality check waived by request
+[02:40:14]   the Maker's Monero wallet holds 4571.014 XMR unlocked
+[02:40:26]   Maker CLI published offer-e2e-xmr-1796697607 on its running Node
+[02:40:42]   Taker took offer-e2e-xmr-1796697607: swap 76cd502c7e9d (not_activated)
+[02:40:42]   windows: the Maker funds by +320 s, the Taker refunds from +720 s, the Maker punishes from +1000 s
+[02:40:42]   [0 s] waiting for the Taker's 76cd502c7e9d to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_first_lock (actor lez_locking, gen 0) | maker leased | LEZ finalized 245, tip 253 (8 unfinalized) [heartbeat]
+[02:40:49]   [6 s] waiting for the Taker's 76cd502c7e9d to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_first_lock (actor lez_locking, gen 0) | maker offered | LEZ finalized 245, tip 253 (8 unfinalized) [heartbeat]
+[02:41:05]   [22 s] waiting for the Taker's 76cd502c7e9d to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_first_lock (actor lez_locking, gen 0) | maker taker_lock_confirmed | LEZ finalized 256, tip 268 (12 unfinalized) [heartbeat]
+[02:41:18]   [36 s] waiting for the Taker's 76cd502c7e9d to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker claim_available (actor both_legs_locked, gen 3) | maker taker_lock_confirmed | LEZ finalized 276, tip 283 (7 unfinalized) [heartbeat]
+[02:41:18]   the Taker has verified the Maker's Monero; stopping the Taker Node through [R, P)
+[02:41:18]   maker test hook punish-nonce-thefts: 100000
+[02:41:18]   waiting 977 s (past the punish time)
+[02:57:35]   the Maker activated its punishment past P; its sidecar holds it back
+[02:57:43]   [1 s] waiting for the Taker's 76cd502c7e9d to reach refunded (the Taker Node's own refund, past P, racing the held punishment): taker attention_required (actor refund_after_punish_time, gen 7, xmr_refund_racing_punishment) | maker maker_recovery_available | LEZ finalized 983, tip 989 (6 unfinalized) [heartbeat]
+[02:57:43]   maker test hook punish-nonce-thefts: cleared
+[02:57:43] FAILED: swap 76cd502c7e9d ended in attention_required (xmr_refund_racing_punishment) while waiting for ['refunded'] (the Taker Node's own refund, past P, racing the held punishment)
+[02:57:43] === xmr-refund-after-punish-time: failed in 1056s
+[02:57:49]   kept maker-container.log: 19880 lines, 80 Delivery dumps dropped, 0 redacted
+[02:57:49]   kept maker-node.log: 3147 lines, 0 Delivery dumps dropped, 0 redacted
+[02:57:49]   kept maker-basecamp.log: 2405 lines, 10 Delivery dumps dropped, 0 redacted
+[02:57:49]   kept maker-health.json: 57 lines, 0 Delivery dumps dropped, 0 redacted
+[02:57:49]   kept taker-container.log: 405 lines, 0 Delivery dumps dropped, 4 redacted
+[02:57:49]   kept taker-node.log: 4 lines, 0 Delivery dumps dropped, 0 redacted
+[02:57:49]   kept taker-basecamp.log: 142 lines, 0 Delivery dumps dropped, 2 redacted
+[02:57:49]   kept taker-health.json: 114 lines, 0 Delivery dumps dropped, 0 redacted

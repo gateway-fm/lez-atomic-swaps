@@ -1,0 +1,62 @@
+{
+  "scenario": "zec-concurrent",
+  "pair": "Zcash",
+  "direction": "TakerSellsForeign",
+  "stamp": "1796691628",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swaps": [
+    {
+      "swap_id": "zec-250dd40a6160253f6aff39ab1761d5e7fbafbb3513d2cafedbb6b6ca52a44009",
+      "offer_id": "offer-e2e-zectt-1796691630",
+      "entry": 0,
+      "zcash_funding": {
+        "transaction_id": "625ff8fce8a11a041469df31583e106a7e1a6289f765caf34c8bcc10af10dd72",
+        "height": 655
+      },
+      "zcash_claim": {
+        "transaction_id": "366131c8beeb43fe503deeafc026621ef06f957663b4abbd45074ee735a68833",
+        "height": 657
+      },
+      "taker_lez_replans": []
+    },
+    {
+      "swap_id": "zec-ff2c06699589541746de21514f9b79196ea7f4bb7178b2135731b750e697fd1a",
+      "offer_id": "offer-e2e-zectt-1796691630-1",
+      "entry": 1,
+      "zcash_funding": {
+        "transaction_id": "4fb2c412167d6b8811c2efdfd8b2390715270c2c38ca1bf661a2464f44410d7a",
+        "height": 655
+      },
+      "zcash_claim": {
+        "transaction_id": "7309954d8ea2292f8094ee47d20290ddf30d374ad60364044c5c32c176b1d296",
+        "height": 658
+      },
+      "taker_lez_replans": []
+    }
+  ],
+  "corridor": "take-time-1796691636",
+  "profile": "deterministic-local-devnet-v5",
+  "killed": null,
+  "result": "passed",
+  "seconds": 93
+}

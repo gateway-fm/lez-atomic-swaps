@@ -202,10 +202,30 @@ past `P`), the workflow journal test
 `an_unreconciled_maker_punishment_gives_way_only_to_the_refund` and the
 Maker actor test `a_refund_final_first_after_p_wins_over_the_punishment`
 (the punishment was driven again for good). The SDK lifecycle model has a
-new path, `refunded_after_punish_time`. The devnet scenarios
-`node:xmr:xmr-refund-after-punish-time:TakerSellsLez` (the Maker's
-punishment held back, the Taker refunding after `P`, the Maker sweeping
-back) and `node:xmr:xmr-maker-never-funds-late-refund:TakerSellsLez` (the
-Taker Node down through `P` on a swap the Maker never funded, refunding when
-it is back) are in the full tier; their runs are recorded in the evidence
-set of the regression that follows this change, and have not run yet.
+new path, `refunded_after_punish_time`.
+
+The devnet scenarios `node:xmr:xmr-refund-after-punish-time:TakerSellsLez`
+(the Maker's punishment held back, the Taker refunding after `P`, the Maker
+sweeping back) and `node:xmr:xmr-maker-never-funds-late-refund:TakerSellsLez`
+(the Taker Node down through `P` on a swap the Maker never funded, refunding
+when it is back) are in the full tier. In the full regression at `c0e7fe66`
+([regression-0.4.2-m4-review-2026-12-07-linux-x86_64](../evidence/regression-0.4.2-m4-review-2026-12-07-linux-x86_64/)),
+both failed on their first try: the escrow and the Node's refund step
+followed this ADR, but the Taker Node's view still read `attention_required`
+for a refund sent and not final from `P`, which the harness takes as
+terminal. `40b431bb` makes such a refund read `refund_in_progress`
+(`refund_in_flight`) before and after `P`, and removes
+`xmr_refund_not_final_by_punish_time` (Taker supervisor test
+`a_refund_not_final_past_p_is_still_in_flight`). On it,
+`xmr-maker-never-funds-late-refund` passed on its first try, and
+`xmr-refund-after-punish-time` failed on its first try: a Taker Node back up
+past `P` read `attention_required` (`xmr_refund_racing_punishment`) before
+its first tick sent the refund. `294d103b` makes that row read
+`refund_available`, the refund offered and the same reason, so that only a
+final punishment ends the swap; a failing look for the Maker's claim still
+needs the owner (Taker supervisor test
+`past_p_with_no_refund_sent_the_row_is_refund_available_until_punished`). On
+it, `xmr-refund-after-punish-time` passed on its first try: the Taker Node's
+own refund past `P` landed while the Maker's punishment was held back, the
+punishment gave way, and the Maker swept its Monero back. Every first try is
+kept in that set.

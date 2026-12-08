@@ -1,0 +1,24 @@
+[22:10:25] === xmr-maker-never-funds-late-refund (stamp 179668142503)
+[22:10:25] preflight: indexer historical reads
+[22:10:26]   indexer serves historical reads at the tip (881)
+[22:10:26] preflight: LEZ finality check waived by request
+[22:10:32]   the Maker's Monero wallet holds 8.998 XMR unlocked
+[22:10:41]   Maker CLI published offer-e2e-xmr-179668142503 on its running Node
+[22:10:59]   Taker took offer-e2e-xmr-179668142503: swap 54ffdf4661ed (not_activated)
+[22:10:59]   windows: the Maker funds by +320 s, the Taker refunds from +720 s, the Maker punishes from +1000 s
+[22:10:59]   stopping the Maker Node before its Monero funding
+[22:11:00]   [0 s] waiting for the Taker's 54ffdf4661ed to reach awaiting_second_lock (the Taker's LEZ lock): taker awaiting_first_lock (actor lez_locking, gen 0) | maker unreachable | LEZ finalized 900, tip 903 (3 unfinalized) [heartbeat]
+[22:11:19]   [18 s] waiting for the Taker's 54ffdf4661ed to reach awaiting_second_lock (the Taker's LEZ lock): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker unreachable | LEZ finalized 914, tip 918 (4 unfinalized) [heartbeat]
+[22:11:19]   the Taker's LEZ is locked; stopping the Taker Node until past the punish time
+[22:11:19]   waiting 1021 s (the Taker Node down through [R, P))
+[22:28:28]   [1 s] waiting for the Taker's 54ffdf4661ed to reach refunded (the Taker Node's own refund, past P): taker attention_required (actor refund_not_final, gen 8, xmr_refund_not_final_by_punish_time) | maker unreachable | LEZ finalized 1649, tip 1653 (4 unfinalized) [heartbeat]
+[22:28:29] FAILED: swap 54ffdf4661ed ended in attention_required (xmr_refund_not_final_by_punish_time) while waiting for ['refunded'] (the Taker Node's own refund, past P)
+[22:28:29] === xmr-maker-never-funds-late-refund: failed in 1084s
+[22:28:33]   kept maker-container.log: 19881 lines, 80 Delivery dumps dropped, 0 redacted
+[22:28:33]   kept maker-node.log: 190 lines, 0 Delivery dumps dropped, 0 redacted
+[22:28:33]   kept maker-basecamp.log: 1 lines, 0 Delivery dumps dropped, 0 redacted
+[22:28:33]   kept maker-health.json: 6 lines, 0 Delivery dumps dropped, 0 redacted
+[22:28:33]   kept taker-container.log: 610 lines, 0 Delivery dumps dropped, 6 redacted
+[22:28:33]   kept taker-node.log: 3 lines, 0 Delivery dumps dropped, 0 redacted
+[22:28:33]   kept taker-basecamp.log: 142 lines, 0 Delivery dumps dropped, 2 redacted
+[22:28:33]   kept taker-health.json: 114 lines, 0 Delivery dumps dropped, 0 redacted

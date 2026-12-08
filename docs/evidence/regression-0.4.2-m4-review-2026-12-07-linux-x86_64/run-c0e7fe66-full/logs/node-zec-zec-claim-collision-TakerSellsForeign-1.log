@@ -1,0 +1,37 @@
+[01:15:10] === zec-claim-collision (stamp 1796692510)
+[01:15:10] preflight: indexer historical reads
+[01:15:11]   indexer serves historical reads at the tip (8004)
+[01:15:11] preflight: LEZ finality check waived by request
+[01:15:12]   the Maker's key paid the Taker's: d070359c3b11772a…
+[01:15:12]   zebra: mined 1 block(s) → height 668 (the payment to the Taker's key)
+[01:15:13]   zebra: mined 100 block(s) → height 768 (the Taker's payment matures into a funder output)
+[01:15:14]   Maker CLI published offer-e2e-zectt-1796692511 on its running Node (no corridor)
+[01:15:20]   Taker took offer-e2e-zectt-1796692511: swap zec-c891cdf6 (not_activated)
+[01:15:20]   take-time agreement: Taker funds d070359c3b11772a…:0, Zcash anchor 769, refund height 777
+[01:15:21]   receipt: swap zec-c891cdf654df58ecb307d6c607843267a932c9a3ce09f03a0c09fa7de5ded896, actor config /var/lib/lez/taker/btc/swaps/86ffb9d30618a4eb3a06e7f33a4e7b7c58cbbcf94918bb7ac1873d798202ca10/zec-actor/taker/actor-config.json
+[01:15:21]   [0 s] waiting for the Taker's zec-c891cdf6 to reach claim_available (zec-c891cdf654df58ecb307d6c607843267a932c9a3ce09f03a0c09fa7de5ded896: Taker Zcash funding → Maker LEZ lock → the Taker's revealing LEZ claim offered): taker not_activated (gen 0) | actor at - | maker leased | zebra 768 | LEZ finalized 8007, tip 8012 (5 unfinalized) [heartbeat]
+[01:15:24]   [3 s] waiting for the Taker's zec-c891cdf6 to reach claim_available (zec-c891cdf654df58ecb307d6c607843267a932c9a3ce09f03a0c09fa7de5ded896: Taker Zcash funding → Maker LEZ lock → the Taker's revealing LEZ claim offered): taker awaiting_first_lock (gen 0) | actor at offered | maker offered | zebra 768 | LEZ finalized 8007, tip 8012 (5 unfinalized) [heartbeat]
+[01:15:28]   zebra: mined 1 block(s) → height 769 (mempool had ['39695edf2dd4'])
+[01:15:35]   [13 s] waiting for the Taker's zec-c891cdf6 to reach claim_available (zec-c891cdf654df58ecb307d6c607843267a932c9a3ce09f03a0c09fa7de5ded896: Taker Zcash funding → Maker LEZ lock → the Taker's revealing LEZ claim offered): taker refund_available (gen 1) | actor at taker_lock_confirmed | maker taker_lock_confirmed | zebra 769 | LEZ finalized 8007, tip 8012 (5 unfinalized) [heartbeat]
+[01:15:41]   zebra: mined 1 block(s) → height 770 (Taker's funding has 1 confirmation(s); the pre-reveal gate wants 2)
+[01:15:53]   [32 s] waiting for the Taker's zec-c891cdf6 to reach claim_available (zec-c891cdf654df58ecb307d6c607843267a932c9a3ce09f03a0c09fa7de5ded896: Taker Zcash funding → Maker LEZ lock → the Taker's revealing LEZ claim offered): taker claim_available (gen 2) | actor at both_legs_locked | maker both_legs_locked | zebra 770 | LEZ finalized 8023, tip 8025 (2 unfinalized) [heartbeat]
+[01:15:54]   Maker CLI published offer-e2e-zectt-1796692553 on its running Node (no corridor)
+[01:15:57]   Taker took offer-e2e-zectt-1796692553: swap zec-1c1e4eb1 (not_activated)
+[01:16:10]   zec-1c1e4eb1's LEZ first lock submitted; A's claim admitted 2.4 s later (replay=False)
+[01:16:11]   [0 s] waiting for the Taker's zec-c891cdf6 to reach completed (zec-c891cdf654df58ecb307d6c607843267a932c9a3ce09f03a0c09fa7de5ded896: the revealing LEZ claim, the Maker's follow-up Zcash claim): taker claim_in_progress (gen 2) | actor at both_legs_locked | maker both_legs_locked | zebra 770 | LEZ finalized 8033, tip 8038 (5 unfinalized) [heartbeat]
+[01:16:14]   [3 s] waiting for the Taker's zec-c891cdf6 to reach completed (zec-c891cdf654df58ecb307d6c607843267a932c9a3ce09f03a0c09fa7de5ded896: the revealing LEZ claim, the Maker's follow-up Zcash claim): taker claim_in_progress (gen 3) | actor at claim_evidence_available | maker both_legs_locked | zebra 770 | LEZ finalized 8033, tip 8038 (5 unfinalized) [heartbeat]
+[01:16:25]   zebra: mined 1 block(s) → height 771 (mempool had ['3502dfe622b4'])
+[01:16:32]   [20 s] waiting for the Taker's zec-c891cdf6 to reach completed (zec-c891cdf654df58ecb307d6c607843267a932c9a3ce09f03a0c09fa7de5ded896: the revealing LEZ claim, the Maker's follow-up Zcash claim): taker completed (gen 4) | actor at completed | maker completed | zebra 771 | LEZ finalized 8045, tip 8049 (4 unfinalized) [heartbeat]
+[01:16:32]   [0 s] waiting for the Taker's zec-c891cdf6 to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 8045, tip 8049 (4 unfinalized) [heartbeat]
+[01:16:32]   both Nodes report zec-c891cdf6 completed
+[01:16:32]   node: taker actor zec-1c1e4eb1c3da421a5fcecc59f845da729c87979c383f16f40f45433152eb9504: drive → submitted lez_fund (phase offered, revision 0, next create_and_fund_lez) re-planned [1 lez_fund nonce 102→103 tx 5d12f7db86fc6f15b235c943c03ffff7a71237b0618c99b3c28f103ff
+[01:16:32] FAILED: NO-COLLISION: A completed without a superseded claim (C's lock was in a block before A's claim was planned, or C's lock lost the nonce instead: taker actor zec-1c1e4eb1c3da421a5fcecc59f845da729c87979c383f16f40f45433152eb9504: drive → submitted lez_fund (phase offe); try again
+[01:16:32] === zec-claim-collision: not_exercised in 82s
+[01:16:36]   kept maker-container.log: 19872 lines, 82 Delivery dumps dropped, 0 redacted
+[01:16:36]   kept maker-node.log: 1883 lines, 0 Delivery dumps dropped, 0 redacted
+[01:16:36]   kept maker-basecamp.log: 5316 lines, 13 Delivery dumps dropped, 0 redacted
+[01:16:36]   kept maker-health.json: 57 lines, 0 Delivery dumps dropped, 0 redacted
+[01:16:36]   kept taker-container.log: 1523 lines, 0 Delivery dumps dropped, 10 redacted
+[01:16:36]   kept taker-node.log: 113 lines, 0 Delivery dumps dropped, 0 redacted
+[01:16:36]   kept taker-basecamp.log: 264 lines, 0 Delivery dumps dropped, 2 redacted
+[01:16:36]   kept taker-health.json: 114 lines, 0 Delivery dumps dropped, 0 redacted
