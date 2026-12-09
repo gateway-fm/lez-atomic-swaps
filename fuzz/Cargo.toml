@@ -16,7 +16,7 @@ lez-swap-core = { path = "../crates/swap-core", version = "=0.1.0" }
 lez-swap-store = { path = "../crates/swap-store", version = "=0.1.0" }
 lez-xmr-swap-sdk = { path = "../crates/xmr-swap-sdk", version = "=0.1.0" }
 lez-zec-swap-sdk = { path = "../crates/zec-swap-sdk", version = "=0.1.0" }
-serde_json = "=1.0.150"
+serde_json = "=1.0.157"
 tokio = { version = "=1.53.3", features = ["rt"] }
 
 [[bin]]
