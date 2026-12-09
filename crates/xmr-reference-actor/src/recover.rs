@@ -218,9 +218,21 @@ fn endpoint(url: &str, login_file: &Path, label: &str) -> Result<LoopbackRpcEndp
         .with_context(|| format!("the {label} endpoint is invalid"))
 }
 
+/// Reads an operator-named login or password file. The path is canonicalised
+/// first and must name a regular file, so a directory, a device or a FIFO is
+/// refused before anything is read from it.
 fn read_login(path: &Path, label: &str) -> Result<Zeroizing<String>> {
+    let path = fs::canonicalize(path)
+        .with_context(|| format!("resolve the {label} file {}", path.display()))?;
+    let metadata = fs::metadata(&path)
+        .with_context(|| format!("inspect the {label} file {}", path.display()))?;
+    ensure!(
+        metadata.is_file(),
+        "the {label} file {} is not a regular file",
+        path.display()
+    );
     let bytes = Zeroizing::new(
-        fs::read(path).with_context(|| format!("read the {label} file {}", path.display()))?,
+        fs::read(&path).with_context(|| format!("read the {label} file {}", path.display()))?,
     );
     ensure!(
         u64::try_from(bytes.len()).unwrap_or(u64::MAX) <= MAX_LOGIN_BYTES,
@@ -453,6 +465,34 @@ mod tests {
         XMR_ADAPTOR_JOURNAL_FILE, XmrMakerCeremony, XmrTakerCeremony,
         reserve::{accept_xmr_maker_stage_a, tests::reserve},
     };
+
+    #[test]
+    fn a_login_path_that_is_not_a_regular_file_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let refused = read_login(dir.path(), "monerod login").unwrap_err();
+        assert!(
+            refused.to_string().contains("is not a regular file"),
+            "{refused:#}"
+        );
+        let missing = read_login(&dir.path().join("absent"), "monerod login").unwrap_err();
+        assert!(
+            missing
+                .to_string()
+                .contains("resolve the monerod login file"),
+            "{missing:#}"
+        );
+
+        let login = dir.path().join("login");
+        fs::write(&login, "user:password\n").unwrap();
+        let through_parent = dir.path().join("sub").join("..").join("login");
+        fs::create_dir(dir.path().join("sub")).unwrap();
+        assert_eq!(
+            read_login(&through_parent, "monerod login")
+                .unwrap()
+                .as_str(),
+            "user:password"
+        );
+    }
 
     fn share_of(root: &Path) -> Zeroizing<[u8; 32]> {
         let root = open_private_directory(root, "role root").unwrap();
