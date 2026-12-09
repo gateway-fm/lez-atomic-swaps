@@ -11,6 +11,10 @@ readonly image="rust:1.96.0-bookworm"
 # nightly-2026-07-01 added a built-in `unroll` attribute that makes pasta_curves 0.6.1 (in the
 # Zcash SDK's graph, which node-common and swap-store pull in) fail to compile.
 readonly nightly="nightly-2026-06-01"
+# On a nightly compiler curve25519-dalek 4.1.3 builds its AVX-512 backend and picks it at run time
+# on a CPU with avx512ifma and avx512vl, where Edwards and Ristretto scalar multiplication can be
+# wrong (RUSTSEC-2026-0620). The container forces the serial backend, the advisory's workaround;
+# cargo-fuzz appends RUSTFLAGS to its own flags.
 readonly cargo_fuzz_version="0.13.2"
 readonly target="${1:-}"
 readonly seconds="${2:-}"
@@ -50,6 +54,7 @@ docker run --rm \
   --env HOME=/work \
   --env RUSTUP_HOME=/work/rustup \
   --env CARGO_TARGET_DIR=/work/target \
+  --env RUSTFLAGS='--cfg curve25519_dalek_backend="serial"' \
   --env PATH=/work/cargo/bin:/usr/local/cargo/bin:/usr/local/bin:/usr/bin:/bin \
   --volume "$(pwd -P):/workspace:ro" \
   --volume "$work_dir:/work" \
