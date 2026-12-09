@@ -154,8 +154,9 @@ Protocol, by design ([ADR 0217](../docs/architecture/0217-xmr-taker-sells-lez-de
 
 The escrow (TM-0032):
 
-- The custody-credit fix holds only for escrows under ImageID `c3aee02e…`
-  (the program `main` pins) or `ca66e0dc…` (the one before ADR 0218). An
+- The custody-credit fix holds only for escrows under ImageID `5f200aa6…`
+  (the program `main` pins), `c3aee02e…` (the same source built with the
+  earlier lockfile) or `ca66e0dc…` (the one before ADR 0218). An
   escrow made under the program of v0.3.4 (`c22d61fc…`) can still be
   locked for good by a stranger's credit to its custody.
 - A token escrow whose custody ATA a stranger creates in the same block as

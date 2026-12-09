@@ -27,9 +27,9 @@ use zeroize::Zeroizing;
 const MANIFEST: &str = include_str!("../../methods/guest/deployment-manifest.toml");
 const M4_MANIFEST: &str = include_str!("../../methods/guest/m4-deployment-manifest.toml");
 const M4_CHECKED_ELF_SHA256: &str =
-    "45edd4bbbbb760e880a0365cbc3a28349848f831e947b3c8399e04e34478b3cd";
+    "7cb30e1ff6b91603f9f212e06a79bc932c83c0751dbadf696b09dcb1a9d47a91";
 const M4_CHECKED_PROGRAM_ID: &str =
-    "c3aee02ee5cdaae31daf74623fe73c84a10cfdeb132d7e2e1d93854ad8673743";
+    "5f200aa6e3d06a9b020f071a71e58497ddaf99f383be03c0c3ce74826f93c0db";
 const OFFICIAL_RPC_URL: &str = "https://testnet.lez.logos.co";
 const OFFICIAL_CHANNEL_ID: &str =
     "0101010101010101010101010101010101010101010101010101010101010101";

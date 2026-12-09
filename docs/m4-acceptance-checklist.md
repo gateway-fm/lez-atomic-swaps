@@ -110,14 +110,16 @@ and six BTC and ZEC custody-credit tests, ran first in the `7b4e46da` run.
   last change, the custody-credit fix of v0.3.5 (TM-0032, issue #185), makes
   every ending pay the whole custody balance and require at least the amount.
   Release v0.3.4 and LEZ testnet 0.2 run the program before the fix
-  (`c22d61fc…`). `main` now pins its successor, ImageID
-  `c3aee02ee5cdaae31daf74623fe73c84a10cfdeb132d7e2e1d93854ad8673743`, whose
-  one change keeps the Taker's refund (tag 16) valid from R with no end, so
+  (`c22d61fc…`). Its successor, ImageID
+  `c3aee02ee5cdaae31daf74623fe73c84a10cfdeb132d7e2e1d93854ad8673743`, keeps the Taker's refund (tag 16) valid from R with no end, so
   that it races the Maker's punishment from P ([ADR 0218](architecture/0218-xmr-refund-stays-valid-until-the-punishment-lands.md)); the runs at `c0e7fe66` and
   after it used `c3aee02e…`, every earlier run recorded here `ca66e0dc…`. The
   refund past P ran on the devnet under `c3aee02e…` on the fixes of the Taker
   Node's view: on a swap the Maker never funded (`40b431bb`) and racing a
-  punishment held back (`294d103b`), each on its first try there.
+  punishment held back (`294d103b`), each on its first try there. `main`
+  pins that program rebuilt from the same source with pin-project-lite 0.2.19
+  and serde_json 1.0.157 in the guest's lockfile, ImageID
+  `5f200aa6e3d06a9b020f071a71e58497ddaf99f383be03c0c3ce74826f93c0db`.
 - **RISC Zero 3.0 is yanked** (GHSA-g6qg-9j8p-7j87). LEZ v0.2.4 pins it, so
   every graph's `cargo-deny` policy carries an exemption for exactly those
   versions, as an accepted risk on devnet-only software
@@ -152,7 +154,7 @@ and six BTC and ZEC custody-credit tests, ran first in the `7b4e46da` run.
 | R8 | Delivery/Chat outage | `node:xmr:xmr-outage-before-take:TakerSellsLez`, `node:xmr:xmr-cut-after-lock:TakerSellsLez` (passed at `d4475300`, `7b4e46da`, `27526e2f`, `957c8016`, `23e54486` and `c0e7fe66`) | Done on the devnet |
 | U3, U4 | Maker and Taker CLIs per pair | The Maker CLI configures, prices and publishes the Monero route in every Monero scenario; the Taker CLI's Monero rows and `balances --monero` are unit-tested in `crates/taker-node/src/bin/lez-taker-cli.rs` | No scenario drives a Monero swap through the Taker CLI |
 | U5, U6 | Maker and Taker desks per pair | `ui:xmr:xmr-happy:TakerSellsLez`, `ui:xmr:xmr-taker-refund:TakerSellsLez`, `ui:xmr:xmr-concurrent:TakerSellsLez` (passed at `d4475300`, `7b4e46da`, `27526e2f`, `957c8016`, `23e54486` and `c0e7fe66`); `ui:xmr:xmr-punish:TakerSellsLez`, the Maker desk's row through "Punish available" to "Punished" and the Taker desk's "Punished" (passed on the images of `957c8016`, [demos-0.4.0-2026-11-25-macos-arm64](evidence/demos-0.4.0-2026-11-25-macos-arm64/), and at `23e54486` and `c0e7fe66`); `ui:xmr:xmr-maker-never-funds:TakerSellsLez`, the Taker's refund from its desk on a swap the Maker never funded (passed at `c0e7fe66` and, recorded, on `40b431bb`: D-5) | The punish journey asserts the desks; the balances are `node:xmr:xmr-punish`'s |
-| P1 | Compute units per operation | [lez-compute-units.md](lez-compute-units.md): tags 13, 2 and 14–17 under ImageID `c3aee02e…`, the program `main` pins | Done (measured again on 2026-12-07 for `c3aee02e…`) |
+| P1 | Compute units per operation | [lez-compute-units.md](lez-compute-units.md): tags 13, 2 and 14–17 under ImageID `5f200aa6…`, the program `main` pins | Done (measured again on 2026-12-09 for `5f200aa6…`) |
 | S1 | Escrow on LEZ testnet 0.2 | — | Not for XMR: devnet only; the public network waits for the LEZ 0.4 port (issue #107) |
 | — | Escrow custody credited by a stranger (TM-0032) | Executor tests `compat/lez-v0.2-provisional/escrow/methods/tests/custody_dust.rs`; `node:xmr:xmr-custody-credit:TakerSellsLez`, `node:xmr:xmr-custody-credit-refund:TakerSellsLez` (a stranger's unit in the custody: the claim and the refund each pay the lot and the unit; passed at `7b4e46da`, `27526e2f`, `957c8016`, `23e54486` and `c0e7fe66`, as did the six BTC and ZEC custody-credit tests); a third party's outputs at the swap's Monero shared address: `node:xmr:xmr-shared-address-dust:TakerSellsLez` (the Taker's sweep spends only the swap's own output; passed at `7b4e46da`, `27526e2f`, `957c8016`, `23e54486` and `c0e7fe66`) | Holds only under `ca66e0dc…` and `c3aee02e…`; v0.3.4 escrows can still be locked |
 | — | A cheating counterparty | `node:xmr:xmr-maker-claim-without-authorization:TakerSellsLez`, `node:xmr:xmr-maker-early-punish:TakerSellsLez`, `node:xmr:xmr-taker-cheats:TakerSellsLez`, `node:xmr:xmr-punish-replans:TakerSellsLez` (tag 15 without tag 14, tag 17 before P and after the refund, tag 16 before R and after tag 15: each refused; a punishment whose nonce is taken six times still lands; passed at `7b4e46da`, `27526e2f`, `957c8016`, `23e54486` and `c0e7fe66`); the escrow unit test of D-1 | The same rules are checked by the escrow's and the Nodes' unit tests |

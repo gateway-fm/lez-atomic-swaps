@@ -27,8 +27,8 @@ circuits_version = "v0.4.2"
 circuits_sha256 = "e9131ffac8b08a80e1a7152b34fdd5d5c52674d4cb396e8162131ca5dd7c858d"
 
 [artifact]
-elf_sha256 = "45edd4bbbbb760e880a0365cbc3a28349848f831e947b3c8399e04e34478b3cd"
-image_id = "c3aee02ee5cdaae31daf74623fe73c84a10cfdeb132d7e2e1d93854ad8673743"
+elf_sha256 = "7cb30e1ff6b91603f9f212e06a79bc932c83c0751dbadf696b09dcb1a9d47a91"
+image_id = "5f200aa6e3d06a9b020f071a71e58497ddaf99f383be03c0c3ce74826f93c0db"
 fresh_docker_embedding_required = true
 run_owned_target_required = true
 

@@ -612,10 +612,10 @@ require_fixed 'export RISC0_DOCKER_CONTAINER_TAG="$risc0_guest_builder_tag"' "$p
 require_fixed 'risc0_build::embed_methods_with_options' "$provisional_methods_build"
 require_fixed 'r0.1.94.1@sha256:c2f63fdd720337c0727e05c5e1733083baba04c00a864a89b0e3f4f8d92617be' "$provisional_methods_build"
 require_fixed '.root_dir("../..")' "$provisional_methods_build"
-require_fixed 'expected_elf_sha256="45edd4bbbbb760e880a0365cbc3a28349848f831e947b3c8399e04e34478b3cd"' "$provisional_verifier"
-require_fixed 'expected_image_id="c3aee02ee5cdaae31daf74623fe73c84a10cfdeb132d7e2e1d93854ad8673743"' "$provisional_verifier"
-require_fixed 'elf_sha256 = "45edd4bbbbb760e880a0365cbc3a28349848f831e947b3c8399e04e34478b3cd"' "$provisional_artifact_manifest"
-require_fixed 'image_id = "c3aee02ee5cdaae31daf74623fe73c84a10cfdeb132d7e2e1d93854ad8673743"' "$provisional_artifact_manifest"
+require_fixed 'expected_elf_sha256="7cb30e1ff6b91603f9f212e06a79bc932c83c0751dbadf696b09dcb1a9d47a91"' "$provisional_verifier"
+require_fixed 'expected_image_id="5f200aa6e3d06a9b020f071a71e58497ddaf99f383be03c0c3ce74826f93c0db"' "$provisional_verifier"
+require_fixed 'elf_sha256 = "7cb30e1ff6b91603f9f212e06a79bc932c83c0751dbadf696b09dcb1a9d47a91"' "$provisional_artifact_manifest"
+require_fixed 'image_id = "5f200aa6e3d06a9b020f071a71e58497ddaf99f383be03c0c3ce74826f93c0db"' "$provisional_artifact_manifest"
 if rg -Fq 'risc0_build::embed_methods();' "$provisional_methods_build"; then
   fail "v0.2 methods must embed the canonical Docker-built guest"
 fi
