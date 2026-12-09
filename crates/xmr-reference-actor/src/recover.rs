@@ -218,10 +218,18 @@ fn endpoint(url: &str, login_file: &Path, label: &str) -> Result<LoopbackRpcEndp
         .with_context(|| format!("the {label} endpoint is invalid"))
 }
 
-/// Reads an operator-named login or password file. The path is canonicalised
-/// first and must name a regular file, so a directory, a device or a FIFO is
-/// refused before anything is read from it.
+/// Reads an operator-named login or password file. A path with a `..`
+/// component is refused; the rest is canonicalised and must name a regular
+/// file, so a directory, a device or a FIFO is refused before anything is
+/// read from it.
 fn read_login(path: &Path, label: &str) -> Result<Zeroizing<String>> {
+    ensure!(
+        !path
+            .components()
+            .any(|component| component == std::path::Component::ParentDir),
+        "the {label} file {} has a `..` component",
+        path.display()
+    );
     let path = fs::canonicalize(path)
         .with_context(|| format!("resolve the {label} file {}", path.display()))?;
     let metadata = fs::metadata(&path)
@@ -484,13 +492,16 @@ mod tests {
 
         let login = dir.path().join("login");
         fs::write(&login, "user:password\n").unwrap();
-        let through_parent = dir.path().join("sub").join("..").join("login");
-        fs::create_dir(dir.path().join("sub")).unwrap();
         assert_eq!(
-            read_login(&through_parent, "monerod login")
-                .unwrap()
-                .as_str(),
+            read_login(&login, "monerod login").unwrap().as_str(),
             "user:password"
+        );
+        fs::create_dir(dir.path().join("sub")).unwrap();
+        let through_parent = dir.path().join("sub").join("..").join("login");
+        let traversal = read_login(&through_parent, "monerod login").unwrap_err();
+        assert!(
+            traversal.to_string().contains("has a `..` component"),
+            "{traversal:#}"
         );
     }
 
