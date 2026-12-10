@@ -62,3 +62,5 @@ f3850f120f0bd06d423a18fa640b2edbe6993bad:docs/evidence/regression-0.4.0-2026-11-
 2a9d082c71245e28b3ad0f1c03e3a5d9d106445b:docs/evidence/regression-0.4.0-2026-11-25-macos-arm64-zebra-module/run-23e54486-full/e2e/zec-maker-early-claim.json:generic-api-key:32
 2a9d082c71245e28b3ad0f1c03e3a5d9d106445b:docs/evidence/regression-0.4.0-2026-11-25-macos-arm64-zebra-module/run-23e54486-full/logs/node-zec-zec-maker-early-claim-TakerSellsLez-1.log:generic-api-key:139
 2a9d082c71245e28b3ad0f1c03e3a5d9d106445b:docs/evidence/regression-0.4.0-2026-11-25-macos-arm64-zebra-module/run-23e54486-full/logs/node-zec-zec-maker-early-claim-TakerSellsLez-1.log:generic-api-key:187
+# m4-review's Monero release provenance: signing_key_sha256 is the SHA-256 of binaryfate's public release-signing key.
+e54485d7b59ec56e548467646f2cb1ac8988d172:docs/evidence/monero-funding-fault-2026-12-07/monero-release-provenance.json:generic-api-key:24
