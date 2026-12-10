@@ -1,0 +1,21 @@
+[02:57:59] === xmr-maker-never-funds-late-refund (stamp 1796698679)
+[02:57:59] preflight: indexer historical reads
+[02:57:59]   indexer serves historical reads at the tip (1006)
+[02:57:59] preflight: LEZ finality check waived by request
+[02:58:06]   the Maker's Monero wallet holds 4570.012 XMR unlocked
+[02:58:14]   Maker CLI published offer-e2e-xmr-1796698679 on its running Node
+[02:58:30]   Taker took offer-e2e-xmr-1796698679: swap 9a5babc614dd (not_activated)
+[02:58:30]   windows: the Maker funds by +320 s, the Taker refunds from +720 s, the Maker punishes from +1000 s
+[02:58:30]   stopping the Maker Node before its Monero funding
+[02:58:31]   [0 s] waiting for the Taker's 9a5babc614dd to reach awaiting_second_lock (the Taker's LEZ lock): taker awaiting_first_lock (actor lez_locking, gen 0) | maker unreachable | LEZ finalized 1030, tip 1035 (5 unfinalized) [heartbeat]
+[02:58:49]   [18 s] waiting for the Taker's 9a5babc614dd to reach awaiting_second_lock (the Taker's LEZ lock): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker unreachable | LEZ finalized 1030, tip 1035 (5 unfinalized) [heartbeat]
+[02:58:49]   the Taker's LEZ is locked; stopping the Taker Node until past the punish time
+[02:58:50]   waiting 1024 s (the Taker Node down through [R, P))
+[03:16:00]   [0 s] waiting for the Taker's 9a5babc614dd to reach refunded (the Taker Node's own refund, past P): taker refund_in_progress (actor refund_in_flight, gen 8) | maker unreachable | LEZ finalized 1806, tip 1812 (6 unfinalized) [heartbeat]
+[03:16:13]   [13 s] waiting for the Taker's 9a5babc614dd to reach refunded (the Taker Node's own refund, past P): taker refunded (actor refunded, gen 9) | maker unreachable | LEZ finalized 1806, tip 1812 (6 unfinalized) [heartbeat]
+[03:16:23]   [0 s] waiting for the Maker's 9a5babc614dd to reach a terminal state (back up past the funding cutoff): maker expired (schedule terminal) | LEZ finalized 1823, tip 1827 (4 unfinalized) [heartbeat]
+[03:16:23]   [0 s] waiting for LEZ finality to reach block 1830 (the swap's last LEZ transaction): LEZ finalized 1823, tip 1827 (4 unfinalized) [heartbeat] | LEZ finalized 1823, tip 1827 (4 unfinalized) [heartbeat]
+[03:16:41]   LEZ is final through block 1830 after 18s
+[03:16:41]   settled refunded: LEZ moved {'maker': 0, 'taker': 0} as both Nodes say
+[03:16:46]   the Taker's Monero wallet received [] during the swap (lot 1 XMR)
+[03:16:46] === xmr-maker-never-funds-late-refund: passed in 1128s

@@ -1,0 +1,71 @@
+{
+  "scenario": "zec-concurrent",
+  "pair": "Zcash",
+  "direction": "TakerSellsLez",
+  "stamp": "179669177003",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swaps": [
+    {
+      "swap_id": "zec-f51d876307667bb4655ee0ff635d2420f0cca21d075804c91cc8afd256f6a918",
+      "offer_id": "offer-e2e-zectt-179669177203",
+      "entry": 0,
+      "zcash_funding": {
+        "transaction_id": "13258295d7e536a0c8961afb319ff1c401fdc74f46eee1eae521ac745753625e",
+        "height": 752
+      },
+      "zcash_claim": {
+        "transaction_id": "e9de7a7ecf7486908eef70f856751a03ca84e50de7fd942e28042d3485ec7eea",
+        "height": 754
+      },
+      "taker_lez_replans": []
+    },
+    {
+      "swap_id": "zec-f840903ecbb1b04d2ea1fcf1bc54f84585bd82e418a1caa3ec3a6dea91231668",
+      "offer_id": "offer-e2e-zectt-179669177203-1",
+      "entry": 1,
+      "zcash_funding": {
+        "transaction_id": "8e4934ebf39ac01f8404542153a2a5b0f2da00add83a0b97f358740f0f58cd27",
+        "height": 753
+      },
+      "zcash_claim": {
+        "transaction_id": "e81659f2b63fa218b74b50ab7a9bd9fa8c3e4b4b88fbd299fac67f8ea13fa5eb",
+        "height": 755
+      },
+      "taker_lez_replans": [
+        {
+          "replan_index": 1,
+          "step": "lez_initialize",
+          "superseded_nonce": 78,
+          "replanned_nonce": 79,
+          "superseded_transaction_id": "dbeadf4547ed7638135a6ca943d541dcc5150eb13b74d049032a425f5948f4ba",
+          "replanned_transaction_id": "83c7989a59588ca841199a455cb57a1c957aff096d95b0bc32e50a50184f7d92"
+        }
+      ]
+    }
+  ],
+  "corridor": "take-time-1796691774",
+  "profile": "deterministic-local-devnet-v7",
+  "killed": null,
+  "result": "passed",
+  "seconds": 112
+}

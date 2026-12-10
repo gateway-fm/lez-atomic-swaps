@@ -1571,10 +1571,10 @@ fn validate_finalized_facts(
     facts: &FinalizedNativeXmrEffectFactsV3,
 ) -> Result<(), ProtocolValueError> {
     validate_finalized_placement(target, finalized_clock, scanned_window, facts)?;
+    // Tag 16 is valid from R with no end, tag 17 from P (ADR 0218).
     if effect == XmrNativeEffectV3::Refund {
         ensure_fact(
-            (terms.0.refund_at_ms..terms.0.punish_at_ms)
-                .contains(&facts.containing_block.timestamp_ms),
+            facts.containing_block.timestamp_ms >= terms.0.refund_at_ms,
             "refund timestamp",
         )?;
     }

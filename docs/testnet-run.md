@@ -220,8 +220,11 @@ string tables the zkVM never loads. The guest crate therefore strips symbols
 in its release profile (`escrow/methods/guest/Cargo.toml`), which brings the
 binary to 487,244 bytes. Stripping changes the ImageID, so the escrow program id
 is the stripped guest's: `c22d61fc…` for the program deployed on testnet 0.2, before
-the custody-credit fix of TM-0032; the program with the fix is `ca66e0dc…` and is not
-deployed there ([compute units](lez-compute-units.md)).
+the custody-credit fix of TM-0032; the program with the fix was `ca66e0dc…`, and
+the one the deployment manifest pins now is `c3aee02e…` (489,020 bytes stripped),
+the same with the XMR refund of
+[ADR 0218](architecture/0218-xmr-refund-stays-valid-until-the-punishment-lands.md);
+neither is deployed there ([compute units](lez-compute-units.md)).
 
 Deploy through the sequencer proxy's network namespace, where
 `http://127.0.0.1:3040/` is the official sequencer, which is the only kind of

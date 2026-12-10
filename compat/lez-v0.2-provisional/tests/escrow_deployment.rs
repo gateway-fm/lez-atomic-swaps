@@ -206,11 +206,11 @@ fn v02_escrow_guest_generated_client_and_deployment_inputs_exist() {
     );
     assert_eq!(
         manifest["artifact"]["elf_sha256"].as_str(),
-        Some("3a016fd0059390384da2d6f86d366e6f2036b6ffdda3c8b5cd4a7d965bdc47f3")
+        Some("45edd4bbbbb760e880a0365cbc3a28349848f831e947b3c8399e04e34478b3cd")
     );
     assert_eq!(
         manifest["artifact"]["image_id"].as_str(),
-        Some("ca66e0dc4118597e0a9010670fd49aec923bba9c332e9e6a26d9208dbdf6af98")
+        Some("c3aee02ee5cdaae31daf74623fe73c84a10cfdeb132d7e2e1d93854ad8673743")
     );
     assert_eq!(
         manifest["artifact"]["program_id_words"]
@@ -220,14 +220,14 @@ fn v02_escrow_guest_generated_client_and_deployment_inputs_exist() {
             .map(|word| word.as_integer().expect("ProgramId word"))
             .collect::<Vec<_>>(),
         vec![
-            3_705_693_898,
-            2_119_768_129,
-            1_729_138_698,
-            3_969_569_807,
-            2_629_450_642,
-            1_788_751_411,
-            2_367_740_198,
-            2_561_668_797,
+            786_476_739,
+            3_819_621_861,
+            1_651_814_173,
+            2_218_583_871,
+            3_959_229_601,
+            780_021_011,
+            1_250_267_933,
+            1_127_704_536,
         ]
     );
     assert_eq!(

@@ -123,6 +123,24 @@ impl SubmittedMoneroSweep {
     }
 }
 
+/// What the chain says of the swap's shared output, read with the rebuilt
+/// spend key ([`MoneroRegtestWalletEffects::reconcile_shared_sweep`]).
+#[derive(Debug, Eq, PartialEq)]
+#[must_use]
+pub enum SharedSweepReconciliation {
+    /// The wallet holds no confirmed output of the swap's amount: there is
+    /// nothing to sweep, or the wallet has not seen it yet.
+    OutputNotFound,
+    /// The output's key image is spent neither in a block nor in the daemon's
+    /// pool: no sweep of it went out, or none is left. A sweep may be sent.
+    Unspent,
+    /// A transaction spending the output is in the daemon's pool: a sweep is
+    /// pending and must not be sent again.
+    SpendPending,
+    /// The output is spent in a block, by the sweep the wallet reports.
+    Spent(SubmittedMoneroSweep),
+}
+
 impl ConfirmedMoneroSweep {
     /// Sole sweep transaction identity.
     #[must_use]
@@ -213,11 +231,54 @@ impl MoneroWalletRpcLock {
     }
 }
 
-/// Whether the wallet-rpc answered a transfer whose outcome is looked up.
+/// Whether a transfer whose outcome is looked up can have reached monerod:
+/// what a lookup that finds nothing proves.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Answered {
-    Yes,
-    No,
+enum Submission {
+    /// The wallet-rpc answered with an error that wallet2 raises only before
+    /// it submits ([`refused_before_submission`]): nothing was sent.
+    Excluded,
+    /// The answer was lost, or is an error wallet2 can raise once monerod
+    /// may hold the transaction: an empty lookup proves nothing.
+    Possible,
+}
+
+/// Whether a JSON-RPC error `code` of the wallet-rpc's `transfer` proves the
+/// transaction never went to monerod (Monero v0.18.5.1,
+/// `src/wallet/wallet_rpc_server.cpp` `on_transfer`, `validate_transfer`,
+/// `fill_response` and `handle_rpc_exception`; `src/wallet/wallet2.cpp`
+/// `create_transactions_2` and `commit_tx`).
+///
+/// Wallet2 sends the transaction (`commit_tx`, `/sendrawtransaction`) before
+/// it records it or marks its inputs spent. When monerod's answer to that
+/// submission is lost (a closed connection, an HTTP error, a busy or failed
+/// status), wallet2 raises `no_connection_to_daemon` (-38),
+/// `daemon_busy` (-3) or another error the wallet-rpc answers as
+/// `GENERIC_TRANSFER_ERROR` (-4); after the submission the answer can also
+/// fail as `UNKNOWN_ERROR` (-1). monerod may have accepted the transaction
+/// by then, and the wallet holds no record of it, so those codes, and any
+/// other, leave the transfer in doubt. The codes below are answered only by
+/// the checks and the transaction construction that come before any
+/// submission.
+const fn refused_before_submission(code: i64) -> bool {
+    matches!(
+        code,
+        -2  // WRONG_ADDRESS: validate_transfer
+            | -5 // WRONG_PAYMENT_ID: validate_transfer
+            | -7 // DENIED: restricted mode
+            | -13 // NOT_OPEN: no wallet open
+            | -14 // ACCOUNT_INDEX_OUT_OF_BOUNDS: create_transactions_2
+            | -15 // ADDRESS_INDEX_OUT_OF_BOUNDS: create_transactions_2
+            | -16 // TX_NOT_POSSIBLE: create_transactions_2, or none created
+            | -17 // NOT_ENOUGH_MONEY: create_transactions_2
+            | -18 // TX_TOO_LARGE: more than one transaction created
+            | -19 // NOT_ENOUGH_OUTS_TO_MIX: create_transactions_2
+            | -20 // ZERO_DESTINATION: validate_transfer, create_transactions_2
+            | -37 // NOT_ENOUGH_UNLOCKED_MONEY: create_transactions_2
+            | -46 // ZERO_AMOUNT: create_transactions_2
+            | -48 // DISABLED: multisig not enabled
+            | -50 // NONZERO_UNLOCK_TIME: on_transfer
+    )
 }
 
 /// The role's own wallet on its wallet-rpc.
@@ -235,6 +296,9 @@ pub struct MoneroRegtestWalletEffects {
     /// `sweep_single`, which the typed client does not offer, goes through
     /// this client to the same wallet-rpc with the same Digest login.
     raw_wallet: RawWalletRpc,
+    /// monerod's `/is_key_image_spent`, which the typed client lacks: whether
+    /// the shared output is spent in a block, spent in the pool, or unspent.
+    key_images: RawWalletRpc,
     daemon_origin: String,
     wallet_origin: String,
     role_wallet: Option<RoleWallet>,
@@ -268,15 +332,16 @@ enum RawCallError {
     /// It may have run the method: the answer was lost or cut off, came with
     /// a 5xx status, or was not a JSON-RPC answer.
     MayHaveRun(String),
-    /// It answered the call with a JSON-RPC error: the wallet-rpc process
-    /// that ran (or refused) it is the one a lookup then reads.
-    ErrorReply(String),
+    /// It answered the call with a JSON-RPC error (its code, when it has
+    /// one): the wallet-rpc process that ran (or refused) it is the one a
+    /// lookup then reads.
+    ErrorReply(Option<i64>, String),
 }
 
 impl fmt::Display for RawCallError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotRun(cause) | Self::MayHaveRun(cause) | Self::ErrorReply(cause) => {
+            Self::NotRun(cause) | Self::MayHaveRun(cause) | Self::ErrorReply(_, cause) => {
                 formatter.write_str(cause)
             }
         }
@@ -296,6 +361,37 @@ impl RawWalletRpc {
         })
     }
 
+    /// The same route to one of monerod's plain JSON endpoints
+    /// (`/is_key_image_spent`), which take their parameters as the body.
+    fn daemon_endpoint(
+        endpoint: &LoopbackRpcEndpoint,
+        path: &'static str,
+    ) -> Result<Self, MoneroWalletEffectError> {
+        let mut route = Self::new(endpoint)?;
+        route.url = format!("{}/{path}", endpoint.base_url);
+        Ok(route)
+    }
+
+    /// One call of a plain JSON endpoint: `params` is the body, and the
+    /// answer is the whole reply, whose `status` must be `OK`.
+    async fn call_plain(
+        &self,
+        label: &'static str,
+        params: serde_json::Value,
+    ) -> Result<serde_json::Value, RawCallError> {
+        let reply = self.post(label, params.to_string()).await?;
+        if reply.get("status").and_then(serde_json::Value::as_str) != Some("OK") {
+            return Err(RawCallError::ErrorReply(
+                None,
+                format!(
+                    "{label}: status {}",
+                    reply.get("status").unwrap_or(&serde_json::Value::Null)
+                ),
+            ));
+        }
+        Ok(reply)
+    }
+
     /// One call. Only the Digest exchange is made again, and only after a
     /// 401, which proves the wallet-rpc ran nothing; the caller decides what
     /// any other failure means.
@@ -304,11 +400,24 @@ impl RawWalletRpc {
         method: &'static str,
         params: serde_json::Value,
     ) -> Result<serde_json::Value, RawCallError> {
-        use diqwest::WithDigestAuth as _;
         let body = serde_json::json!({
             "jsonrpc": "2.0", "id": "0", "method": method, "params": params,
         })
         .to_string();
+        let mut reply = self.post(method, body).await?;
+        if let Some(error) = reply.get("error") {
+            return Err(RawCallError::ErrorReply(
+                error["code"].as_i64(),
+                format!("{method}: wallet-rpc error: {error}"),
+            ));
+        }
+        Ok(reply["result"].take())
+    }
+
+    /// Posts `body` and reads the JSON answer, telling a request that never
+    /// ran apart from one whose answer was lost.
+    async fn post(&self, method: &str, body: String) -> Result<serde_json::Value, RawCallError> {
+        use diqwest::WithDigestAuth as _;
         let mut attempt = 1;
         let response = loop {
             let sent = self
@@ -353,14 +462,8 @@ impl RawWalletRpc {
             .bytes()
             .await
             .map_err(|error| RawCallError::MayHaveRun(format!("{method}: {error}")))?;
-        let mut reply: serde_json::Value = serde_json::from_slice(&bytes)
-            .map_err(|error| RawCallError::MayHaveRun(format!("{method}: {error}")))?;
-        if let Some(error) = reply.get("error") {
-            return Err(RawCallError::ErrorReply(format!(
-                "{method}: wallet-rpc error: {error}"
-            )));
-        }
-        Ok(reply["result"].take())
+        serde_json::from_slice(&bytes)
+            .map_err(|error| RawCallError::MayHaveRun(format!("{method}: {error}")))
     }
 }
 
@@ -390,6 +493,7 @@ impl MoneroRegtestWalletEffects {
             daemon: daemon_client,
             wallet: wallet_client,
             raw_wallet: RawWalletRpc::new(wallet)?,
+            key_images: RawWalletRpc::daemon_endpoint(daemon, "is_key_image_spent")?,
             daemon_origin: daemon.base_url.clone(),
             wallet_origin: wallet.base_url.clone(),
             role_wallet: None,
@@ -542,12 +646,16 @@ impl MoneroRegtestWalletEffects {
     /// The transfer goes as one raw JSON-RPC call ([`RawWalletRpc`]), whose
     /// failure says whether the wallet-rpc can have run it. One it did not
     /// run is [`MoneroWalletEffectError::RequestNotSent`]. One it may have
-    /// run (the answer lost, cut off or not a transfer receipt) is looked up
-    /// in the wallet's outgoing and pending transfers by destination and
-    /// amount before the caller may send again: the wallet-rpc runs one
-    /// request at a time, so the lookup sees the transfer's outcome. Found,
-    /// it is the funding; not found, nothing was sent; a lookup that fails
-    /// leaves the transfer in doubt.
+    /// run (an error answer, or the answer lost, cut off or not a transfer
+    /// receipt) is looked up in the wallet's outgoing and pending transfers
+    /// by destination and amount: the wallet-rpc runs one request at a time,
+    /// so the lookup sees what the wallet recorded. Found, it is the funding.
+    /// Not found, nothing was sent only when the error is one wallet2 raises
+    /// before it submits the transaction to monerod
+    /// ([`refused_before_submission`]); after any other error or a lost
+    /// answer, and when the lookup fails, the transfer is in doubt
+    /// ([`MoneroWalletEffectError::Rpc`]) and is never sent again: monerod
+    /// may hold a transaction whose answer wallet2 lost, unrecorded.
     async fn submit_exact(
         &self,
         destination: Address,
@@ -579,16 +687,24 @@ impl MoneroRegtestWalletEffects {
             }
             // The wallet-rpc answered: it ran the transfer to an error, or
             // refused it, and the lookup reads the same process's record.
-            Err(RawCallError::ErrorReply(cause)) => {
+            // Only an error wallet2 raises before it submits proves nothing
+            // was sent: monerod may have accepted a transaction whose answer
+            // wallet2 lost, which it then neither records nor marks spent.
+            Err(RawCallError::ErrorReply(code, cause)) => {
+                let submission = if code.is_some_and(refused_before_submission) {
+                    Submission::Excluded
+                } else {
+                    Submission::Possible
+                };
                 return self
-                    .look_up_transfer(destination, amount, &cause, Answered::Yes)
+                    .look_up_transfer(destination, amount, &cause, submission)
                     .await;
             }
             // Lost on the way: a wallet-rpc restarted meanwhile may have
             // relayed the transfer and lost its unsaved record of it.
             Err(RawCallError::MayHaveRun(cause)) => {
                 return self
-                    .look_up_transfer(destination, amount, &cause, Answered::No)
+                    .look_up_transfer(destination, amount, &cause, Submission::Possible)
                     .await;
             }
         };
@@ -598,7 +714,7 @@ impl MoneroRegtestWalletEffects {
                     destination,
                     amount,
                     "transfer answer has no transaction hash",
-                    Answered::No,
+                    Submission::Possible,
                 )
                 .await;
         };
@@ -613,16 +729,19 @@ impl MoneroRegtestWalletEffects {
     /// `amount` to `destination` is the funding.
     ///
     /// An empty lookup proves nothing was sent only after the wallet-rpc
-    /// answered the transfer with a JSON-RPC error (`Answered::Yes`). After an
-    /// answer lost on the way, the wallet-rpc may have relayed the transfer
-    /// and restarted without its record: the funding stays in doubt, for the
-    /// observer to find on the chain.
+    /// answered the transfer with an error wallet2 raises before it submits
+    /// (`Submission::Excluded`). After any other error, monerod may have
+    /// accepted a transaction whose answer wallet2 lost (wallet2 records it
+    /// only after that answer), and after an answer lost on the way the
+    /// wallet-rpc may have relayed the transfer and restarted without its
+    /// record: the funding stays in doubt, for the observer to find on the
+    /// chain.
     async fn look_up_transfer(
         &self,
         destination: Address,
         amount: NonZeroU64,
         cause: &str,
-        answered: Answered,
+        submission: Submission,
     ) -> Result<MoneroTransactionId, MoneroWalletEffectError> {
         let in_doubt = |lookup: String| MoneroWalletEffectError::Rpc {
             operation: OP_FUND_EXACT_TRANSFER,
@@ -672,15 +791,17 @@ impl MoneroRegtestWalletEffects {
         found.sort_unstable();
         found.dedup();
         match found.as_slice() {
-            [] if answered == Answered::Yes => Err(MoneroWalletEffectError::RequestNotSent {
-                operation: OP_FUND_EXACT_TRANSFER,
-                cause: bounded_cause(&format!(
-                    "{cause}; the wallet holds no transfer of the amount to the destination"
-                )),
-            }),
+            [] if submission == Submission::Excluded => {
+                Err(MoneroWalletEffectError::RequestNotSent {
+                    operation: OP_FUND_EXACT_TRANSFER,
+                    cause: bounded_cause(&format!(
+                        "{cause}; the wallet holds no transfer of the amount to the destination"
+                    )),
+                })
+            }
             [] => Err(in_doubt(
-                "lookup: no transfer of the amount to the destination yet, after an answer \
-                 lost on the way"
+                "lookup: no transfer of the amount to the destination, after an answer lost \
+                 on the way or an error that can follow its submission to monerod"
                     .to_owned(),
             )),
             [transaction_id] => Ok((*transaction_id).into()),
@@ -1020,6 +1141,194 @@ impl MoneroRegtestWalletEffects {
         })
     }
 
+    /// Reconciles a sweep whose outcome is not known, without sending
+    /// anything: restores the shared wallet from its keys into
+    /// `wallet_filename`, or reopens that file when an earlier sweep left
+    /// it (a sweep that stopped before it made the file is reconciled the
+    /// same way), refreshes it from `restore_height`, takes the swap's output
+    /// as [`Self::restore_shared_and_sweep_once`] would (the earliest
+    /// confirmed output of the exact amount, spent or not), and asks monerod
+    /// whether its key image is spent in a block, in the pool, or not at all.
+    /// Only the spend key gives the key image: a view-only wallet's `spent`
+    /// flag proves nothing. A spent output is matched to the wallet's
+    /// outgoing transfer of the amount less its fee.
+    ///
+    /// The shared wallet is left open; a caller with a role wallet reopens
+    /// it ([`Self::open_role_wallet`]).
+    ///
+    /// # Errors
+    ///
+    /// Fails closed on an unsafe wallet filename/password, address or key
+    /// mismatch, an RPC failure, an unknown key-image status, or a spent
+    /// output whose spending transfer the wallet does not hold. Nothing is
+    /// ever sent.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn reconcile_shared_sweep(
+        &self,
+        expected_address: &MoneroSharedAddressV1,
+        reconstructed_spend_key: ReconstructedMoneroSpendKey,
+        private_view_key: MoneroPrivateViewKey,
+        wallet_filename: String,
+        wallet_password: String,
+        restore_height: u64,
+        expected_amount_piconero: u64,
+    ) -> Result<SharedSweepReconciliation, MoneroWalletEffectError> {
+        validate_wallet_filename(&wallet_filename)?;
+        if !valid_credential(&wallet_password, true) {
+            return Err(MoneroWalletEffectError::InvalidWalletPassword);
+        }
+        let expected_amount =
+            NonZeroU64::new(expected_amount_piconero).ok_or(MoneroWalletEffectError::ZeroAmount)?;
+        let address = parse_shared_standard_address(expected_address)?;
+        validate_shared_view_key(expected_address.public_view_key(), &private_view_key)?;
+        let spend_bytes = reconstructed_spend_key.into_monero_little_endian();
+        let view_bytes = private_view_key.into_monero_little_endian();
+        let spend_key = PrivateKey::from_slice(&*spend_bytes)
+            .map_err(|_| MoneroWalletEffectError::InvalidPrivateKey)?;
+        let view_key = PrivateKey::from_slice(&*view_bytes)
+            .map_err(|_| MoneroWalletEffectError::InvalidPrivateKey)?;
+
+        self.open_role_wallet().await?;
+        self.wallet
+            .close_wallet()
+            .await
+            .map_err(rpc_error(OP_CLOSE_CURRENT_WALLET))?;
+        let restored = self
+            .generate_or_reopen_shared(GenerateFromKeysArgs {
+                restore_height: Some(restore_height),
+                filename: wallet_filename,
+                address,
+                spendkey: Some(spend_key),
+                viewkey: view_key,
+                password: wallet_password,
+                autosave_current: Some(true),
+            })
+            .await?;
+        if restored != address {
+            return Err(MoneroWalletEffectError::RestoredAddressMismatch);
+        }
+        self.reconcile_open_shared_wallet(restore_height, expected_amount)
+            .await
+    }
+
+    async fn reconcile_open_shared_wallet(
+        &self,
+        restore_height: u64,
+        expected_amount: NonZeroU64,
+    ) -> Result<SharedSweepReconciliation, MoneroWalletEffectError> {
+        read_with_retries(|| self.wallet.refresh(Some(restore_height)))
+            .await
+            .map_err(rpc_error(OP_REFRESH_RESTORED_WALLET))?;
+        let transfers = read_with_retries(|| {
+            self.wallet.incoming_transfers(
+                TransferType::All,
+                Some(WALLET_ACCOUNT_INDEX),
+                Some(vec![0]),
+            )
+        })
+        .await
+        .map_err(rpc_error(OP_READ_RESTORED_OUTPUTS))?;
+        let Some(output) = transfers
+            .transfers
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|transfer| {
+                transfer.subaddr_index.major == WALLET_ACCOUNT_INDEX
+                    && transfer.subaddr_index.minor == 0
+                    && transfer.amount.as_pico() == expected_amount.get()
+                    && transfer.block_height.is_some()
+            })
+            .min_by_key(|transfer| (transfer.block_height, transfer.global_index))
+        else {
+            return Ok(SharedSweepReconciliation::OutputNotFound);
+        };
+        let key_image = output
+            .key_image
+            .filter(|image| image.len() == 64 && image.bytes().all(|byte| byte.is_ascii_hexdigit()))
+            .ok_or(MoneroWalletEffectError::KeyImageUnknown)?;
+        let status = self
+            .key_images
+            .call_plain(
+                "is_key_image_spent",
+                serde_json::json!({ "key_images": [key_image] }),
+            )
+            .await
+            .map_err(raw_call_error(OP_KEY_IMAGE_STATUS))?;
+        match status["spent_status"]
+            .as_array()
+            .map(|statuses| {
+                statuses
+                    .iter()
+                    .map(serde_json::Value::as_u64)
+                    .collect::<Vec<_>>()
+            })
+            .as_deref()
+        {
+            Some([Some(0)]) => Ok(SharedSweepReconciliation::Unspent),
+            Some([Some(2)]) => Ok(SharedSweepReconciliation::SpendPending),
+            Some([Some(1)]) => self
+                .spending_sweep(expected_amount)
+                .await
+                .map(SharedSweepReconciliation::Spent),
+            _ => Err(MoneroWalletEffectError::KeyImageUnknown),
+        }
+    }
+
+    /// The open shared wallet's outgoing transfer that spent the swap's
+    /// output: one input of the exact amount, so what it paid plus its fee
+    /// is that amount. Several such transfers (a later output of the same
+    /// amount swept too) give the earliest.
+    async fn spending_sweep(
+        &self,
+        expected_amount: NonZeroU64,
+    ) -> Result<SubmittedMoneroSweep, MoneroWalletEffectError> {
+        let transfers = self
+            .raw_wallet
+            .call(
+                "get_transfers",
+                serde_json::json!({
+                    "in": false, "out": true, "pending": false, "failed": false,
+                    "pool": false, "account_index": WALLET_ACCOUNT_INDEX,
+                }),
+            )
+            .await
+            .map_err(raw_call_error(OP_READ_SPENDING_TRANSFER))?;
+        let mut sweeps = transfers["out"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|entry| {
+                let amount = entry["amount"].as_u64()?;
+                let fee = entry["fee"].as_u64()?;
+                let (received, fee) = validate_sweep_accounting(
+                    &[Amount::from_pico(amount)],
+                    &[Amount::from_pico(fee)],
+                    expected_amount.get(),
+                )
+                .ok()?;
+                Some((
+                    entry["height"].as_u64().unwrap_or(u64::MAX),
+                    transaction_hash(&entry["txid"])?,
+                    received,
+                    fee,
+                ))
+            })
+            .collect::<Vec<_>>();
+        sweeps.sort_unstable();
+        let (_, transaction_id, received_amount_piconero, fee_piconero) =
+            sweeps
+                .first()
+                .copied()
+                .ok_or(MoneroWalletEffectError::SpendingTransferUnknown)?;
+        Ok(SubmittedMoneroSweep {
+            transaction_id: transaction_id.into(),
+            funded_amount_piconero: expected_amount.get(),
+            received_amount_piconero,
+            fee_piconero,
+        })
+    }
+
     /// Locally generates the fixed confirmation count on the Regtest daemon,
     /// paying the coinbase to `mining_address`, and returns the new height.
     /// Only with a [`MoneroRegtestMining`] proven for this effect's daemon:
@@ -1143,12 +1452,23 @@ pub enum MoneroWalletEffectError {
     /// A multi-transaction sweep is outside the first vertical `PoC`.
     #[error("split Monero sweep is unsupported by the first vertical PoC")]
     SplitSweepUnsupported,
+    /// The swap's output has no key image the wallet could compute, or
+    /// monerod answered no known spent status for it: the output's state is
+    /// not known.
+    #[error("the shared output's key-image status is unknown")]
+    KeyImageUnknown,
+    /// monerod reports the swap's output spent, and the wallet holds no
+    /// outgoing transfer that partitions its amount.
+    #[error("the shared output is spent and the wallet holds no sweep of it")]
+    SpendingTransferUnknown,
     /// The role's wallet-rpc lock file could not be opened or locked.
     #[error("Monero wallet-rpc lock could not be acquired")]
     WalletRpcLock,
     /// The wallet-rpc did not run the call that sends money (`operation`):
-    /// it could not be reached or refused the request, or the wallet holds
-    /// no transfer it made. Nothing was sent; the call may be made again.
+    /// it could not be reached or refused the request, or (a transfer) it
+    /// answered with an error wallet2 raises before any submission to monerod
+    /// and the wallet holds no transfer it made. Nothing was sent; the call
+    /// may be made again.
     #[error("Monero wallet-effect operation `{operation}` sent nothing: {cause}")]
     RequestNotSent {
         /// The operation, a fixed name.
@@ -1234,6 +1554,9 @@ const OP_RESTORED_PRIMARY_ADDRESS: &str = "restored wallet primary address";
 const OP_REFRESH_RESTORED_WALLET: &str = "refresh restored wallet";
 const OP_READ_RESTORED_OUTPUTS: &str = "read restored wallet outputs";
 const OP_SWEEP_RECONSTRUCTED_WALLET: &str = "sweep reconstructed wallet";
+// The reads of a reconciliation, which sends nothing.
+const OP_KEY_IMAGE_STATUS: &str = "shared output key-image status";
+const OP_READ_SPENDING_TRANSFER: &str = "read the spending transfer";
 // The operations of a funding before and of its transfer
 // ([`MoneroWalletEffectError::funding_not_sent`]).
 const OP_REFRESH_CURRENT_WALLET: &str = "refresh current wallet";
@@ -1256,7 +1579,7 @@ fn raw_call_error(operation: &'static str) -> impl FnOnce(RawCallError) -> Moner
             operation,
             cause: bounded_cause(&cause),
         },
-        RawCallError::MayHaveRun(cause) | RawCallError::ErrorReply(cause) => {
+        RawCallError::MayHaveRun(cause) | RawCallError::ErrorReply(_, cause) => {
             MoneroWalletEffectError::Rpc {
                 operation,
                 cause: bounded_cause(&cause),
@@ -1605,7 +1928,7 @@ mod tests {
                     let Some(body) = body else { continue };
                     let request: serde_json::Value =
                         serde_json::from_slice(&body).expect("JSON-RPC request");
-                    let method = request["method"].as_str().unwrap_or_default().to_owned();
+                    let method = request_method(&request);
                     recorded.lock().expect("requests").push(request);
                     if method == slow_method {
                         tokio::time::sleep(delay).await;
@@ -1653,12 +1976,22 @@ mod tests {
                 .lock()
                 .expect("requests")
                 .iter()
-                .map(|request| request["method"].as_str().unwrap_or_default().to_owned())
+                .map(request_method)
                 .collect()
         }
 
         fn request(&self, index: usize) -> serde_json::Value {
             self.requests.lock().expect("requests")[index].clone()
+        }
+    }
+
+    /// A JSON-RPC request's method, or the plain endpoint a body is for
+    /// (`/is_key_image_spent` takes `key_images` and no method).
+    fn request_method(request: &serde_json::Value) -> String {
+        match request["method"].as_str() {
+            Some(method) => method.to_owned(),
+            None if request.get("key_images").is_some() => "is_key_image_spent".to_owned(),
+            None => String::new(),
         }
     }
 
@@ -1777,6 +2110,131 @@ mod tests {
             ]}});
         }
         shared_wallet_with_extra_outputs(method)
+    }
+
+    fn key_image_status(status: u64) -> serde_json::Value {
+        serde_json::json!({ "status": "OK", "spent_status": [status], "untrusted": false })
+    }
+
+    fn daemon_key_image_unspent(_method: &str) -> serde_json::Value {
+        key_image_status(0)
+    }
+
+    fn daemon_key_image_in_pool(_method: &str) -> serde_json::Value {
+        key_image_status(2)
+    }
+
+    fn daemon_key_image_in_block(_method: &str) -> serde_json::Value {
+        key_image_status(1)
+    }
+
+    fn daemon_key_image_busy(_method: &str) -> serde_json::Value {
+        serde_json::json!({ "status": "BUSY" })
+    }
+
+    /// The shared wallet restored with the spend key after a sweep in doubt:
+    /// the swap's output (key image `aa`) shows as spent to the wallet, and
+    /// its outgoing transfers hold the sweep (`07`) beside a transfer of
+    /// another amount.
+    fn shared_wallet_after_a_sweep(method: &str) -> serde_json::Value {
+        match method {
+            "incoming_transfers" => {
+                let mut swept = incoming(SWAP_PICONERO, Some(100), "aa", 1);
+                swept["spent"] = true.into();
+                serde_json::json!({ "result": { "transfers": [
+                    incoming(1, Some(130), "bb", 2),
+                    incoming(SWAP_PICONERO, Some(140), "cc", 3),
+                    swept,
+                ]}})
+            }
+            "get_transfers" => serde_json::json!({ "result": { "out": [
+                { "txid": "08".repeat(32), "amount": 5, "fee": 1_000, "height": 150 },
+                { "txid": "07".repeat(32), "amount": SWAP_PICONERO - 1_000, "fee": 1_000,
+                  "height": 151 },
+            ]}}),
+            _ => shared_wallet_with_extra_outputs(method),
+        }
+    }
+
+    fn shared_wallet_without_its_sweep(method: &str) -> serde_json::Value {
+        if method == "get_transfers" {
+            return serde_json::json!({ "result": { "out": [] } });
+        }
+        shared_wallet_after_a_sweep(method)
+    }
+
+    async fn reconcile(
+        daemon: fn(&str) -> serde_json::Value,
+        wallet: fn(&str) -> serde_json::Value,
+    ) -> (
+        Result<SharedSweepReconciliation, MoneroWalletEffectError>,
+        Vec<String>,
+        Vec<serde_json::Value>,
+    ) {
+        let daemon = FakeRpc::spawn(daemon).await;
+        let wallet = FakeRpc::spawn(wallet).await;
+        let reconciled = effects(&daemon, &wallet)
+            .reconcile_open_shared_wallet(0, NonZeroU64::new(SWAP_PICONERO).unwrap())
+            .await;
+        let daemon_requests = daemon.requests.lock().expect("requests").clone();
+        (reconciled, wallet.methods(), daemon_requests)
+    }
+
+    /// A sweep in doubt is reconciled by the swap's output's key image,
+    /// which only the spend key gives: monerod says whether it is spent in a
+    /// block, in the pool or not at all. Nothing is ever sent.
+    #[tokio::test]
+    async fn a_sweep_in_doubt_is_reconciled_by_the_outputs_key_image() {
+        let (unspent, methods, daemon) =
+            reconcile(daemon_key_image_unspent, shared_wallet_after_a_sweep).await;
+        assert_eq!(unspent, Ok(SharedSweepReconciliation::Unspent));
+        // The swap's output, the earliest confirmed of the amount, whatever
+        // the wallet's own `spent` flag says.
+        assert_eq!(
+            daemon,
+            [serde_json::json!({ "key_images": ["aa".repeat(32)] })]
+        );
+        assert_eq!(methods, ["refresh", "incoming_transfers"]);
+        assert!(!methods.iter().any(|method| method.starts_with("sweep")));
+
+        let (pending, methods, _) =
+            reconcile(daemon_key_image_in_pool, shared_wallet_after_a_sweep).await;
+        assert_eq!(pending, Ok(SharedSweepReconciliation::SpendPending));
+        assert_eq!(methods, ["refresh", "incoming_transfers"]);
+
+        let (spent, methods, _) =
+            reconcile(daemon_key_image_in_block, shared_wallet_after_a_sweep).await;
+        assert_eq!(
+            spent,
+            Ok(SharedSweepReconciliation::Spent(SubmittedMoneroSweep {
+                transaction_id: [7_u8; 32].into(),
+                funded_amount_piconero: SWAP_PICONERO,
+                received_amount_piconero: SWAP_PICONERO - 1_000,
+                fee_piconero: 1_000,
+            }))
+        );
+        assert_eq!(methods, ["refresh", "incoming_transfers", "get_transfers"]);
+
+        // Spent, and the wallet holds no sweep of it: not known, an error.
+        let (unknown, _, _) =
+            reconcile(daemon_key_image_in_block, shared_wallet_without_its_sweep).await;
+        assert_eq!(
+            unknown,
+            Err(MoneroWalletEffectError::SpendingTransferUnknown)
+        );
+        // A daemon that answers no status is no answer.
+        let (busy, _, _) = reconcile(daemon_key_image_busy, shared_wallet_after_a_sweep).await;
+        assert!(
+            matches!(&busy, Err(MoneroWalletEffectError::Rpc { operation, .. })
+                if *operation == OP_KEY_IMAGE_STATUS),
+            "{busy:?}"
+        );
+        // No confirmed output of the amount: nothing to reconcile, and the
+        // daemon is not asked.
+        let (missing, _, daemon) =
+            reconcile(daemon_key_image_unspent, shared_wallet_with_only_dust).await;
+        assert_eq!(missing, Ok(SharedSweepReconciliation::OutputNotFound));
+        assert!(daemon.is_empty());
     }
 
     /// One piconero sent to the shared address after verification used to
@@ -2309,7 +2767,17 @@ mod tests {
 
     fn wallet_that_refused_the_transfer(method: &str) -> serde_json::Value {
         if method == "transfer" {
-            return serde_json::json!({ "error": { "code": -4, "message": "not enough unlocked money" } });
+            return serde_json::json!({ "error": { "code": -37, "message": "not enough unlocked money" } });
+        }
+        wallet_that_sent_nothing(method)
+    }
+
+    /// The wallet-rpc after monerod's answer to `/sendrawtransaction` was
+    /// lost (Monero v0.18.5.1): wallet2 answers `code` and has recorded
+    /// nothing, although monerod may hold the transaction.
+    fn wallet_that_lost_the_daemon_answer<const CODE: i64>(method: &str) -> serde_json::Value {
+        if method == "transfer" {
+            return serde_json::json!({ "error": { "code": CODE, "message": "no connection to daemon" } });
         }
         wallet_that_sent_nothing(method)
     }
@@ -2413,8 +2881,8 @@ mod tests {
             ["get_address", "transfer", "get_transfers"]
         );
 
-        // Answered with a JSON-RPC error, and nothing in the same process's
-        // record: nothing was sent.
+        // Answered with an error wallet2 raises only before it submits, and
+        // nothing in the same process's record: nothing was sent.
         let refused = FakeRpc::spawn(wallet_that_refused_the_transfer).await;
         let failed = effects(&daemon, &refused)
             .fund_exact_and_confirm(&mining(&daemon), address(AddressType::Standard), 5_000)
@@ -2452,6 +2920,73 @@ mod tests {
         );
         // Nothing is mined after a funding that did not go out or is in doubt.
         assert_eq!(daemon.methods(), ["generateblocks"]);
+    }
+
+    /// Issue #212, measured on Monero v0.18.5.1 Regtest
+    /// (`scripts/run-monero-funding-fault-e2e.sh`): monerod accepted the
+    /// transfer and its answer to the wallet-rpc was lost; the wallet-rpc
+    /// answered `-38 no connection to daemon` and recorded nothing, so the
+    /// lookup was empty. That error can follow a submission: the funding is
+    /// in doubt, never "not sent", and is not sent again.
+    #[tokio::test]
+    async fn an_error_that_can_follow_the_submission_leaves_the_transfer_in_doubt() {
+        type WalletAnswer = fn(&str) -> serde_json::Value;
+        let daemon = FakeRpc::spawn(daemon_answer).await;
+        // no_connection_to_daemon, daemon_busy, tx_rejected and the rest
+        // (GENERIC_TRANSFER_ERROR), and a failure after the submission.
+        let lost: [(i64, WalletAnswer); 4] = [
+            (-38, wallet_that_lost_the_daemon_answer::<{ -38 }>),
+            (-3, wallet_that_lost_the_daemon_answer::<{ -3 }>),
+            (-4, wallet_that_lost_the_daemon_answer::<{ -4 }>),
+            (-1, wallet_that_lost_the_daemon_answer::<{ -1 }>),
+        ];
+        for (code, answer) in lost {
+            let wallet = FakeRpc::spawn(answer).await;
+            let failed = effects(&daemon, &wallet)
+                .fund_exact_and_confirm(&mining(&daemon), address(AddressType::Standard), 5_000)
+                .await
+                .map(|_| ())
+                .unwrap_err();
+            assert!(
+                matches!(&failed, MoneroWalletEffectError::Rpc { operation, cause }
+                    if *operation == OP_FUND_EXACT_TRANSFER
+                        && cause.contains("can follow its submission")),
+                "{code}: {failed}"
+            );
+            assert!(!failed.funding_not_sent(), "{code}");
+            assert_eq!(
+                wallet.methods(),
+                ["get_address", "transfer", "get_transfers"],
+                "{code}"
+            );
+        }
+        // An error without a code proves nothing either.
+        let wallet = FakeRpc::spawn(|method: &str| {
+            if method == "transfer" {
+                return serde_json::json!({ "error": "lost" });
+            }
+            wallet_that_sent_nothing(method)
+        })
+        .await;
+        let failed = effects(&daemon, &wallet)
+            .fund_exact_and_confirm(&mining(&daemon), address(AddressType::Standard), 5_000)
+            .await
+            .map(|_| ())
+            .unwrap_err();
+        assert!(!failed.funding_not_sent(), "{failed}");
+        // Nothing is mined after a transfer in doubt.
+        assert!(daemon.methods().is_empty());
+
+        // Only the checks and the construction before `commit_tx` answer
+        // these; the submission's own failures are never among them.
+        for code in [
+            -2, -5, -7, -13, -14, -15, -16, -17, -18, -19, -20, -37, -46, -48, -50,
+        ] {
+            assert!(refused_before_submission(code), "{code}");
+        }
+        for code in [-1, -3, -4, -38, -32_603, 0] {
+            assert!(!refused_before_submission(code), "{code}");
+        }
     }
 
     #[test]

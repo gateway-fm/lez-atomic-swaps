@@ -127,13 +127,6 @@ impl SettlementRoute {
         }
     }
 
-    const fn signer_role(self) -> Role {
-        match self {
-            Self::Claim => Role::Taker,
-            Self::Refund => Role::Maker,
-        }
-    }
-
     const fn role_name(self) -> &'static str {
         match self {
             Self::Claim => "taker",
@@ -328,24 +321,6 @@ fn validate_inputs() -> Result<ValidatedInputs> {
     .context("settlement session descriptor is invalid")?;
     let session = ValidatedSession::from_untweaked_context(session_context)
         .context("settlement session is invalid")?;
-    let signer_role = route.signer_role();
-    let identity = session.identity(signer_role);
-    let journal = SqliteAdaptorSessionJournal::open_existing(plan.adaptor_journal())
-        .context("open locked role adaptor journal")?;
-    let snapshot = journal
-        .load(identity.session_id())
-        .context("load durable settlement session")?
-        .context("durable settlement session is absent")?;
-    ensure!(
-        snapshot.identity() == &identity
-            && snapshot.phase() == AdaptorSessionPhase::PresignatureVerified
-            && snapshot.presignature().is_some()
-            && (matches!(route, SettlementRoute::Claim)
-                || snapshot
-                    .presignature()
-                    .is_some_and(|value| *value.bytes() == activation.body().refund_presignature())),
-        "durable settlement session differs from Stage B or is incomplete"
-    );
     let final_signature_packet = read_sealed_fd(
         XMR_EFFECT_FINALIZED_SIGNATURE_FD,
         MAX_FINAL_SIGNATURE_PACKET_BYTES,
@@ -353,13 +328,6 @@ fn validate_inputs() -> Result<ValidatedInputs> {
     )?;
     let final_signature = read_final_signature_packet_bytes(&final_signature_packet, &session)
         .context("finalized settlement signature packet is invalid")?;
-    let extracted = extract_verified_adaptor_secret(
-        plan.adaptor_journal(),
-        &session,
-        signer_role,
-        final_signature,
-    )
-    .context("extract adaptor scalar from durable settlement transcript")?;
     let retained_share = CrossCurveScalar::from_monero_little_endian(
         read_sealed_fd(
             XMR_EFFECT_PRIVATE_XMR_SHARE_FD,
@@ -370,17 +338,18 @@ fn validate_inputs() -> Result<ValidatedInputs> {
         .map_err(|_| anyhow::anyhow!("role private XMR share has the wrong length"))?,
     )
     .context("role private XMR share is invalid")?;
-    let counterparty_proof = match route {
-        SettlementRoute::Claim => agreement.maker_proof(),
-        SettlementRoute::Refund => agreement.taker_proof(),
+    let reconstructed = match route {
+        // The refund pre-signature is Stage B's own: the Taker's tag-16
+        // signature completes it and reveals the Taker's share with no
+        // adaptor journal, so a Maker whose journal is lost or unreadable
+        // still sweeps its Monero back.
+        SettlementRoute::Refund => activation
+            .recover_refund_spend_key(&agreement, retained_share, final_signature)
+            .context("reconstruct role settlement spend key from Stage B and the refund")?,
+        SettlementRoute::Claim => {
+            claim_key_from_journal(&plan, &agreement, &session, retained_share, final_signature)?
+        }
     };
-    let reconstructed = ReconstructedMoneroSpendKey::reconstruct(
-        agreement.shared_address(),
-        counterparty_proof,
-        retained_share,
-        extracted.into_big_endian_bytes(),
-    )
-    .context("reconstruct role settlement spend key")?;
     let reconstructed_public_spend_key = reconstructed.public_key();
 
     let daemon = endpoint_from_fds(
@@ -419,6 +388,44 @@ fn validate_inputs() -> Result<ValidatedInputs> {
         wallet_password,
         evidence_path,
     })
+}
+
+/// The claim route's key from the role's adaptor journal, which holds the
+/// claim presignature the Maker's signature completes.
+fn claim_key_from_journal(
+    plan: &XmrEffectChildPlanV1,
+    agreement: &XmrAgreementV1,
+    session: &ValidatedSession,
+    retained_share: CrossCurveScalar,
+    final_signature: [u8; 64],
+) -> Result<ReconstructedMoneroSpendKey> {
+    let identity = session.identity(Role::Taker);
+    let journal = SqliteAdaptorSessionJournal::open_existing(plan.adaptor_journal())
+        .context("open locked role adaptor journal")?;
+    let snapshot = journal
+        .load(identity.session_id())
+        .context("load durable settlement session")?
+        .context("durable settlement session is absent")?;
+    ensure!(
+        snapshot.identity() == &identity
+            && snapshot.phase() == AdaptorSessionPhase::PresignatureVerified
+            && snapshot.presignature().is_some(),
+        "durable settlement session differs from Stage B or is incomplete"
+    );
+    let extracted = extract_verified_adaptor_secret(
+        plan.adaptor_journal(),
+        session,
+        Role::Taker,
+        final_signature,
+    )
+    .context("extract adaptor scalar from durable settlement transcript")?;
+    ReconstructedMoneroSpendKey::reconstruct(
+        agreement.shared_address(),
+        agreement.maker_proof(),
+        retained_share,
+        extracted.into_big_endian_bytes(),
+    )
+    .context("reconstruct role settlement spend key")
 }
 
 fn validate_runtime_binding(

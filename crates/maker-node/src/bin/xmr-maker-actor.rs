@@ -21,7 +21,9 @@
 //! submission is driven again: a LEZ tool under its fixed sidecar request
 //! ids, which replay what was prepared and asked for, a sweep against the
 //! one shared output the chain lets be spent once. A claim not final by `R`
-//! gives way to the Taker's finalized refund or, past `P`, to the punishment.
+//! gives way to the Taker's finalized refund or, past `P`, to the punishment;
+//! a punishment not final gives way to the Taker's refund if that lands
+//! first, for from `P` both are valid (ADR 0218).
 
 use std::{
     fs::{self, File, OpenOptions},
@@ -416,8 +418,10 @@ fn drive_once(chains: &mut impl MakerChains, now_ms: u64) -> Result<&'static str
                 chains.activate(XmrWorkflowBranch::Claim)?;
                 return Ok("activated");
             }
-            // Past `P` every block with a time before `P` is final, so a
-            // refund absent to the tip can no longer land.
+            // Past `P` with no refund to the finalized tip the punishment
+            // goes out. A refund can still land after `P` (ADR 0218): the
+            // two race, and a punishment not final gives way to a refund
+            // that lands first (`settle_spent_effect`).
             if lez_ms >= facts.punish_ms && refund_absent_to_tip {
                 chains.activate(XmrWorkflowBranch::Punish)?;
                 return Ok("activated");
@@ -490,10 +494,21 @@ fn settle_spent_effect(
             return Ok("awaiting_observation");
         }
     }
+    // From `P` the Taker's refund is valid as well and races the punishment
+    // (ADR 0218): a refund final first means tag 17 can never land, and the
+    // branch gives way to the sweep of the Maker's Monero back with the
+    // share the refund revealed.
+    if step == XmrWorkflowStep::PunishLezTag17
+        && matches!(chains.scan(Watched::Refund)?, Scan::Found(_))
+    {
+        chains.activate(XmrWorkflowBranch::Refund)?;
+        return Ok("activated");
+    }
     // A punishment not final is driven again even once recorded: the swap's
     // sidecar re-plans it at the live nonce when the Maker owner's account
-    // passed its nonce without it (it can then never land, and after `P`
-    // nothing else moves the escrow), and otherwise replays it unchanged.
+    // passed its nonce without it (it can then never land unless re-planned),
+    // and otherwise replays it unchanged, until it or the Taker's refund is
+    // final.
     if unwritten || step == XmrWorkflowStep::PunishLezTag17 {
         chains.redrive(step)?;
         return Ok("resubmitted");
@@ -1942,12 +1957,16 @@ mod tests {
         }
 
         fn activate(&mut self, branch: XmrWorkflowBranch) -> Result<()> {
-            // Only an unreconciled claim gives way (the journal's rule).
+            // Only an unreconciled claim gives way, and an unreconciled
+            // punishment to the refund (the journal's rule).
             let durable = self.durable();
             assert!(
                 durable.branch.is_none()
                     || (durable.branch == Some(XmrWorkflowBranch::Claim)
                         && branch != XmrWorkflowBranch::Claim
+                        && !durable.branch_done)
+                    || (durable.branch == Some(XmrWorkflowBranch::Punish)
+                        && branch == XmrWorkflowBranch::Refund
                         && !durable.branch_done)
             );
             durable.branch = Some(branch);
@@ -2363,8 +2382,7 @@ mod tests {
         assert_eq!(stub.redrives, 0);
         // Not final: the punishment is driven again, also once recorded (its
         // sidecar re-plans one whose nonce the Maker's owner passed without
-        // it), until it is final. A Taker refund cannot follow: tag 16 is
-        // invalid from `P`.
+        // it), until it is final, while no Taker refund is final.
         let mut stub = stopped_mid_effect(XmrWorkflowBranch::Punish, P);
         assert_eq!(
             settle(&mut stub, XmrWorkflowStep::PunishLezTag17),
@@ -2384,6 +2402,40 @@ mod tests {
         assert_eq!((stub.observations, stub.redrives), (3, 2));
         assert!(stub.activations.is_empty());
         assert_eq!(derive_status(&stub.facts().unwrap(), P).phase, "punished");
+    }
+
+    /// From `P` the Taker's refund races the punishment (ADR 0218): a refund
+    /// final while tag 17 is not makes the punishment give way, and the
+    /// Maker sweeps its Monero back with the share the refund revealed; a
+    /// punishment already final keeps its place.
+    #[test]
+    fn a_refund_final_first_after_p_wins_over_the_punishment() {
+        let mut stub = stopped_mid_effect(XmrWorkflowBranch::Punish, P + 1);
+        stub.unwritten = false;
+        assert_eq!(
+            settle(&mut stub, XmrWorkflowStep::PunishLezTag17),
+            "resubmitted"
+        );
+        stub.tag16 = true;
+        assert_eq!(
+            settle(&mut stub, XmrWorkflowStep::PunishLezTag17),
+            "activated"
+        );
+        assert_eq!(stub.activations, [XmrWorkflowBranch::Refund]);
+        assert_eq!(stub.redrives, 1);
+        assert_eq!(
+            derive_status(&stub.facts().unwrap(), P + 1).next_action,
+            "refund_monero"
+        );
+
+        let mut stub = stopped_mid_effect(XmrWorkflowBranch::Punish, P + 1);
+        stub.effect_final = true;
+        stub.tag16 = true;
+        assert_eq!(
+            settle(&mut stub, XmrWorkflowStep::PunishLezTag17),
+            "completed"
+        );
+        assert!(stub.activations.is_empty());
     }
 
     #[test]

@@ -1435,6 +1435,65 @@ async fn sealed_maker_refund_reconstructs_and_submits_once_without_mining_or_fin
     assert_eq!(report["automatic_submission_retry"], false);
 }
 
+/// The Maker sweeps its Monero back after the Taker's refund without its
+/// adaptor journal: the refund pre-signature is Stage B's own, and the
+/// Taker's tag-16 signature completes it (`recover_refund_spend_key`). A
+/// journal that is gone, or one that is not a journal any more, changes
+/// nothing; the key is the shared address's.
+#[tokio::test(flavor = "multi_thread")]
+async fn sealed_maker_refund_sweeps_with_its_adaptor_journal_lost() {
+    let stage = build_stage_b();
+    for corrupt in [false, true] {
+        let inputs = Inputs::new(&stage);
+        let shared_address = stage.agreement.shared_address().address_string();
+        let amount = stage.agreement.body().monero().amount_piconero();
+        let daemon = spawn_wallet(standard_monero_address(3), shared_address.clone(), amount).await;
+        let shared = spawn_wallet(standard_monero_address(5), shared_address, amount).await;
+        let maker_destination = standard_monero_address(7);
+        let role = spawn_wallet(maker_destination.clone(), maker_destination.clone(), amount).await;
+        let (mut command, evidence) = maker_refund_effect_child_command(
+            &stage,
+            &inputs,
+            &daemon.endpoint,
+            &shared.endpoint,
+            &role.endpoint,
+        );
+        let journal = inputs
+            .runtime
+            .parent()
+            .expect("fixture root")
+            .join("maker-refund-adaptor.sqlite");
+        fs::remove_file(&journal).expect("lose the Maker's adaptor journal");
+        if corrupt {
+            fs::write(&journal, b"not a journal").expect("a damaged journal");
+        }
+        let output = command.output().expect("spawn sealed Maker refund worker");
+        assert!(
+            output.status.success(),
+            "Maker refund worker failed without its journal: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            *shared.calls.lock().expect("shared wallet calls"),
+            [
+                "close_wallet",
+                "generate_from_keys",
+                "refresh",
+                "incoming_transfers",
+                "sweep_single"
+            ]
+        );
+        let report: Value = serde_json::from_slice(&fs::read(evidence).expect("refund evidence"))
+            .expect("refund evidence JSON");
+        assert_eq!(
+            report["reconstructed_public_spend_key"],
+            hex::encode(stage.agreement.shared_address().public_spend_key())
+        );
+        assert_eq!(report["transaction_id"], "77".repeat(32));
+        assert_eq!(journal.exists(), corrupt, "the worker made no journal");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn sealed_maker_refund_observer_returns_pending_before_deep_chain_queries() {
     let stage = build_stage_b();
@@ -1586,8 +1645,8 @@ async fn sealed_maker_refund_rejects_invalid_final_signature_before_any_rpc() {
     assert_failure(&output, "invalid-signature Maker refund worker");
     assert!(
         String::from_utf8_lossy(&output.stderr).contains(
-            "extract adaptor scalar from durable settlement transcript: \
-                 cryptographic transcript validation failed"
+            "reconstruct role settlement spend key from Stage B and the refund: \
+                 adaptor context validation failed: final signature verification failed"
         ),
         "invalid-signature worker failed at an unexpected boundary: {}",
         String::from_utf8_lossy(&output.stderr)
