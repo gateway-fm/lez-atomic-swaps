@@ -62,3 +62,33 @@ f3850f120f0bd06d423a18fa640b2edbe6993bad:docs/evidence/regression-0.4.0-2026-11-
 2a9d082c71245e28b3ad0f1c03e3a5d9d106445b:docs/evidence/regression-0.4.0-2026-11-25-macos-arm64-zebra-module/run-23e54486-full/e2e/zec-maker-early-claim.json:generic-api-key:32
 2a9d082c71245e28b3ad0f1c03e3a5d9d106445b:docs/evidence/regression-0.4.0-2026-11-25-macos-arm64-zebra-module/run-23e54486-full/logs/node-zec-zec-maker-early-claim-TakerSellsLez-1.log:generic-api-key:139
 2a9d082c71245e28b3ad0f1c03e3a5d9d106445b:docs/evidence/regression-0.4.0-2026-11-25-macos-arm64-zebra-module/run-23e54486-full/logs/node-zec-zec-maker-early-claim-TakerSellsLez-1.log:generic-api-key:187
+# Evidence digests: secret_digest, stored_secret_digest and signing_key_sha256
+# values (SHA-256 hashes) in regression and Monero provenance evidence.
+3afbc18e6d21f5b8bc91419064f10bf34ffa7db2:docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-02-linux-x86_64/run-237022a8-full/e2e/zec-dynamic-happy-foreign.json:generic-api-key:60
+3afbc18e6d21f5b8bc91419064f10bf34ffa7db2:docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-02-linux-x86_64/run-237022a8-full/e2e/zec-dynamic-happy.json:generic-api-key:60
+3afbc18e6d21f5b8bc91419064f10bf34ffa7db2:docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-02-linux-x86_64/run-237022a8-full/e2e/zec-maker-early-claim.json:generic-api-key:32
+3afbc18e6d21f5b8bc91419064f10bf34ffa7db2:docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-02-linux-x86_64/run-237022a8-full/logs/node-zec-zec-maker-early-claim-TakerSellsLez-1.log:generic-api-key:900
+3afbc18e6d21f5b8bc91419064f10bf34ffa7db2:docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-02-linux-x86_64/run-237022a8-full/logs/node-zec-zec-maker-early-claim-TakerSellsLez-1.log:generic-api-key:952
+3afbc18e6d21f5b8bc91419064f10bf34ffa7db2:docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-02-linux-x86_64/run-6b7c7a2d-balance-refusal/e2e/zec-dynamic-happy-foreign.json:generic-api-key:60
+3afbc18e6d21f5b8bc91419064f10bf34ffa7db2:docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-02-linux-x86_64/run-6b7c7a2d-balance-refusal/e2e/zec-dynamic-happy.json:generic-api-key:60
+3afbc18e6d21f5b8bc91419064f10bf34ffa7db2:docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-02-linux-x86_64/run-6b7c7a2d-balance-refusal/e2e/zec-maker-early-claim.json:generic-api-key:32
+3afbc18e6d21f5b8bc91419064f10bf34ffa7db2:docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-02-linux-x86_64/run-a620302f-full/e2e/zec-dynamic-happy-foreign.json:generic-api-key:60
+3afbc18e6d21f5b8bc91419064f10bf34ffa7db2:docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-02-linux-x86_64/run-a620302f-full/e2e/zec-dynamic-happy.json:generic-api-key:60
+3afbc18e6d21f5b8bc91419064f10bf34ffa7db2:docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-02-linux-x86_64/run-a620302f-full/e2e/zec-maker-early-claim.json:generic-api-key:32
+3afbc18e6d21f5b8bc91419064f10bf34ffa7db2:docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-02-linux-x86_64/run-a620302f-full/logs/node-zec-zec-maker-early-claim-TakerSellsLez-1.log:generic-api-key:1221
+3afbc18e6d21f5b8bc91419064f10bf34ffa7db2:docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-02-linux-x86_64/run-a620302f-full/logs/node-zec-zec-maker-early-claim-TakerSellsLez-1.log:generic-api-key:1273
+6c239db9d0cefa6b2e8e61affd91b57ac1b307df:docs/evidence/regression-0.4.2-m4-review-2026-12-07-linux-x86_64/run-c0e7fe66-full/e2e/zec-maker-early-claim.json:generic-api-key:32
+82f59366934e9dadf50a18accc7479d62ac1bb6b:docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-04-linux-x86_64/run-3ea85b20-full/e2e/zec-dynamic-happy-foreign.json:generic-api-key:60
+82f59366934e9dadf50a18accc7479d62ac1bb6b:docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-04-linux-x86_64/run-3ea85b20-full/e2e/zec-dynamic-happy.json:generic-api-key:60
+82f59366934e9dadf50a18accc7479d62ac1bb6b:docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-04-linux-x86_64/run-3ea85b20-full/e2e/zec-maker-early-claim.json:generic-api-key:32
+82f59366934e9dadf50a18accc7479d62ac1bb6b:docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-04-linux-x86_64/run-3ea85b20-full/logs/node-zec-zec-maker-early-claim-TakerSellsLez-1.log:generic-api-key:482
+82f59366934e9dadf50a18accc7479d62ac1bb6b:docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-04-linux-x86_64/run-3ea85b20-full/logs/node-zec-zec-maker-early-claim-TakerSellsLez-1.log:generic-api-key:534
+b63382da70c35c27cc1c8e3464012fb6cbf702af:docs/evidence/regression-0.5.0-2026-11-27-linux-x86_64/run-6ad741bf-full/e2e/zec-dynamic-happy-foreign.json:generic-api-key:60
+b63382da70c35c27cc1c8e3464012fb6cbf702af:docs/evidence/regression-0.5.0-2026-11-27-linux-x86_64/run-6ad741bf-full/e2e/zec-dynamic-happy.json:generic-api-key:60
+b63382da70c35c27cc1c8e3464012fb6cbf702af:docs/evidence/regression-0.5.0-2026-11-27-linux-x86_64/run-6ad741bf-full/e2e/zec-maker-early-claim.json:generic-api-key:32
+b63382da70c35c27cc1c8e3464012fb6cbf702af:docs/evidence/regression-0.5.0-2026-11-27-linux-x86_64/run-6ad741bf-full/logs/node-zec-zec-maker-early-claim-TakerSellsLez-1.log:generic-api-key:436
+b63382da70c35c27cc1c8e3464012fb6cbf702af:docs/evidence/regression-0.5.0-2026-11-27-linux-x86_64/run-6ad741bf-full/logs/node-zec-zec-maker-early-claim-TakerSellsLez-1.log:generic-api-key:484
+e54485d7b59ec56e548467646f2cb1ac8988d172:docs/evidence/monero-funding-fault-2026-12-07/monero-release-provenance.json:generic-api-key:24
+# The published sample node_key of upstream LEZ v0.4.1's local Bedrock node,
+# copied byte for byte into deploy/assets/lez-source on lez-0.4.
+6f2a1ccf024f8e2e8177915d556549724ee37adc:deploy/assets/lez-source/bedrock/node-config.yaml:generic-api-key:4
