@@ -18,10 +18,8 @@
 
 #include <QDir>
 #include <QFile>
-#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QRandomGenerator>
 #include <QString>
 
 #include <string>
@@ -31,12 +29,16 @@ namespace lez_role_signer {
 inline bool blank(const QString& text) { return text.isEmpty(); }
 inline bool blank(const std::string& text) { return text.empty(); }
 
+// Returns false when a call to lez_core or lez_swap_node failed and the start
+// should be tried again (Basecamp 0.4.0 may refuse a module backend's first
+// calls while its token is still being registered); true when the signer is
+// serving or there is nothing to retry (not configured, or misconfigured).
 template <typename LezCore, typename LezSwapNode>
-void start(LezCore& wallet, LezSwapNode& node, const QString& role)
+bool start(LezCore& wallet, LezSwapNode& node, const QString& role)
 {
     const QString prefix = QStringLiteral("LEZ_") + role.toUpper() + QStringLiteral("_SIGNER_");
     const QString socket = qEnvironmentVariable((prefix + QStringLiteral("SOCKET")).toUtf8().constData());
-    if (socket.isEmpty()) return;
+    if (socket.isEmpty()) return true;
     QFile status(socket + QStringLiteral(".status"));
     const auto report = [&status](const QString& line) {
         if (status.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
@@ -57,7 +59,7 @@ void start(LezCore& wallet, LezSwapNode& node, const QString& role)
     QFile key(identity + QStringLiteral("/lez-signer.key"));
     if (directory.isEmpty() || sequencer.isEmpty() || account.size() != 64 || !key.open(QIODevice::ReadOnly)) {
         report(QStringLiteral("not started: incomplete signer configuration"));
-        return;
+        return true;
     }
     const QString keyHex = QString::fromUtf8(key.readAll()).trimmed();
     key.close();
@@ -69,7 +71,7 @@ void start(LezCore& wallet, LezSwapNode& node, const QString& role)
         const QJsonObject connection{{QStringLiteral("sequencer_addr"), sequencer},
                                      {QStringLiteral("basic_auth"), QJsonValue()}};
         configFile.write(QJsonDocument(QJsonObject{
-            {QStringLiteral("sequencers"), QJsonArray{connection}},
+            {QStringLiteral("sequencer"), connection},
             {QStringLiteral("seq_poll_timeout"), QStringLiteral("12s")},
             {QStringLiteral("seq_tx_poll_max_blocks"), 5},
             {QStringLiteral("seq_poll_max_retries"), 5},
@@ -80,19 +82,41 @@ void start(LezCore& wallet, LezSwapNode& node, const QString& role)
     // open already (the desk was opened again) refuses both, and the import
     // below then succeeds on it; with no wallet at all the import fails.
     const QString storage = directory + QStringLiteral("/storage.json");
-    const QString statistics = directory + QStringLiteral("/statistics.json");
+    // The storage is not encrypted (an empty password): it holds the secret
+    // the role's key file beside it holds in the clear already, and the
+    // wallet must open again without a prompt when the desk restarts. The
+    // wallet reaches the sequencer by RPC (`force_rpc`), not through a
+    // sequencer hosted in lez_core.
+    const QString password;
+    // A call Basecamp refused (or that never reached the module) answers its
+    // type's default, 0, which reads as success: each call's error is checked.
+    logos::CallError openError;
+    logos::CallError importError;
+    logos::CallError serveError;
     int opened = 0;
     if (QFile::exists(storage)) {
-        opened = wallet.open(config, storage, statistics);
+        opened = static_cast<int>(wallet.open(config, storage, password, true, &openError));
     } else {
-        const QString password = QString::number(QRandomGenerator::system()->generate64(), 16);
-        opened = blank(wallet.create_new(config, storage, statistics, password)) ? 1 : 0;
+        opened = blank(wallet.create_new(config, storage, password, true, &openError)) ? 1 : 0;
     }
-    const int imported = wallet.import_public_account(keyHex);
-    const int serving = imported == 0 ? node.serve_signer(socket, account) : -1;
+    if (!openError.ok()) {
+        report(QStringLiteral("not started: the wallet call failed, trying again"));
+        return false;
+    }
+    const int imported = static_cast<int>(wallet.import_public_account(keyHex, &importError));
+    if (!importError.ok()) {
+        report(QStringLiteral("not started: the import call failed, trying again"));
+        return false;
+    }
+    const int serving = imported == 0 ? static_cast<int>(node.serve_signer(socket, account, &serveError)) : -1;
+    if (!serveError.ok()) {
+        report(QStringLiteral("not started: the signer call failed, trying again"));
+        return false;
+    }
     report(serving == 0 ? QStringLiteral("serving ") + account
                         : QStringLiteral("not started: wallet %1, import %2, serve %3")
                               .arg(opened).arg(imported).arg(serving));
+    return serving == 0;
 }
 
 } // namespace lez_role_signer

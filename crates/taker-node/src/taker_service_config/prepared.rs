@@ -1012,6 +1012,11 @@ mod legacy_start_tests {
     /// start check reads only those, so the rest of the record (its Zcash
     /// binding included) need not validate.
     fn stored_wire(swap_id: &str, direction: SwapDirection, profile: ZecProfileId) -> Vec<u8> {
+        // One escrow account: the metadata account is the custody account.
+        let escrow = lez_zec_swap_sdk::derive_lez_escrow_account(
+            &[1; 32],
+            &lez_zec_swap_sdk::derive_lez_swap_id_v1(swap_id.as_bytes()),
+        );
         let binding = ZecSwapBinding::new(
             ZecProfileId::DeterministicLocalV3,
             ExpectedBip199Output::new(
@@ -1038,14 +1043,14 @@ mod legacy_start_tests {
             ),
             [6; 32],
             ZecLezTermsV1::new(
-                LezChainIdentityV1::new(LezEnvironmentV1::DeterministicLocalV0_2, [8; 32], [7; 32]),
-                [1; 8],
+                LezChainIdentityV1::new(LezEnvironmentV1::DeterministicLocalV0_4, [8; 32], [7; 32]),
+                [1; 32],
                 LezAssetV1::Native {
-                    authenticated_transfer_program_id: [2; 8],
+                    authenticated_transfer_program_id: [0; 32],
                 },
                 25_000,
-                [9; 32],
-                [10; 32],
+                escrow,
+                escrow,
             ),
             ZecSwapBindingRecordV1::from_binding(&binding),
             ZecTransactionPolicyV1::new(

@@ -51,13 +51,16 @@ deliverable with its proof and its limits is in
 > **Project status:** the private-local BTC/LEZ, ZEC/LEZ and XMR/LEZ product paths work end to end
 > and are covered by real-chain, recovery, concurrency, UI, and offline tests.
 > Public-network operation, production key management, and an independent
-> cryptographic audit are still in progress.
+> cryptographic audit are still in progress. The tree targets LEZ v0.4.1, and
+> its full devnet regression (200 tests, one host, private chains) on the escrow
+> guest it pins is [regression-0.5.0-lez-0.4.1-2026-12-04-linux-x86_64](docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-04-linux-x86_64/);
+> the earlier milestone runs ran on LEZ v0.2.4 ([limitations](submission/LIMITATIONS.md#lez-v041)).
 
 ## What works today
 
 | Product capability | Current implementation |
 |---|---|
-| Native BTC ↔ LEZ settlement | Bitcoin Core regtest plus a private LEZ v0.2 devnet; no wrapped asset |
+| Native BTC ↔ LEZ settlement | Bitcoin Core regtest plus a private LEZ v0.4.1 devnet; no wrapped asset |
 | Native ZEC ↔ LEZ settlement | Zebra 7.1.0 regtest (NU7), run as `zebrad_module` in a Basecamp, plus the same LEZ devnet; a BIP-199 HTLC on Zcash's transparent pool |
 | Native XMR ↔ LEZ settlement | Monero 0.18.5.1 regtest plus the same LEZ devnet; the Taker sells LEZ only; Monero is off unless the stack starts with `LEZ_MONERO=1` |
 | Maker liquidity | Wallet-owned offers, inventory, withdrawal, active swaps, and history |
@@ -193,7 +196,7 @@ flowchart LR
     MD --> R[Durable swap state]
     TS --> R
     R --> B[Bitcoin Core]
-    R --> L[LEZ v0.2]
+    R --> L[LEZ v0.4.1]
     B --> E[Explorers and evidence]
     L --> E
 ```
@@ -235,7 +238,6 @@ Useful focused gates:
 ./scripts/verify-public-repository.sh
 ./scripts/test-v0-1-1-release-media-contract.sh
 ./scripts/check-bitcoin-core-isolation.sh
-./scripts/check-lez-v02-docker-isolation.sh
 npm run test:m6:basecamp:contract
 ```
 
@@ -247,7 +249,7 @@ licence, architecture, DCO, and security-review requirements.
 | Path | What lives there |
 |---|---|
 | [`crates/`](crates/) | Protocol types, the [LEZ/BTC swap SDK](docs/sdk-lez-btc.md), durable stores, Maker daemon, Taker service, and runners |
-| [`compat/`](compat/) | Isolated compatibility packages for pinned LEZ interfaces |
+| [`lez/`](lez/) | The [LEZ escrow](lez/escrow/README.md) (program, guest build and deployer), the [LEZ sidecar](lez/sidecar/README.md) and the separately locked XMR release service, all on LEZ v0.4.1 |
 | [`apps/basecamp/`](apps/basecamp/) | Buildable Maker and Taker Logos Basecamp packages |
 | [`apps/m6-prototypes/`](apps/m6-prototypes/) | Fast, no-effects product journey prototypes |
 | [`deploy/`](deploy/) | Dockerized chains, services, explorers, UI, evidence, and operator scripts |

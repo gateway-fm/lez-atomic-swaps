@@ -1,0 +1,15 @@
+[00:20:07] === restart-maker (stamp 179625720702)
+[00:20:07] preflight: indexer historical reads
+[00:20:07]   indexer serves historical reads at the tip (10181)
+[00:20:07] preflight: LEZ finality check waived by request
+[00:20:08]   Maker published offer-e2e-179625720702
+[00:20:11]   Taker took offer-e2e-179625720702: swap 20cebb3a0e32 (not_activated)
+[00:20:11]   Taker locked bitcoin: 3b8bc728610c (replay=False)
+[00:20:11]   restarting lez04-l2-maker-node
+[00:20:31]   [0 s] waiting for the Taker's 20cebb3a0e32 to reach claim_available (Maker funding): taker awaiting_second_lock (gen 1) | maker taker_lock_confirmed | LEZ finalized 10187, tip 10197 (10 unfinalized) [heartbeat]
+[00:20:55]   [23 s] waiting for the Taker's 20cebb3a0e32 to reach claim_available (Maker funding): taker claim_available (gen 2) | maker taker_lock_confirmed | LEZ finalized 10208, tip 10212 (4 unfinalized) [heartbeat]
+[00:20:57]   Taker claimed LEZ (replay=False)
+[00:20:57]   [0 s] waiting for the Taker's 20cebb3a0e32 to reach completed (Maker follow-up claim): taker claim_in_progress (gen 2) | maker both_legs_locked | LEZ finalized 10208, tip 10212 (4 unfinalized) [heartbeat]
+[00:21:16]   [19 s] waiting for the Taker's 20cebb3a0e32 to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 10225, tip 10230 (5 unfinalized) [heartbeat]
+[00:21:17]   both Nodes report 20cebb3a0e32 completed
+[00:21:17] === restart-maker: passed in 70s

@@ -1,0 +1,23 @@
+[00:05:44] === early-lock (stamp 179625634403)
+[00:05:44] preflight: indexer historical reads
+[00:05:44]   indexer serves historical reads at the tip (9507)
+[00:05:44] preflight: LEZ finality check waived by request
+[00:05:45]   Maker published offer-e2e-179625634403
+[00:05:51]   Taker took offer-e2e-179625634403: swap fc2b8056a214 (not_activated)
+[00:05:51]   cutting the Maker's indexer forwarder, its only source of LEZ finality; its sequencer forwarder stays
+[00:05:51]   Taker locked lez: bfa4a631d8f2 (replay=False)
+[00:05:51]   [0 s] waiting for the Taker's LEZ lock bfa4a631d8f2 on the Maker's own sequencer route: not included yet | LEZ finalized 9497, tip 9502 (5 unfinalized) [heartbeat]
+[00:05:54]   the Taker's LEZ lock bfa4a631d8f2 is in block 9516 on the Maker's sequencer route, and the Maker cannot read finality; watching it for 90s
+[00:07:27]   for 90s the Maker stayed at offered: no maker_lock in its record, no send from lez-maker since block 3c2c8c63e8b2 | LEZ finalized 9580, tip 9584 (4 unfinalized) [heartbeat]
+[00:07:28]   the Maker can read LEZ finality again; it may now lock
+[00:07:28]   [0 s] waiting for the Maker's own lock record for fc2b8056a214: maker offered, no maker_lock effect | LEZ finalized 9580, tip 9584 (4 unfinalized) [heartbeat]
+[00:07:35]   [7 s] waiting for the Maker's own lock record for fc2b8056a214: maker taker_lock_confirmed, no maker_lock effect | LEZ finalized 9580, tip 9584 (4 unfinalized) [heartbeat]
+[00:07:45]   the Maker's lock e0c985fbc110 is a send from lez-maker, so the check above was able to see one
+[00:07:45]   [0 s] waiting for the Taker's fc2b8056a214 to reach claim_available (Maker funding): taker claim_available (gen 2) | maker both_legs_locked | LEZ finalized 9592, tip 9602 (10 unfinalized) [heartbeat]
+[00:07:46]   Taker claimed Bitcoin (replay=False)
+[00:07:47]   [0 s] waiting for the Taker's fc2b8056a214 to reach completed (Maker follow-up claim): taker claim_in_progress (gen 2) | maker both_legs_locked | LEZ finalized 9592, tip 9602 (10 unfinalized) [heartbeat]
+[00:08:03]   [17 s] waiting for the Taker's fc2b8056a214 to reach completed (Maker follow-up claim): taker completed (gen 4) | maker claim_evidence_available | LEZ finalized 9613, tip 9617 (4 unfinalized) [heartbeat]
+[00:08:04]   [0 s] waiting for the Maker to report fc2b8056a214 completed and terminal: maker claim_evidence_available (schedule leased) | LEZ finalized 9613, tip 9617 (4 unfinalized) [heartbeat]
+[00:08:07]   both Nodes report fc2b8056a214 completed
+[00:08:08]   the Bitcoin claim 5ca12a93e819 is a Taproot key-path spend: one 64-byte signature, no script
+[00:08:08] === early-lock: passed in 144s

@@ -1,0 +1,16 @@
+Full regression on LEZ v0.4.1 with the re-pinned escrow guest (branch lez-0.4, version 0.5.0) on
+Linux x86_64 (Ubuntu 24.04, Docker Engine), 2026-12-04 14:58Z -> 20:17Z, UTC
+
+Every test of `deploy/scripts/regress.sh full` (200: `regress.sh list full`) on images built from
+the tested commit with the devnet test hooks (LEZ_TEST_HOOKS=1), Monero regtest up (LEZ_MONERO=1),
+three lanes at a time (LEZ_LANES=3), starting on a fresh chain. One operator ran both parties,
+Maker and Taker, on one host. LEZ v0.4.1. Escrow ImageID
+d0cebc709adc3b78dde805913247cbdccc9e3b55022903e8b8ab965f100fcc8d (the deployment manifest's pin),
+checked on the deployed program before the run and deployed on each of the run's three chains.
+See README.md and PROVENANCE.md.
+
+Invocation 1, regress.sh full on 3ea85b20: 200 of 200 passed, 199 on the first try, 318 min.
+1 frozen try, 0 failed, 0 timed out, 0 not exercised.
+  node:zec:zec-custody-credit-refund:TakerSellsLez  FROZEN try 1 (void: LEZ finality stood at
+      14012 from 19:31:22Z while the sequencer's head moved; the runner made a new chain),
+      PASSED try 2 (583 s)

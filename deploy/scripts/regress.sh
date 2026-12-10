@@ -13,7 +13,9 @@
 # While it runs, the finalized height is read every 30 s; when it has stood
 # still for LEZ_REGRESS_FLAT_SECONDS (60; it moves every ~2 s) the chain is frozen, the test is
 # stopped at once, and it runs again on a new chain, LEZ_REGRESS_TRIES (4) times
-# at most. A test that fails while finality moves has failed: it is not retried.
+# at most. A sequencer that has not answered its tip for as long is a frozen
+# chain too, whether finality moves or not. A test that fails while finality
+# moves and the sequencer answers has failed: it is not retried.
 # A chain whose storage gas price has drifted to LEZ_REGRESS_MAX_STORAGE_PRICE
 # (6000, about five days of chain time) is worn: the next test starts on a new
 # chain before it can freeze.
@@ -147,8 +149,9 @@ tier_tests() { # tier_tests <tier>
       echo "node:btc:maker-price-module-stale:TakerSellsForeign"
       for d in "${directions[@]}"; do echo "node:zec:zec-kill-maker-refund:$d"; echo "node:zec:zec-kill-taker-refund:$d"; done
       # last: each makes its own chain, one no other test can run on
-      # a stranger's credit to a funded escrow's custody (TM-0032): the swap still settles,
-      # the ending's recipient gets the lot and the credit; refunds refund the Taker's LEZ
+      # a stranger's credit to a funded escrow's custody (TM-0032): the swap still settles, the
+      # ending's recipient gets the lot, the credit stays on the escrow account (ADR 0221); refunds
+      # refund the Taker's LEZ
       for d in "${directions[@]}"; do echo "node:btc:btc-custody-credit:$d"; echo "node:zec:zec-custody-credit:$d"; done
       echo "node:btc:btc-custody-credit-refund:TakerSellsLez"; echo "node:zec:zec-custody-credit-refund:TakerSellsLez"
       for s in xmr-custody-credit xmr-custody-credit-refund; do echo "node:xmr:$s:TakerSellsLez"; done
@@ -229,6 +232,12 @@ tip() {
     --data '{"jsonrpc":"2.0","id":1,"method":"getLastBlockId","params":[]}' \
     "http://127.0.0.1:$stack_sequencer_port/" 2>/dev/null | sed -n 's/.*"result":\([0-9][0-9]*\).*/\1/p'
 }
+# sequencer_answers: the sequencer answers its tip within 10 s. A devnet whose
+# sequencer RPC hangs while it still produces blocks (seen after ~8 h: 1569
+# Bedrock inscriptions pending, every state read waiting) can keep finality
+# moving; no test can run on it, so it counts as frozen (README, "a frozen
+# devnet").
+sequencer_answers() { [[ -n "$(tip)" ]]; }
 chain_state() { # chain_state: "LEZ finalized N, tip M" for the log
   local f t; f="$(finalized)"; t="$(tip)"
   echo "LEZ finalized ${f:-?}, tip ${t:-?}"
@@ -250,12 +259,12 @@ moving() {
   done
   return 1
 }
-# Bedrock's storage gas price drifts up at every epoch turn (~+45 an hour). Once
-# one price step (an eighth of it) outgrows the sequencer's tip (gen-config.sh,
-# priority_fee 10^7), an inscription in flight across a turn is dropped and the
-# chain freezes. At 6000 a step still fits a 9 KB LEZ block, so a chain whose
-# price has reached LEZ_REGRESS_MAX_STORAGE_PRICE is worn: the next test starts
-# on a new chain instead.
+# Bedrock's storage gas price drifts up at every epoch turn. The sequencer funds
+# each inscription with a 200 % priority share over the price it builds on
+# (gen-config.sh, priority_fee_percent), which covers one step at any price, so
+# this bound no longer guards against a freeze; it still starts a new chain once
+# the price reaches LEZ_REGRESS_MAX_STORAGE_PRICE, which keeps a regression's
+# chains alike.
 max_storage_price="${LEZ_REGRESS_MAX_STORAGE_PRICE:-6000}"
 storage_price() {
   docker exec "$stack_prefix-network" bash -c 'exec 3<>/dev/tcp/127.0.0.1/18080 || exit 1
@@ -277,14 +286,21 @@ fresh_chain() { # fresh_chain [ENV=VALUE...]: up.sh --fresh-lez checks the new c
 watched() {
   local test="$1" logfile="$2"; shift 2
   host_setsid "$@" >"$logfile" 2>&1 </dev/null &
-  local pid=$! last flat_since now
-  last="$(finalized)"; flat_since="$(date +%s)"
+  local pid=$! last flat_since now answered
+  last="$(finalized)"; flat_since="$(date +%s)"; answered="$flat_since"
   while kill -0 "$pid" 2>/dev/null; do
     # a second's granularity: the next test starts as soon as this one ends
     for _ in $(seq 30); do sleep 1; kill -0 "$pid" 2>/dev/null || break 2; done
     now="$(finalized)"
     chain_sample "$test" "$now"
     if [[ -n "$now" && "$now" != "$last" ]]; then last="$now"; flat_since="$(date +%s)"; fi
+    if sequencer_answers; then answered="$(date +%s)"; fi
+    if (( $(date +%s) - answered >= flat_limit )); then
+      log "    the sequencer has not answered for ${flat_limit} s (finality ${last:-nothing}): the chain is frozen, stopping the test"
+      kill -TERM -- "-$pid" 2>/dev/null; sleep 20; kill -KILL -- "-$pid" 2>/dev/null
+      wait "$pid" 2>/dev/null
+      return 99
+    fi
     if (( $(date +%s) - flat_since >= flat_limit )); then
       log "    finality has stood at ${last:-nothing} for ${flat_limit} s (sequencer tip $(tip || true)): the chain is frozen, stopping the test"
       kill -TERM -- "-$pid" 2>/dev/null; sleep 20; kill -KILL -- "-$pid" 2>/dev/null
@@ -366,15 +382,17 @@ run_test() { # run_test <kind:pair:scenario:direction>
   for (( try = 1; try <= (tries > race_tries ? tries : race_tries); try++ )); do
     fresh=0; prepared="$(date +%s)"
     if [[ "$scenario" == zec-balance-refusal ]]; then
-      # needs a chain on which one wallet's vault claim was deferred: the wallet that would pay LEZ
-      if [[ "$direction" == TakerSellsLez ]]; then fresh_chain LEZ_BOOTSTRAP_DEFER_CLAIM=taker-zurich-01 || return 2
-      else fresh_chain LEZ_BOOTSTRAP_DEFER_CLAIM=maker-munich-01 || return 2; fi
+      # needs a chain whose genesis gave one wallet nothing (its funding deferred): the wallet that would pay LEZ
+      if [[ "$direction" == TakerSellsLez ]]; then fresh_chain LEZ_BOOTSTRAP_DEFER_FUNDING=taker-zurich-01 || return 2
+      else fresh_chain LEZ_BOOTSTRAP_DEFER_FUNDING=maker-munich-01 || return 2; fi
       deferred_chain=1
     elif [[ "$deferred_chain" == 1 ]]; then
       # the last test's chain left one wallet unfunded
       fresh_chain || return 2; deferred_chain=0
     elif ! moving 30; then
       log "    finality is not moving before $1"; fresh_chain || return 2
+    elif ! sequencer_answers; then
+      log "    the sequencer does not answer before $1"; fresh_chain || return 2
     else
       price="$(storage_price)"
       if [[ -n "$price" ]] && (( price >= max_storage_price )); then
@@ -391,7 +409,7 @@ run_test() { # run_test <kind:pair:scenario:direction>
     watched "$1" "$logfile" env LEZ_E2E_SKIP_FINALITY_PREFLIGHT=1 timeout -k 30 "${LEZ_REGRESS_TEST_TIMEOUT:-3600}" \
       $(command_of "$kind" "$pair" "$scenario" "$direction"); rc=$?
     case "$rc" in 0) verdict=PASSED ;; 99) verdict=FROZEN ;; 98) verdict=NOT-EXERCISED ;; 124|137) verdict=TIMEOUT ;; *) verdict=FAILED ;; esac
-    if [[ "$verdict" == FAILED || "$verdict" == TIMEOUT ]] && ! moving 30; then verdict=FROZEN; fi
+    if [[ "$verdict" == FAILED || "$verdict" == TIMEOUT ]] && { ! moving 30 || ! sequencer_answers; }; then verdict=FROZEN; fi
     keep_node_logs "$verdict" "$logfile"
     # what the harness spent before the scenario started (finality probe, a new
     # chain, reset-swaps.sh) apart from the scenario itself (its preflights included)
@@ -476,12 +494,17 @@ keep_lane() { # keep_lane <lane>: the lane's exported summaries and evidence
 # (storage_price) is marked in $out/worn: no test starts on it, and once every
 # lane is idle a new chain replaces it.
 chain_watch() {
-  local last now since price sampled=0
-  last="$(finalized)"; since="$(date +%s)"
+  local last now since price sampled=0 answered
+  last="$(finalized)"; since="$(date +%s)"; answered="$since"
   while true; do
     sleep "$poll"; now="$(finalized)"
     if (( $(date +%s) - sampled >= 30 )); then chain_sample lanes "$now"; sampled="$(date +%s)"; fi
     if [[ -n "$now" && "$now" != "$last" ]]; then last="$now"; since="$(date +%s)"; fi
+    if sequencer_answers; then answered="$(date +%s)"; fi
+    if (( $(date +%s) - answered >= flat_limit )); then
+      log "    the sequencer has not answered for ${flat_limit} s (finality ${last:-nothing}): the chain is frozen, every lane's test is void"
+      return 0
+    fi
     if [[ ! -e "$out/worn" ]]; then
       price="$(storage_price)"
       if [[ -n "$price" ]] && (( price >= max_storage_price )); then
@@ -515,7 +538,8 @@ lane_job() {
   wait "$!"; rc=$?
   case "$rc" in 0) verdict=PASSED ;; 98) verdict=NOT-EXERCISED ;; 124|137) verdict=TIMEOUT ;; *) verdict=FAILED ;; esac
   if [[ -e "$dir/void" ]]; then verdict=FROZEN
-  elif [[ "$verdict" != PASSED && "$verdict" != NOT-EXERCISED ]] && ! moving "${LEZ_REGRESS_MOVING_WINDOW:-30}"; then verdict=FROZEN; fi
+  elif [[ "$verdict" != PASSED && "$verdict" != NOT-EXERCISED ]] &&
+       { ! moving "${LEZ_REGRESS_MOVING_WINDOW:-30}" || ! sequencer_answers; }; then verdict=FROZEN; fi
   keep_node_logs "$verdict" "$logfile"
   [[ "$kind" != ui ]] || keep_video "$scenario" "$direction" "$try" "$verdict" "$started"
   printf '%s\t%s\n' "$verdict" "$(( $(date +%s) - started ))" >"$dir/verdict"
@@ -538,7 +562,7 @@ lanes_main() {
     { log "lanes 2..$lane_count did not come up (logs/lanes-up.log)"; failed=("${tests[@]}"); return 2; }
   rm -f "$out/worn"
   local price; price="$(storage_price)"
-  if ! moving "${LEZ_REGRESS_MOVING_WINDOW:-30}" || { [[ -n "$price" ]] && (( price >= max_storage_price )); }; then
+  if ! moving "${LEZ_REGRESS_MOVING_WINDOW:-30}" || ! sequencer_answers || { [[ -n "$price" ]] && (( price >= max_storage_price )); }; then
     log "    the chain is frozen or worn (storage gas price ${price:-?})"; fresh_chain || { failed=("${tests[@]}"); return 2; }
     for (( k = 1; k <= lane_count; k++ )); do fresh[$k]=1; done
   fi
@@ -640,7 +664,7 @@ lanes_main() {
   kill "$watcher" 2>/dev/null; wait "$watcher" 2>/dev/null
   (( ${#serial[@]} > 0 )) || return 0
   # The two zec-balance-refusal tests at once, on one chain that defers the
-  # vault claim of lane 1's Taker wallet and of lane 2's Maker wallet: each
+  # funding of lane 1's Taker wallet and of lane 2's Maker wallet: each
   # test's own bootstrap-market.sh run keeps the other's deferred. What does
   # not pass that way (a frozen chain) runs alone below, as before.
   if (( lane_count >= 2 )) && [[ "${serial[*]}" == "node:zec:zec-balance-refusal:TakerSellsLez node:zec:zec-balance-refusal:TakerSellsForeign" ]]; then
@@ -650,7 +674,7 @@ lanes_main() {
     log "lanes: ${#serial[@]} tests on one chain of their own, lanes 1 and 2 ($taker_1 and $maker_2 unfunded)"
     bash scripts/lanes.sh stop "$lane_count" >"$out/logs/lanes-stop.log" 2>&1 || log "    lanes.sh stop failed (logs/lanes-stop.log)"
     export LEZ_LANES=2
-    if ! use_profile fast || ! fresh_chain LEZ_BOOTSTRAP_DEFER_CLAIM="$taker_1 $maker_2"; then
+    if ! use_profile fast || ! fresh_chain LEZ_BOOTSTRAP_DEFER_FUNDING="$taker_1 $maker_2"; then
       log "no LEZ chain could be started; stopping"; failed+=("${serial[@]}"); return 2
     fi
     deferred_chain=1
@@ -658,8 +682,8 @@ lanes_main() {
       t="${serial[k - 1]}"; try=1; tries_of[$t]=1
       rm -f "$out/lanes/$k/verdict" "$out/lanes/$k/void" "$out/lanes/$k/pgid"
       log "    [lane $k] $t (try $try) starts: $(chain_state)"
-      if (( k == 1 )); then LEZ_BOOTSTRAP_DEFER_CLAIM="$maker_2" lane_job "$k" "$t" "$try" 1 &
-      else LEZ_BOOTSTRAP_DEFER_CLAIM="$taker_1" lane_job "$k" "$t" "$try" 1 &
+      if (( k == 1 )); then LEZ_BOOTSTRAP_DEFER_FUNDING="$maker_2" lane_job "$k" "$t" "$try" 1 &
+      else LEZ_BOOTSTRAP_DEFER_FUNDING="$taker_1" lane_job "$k" "$t" "$try" 1 &
       fi
       busy[$k]=$!; busy_test[$k]="$t"; busy_try[$k]="$try"
     done

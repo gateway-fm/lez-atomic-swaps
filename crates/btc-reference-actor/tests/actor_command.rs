@@ -85,7 +85,7 @@ impl ActorFixture {
 
         let runtime = RuntimeDescriptor::new(
             runtime_role,
-            RuntimeCompatibility::LeeV0_2_0,
+            RuntimeCompatibility::LeeV0_4_1,
             Hex32::from_bytes([99; 32]),
             Hex32::from_bytes([17; 32]),
             Hex32::from_bytes([18; 32]),

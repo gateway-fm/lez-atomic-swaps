@@ -23,6 +23,10 @@ name: builder-image
 # `no-cache` rebuilds every layer from source (fresh base image and apt
 # packages) and writes the result back. Nothing else is cached here; the
 # escrow guest and ImageID builds stay uncached in the workflows that run them.
+#
+# The build step hands the job's token to the image build as the
+# RZUP_GITHUB_TOKEN build secret, so rzup's GitHub release requests are
+# authenticated; the secret never reaches a layer or the cache.
 
 on:
   push:
@@ -88,10 +92,12 @@ jobs:
           ARCH: ${{ matrix.arch }}
           CACHE_WRITE: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch' }}
           NO_CACHE: ${{ github.event_name == 'workflow_dispatch' && inputs.no-cache }}
+          RZUP_GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           cache="$IMAGE-cache:$ARCH"
           args=(--cache-from "type=registry,ref=$cache")
+          args+=(--secret "id=RZUP_GITHUB_TOKEN,env=RZUP_GITHUB_TOKEN")
           if [[ "$CACHE_WRITE" == true ]]; then
             args+=(--cache-to "type=registry,ref=$cache,mode=max,image-manifest=true,oci-mediatypes=true")
           fi
@@ -107,7 +113,7 @@ jobs:
         run: |
           set -euo pipefail
           docker run --rm "$IMAGE:sha-${SHORT_SHA:0:7}-$ARCH" bash -c \
-            'dpkg --print-architecture; /opt/lez-tools/bin/rzup --version; /opt/lez-tools/bin/r0vm --version; /opt/lez-tools/bin/cargo-risczero risczero --version; sha256sum /opt/lez-tools/rapidsnark/librapidsnark.a "$RECURSION_SRC_PATH"; cargo +1.96.0 --version; cargo +1.94.0 --version'
+            'dpkg --print-architecture; /opt/lez-tools/bin/rzup --version; /opt/lez-tools/bin/r0vm --version; /opt/lez-tools/bin/cargo-risczero risczero --version; sha256sum /opt/lez-tools/rapidsnark/librapidsnark.a; /opt/lez-tools/risc0/toolchains/v*-rust-*/bin/rustc --version; cargo +1.96.0 --version; cargo +1.98.1 --version; cargo +1.100.0 --version'
       - name: Push
         env:
           SHORT_SHA: ${{ github.sha }}

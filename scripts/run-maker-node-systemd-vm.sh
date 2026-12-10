@@ -43,8 +43,8 @@ readonly source_bin_dir="${SOURCE_BIN_DIR:-target/debug}"
 readonly output_dir="${OUTPUT_DIR:-target/maker-systemd-vm}"
 readonly image_base="${UBUNTU_IMAGE_BASE:-https://cloud-images.ubuntu.com/releases/noble/release}"
 readonly image_name="ubuntu-24.04-server-cloudimg-amd64.img"
-readonly sidecar_program="${SIDECAR_PROGRAM:?SIDECAR_PROGRAM must name the LEZ sidecar (lez-v02-bridge-poc)}"
-readonly planner_program="${STAGE_A_PLANNER_PROGRAM:-$(dirname "$sidecar_program")/lez-v02-xmr-stage-a-plan}"
+readonly sidecar_program="${SIDECAR_PROGRAM:?SIDECAR_PROGRAM must name the LEZ sidecar (lez-bridge-sidecar)}"
+readonly planner_program="${STAGE_A_PLANNER_PROGRAM:-$(dirname "$sidecar_program")/lez-xmr-stage-a-plan}"
 readonly stack="${LEZ_STACK_DEPLOY_DIR:-}"
 # The stack's container and network prefix, as deploy/ names it (LEZ_STACK_PREFIX).
 readonly stack_prefix="${LEZ_STACK_PREFIX:-lez}"
@@ -93,12 +93,12 @@ payload="$work/payload"
 install -d "$payload/scripts" "$payload/bin" "$payload/modules/lez-role-node"
 binaries=(lez-maker-node lez-maker-cli lez-zec-maker-actor lez-logos-price-worker lez-btc-maker-actor lez-runtime-healthcheck
   lez-taker-node lez-taker-cli lez-btc-taker-actor lez-zec-taker-actor lez-taker-registry-init)
-builder_programs=(lez-v02-bridge-poc)
+builder_programs=(lez-bridge-sidecar)
 # The Maker's Monero role, only for the Monero run (the installer takes it when it is there).
 if [[ "$swap_pair" == monero ]]; then
   binaries+=(lez-xmr-maker-actor xmr-reference-monero-fund xmr-reference-tag15 xmr-reference-tag15-finalized
     xmr-reference-monero-refund xmr-reference-monero-verify xmr-reference-tag17)
-  builder_programs+=(lez-v02-xmr-stage-a-plan)
+  builder_programs+=(lez-xmr-stage-a-plan)
 fi
 readonly binaries builder_programs
 cp scripts/install-maker-node-service.sh scripts/install-taker-node-service.sh "$payload/scripts/"
@@ -107,8 +107,8 @@ cp modules/lez-role-node/node-entrypoint.sh "$payload/modules/lez-role-node/"
 for binary in "${binaries[@]}"; do
   cp "$source_bin_dir/$binary" "$payload/bin/"
 done
-cp "$sidecar_program" "$payload/bin/lez-v02-bridge-poc"
-[[ "$swap_pair" != monero ]] || cp "$planner_program" "$payload/bin/lez-v02-xmr-stage-a-plan"
+cp "$sidecar_program" "$payload/bin/lez-bridge-sidecar"
+[[ "$swap_pair" != monero ]] || cp "$planner_program" "$payload/bin/lez-xmr-stage-a-plan"
 {
   echo "source commit: $(git rev-parse HEAD)"
   (cd "$payload/bin" && sha256sum "${binaries[@]}" "${builder_programs[@]}")
@@ -125,8 +125,8 @@ balances() {
     sat="$("${btc_cli[@]}" -rpcwallet="$wallet" getbalances \
       | jq '.mine | [.trusted, .untrusted_pending, .immature] | map(. * 100000000 | round) | add')"
     lez="$(curl -fsS "http://127.0.0.1:$indexer_port/" -H 'content-type: application/json' \
-      --data "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"getAccount\",\"params\":[\"$account\"]}" \
-      | jq .result.balance)"
+      --data "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"getAccountSummary\",\"params\":[\"$account\"]}" \
+      | jq '.result.balance // 0')"
     zat="$(python3 -I - "$payload/stack/$role/zcash.key" "$payload/stack/zebra-cookie" "$zebra_port" <<'PY'
 import base64, hashlib, json, sys, urllib.request
 # The role's transparent Zcash address (regtest P2PKH, prefix 1d25) and Zebra's balance of it.
@@ -184,7 +184,7 @@ if [[ -n "$stack" ]]; then
     cp "$stack/runtime/lez/maker/monerod.login" "$stack/runtime/lez/maker/monero-wallet-rpc.login" "$payload/stack/maker/"
     stack_containers+=("$stack_prefix-monerod" "$stack_prefix-maker-xmr-wallet")
   fi
-  grep -E '^(LEZ_V02_CHANNEL_ID|LEZ_BTC_|LEZ_LEZ_DISCOVERY_MAX_BLOCKS|LEZ_MAKER_ACTOR_|LEZ_TAKER_OBSERVER_|LEZ_NODE_FINALITY_|LEZ_XMR_)' \
+  grep -E '^(LEZ_CHANNEL_ID|LEZ_BTC_|LEZ_LEZ_DISCOVERY_MAX_BLOCKS|LEZ_MAKER_ACTOR_|LEZ_TAKER_OBSERVER_|LEZ_NODE_FINALITY_|LEZ_XMR_)' \
     "$stack/runtime/runtime.env" >"$payload/stack/profile.env"
   {
     echo "stack: $(git -C "$stack" rev-parse HEAD)"
@@ -432,7 +432,7 @@ for role in maker taker; do
   # owner-only and owned by the Node's user, as they require.
   run install -o lez-swap -g lez-swap -m 0600 /payload/stack/zebra-cookie "/etc/lez/$role/zebra-cookie"
   sed -e "s#^LEZ_BTC_WALLET=.*#LEZ_BTC_WALLET=$(cat "/payload/stack/$role/wallet")#" \
-    -e '/^LEZ_V02_CHANNEL_ID=/d' "/etc/lez/$role/env.example" >"/etc/lez/$role/env"
+    -e '/^LEZ_CHANNEL_ID=/d' "/etc/lez/$role/env.example" >"/etc/lez/$role/env"
   # The devnet's channel and timing profile (its runtime.env), as the lane's containers get them.
   cat /payload/stack/profile.env >>"/etc/lez/$role/env"
   echo "LEZ_ZEBRA_COOKIE_FILE=/etc/lez/$role/zebra-cookie" >>"/etc/lez/$role/env"

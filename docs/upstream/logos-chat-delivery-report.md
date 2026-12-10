@@ -148,14 +148,16 @@ listen address or a node key, although delivery_module's `createNode` accepts th
 `createNode` by the application is not an option (one node per instance). The module's own
 comment above `start_delivery_bootstrap` says: "chat_module can't coexist with another
 delivery_module consumer today. Drop these calls once the host bootstraps delivery_module and
-exposes it ready-to-use." We carry a 66-line patch,
-[`deploy/builder/patches/logos-chat-module/0001-chat-module-delivery-config.patch`](../../deploy/builder/patches/logos-chat-module/0001-chat-module-delivery-config.patch),
+exposes it ready-to-use." We carried a 66-line patch,
+`deploy/builder/patches/logos-chat-module/0001-chat-module-delivery-config.patch`,
 against `dfe8ccf3eff3`: an optional `ChatConfig.delivery_config` (delivery_module's whole
 `createNode` JSON as text) used as it is in place of the preset's; absent or empty, nothing
 changes (`chat_module.lidl`, `src/actions.rs`, `src/lib.rs`). It is what made the private-network
 runs above possible. We would rather see the host own Delivery's lifecycle as the comment
 describes, with chat_module using a node the host configured and started; the patch is offered as
-a stop-gap or as a reference.
+a stop-gap or as a reference. chat_module v0.4.0 answers it in its own way: it reads delivery_module's
+`createNode` JSON from the file `LOGOS_CHAT_DELIVERY_CONFIG_PATH` names, and we no longer carry
+the patch.
 
 ## A message before its topic's subscription (private network, 2026-11-22)
 

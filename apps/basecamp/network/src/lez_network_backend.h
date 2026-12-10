@@ -1,16 +1,18 @@
 #pragma once
 
 #include "rep_lez_network_source.h"
-#include "logos_ui_plugin_context.h"
+#include "logos_module_context.h"
 
 class LezNetworkBackend : public LezNetworkSimpleSource,
-                          public LogosUiPluginContext
+                          public LogosModuleContext
 {
 public:
     QString status() override;
-    QString reindex() override;
     void onContextReady() override;
 
 private:
+    void startNode();
+    static constexpr int kStartAttempts = 60;
+    int startAttempts_ = 0;
     QString status_;
 };

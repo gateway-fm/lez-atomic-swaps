@@ -41,7 +41,7 @@ lane = os.environ.get("LEZ_LANE", "-")
 def note(what):
     with open(os.environ["CALLS"], "a") as f:
         f.write(f"{what} {scenario}:{direction} lane={lane} prefix={os.environ.get('LEZ_CONTAINER_PREFIX', '-')} "
-                f"runtime={os.environ.get('LEZ_LANE_RUNTIME', '-')} defer={os.environ.get('LEZ_BOOTSTRAP_DEFER_CLAIM', '-')} "
+                f"runtime={os.environ.get('LEZ_LANE_RUNTIME', '-')} defer={os.environ.get('LEZ_BOOTSTRAP_DEFER_FUNDING', '-')} "
                 f"at={time.time():.2f}\\n")
 note("start")
 if plan.get("meet"):
@@ -54,6 +54,10 @@ if plan.get("meet"):
         if time.time() > deadline:
             note("alone"); sys.exit(1)
         time.sleep(0.05)
+hung = state / f"hung-{scenario}-{direction}"
+if plan.get("hang_sequencer_once") and not hung.exists():
+    hung.touch(); (state / "sequencer-hung").touch()
+    time.sleep(600)
 marker = state / f"froze-{scenario}-{direction}"
 if plan.get("freeze_once") and not marker.exists():
     marker.touch(); (state / "frozen").touch()
@@ -67,6 +71,8 @@ sys.exit(plan.get("rc", 0))
 # lock: without it a reader met the file empty mid-write and started again at
 # 1, and a height that went back read as a frozen chain.
 FAKE_CURL = '''#!/bin/sh
+# a hung sequencer: its RPC answers nothing (curl times out), finality moves on
+case "$*" in *getLastBlockId*) [ ! -e "$STATE/sequencer-hung" ] || exit 28 ;; esac
 h="$STATE/height"; lock="$STATE/height.lock"; tries=0
 until mkdir "$lock" 2>/dev/null; do tries=$((tries + 1)); [ "$tries" -lt 500 ] || break; sleep 0.01; done
 n="$(cat "$h" 2>/dev/null)"; n="${n:-1}"
@@ -75,7 +81,7 @@ rmdir "$lock" 2>/dev/null
 echo "{\\"jsonrpc\\":\\"2.0\\",\\"id\\":1,\\"result\\":$n}"
 '''
 FAKE_LOGGER = '''#!/bin/sh
-echo "%s LEZ_LANE=${LEZ_LANE:-} LEZ_LANES=${LEZ_LANES:-} DEFER=${LEZ_BOOTSTRAP_DEFER_CLAIM:-} $*" >>"$CALLS"
+echo "%s LEZ_LANE=${LEZ_LANE:-} LEZ_LANES=${LEZ_LANES:-} DEFER=${LEZ_BOOTSTRAP_DEFER_FUNDING:-} $*" >>"$CALLS"
 %s
 '''
 
@@ -95,7 +101,7 @@ class Runner(unittest.TestCase):
         executable(scripts / 'node-e2e.py', FAKE_SCENARIO)
         executable(scripts / 'ui-e2e.sh', '#!/bin/sh\nexec python3 "$(dirname "$0")/node-e2e.py" "$@"\n')
         # up.sh: a new chain thaws the fake one; a profile switch rewrites runtime.env
-        executable(scripts / 'up.sh', FAKE_LOGGER % ('up', 'rm -f "$STATE/frozen"\n'
+        executable(scripts / 'up.sh', FAKE_LOGGER % ('up', 'rm -f "$STATE/frozen" "$STATE/sequencer-hung"\n'
                                                      '[ -z "$LEZ_TIMING_PROFILE" ] || sed -i.bak "s/^LEZ_TIMING_PROFILE=.*/'
                                                      'LEZ_TIMING_PROFILE=$LEZ_TIMING_PROFILE/" "$(dirname "$0")/../runtime/runtime.env"'))
         # docker: Bedrock's storage price unreadable (no worn chain); nothing else is asked
@@ -293,6 +299,20 @@ class ChainEvidence(Runner):
         self.assertRegex(log, r'\[lane \d\] node:btc:happy:TakerSellsLez \(try 1\) starts: LEZ finalized \d+, tip \d+')
         self.assertRegex(log, r'=== node:btc:replay:TakerSellsLez \(try 1, lane \d\): PASSED in \d+ s; '
                               r'LEZ finalized \d+, tip \d+')
+
+    def test_a_sequencer_that_does_not_answer_is_a_frozen_chain(self):
+        # The lez04 devnet after ~8 h: the sequencer still produced blocks and
+        # finality moved, but its RPC answered nothing (1569 Bedrock
+        # inscriptions pending). No test can run there: a new chain.
+        run, _ = self.regress('node:btc:happy:TakerSellsLez', plan={'happy': {'hang_sequencer_once': True}},
+                              LEZ_LANES='2')
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn('the sequencer has not answered for 3 s', (self.out / 'regress.log').read_text())
+        ups = self.calls_of('up')
+        self.assertEqual(len(ups), 1, ups)
+        self.assertIn('--fresh-lez', ups[0])
+        rows = self.results()
+        self.assertEqual([row[2] for row in rows if row[0] == 'node:btc:happy:TakerSellsLez'], ['FROZEN', 'PASSED'])
 
     def test_a_freeze_names_the_tip(self):
         run, _ = self.regress('node:btc:happy:TakerSellsLez', plan={'happy': {'freeze_once': True}},

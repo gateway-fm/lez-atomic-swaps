@@ -1692,7 +1692,7 @@ mod tests {
         let encode = |branch| {
             let runtime = RuntimeDescriptor::new(
                 Participant::Maker,
-                RuntimeCompatibility::LeeV0_2_0,
+                RuntimeCompatibility::LeeV0_4_1,
                 Hex32::from_bytes([1; 32]),
                 Hex32::from_bytes([2; 32]),
                 Hex32::from_bytes([3; 32]),

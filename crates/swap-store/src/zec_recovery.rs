@@ -4600,7 +4600,6 @@ fn decode_observed_taker_lock_record(
     {
         let instruction_name = match accepted.agreement().lez_terms().asset() {
             LezAssetV1::Native { .. } => "Native",
-            LezAssetV1::FungibleToken { .. } => "Token",
         };
         let mut instruction_body = serde_json::Map::new();
         instruction_body.insert("swap_id".to_owned(), swap_id);

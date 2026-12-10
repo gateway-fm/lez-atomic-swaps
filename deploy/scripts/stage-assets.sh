@@ -69,19 +69,32 @@ fi
 # (compose.yaml, monerod; up.sh refreshes it before each build)
 [[ "${LEZ_MONERO:-0}" != 1 ]] || install -m 0644 ../tests/e2e/monero/Dockerfile images/monerod/Dockerfile
 
-# ---- lez-services: pinned logos-execution-zone v0.2.0 (a58fbce) ------------
-# Native arm64 release build with rust 1.94.0 and the Logos rapidsnark fork's
-# rapidsnark-linux-aarch64-pic-v0.0.8 prebuilt libs (RAPIDSNARK_LIB_DIR).
-# r0vm is built from the risc0 v3.0.5 git tag (no arm64-linux release asset).
-if [[ ! -x images/lez-services/sequencer_service ]]; then
+# ---- lez-services: LEZ v0.4.1's sequencer and indexer ----------------------
+# Release builds of the pinned tag with its own toolchain (rust 1.98.1, feature
+# `prove`), and r0vm at risc0 v3.1.0 (scripts/from-scratch.sh build:lez-services,
+# build:r0vm).
+if [[ ! -x images/lez-services/sequencer_service || ! -x images/lez-services/indexer_service ]]; then
     cat >&2 <<'MISSING'
-Build LEZ v0.2 services natively first (see deploy/README "Native-arm64 notes"):
-  git clone --branch v0.2.0 https://github.com/logos-blockchain/logos-execution-zone.git
-  cargo +1.94.0 build --locked --release -p sequencer_service
-  cargo install --path risc0/r0vm --locked   # from the risc0 v3.0.5 tag
+Build the LEZ v0.4.1 services first (scripts/from-scratch.sh --only build:lez-services, --only stage):
+  git clone --branch v0.4.1 https://github.com/logos-blockchain/logos-execution-zone.git
+  cargo +1.98.1 build --locked --release --features prove -p sequencer_service -p indexer_service
+  r0vm 3.1.0 (risc0 v3.1.0)
 Then copy:
   <target>/release/sequencer_service  -> images/lez-services/
+  <target>/release/indexer_service    -> images/lez-services/
   <r0vm>                              -> images/lez-services/
+MISSING
+    exit 1
+fi
+
+# ---- lez-network-module: the Bedrock genesis tool ---------------------------
+# logos-blockchain-tools-genesis from logos-blockchain 0.4.0 (from-scratch.sh
+# build:bedrock-tools); the node is the released blockchain_module, installed
+# into the Basecamp bundle with the release set below.
+if [[ ! -x images/lez-network-module/logos-blockchain-tools-genesis ]]; then
+    cat >&2 <<'MISSING'
+Build the Bedrock genesis tool (scripts/from-scratch.sh --only build:bedrock-tools, --only stage):
+  provision/data/bedrock-tools/logos-blockchain-tools-genesis -> images/lez-network-module/
 MISSING
     exit 1
 fi
@@ -96,10 +109,10 @@ if [[ ! -x images/maker-node/lez-maker-node \
    || ! -x images/taker-node/lez-runtime-healthcheck \
    || ! -x images/maker-node/lez-btc-maker-actor \
    || ! -x images/taker-node/lez-btc-taker-actor \
-   || ! -x images/maker-node/lez-v02-bridge-poc \
-   || ! -x images/maker-node/lez-v02-escrow-claim-probe \
-   || ! -x images/maker-node/lez-v02-custody-credit-probe \
-   || ! -x images/taker-node/lez-v02-bridge-poc \
+   || ! -x images/maker-node/lez-bridge-sidecar \
+   || ! -x images/maker-node/lez-escrow-claim-probe \
+   || ! -x images/maker-node/lez-custody-credit-probe \
+   || ! -x images/taker-node/lez-bridge-sidecar \
    || ! -x images/lez-services/lez-runtime-healthcheck ]]; then
     cat >&2 <<'MISSING'
 Build the workspace binaries natively (repo root):
@@ -113,10 +126,10 @@ Also copy target/debug/lez-runtime-healthcheck -> images/lez-services/.
 The Node-owned Bitcoin lifecycle (ADR 0213) also needs the actor programs
 (cargo build --locked -p btc-reference-actor --bins ->
 images/maker-node/lez-btc-maker-actor, images/taker-node/lez-btc-taker-actor)
-and the LEZ v0.2 role sidecar, which links libpython3.12 and is built in the
+and the LEZ role sidecar, which links libpython3.12 and is built in the
 ephemeral builder image (scripts/from-scratch.sh --only build ->
-provision/data/sidecar/lez-v02-bridge-poc -> both node images, and the
-test-only provision/data/sidecar/lez-v02-{escrow-claim,custody-credit}-probe -> images/maker-node/).
+provision/data/sidecar/lez-bridge-sidecar -> both node images, and the
+test-only provision/data/sidecar/lez-{escrow-claim,custody-credit}-probe -> images/maker-node/).
 MISSING
     exit 1
 fi
@@ -140,13 +153,13 @@ fi
 # Staged by from-scratch.sh's stage phase from provision/data; the release
 # workflow's images job stages them from its build artifacts the same way.
 if [[ ! -f images/lez-wallet-module/lez_core.lgx \
-   || ! -x images/lez-wallet-module/lez-zec-escrow-v02-deployer \
-   || ! -x images/lez-wallet-module/lez-v02-local-actor-identity ]]; then
+   || ! -x images/lez-wallet-module/lez-escrow-deployer \
+   || ! -x images/lez-wallet-module/lez-genesis-identity ]]; then
     cat >&2 <<'MISSING'
 Stage the LEZ wallet module and the market bootstrap tools (scripts/from-scratch.sh --only stage):
   provision/data/lez_core/lez_core.lgx                             -> images/lez-wallet-module/
-  provision/data/escrow-artifact/debug/lez-zec-escrow-v02-deployer -> images/lez-wallet-module/
-  provision/data/sidecar/lez-v02-local-actor-identity             -> images/lez-wallet-module/
+  provision/data/escrow-artifact/debug/lez-escrow-deployer         -> images/lez-wallet-module/
+  provision/data/genesis-identity/lez-genesis-identity            -> images/lez-wallet-module/
 MISSING
     exit 1
 fi
@@ -171,8 +184,8 @@ Then copy:
   bundle/     -> images/basecamp-ui/assets/bundle
   qt-mcp/     -> images/basecamp-ui/assets/qt-mcp
 pin the release set's dependencies and install it (the desks, Chat, Delivery,
-lez_core, lez_swap_node, lez_indexer_module, blockchain_module and both
-lez_<role>_node packages):
+lez_core, lez_swap_node, blockchain_module 0.4.0 (logos-modules-release,
+sha256-pinned in from-scratch.sh) and both lez_<role>_node packages):
   scripts/pin-package-dependencies.sh --out images/basecamp-ui/assets/packages <every .lgx>
   scripts/stage-basecamp-package.sh images/basecamp-ui/assets/packages/<module>.lgx module
   scripts/stage-basecamp-package.sh images/basecamp-ui/assets/packages/lez_atomic_swap_maker.lgx maker

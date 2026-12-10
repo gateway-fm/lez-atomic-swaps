@@ -1,0 +1,26 @@
+[18:10:29] === xmr-happy (stamp 179623502903)
+[18:10:29] preflight: indexer historical reads
+[18:10:29]   indexer serves historical reads at the tip (7342)
+[18:10:29] preflight: LEZ finality check waived by request
+[18:10:36]   the Maker's Monero wallet holds 6675.561 XMR unlocked
+[18:10:48]   Maker CLI published offer-e2e-xmr-179623502903 on its running Node
+[18:11:07]   Taker took offer-e2e-xmr-179623502903: swap 2d8e7fe8e278 (not_activated)
+[18:11:07]   windows: the Maker funds by +320 s, the Taker refunds from +720 s, the Maker punishes from +1000 s
+[18:11:08]   [0 s] waiting for the Taker's 2d8e7fe8e278 to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_first_lock (actor lez_locking, gen 0) | maker leased | LEZ finalized 7363, tip 7367 (4 unfinalized) [heartbeat]
+[18:11:14]   [6 s] waiting for the Taker's 2d8e7fe8e278 to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_first_lock (actor lez_locking, gen 0) | maker offered | LEZ finalized 7363, tip 7367 (4 unfinalized) [heartbeat]
+[18:11:30]   [22 s] waiting for the Taker's 2d8e7fe8e278 to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker offered | LEZ finalized 7379, tip 7383 (4 unfinalized) [heartbeat]
+[18:11:43]   [35 s] waiting for the Taker's 2d8e7fe8e278 to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker claim_available (actor both_legs_locked, gen 3) | maker taker_lock_confirmed | LEZ finalized 7394, tip 7401 (7 unfinalized) [heartbeat]
+[18:11:43]   Taker claimed Monero (replay=False)
+[18:11:43]   [0 s] waiting for the Taker's 2d8e7fe8e278 to reach completed (tag 14 → the Maker's LEZ claim → the Taker's sweep): taker claim_in_progress (actor both_legs_locked, gen 3) | maker taker_lock_confirmed | LEZ finalized 7394, tip 7401 (7 unfinalized) [heartbeat]
+[18:11:53]   [9 s] waiting for the Taker's 2d8e7fe8e278 to reach completed (tag 14 → the Maker's LEZ claim → the Taker's sweep): taker claim_in_progress (actor claim_authorizing, gen 4) | maker both_legs_locked | LEZ finalized 7394, tip 7401 (7 unfinalized) [heartbeat]
+[18:12:11]   [27 s] waiting for the Taker's 2d8e7fe8e278 to reach completed (tag 14 → the Maker's LEZ claim → the Taker's sweep): taker claim_in_progress (actor awaiting_maker_claim, gen 5) | maker claim_evidence_available | LEZ finalized 7413, tip 7417 (4 unfinalized) [heartbeat]
+[18:12:22]   [39 s] waiting for the Taker's 2d8e7fe8e278 to reach completed (tag 14 → the Maker's LEZ claim → the Taker's sweep): taker claim_in_progress (actor sweeping, gen 11) | maker completed | LEZ finalized 7430, tip 7434 (4 unfinalized) [heartbeat]
+[18:12:51]   [67 s] waiting for the Taker's 2d8e7fe8e278 to reach completed (tag 14 → the Maker's LEZ claim → the Taker's sweep): taker completed (actor completed, gen 12) | maker completed | LEZ finalized 7446, tip 7452 (6 unfinalized) [heartbeat]
+[18:12:51]   [0 s] waiting for the Taker's 2d8e7fe8e278 to reach completed (Maker follow-up claim): taker completed (gen 12) | maker completed | LEZ finalized 7446, tip 7452 (6 unfinalized) [heartbeat]
+[18:12:51]   both Nodes report 2d8e7fe8e278 completed
+[18:12:52]   [0 s] waiting for LEZ finality to reach block 7463 (the swap's last LEZ transaction): LEZ finalized 7446, tip 7452 (6 unfinalized) [heartbeat] | LEZ finalized 7446, tip 7452 (6 unfinalized) [heartbeat]
+[18:13:00]   LEZ is final through block 7463 after 8s
+[18:13:01]   settled completed: LEZ moved {'maker': 50000, 'taker': -50000} as both Nodes say
+[18:13:05]   the Taker's Monero balance moved 352.511688 XMR with coinbase
+[18:13:08]   the Taker's Monero wallet received [('59af976f822b3cd4', 0.9981916)] during the swap (lot 1 XMR)
+[18:13:08] === xmr-happy: passed in 158s

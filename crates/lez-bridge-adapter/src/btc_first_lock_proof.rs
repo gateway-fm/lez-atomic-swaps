@@ -302,7 +302,7 @@ where
             return Err(BtcLezFirstLockProofError::WrongLocalRole);
         }
         let signed = agreement.lez_terms();
-        if self.runtime.compatibility != RuntimeCompatibility::LeeV0_2_0 {
+        if self.runtime.compatibility != RuntimeCompatibility::LeeV0_4_1 {
             return Err(BtcLezFirstLockProofError::IncompatibleRuntime);
         }
         if self.runtime.channel_id.as_bytes() != signed.channel_id()

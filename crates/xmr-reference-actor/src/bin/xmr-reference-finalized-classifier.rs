@@ -215,6 +215,7 @@ async fn execute() -> Result<()> {
             )
             .await
             .context("typed finalized Tag14 classification failed")?;
+        refuse_reverted(&result.outcome)?;
         match &result.outcome {
             FinalizedNativeXmrScanOutcomeV3::Found { .. } => {
                 finalized_result = Some(result);
@@ -241,6 +242,11 @@ async fn execute() -> Result<()> {
                 scan_start_height = next_height;
             }
             FinalizedNativeXmrScanOutcomeV3::Unavailable { .. } => break,
+            // Included and reverted: the exact bytes are spent and are never
+            // resent, so the authorization can no longer finalize.
+            FinalizedNativeXmrScanOutcomeV3::Reverted { .. } => {
+                unreachable!("refused before the match")
+            }
         }
     }
     let Some(result) = finalized_result else {
@@ -484,6 +490,16 @@ fn validate_existing_evidence(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// Refuses an included, reverted Tag14 transaction: its exact bytes are spent
+/// and never resent, so no later page can make it final.
+fn refuse_reverted(outcome: &FinalizedNativeXmrScanOutcomeV3) -> Result<()> {
+    ensure!(
+        !matches!(outcome, FinalizedNativeXmrScanOutcomeV3::Reverted { .. }),
+        "Tag14 transaction is included and reverted; its bytes are spent"
+    );
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     #[cfg(target_os = "macos")]
@@ -583,5 +599,26 @@ mod tests {
     fn sealed_memfd(bytes: &[u8]) -> std::fs::File {
         lez_swap_store::owner_private_input_snapshot("m7-tag14-classifier-test", bytes, 0o400)
             .expect("create capability snapshot")
+    }
+
+    #[test]
+    fn a_reverted_transaction_ends_the_scan_with_an_error() {
+        use lez_bridge_protocol::{
+            ChainClock, ChainPosition, DiscoveryWindow, FinalizedNativeXmrScanOutcomeV3, Hex32,
+            TransactionId,
+        };
+        let clock = ChainClock::new(Hex32::from_bytes([7; 32]), 20, 1_000);
+        let window = DiscoveryWindow::new(10, 4).expect("window");
+        super::refuse_reverted(&FinalizedNativeXmrScanOutcomeV3::absent(clock, window))
+            .expect("absence goes on scanning");
+        assert!(
+            super::refuse_reverted(&FinalizedNativeXmrScanOutcomeV3::reverted(
+                clock,
+                window,
+                TransactionId::from_bytes([9; 32]),
+                ChainPosition::new(Hex32::from_bytes([8; 32]), 11, 0),
+            ))
+            .is_err()
+        );
     }
 }

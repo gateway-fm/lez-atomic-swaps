@@ -17,8 +17,8 @@ wallet, prepares its LEZ claim through a per-swap sidecar, runs the adaptor
 signing ceremony and activates its actor; each Node then drives its own actor
 against the standing chains. Nothing outside the two Nodes and their wallets
 holds swap authority; no service holds the host Docker socket. The LEZ devnet
-is one more Basecamp, whose LEZ Network desk starts `blockchain_module` and
-`lez_indexer_module`, plus the sequencer as a plain service.
+is `blockchain_module` 0.4.0 (the Bedrock node) in a headless logoscore, plus
+LEZ v0.4.1's sequencer and indexer as plain services.
 
 ```mermaid
 flowchart LR
@@ -48,7 +48,7 @@ flowchart LR
     TAKER --> TAKER_ACTOR["lez-btc-taker-actor (in-process)\n+ per-swap LEZ sidecar"]
 
     MAKER_ACTOR --> BTC["Bitcoin Core 31.1 regtest\nP2TR / MuSig2 adaptor path"]
-    MAKER_ACTOR --> LEZ["LEZ v0.2 devnet\nnetwork Basecamp + sequencer\nRisc0 escrow program"]
+    MAKER_ACTOR --> LEZ["LEZ v0.4.1 devnet\nBedrock node, sequencer, indexer\nRisc0 escrow program"]
     TAKER_ACTOR --> BTC
     TAKER_ACTOR --> LEZ
 

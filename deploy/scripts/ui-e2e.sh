@@ -966,6 +966,12 @@ transport() { # transport <logos|local>: both Basecamps recreated on that transp
     logos_dir="$LEZ_LANE_RUNTIME/evidence/logos/$(date -u +%Y%m%dT%H%M%SZ)-$pair-$direction"
     mkdir -p "$logos_dir"
   fi
+  if [[ "$1" == logos ]]; then
+    # Chat's contact registry, which both Basecamps' chat_module init needs
+    # (compose.yaml chat-registry, ADR 0230); healthy before either starts.
+    output="$(docker compose "${args[@]}" --profile logos up -d --no-build --no-deps --wait chat-registry </dev/null 2>&1)" ||
+      fail "starting the devnet's Chat contact registry: $(tail -n 5 <<<"$output")"
+  fi
   log "both Basecamps recreated on the $1 transport"
   output="$(docker compose "${args[@]}" up -d --no-build --force-recreate --no-deps maker-node </dev/null 2>&1)" ||
     fail "recreating the Maker's Basecamp on the $1 transport: $(tail -n 5 <<<"$output")"
@@ -975,7 +981,10 @@ transport() { # transport <logos|local>: both Basecamps recreated on that transp
     # resolver does not ask Docker's), with the peer id its node logs.
     local peer=""
     for _ in $(seq 1 60); do
-      peer="$(docker logs "$maker_node" 2>&1 | sed -n 's/.*Started libp2p node.*(peerId: \([0-9A-Za-z]*\).*/\1/p' | tail -1)"
+      # Delivery 0.4.0 names no peer id in its log; the Maker desk's Chat
+      # bridge logs the one delivery_module's getNodeInfo reports.
+      peer="$(docker logs --since "$logos_since" "$maker_node" 2>&1 |
+        sed -n 's/.*LogosChatBridge: maker Delivery node peer id \([0-9A-Za-z]*\).*/\1/p' | tail -1)"
       [[ -n "$peer" ]] && break
       sleep 2
     done

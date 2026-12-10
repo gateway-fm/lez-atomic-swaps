@@ -1,0 +1,129 @@
+{
+  "scenario": "zec-maker-early-claim",
+  "pair": "Zcash",
+  "direction": "TakerSellsLez",
+  "stamp": "179641215102",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swap_id": "zec-9d53c8f5dd80742f8dcb55e9ffc5f45b2345a0ff2f5528373ed9708aa266c434",
+  "corridor": "take-time-1796412152",
+  "profile": "deterministic-local-devnet-v8",
+  "onchain_swap_id": "a308d8bf1ff9c9019d743be37c1f2979af315393d4e0a01005afe9fdb12cef16",
+  "escrow_program_id": "9f78338c8c11d18684d347c6b415edad65ec04d6fa82bcf44a48751a5ab1b1e9",
+  "secret_digest": "35f01434bb29e831bcdd1ed291d706810e0f6f064fbdf7042d8b82e98988e0c7",
+  "maker_search": {
+    "roots": [
+      "/var/lib/lez/maker",
+      "/var/lib/lez/zec",
+      "/run/lez/maker"
+    ],
+    "files": 413,
+    "bytes": 49054264,
+    "preimage_files": [],
+    "digest_files": [
+      "/var/lib/lez/maker/btc/swaps/ea5c042484c233a25eb749988946bf5efd967d90d41c2ad624bc6c4dc2252cb7/zec/draft.borsh",
+      "/var/lib/lez/maker/maker.sqlite3-wal",
+      "/var/lib/lez/zec/actors/877f9d3650547fa9fced9067f027d67fe34fdcd8b3616fdf1eb47af82a84560a/maker/state/actor.sqlite3",
+      "/var/lib/lez/zec/actors/877f9d3650547fa9fced9067f027d67fe34fdcd8b3616fdf1eb47af82a84560a/shared/agreement-v2.borsh"
+    ]
+  },
+  "taker_control_preimage_files": [
+    "/var/lib/lez/taker/btc/swaps/ea5c042484c233a25eb749988946bf5efd967d90d41c2ad624bc6c4dc2252cb7/zec/claim-preimage.key"
+  ],
+  "claim_probes": {
+    "a zero preimage": {
+      "transaction_id": "935f26869d12d40f1681c88e62e7f23b27700126a21b1ad13bd4eee5b41d053f",
+      "submission": {
+        "decision": "accepted",
+        "error_code": null,
+        "error_message": null
+      },
+      "inclusion": {
+        "outcome": "reverted",
+        "block_id": 13650,
+        "fee_paid": 806120
+      },
+      "before": {
+        "sequencer_tip": 13649,
+        "tip_timestamp_ms": 1796412187969,
+        "status": "Funded",
+        "custody_balance": 50000,
+        "signer_balance": 999882593656,
+        "signer_nonce": 97
+      },
+      "after": {
+        "sequencer_tip": 13650,
+        "tip_timestamp_ms": 1796412189970,
+        "status": "Funded",
+        "custody_balance": 50000,
+        "signer_balance": 999881787536,
+        "signer_nonce": 98
+      },
+      "escrow_kept_custody": true,
+      "submitted_before_refund_at": true
+    },
+    "the digest as the preimage": {
+      "transaction_id": "4bfc8d95cd95ebaac0655b3cdf295d934fb8245a1ae94d361705e5310523cb73",
+      "submission": {
+        "decision": "accepted",
+        "error_code": null,
+        "error_message": null
+      },
+      "inclusion": {
+        "outcome": "reverted",
+        "block_id": 13653,
+        "fee_paid": 806120
+      },
+      "before": {
+        "sequencer_tip": 13652,
+        "tip_timestamp_ms": 1796412191991,
+        "status": "Funded",
+        "custody_balance": 50000,
+        "signer_balance": 999881787536,
+        "signer_nonce": 98
+      },
+      "after": {
+        "sequencer_tip": 13653,
+        "tip_timestamp_ms": 1796412193969,
+        "status": "Funded",
+        "custody_balance": 50000,
+        "signer_balance": 999880981416,
+        "signer_nonce": 99
+      },
+      "escrow_kept_custody": true,
+      "submitted_before_refund_at": true
+    }
+  },
+  "taker_terminal_state": "refunded",
+  "maker_terminal_phase": "refunded",
+  "zcash_funding_outpoint_unspent": true,
+  "lez_balances_before": {
+    "maker": 999882593656,
+    "taker": 999658650640
+  },
+  "lez_balances_after": {
+    "maker": 999882593656,
+    "taker": 999658650640
+  },
+  "result": "passed",
+  "seconds": 573
+}

@@ -8,7 +8,7 @@ desk browses that order book, picks an amount inside an offer's bounds, takes
 it into its wallet, and performs only Taker actions. Both desks present the
 completed transaction and balance evidence. Each QML view is unprivileged. Its
 process-isolated C++ backend calls a fixed role allowlist over
-an owner-only Unix socket. The negotiation path uses pinned Logos Chat `v0.2.2`
+an owner-only Unix socket. The negotiation path uses pinned Logos Chat `v0.4.0`
 and its pinned Delivery runtime for signed public offer broadcasts plus the
 peer-to-peer E2EE transport; the Rust
 stores, signatures, role contributions, and chain-identity checks remain the
@@ -20,7 +20,7 @@ future asset corridors return with their own milestone releases.
 - Nix with flakes enabled, or the digest-pinned `nixos/nix` container recorded
   in the M6 evidence packet;
 - the repository Rust binaries for the real-service exercises;
-- Logos Chat `v0.2.2` and its followed Delivery/module-builder inputs, exactly
+- Logos Chat `v0.4.0` and its followed Delivery/module-builder inputs, exactly
   resolved by `flake.lock`;
 - Basecamp tag `0.2.0`, exact commit
   `48b26c0d33573b5dd3695ae5868b04328f79e5c6` (internal `0.2.0-RC3`), for the
@@ -32,7 +32,7 @@ A cold Nix build fetches immutable GitHub flake inputs and immutable NARs from
 `cache.nixos.org`. DNS, GitHub, or the Nix cache can therefore delay or fail
 setup. Once the closure exists, the product tests run with no container network.
 They use no public RPC, faucet, explorer, public funds, or public deployment.
-The full chain corridors separately use isolated local LEZ v0.2 and foreign
+The full chain corridors separately use isolated local LEZ v0.4.1 and foreign
 Regtest nodes with deterministic local funds.
 
 ## Build all role outputs
@@ -50,9 +50,14 @@ nix build --no-update-lock-file .#lez-maker-ui-lgx -o result-lez-maker-ui-lgx
 nix build --no-update-lock-file .#lez-taker-ui-lgx -o result-lez-taker-ui-lgx
 nix build --no-update-lock-file .#lez-maker-ui-install -o result-lez-maker-ui-install
 nix build --no-update-lock-file .#lez-taker-ui-install -o result-lez-taker-ui-install
-nix build --no-update-lock-file .#lez-maker-ui-integration-test
-nix build --no-update-lock-file .#lez-taker-ui-integration-test
 ```
+
+Each role's `tests/*.mjs` run against a Basecamp, not in a Nix build: the
+module builder Basecamp 0.4.0 builds with (`c1572d8f`) has no headless
+integration-test package. `nix run .#maker-ui-tests` and `nix run
+.#taker-ui-tests` start a Basecamp with the desk installed and run them;
+`LOGOS_BASECAMP` names the Basecamp flake (`github:logos-co/logos-basecamp`
+by default) and `LOGOS_BASECAMP_DEV` a prebuilt `logos-basecamp-dev`.
 
 The `*-lgx-portable` outputs are the release packages (variant
 `linux-amd64`/`linux-arm64`, the libraries they need beside the plugin): what
@@ -83,8 +88,8 @@ npm run test:m6:basecamp
 | Logos Basecamp | `0.2.0` (commit `48b26c0`) | CI integration harness and the Compose Basecamp image (`basecamp-ui`, the base of each party's Basecamp) |
 | Logos Basecamp | `0.2.3` desktop (macOS arm64 portable build) | native install from the organization's module catalog (`gateway-fm/logos-modules-release-base`; its URL is in the top-level `README.md`) |
 | Logos Basecamp | `0.3.2` desktop; `logosctl` `0.3.2` | native install from the organization's module catalog beside the official one ([below](#install-a-desk-from-the-module-catalog)) |
-| Logos Chat module | `0.2.2` | pinned by `flake.lock` (the Compose images); the catalog installs the same release's files as `0.2.2-delivery.1`, its Delivery dependency pinned to `~0.2.0` |
-| Logos Delivery module | `0.2.0` as pinned by Chat `0.2.2`; `0.2.1` as resolved from the official catalog (`~0.2.0`) | Chat's transport dependency |
+| Logos Chat module | `0.4.0` | pinned by `flake.lock` (the Compose images); a catalog install takes Logos's `0.4.0` release from the official catalog (`~0.4.0`) |
+| Logos Delivery module | `0.4.0` as pinned by Chat `0.4.0`; from the official catalog, the requirement Chat declares (`>=0.4.0`) | Chat's transport dependency |
 
 ## Package layout
 
@@ -185,27 +190,23 @@ download goes over HTTP only after that request fails, half a minute or more
 per package; with HTTP every package downloads directly.
 
 One install plans each package once: the desk, its role's Node package
-(`lez_<role>_node`), `lez_swap_node` and `lez_core` 0.4.1-sign.4 from this
-catalog, `chat_module` 0.2.2-delivery.1 from this catalog, and
-`delivery_module` 0.2.1 from the official catalog. `package deps --recursive`
+(`lez_<role>_node`), `lez_swap_node` and `lez_core` 0.8.0-sign.1 from this
+catalog, and `chat_module` (`~0.4.0`) and `delivery_module` (`>=0.4.0`) from the
+official catalog. `package deps --recursive`
 then reports every dependency `installed` at a version its requirement
 accepts.
 
-**Why the catalog carries a Chat module.** The desks talk to each other over
-Logos Chat 0.2.2, which reads only Delivery 0.2.x events: Delivery 0.3.x adds
-an argument to `messageReceived`, and Chat 0.2.2 rejects every inbound message
-from it. Logos's chat_module 0.2.2 declares a bare `delivery_module`, and the
-installers plan each dependency entry on its own, so that bare name planned
-the newest Delivery (0.3.3) beside the desks' 0.2.x, into the same
-`modules/delivery_module` directory; whichever copy was written last stayed,
-and with 0.3.3 Basecamp refused to open the desk (issue #147). The catalog's
-`chat_module` 0.2.2-delivery.1 is that release's files unchanged, with its
-manifest requiring `delivery_module ~0.2.0`, the requirement the desks give
-their own entry (`deploy/scripts/package-chat-module.sh` cuts it from the
-release asset, pinned by sha256). A pre-release of 0.2.2 sorts below the
-official 0.2.2 and no range matches it, so no official package installs it
-in place of a Logos release; the desks require it exactly. It goes away when
-the desks move to Chat 0.3.x, with the port to LEZ 0.4 (issue #107).
+**Why the catalog carries no Chat module.** Logos's chat_module 0.2.2
+declared a bare `delivery_module`, and the installers plan each dependency
+entry on its own, so that bare name planned the newest Delivery beside the
+one the desks required, into the same `modules/delivery_module` directory
+(issue #147); the catalog then published its own cut of Chat 0.2.2 with
+Delivery pinned. The desks are now built against Chat 0.4.0, whose release
+declares `delivery_module >=0.4.0`, and they require that same Delivery, so
+one install plans one Chat and one Delivery from the official catalog. The
+catalog's release set takes Logos's `chat_module` 0.4.0 release asset,
+pinned by sha256 (`deploy/scripts/fetch-chat-module.sh`), only to set those
+requirements. An install from the catalog with Chat 0.4.0 has not run yet.
 
 Logos's own Chat app (`chat_ui`) requires Chat and Delivery 0.3.x. Both
 cannot be installed beside a desk: one name has one directory, so installing
@@ -228,7 +229,7 @@ macOS") lists every setting and its default under `LEZ_NODE_HOME`.
 | `LEZ_<ROLE>_SIGNER_SOCKET`, `LEZ_<ROLE>_SIGNER_IDENTITY`, `LEZ_WALLET_DIR` | the role's LEZ signer in `lez_core` (`common/lez_role_signer.h`); `LEZ_<ROLE>_WALLET_SIGNER_SOCKET` names the same socket for the Node |
 | `LEZ_NODE_HOME` | the Node's inputs (identity, `market-bootstrap.env`, `btc-rpc-cookie`) and state |
 | `LEZ_SEQUENCER_URL`, `LEZ_WALLET_SEQUENCER_URL`, `LEZ_INDEXER_URL` | the LEZ chain the Node and the wallet use |
-| `LEZ_V02_CHANNEL_ID`, `LEZ_<ROLE>_SIDECAR_PORT_BASE`, `LEZ_<ROLE>_BTC_WALLET`, `LEZ_BTC_CLAIM_DESTINATION`, the timing profile | as the devnet's `runtime/runtime.env` sets them |
+| `LEZ_CHANNEL_ID`, `LEZ_<ROLE>_SIDECAR_PORT_BASE`, `LEZ_<ROLE>_BTC_WALLET`, `LEZ_BTC_CLAIM_DESTINATION`, the timing profile | as the devnet's `runtime/runtime.env` sets them |
 
 **The directory holding the Node's files must not be writable by its group
 or by others**, nor any directory above it: the Node's LEZ sidecars refuse

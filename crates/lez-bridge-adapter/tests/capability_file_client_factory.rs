@@ -188,7 +188,7 @@ fn factory(path: &Path) -> CapabilityFileBridgeClientFactory {
         RunId::new("factory-test-run").expect("run id"),
         RuntimeDescriptor::new(
             Participant::Maker,
-            RuntimeCompatibility::NssaV0_1_2,
+            RuntimeCompatibility::LeeV0_4_1,
             Hex32::from_bytes([0x11; 32]),
             Hex32::from_bytes([0x12; 32]),
             Hex32::from_bytes([0x13; 32]),
@@ -206,7 +206,7 @@ fn release_factory(path: &Path) -> CapabilityFileXmrReleaseClientFactory {
         RunId::new("release-factory-test-run").expect("run id"),
         RuntimeDescriptor::new(
             Participant::Taker,
-            RuntimeCompatibility::LeeV0_2_0,
+            RuntimeCompatibility::LeeV0_4_1,
             Hex32::from_bytes([0x21; 32]),
             Hex32::from_bytes([0x22; 32]),
             Hex32::from_bytes([0x23; 32]),

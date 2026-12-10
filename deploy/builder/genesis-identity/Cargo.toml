@@ -1,0 +1,15 @@
+[package]
+name = "lez-genesis-identity"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Prints the account id and the initial key state of a LEZ v0.4.1 public account secret"
+license = "MIT OR Apache-2.0"
+
+# A workspace of its own: built in the builder image against the pinned LEZ
+# tag (scripts/from-scratch.sh --only build:genesis-identity), never as a
+# member of the repository's root workspace.
+[workspace]
+
+[dependencies]
+lee = { version = "=0.1.0", git = "https://github.com/logos-blockchain/logos-execution-zone.git", tag = "v0.4.1" }

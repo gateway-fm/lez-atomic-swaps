@@ -1,4 +1,16 @@
-//! Bounded SDK-side client for the isolated official LEZ compatibility sidecar.
+//! Bounded SDK-side client of the LEZ sidecar (LEZ v0.4.1).
+//!
+//! The sidecar is the only process that links LEZ; this crate has no LEZ
+//! dependency and checks what the sidecar returns against the request and
+//! against the model of the escrow program:
+//!
+//! - One account per swap, the escrow account, carries the escrow state and
+//!   the native balance. Facts name it twice, as the metadata account and as
+//!   the custody account: the two ids must be equal, and the custody owner
+//!   must be the native token program id (32 zero bytes). The protocol crate
+//!   enforces this for the v2 asset and XMR v3 facts when it decodes them;
+//!   the v1 facts have no validating constructor there, so this client
+//!   enforces it for them.
 //!
 //! This client accepts only an explicit loopback IP literal over plain HTTP.
 //! `jsonrpsee`'s direct Hyper connector does not follow redirects or consult
@@ -24,10 +36,7 @@ use jsonrpsee_http_client::{HeaderMap, HeaderValue, HttpClient, HttpClientBuilde
 use lez_bridge_protocol::{
     ChainClock, ChainTip, ClassifyFinalizedNativeXmrEffectV3Request,
     ClassifyFinalizedNativeXmrEffectV3Result, ClassifyFinalizedWitnessedAssetClaimV2Request,
-    ClassifyFinalizedWitnessedAssetClaimV2Result,
-    ClassifyFinalizedWitnessedAssetCustodyCreationV2Request,
-    ClassifyFinalizedWitnessedAssetCustodyCreationV2Result,
-    ClassifyFinalizedWitnessedAssetFundingV2Request,
+    ClassifyFinalizedWitnessedAssetClaimV2Result, ClassifyFinalizedWitnessedAssetFundingV2Request,
     ClassifyFinalizedWitnessedAssetFundingV2Result,
     ClassifyFinalizedWitnessedAssetInitializationV2Request,
     ClassifyFinalizedWitnessedAssetInitializationV2Result, ClassifyFinalizedWitnessedClaimResult,
@@ -43,9 +52,10 @@ use lez_bridge_protocol::{
     FinalizedWitnessedClaimObservationTarget, FinalizedWitnessedClaimScanOutcome,
     FinalizedWitnessedFundingObservationTarget, FinalizedWitnessedFundingScanOutcome,
     FinalizedWitnessedInitializationFacts, FinalizedWitnessedInitializationScanOutcome,
-    MessageContext, NativeRefundObservationTarget, ObserveCurrentClockRequest,
-    ObserveCurrentClockResult, ObserveEscrowRequest, ObserveEscrowResult,
-    ObserveFinalizedClockRequest, ObserveFinalizedClockResult,
+    FundingObservation, Hex32, InitializationObservation, MessageContext, NativeCustodyFacts,
+    NativeEscrowAccountObservation, NativeRefundMetadataFacts, NativeRefundObservationTarget,
+    ObserveCurrentClockRequest, ObserveCurrentClockResult, ObserveEscrowRequest,
+    ObserveEscrowResult, ObserveFinalizedClockRequest, ObserveFinalizedClockResult,
     ObserveFinalizedWitnessedAssetClaimV2Request, ObserveFinalizedWitnessedAssetClaimV2Result,
     ObserveFinalizedWitnessedClaimRequest, ObserveFinalizedWitnessedClaimResult,
     ObserveFinalizedWitnessedFundingRequest, ObserveFinalizedWitnessedFundingResult,
@@ -66,20 +76,20 @@ use lez_bridge_protocol::{
     PrepareWitnessedAssetEscrowV2Result, PrepareWitnessedAssetRefundV2Request,
     PrepareWitnessedAssetRefundV2Result, PrepareWitnessedClaimRequest, PrepareWitnessedClaimResult,
     PrepareWitnessedEscrowRequest, PrepareWitnessedEscrowResult, PreparedTransaction,
-    PreparedWitnessedClaim, ProtocolErrorReply, RequestId, RunId, RuntimeDescriptor,
-    SubmissionOutcome, SubmitNativeXmrClaimAuthorizationV3Request,
+    PreparedWitnessedClaim, ProtocolErrorReply, RequestId, RevealingClaimObservation, RunId,
+    RuntimeDescriptor, SubmissionOutcome, SubmitNativeXmrClaimAuthorizationV3Request,
     SubmitNativeXmrClaimAuthorizationV3Result, SubmitTransactionRequest, SubmitTransactionResult,
     SupersedeNativeEscrowPrepareRequest, SupersedeNativeEscrowPrepareResult,
     SupersedeRevealingClaimRequest, SupersedeRevealingClaimResult,
     VerifyCurrentProfileClockRequest, VerifyCurrentProfileClockResult,
     WitnessedAssetPreparedEffectV2, WitnessedAssetRefundObservationV2,
-    WitnessedEscrowMetadataFacts, WitnessedLezAssetTermsV2, WitnessedLezAssetV2,
-    WitnessedNativeEscrowTerms, XmrNativeEffectV3, XmrNativeEscrowTermsV3,
+    WitnessedEscrowMetadataFacts, WitnessedFundingObservation, WitnessedInitializationObservation,
+    WitnessedLezAssetTermsV2, WitnessedNativeEscrowTerms, XmrNativeEffectV3,
+    XmrNativeEscrowTermsV3, lez_aggregate_signed_digest,
 };
 pub use lez_bridge_protocol::{
     MAX_NATIVE_ESCROW_REPLANS, MAX_RPC_BODY_BYTES, METHOD_CLASSIFY_FINALIZED_NATIVE_XMR_EFFECT_V3,
     METHOD_CLASSIFY_FINALIZED_WITNESSED_ASSET_CLAIM_V2,
-    METHOD_CLASSIFY_FINALIZED_WITNESSED_ASSET_CUSTODY_CREATION_V2,
     METHOD_CLASSIFY_FINALIZED_WITNESSED_ASSET_FUNDING_V2,
     METHOD_CLASSIFY_FINALIZED_WITNESSED_ASSET_INITIALIZATION_V2,
     METHOD_CLASSIFY_FINALIZED_WITNESSED_CLAIM, METHOD_CLASSIFY_FINALIZED_WITNESSED_FUNDING,
@@ -106,7 +116,7 @@ use secp256k1::{
     Message as SecpMessage, Secp256k1, XOnlyPublicKey, schnorr::Signature as SchnorrSignature,
 };
 use serde::{Serialize, de::DeserializeOwned};
-use sha2::{Digest as _, Sha256};
+
 use thiserror::Error;
 use url::{Host, Url};
 use zeroize::Zeroize;
@@ -114,8 +124,9 @@ use zeroize::Zeroize;
 /// Longest request timeout accepted in client configuration.
 pub const MAX_REQUEST_TIMEOUT: Duration = Duration::from_mins(2);
 const MAX_EXACT_TRANSACTION_BYTES: usize = 2_000_000;
-const OFFICIAL_PUBLIC_MESSAGE_HASH_PREFIX: &[u8; 32] =
-    b"/LEE/v0.3/Message/Public/\x00\x00\x00\x00\x00\x00\x00";
+/// The native token program id of LEZ v0.4.1: the program under which an
+/// account's native balance is held, and the only asset program of an escrow.
+const NATIVE_TOKEN_PROGRAM_ID: Hex32 = Hex32::from_bytes([0; 32]);
 const MIN_CAPABILITY_BYTES: usize = 32;
 const MAX_CAPABILITY_BYTES: usize = 128;
 
@@ -267,7 +278,7 @@ pub enum BridgeOperation {
     ObserveNativeRefund,
     /// Exact transaction submission.
     SubmitTransaction,
-    /// Ordered native-or-token witnessed escrow preparation.
+    /// Ordered witnessed escrow preparation (native asset).
     PrepareWitnessedAssetEscrowV2,
     /// Exact ordered witnessed-asset escrow observation.
     ObserveWitnessedAssetEscrowV2,
@@ -283,8 +294,6 @@ pub enum BridgeOperation {
     ObserveWitnessedAssetRefundV2,
     /// Finalized witnessed-asset initialization classification.
     ClassifyFinalizedWitnessedAssetInitializationV2,
-    /// Finalized token custody-ATA creation classification.
-    ClassifyFinalizedWitnessedAssetCustodyCreationV2,
     /// Finalized witnessed-asset funding classification.
     ClassifyFinalizedWitnessedAssetFundingV2,
     /// Finalized witnessed-asset claim classification.
@@ -706,7 +715,7 @@ impl BridgeClient {
         Ok(result)
     }
 
-    /// Reads one stable current canonical clock from the official LEZ node.
+    /// Reads one stable current canonical clock from the LEZ sequencer.
     ///
     /// # Errors
     ///
@@ -734,7 +743,7 @@ impl BridgeClient {
         Ok(result)
     }
 
-    /// Reads one stable genesis-bound finalized clock from the official LEZ indexer.
+    /// Reads one stable genesis-bound finalized clock from the LEZ indexer.
     ///
     /// # Errors
     ///
@@ -767,7 +776,10 @@ impl BridgeClient {
     /// # Errors
     ///
     /// Fails closed on context/runtime/terms drift, request-ID reuse, timeout,
-    /// strict decoding, or malformed transaction and account evidence.
+    /// strict decoding, or malformed transaction and account evidence: a
+    /// balance read under a program other than the native token program, or
+    /// metadata and custody hashes that differ (they are the hash of the one
+    /// escrow account).
     pub async fn prepare_current_profile_clock(
         &self,
         request: PrepareCurrentProfileClockRequest,
@@ -792,7 +804,6 @@ impl BridgeClient {
             )
             .await?;
         Self::validate_response_context(operation, &context, &result.context)?;
-        let terms = request.terms.to_input();
         if result.runtime != self.expected_runtime
             || result.terms != request.terms
             || result.recipient_account_id != request.recipient_account_id
@@ -802,14 +813,15 @@ impl BridgeClient {
             || result.clock_before.timestamp_ms == 0
             || result.clock_before.timestamp_ms >= request.exclusive_punish_at_ms
             || result.sender_before.account_id != self.expected_runtime.signer_account_id
-            || result.sender_before.program_owner != terms.authenticated_transfer_program_id
+            || result.sender_before.program_owner != NATIVE_TOKEN_PROGRAM_ID
             || result.sender_before.balance == 0
             || result.sender_before.account_sha256.as_bytes() == &[0; 32]
             || result.recipient_before.account_id != request.recipient_account_id
-            || result.recipient_before.program_owner != terms.authenticated_transfer_program_id
+            || result.recipient_before.program_owner != NATIVE_TOKEN_PROGRAM_ID
             || result.recipient_before.account_sha256.as_bytes() == &[0; 32]
             || result.metadata_account_sha256_before.as_bytes() == &[0; 32]
-            || result.custody_account_sha256_before.as_bytes() == &[0; 32]
+            // One escrow account: the custody hash is the metadata hash.
+            || result.custody_account_sha256_before != result.metadata_account_sha256_before
         {
             return Err(BridgeClientError::MalformedObservation { operation });
         }
@@ -821,7 +833,9 @@ impl BridgeClient {
     /// # Errors
     ///
     /// Fails closed on context/runtime drift, request-ID reuse, timeout,
-    /// transport uncertainty, strict decoding, or malformed invariant evidence.
+    /// transport uncertainty, strict decoding, or malformed invariant
+    /// evidence, including any escrow account hash that differs from the one
+    /// hash the preparation recorded.
     pub async fn verify_current_profile_clock(
         &self,
         request: VerifyCurrentProfileClockRequest,
@@ -848,6 +862,9 @@ impl BridgeClient {
                     .transaction_id
                     .submission_request_id()
             || request.submission.transaction_id != request.preparation.transaction.transaction_id
+            // One escrow account: the custody hash is the metadata hash.
+            || request.preparation.custody_account_sha256_before
+                != request.preparation.metadata_account_sha256_before
         {
             return Err(BridgeClientError::MalformedObservation { operation });
         }
@@ -863,10 +880,14 @@ impl BridgeClient {
             .await?;
         Self::validate_response_context(operation, &context, &result.context)?;
         let preparation = &request.preparation;
-        let terms = preparation.terms.to_input();
         let expected_attempts = match request.submission.outcome {
             SubmissionOutcome::Accepted => 1,
             SubmissionOutcome::AlreadyKnown | SubmissionOutcome::Superseded { .. } => 0,
+            // An included, reverted clock transaction moved nothing and can
+            // never verify; it is refused here, before transport.
+            SubmissionOutcome::Reverted { .. } => {
+                return Err(BridgeClientError::MalformedObservation { operation });
+            }
         };
         if result.runtime != request.runtime
             || result.terms != preparation.terms
@@ -885,24 +906,26 @@ impl BridgeClient {
             || result.sender_before != preparation.sender_before
             || result.recipient_before != preparation.recipient_before
             || result.sender_before.account_id != self.expected_runtime.signer_account_id
-            || result.sender_before.program_owner != terms.authenticated_transfer_program_id
+            || result.sender_before.program_owner != NATIVE_TOKEN_PROGRAM_ID
             || result.sender_after.account_id != result.sender_before.account_id
             || result.sender_after.program_owner != result.sender_before.program_owner
             || result.sender_after.balance.checked_add(1) != Some(result.sender_before.balance)
             || result.sender_before.nonce.checked_add(1) != Some(result.sender_after.nonce)
             || result.sender_after.account_sha256.as_bytes() == &[0; 32]
             || result.recipient_before.account_id != result.recipient_account_id
-            || result.recipient_before.program_owner != terms.authenticated_transfer_program_id
+            || result.recipient_before.program_owner != NATIVE_TOKEN_PROGRAM_ID
             || result.recipient_after.account_id != result.recipient_before.account_id
             || result.recipient_after.program_owner != result.recipient_before.program_owner
             || result.recipient_before.balance.checked_add(1)
                 != Some(result.recipient_after.balance)
             || result.recipient_after.nonce != result.recipient_before.nonce
             || result.recipient_after.account_sha256.as_bytes() == &[0; 32]
+            // One escrow account, untouched by the clock transaction: all
+            // four hashes are the hash the preparation recorded.
             || result.metadata_account_sha256_before != preparation.metadata_account_sha256_before
             || result.metadata_account_sha256_after != preparation.metadata_account_sha256_before
-            || result.custody_account_sha256_before != preparation.custody_account_sha256_before
-            || result.custody_account_sha256_after != preparation.custody_account_sha256_before
+            || result.custody_account_sha256_before != preparation.metadata_account_sha256_before
+            || result.custody_account_sha256_after != preparation.metadata_account_sha256_before
             || !result.escrow_accounts_byte_identical
             || !result.accounting_verified
             || !result.local_only
@@ -1062,7 +1085,9 @@ impl BridgeClient {
     /// # Errors
     ///
     /// Fails closed on context/runtime mismatch, unknown delivery, strict
-    /// decoding failure, or typed remote error.
+    /// decoding failure, typed remote error, or found facts whose metadata
+    /// and custody are not the one escrow account under the native token
+    /// program.
     pub async fn observe_escrow(
         &self,
         request: ObserveEscrowRequest,
@@ -1075,6 +1100,21 @@ impl BridgeClient {
             .request(operation, METHOD_OBSERVE_ESCROW, request, &context)
             .await?;
         Self::validate_response_context(operation, &context, &result.context)?;
+        if let InitializationObservation::Found(facts) = &result.initialization {
+            validate_escrow_state_account(
+                operation,
+                facts.metadata.account_id,
+                facts.metadata.custody_account_id,
+            )?;
+        }
+        if let FundingObservation::Found(facts) = &result.funding {
+            validate_one_escrow_account(
+                operation,
+                facts.metadata.account_id,
+                facts.metadata.custody_account_id,
+                &facts.custody,
+            )?;
+        }
         Ok(result)
     }
 
@@ -1083,7 +1123,9 @@ impl BridgeClient {
     /// # Errors
     ///
     /// Fails closed on context/runtime mismatch, unknown delivery, strict
-    /// decoding failure, or typed remote error.
+    /// decoding failure, typed remote error, or found facts whose metadata
+    /// and custody are not the one escrow account under the native token
+    /// program.
     pub async fn observe_witnessed_escrow(
         &self,
         request: ObserveWitnessedEscrowRequest,
@@ -1101,10 +1143,25 @@ impl BridgeClient {
             )
             .await?;
         Self::validate_response_context(operation, &context, &result.context)?;
+        if let WitnessedInitializationObservation::Found(facts) = &result.initialization {
+            validate_escrow_state_account(
+                operation,
+                facts.metadata.account_id,
+                facts.metadata.custody_account_id,
+            )?;
+        }
+        if let WitnessedFundingObservation::Found(facts) = &result.funding {
+            validate_one_escrow_account(
+                operation,
+                facts.metadata.account_id,
+                facts.metadata.custody_account_id,
+                &facts.custody,
+            )?;
+        }
         Ok(result)
     }
 
-    /// Prepares one ordered native or custom-token witnessed escrow plan exactly once.
+    /// Prepares one ordered witnessed escrow plan (initialize, fund) exactly once.
     ///
     /// # Errors
     ///
@@ -1139,7 +1196,7 @@ impl BridgeClient {
         Ok(result)
     }
 
-    /// Observes one exact persisted native or token preparation plan exactly once.
+    /// Observes one exact persisted preparation plan exactly once.
     ///
     /// # Errors
     ///
@@ -1190,7 +1247,7 @@ impl BridgeClient {
         Ok(result)
     }
 
-    /// Reserves one exact witnessed native-or-token claim transcript exactly once.
+    /// Reserves one exact witnessed claim transcript exactly once.
     ///
     /// # Errors
     ///
@@ -1202,6 +1259,7 @@ impl BridgeClient {
     ) -> Result<PrepareWitnessedAssetClaimV2Result, BridgeClientError> {
         let operation = BridgeOperation::PrepareWitnessedAssetClaimV2;
         let context = request.context.clone();
+        let aggregate_key = request.terms.asset().native().aggregate_x_only_public_key();
         let expected_terms = request.terms.clone();
         self.validate_request_runtime(operation, &context, &request.runtime)?;
         validate_asset_operation_role(
@@ -1221,7 +1279,12 @@ impl BridgeClient {
             .await?;
         Self::validate_response_context(operation, &context, &result.context)?;
         validate_terms_echo(operation, &expected_terms, &result.terms)?;
-        validate_witnessed_preparation(operation, &result.claim)?;
+        validate_witnessed_preparation(
+            operation,
+            &result.claim,
+            &self.expected_runtime.zone(),
+            &aggregate_key,
+        )?;
         Ok(result)
     }
 
@@ -1237,6 +1300,7 @@ impl BridgeClient {
     ) -> Result<CompleteWitnessedAssetClaimV2Result, BridgeClientError> {
         let operation = BridgeOperation::CompleteWitnessedAssetClaimV2;
         let context = request.context.clone();
+        let aggregate_key = request.terms.asset().native().aggregate_x_only_public_key();
         let expected_terms = request.terms.clone();
         self.validate_request_runtime(operation, &context, &request.runtime)?;
         validate_asset_operation_role(
@@ -1245,7 +1309,12 @@ impl BridgeClient {
             &request.terms,
             AssetOperationRole::Claimant,
         )?;
-        validate_witnessed_preparation(operation, &request.claim)?;
+        validate_witnessed_preparation(
+            operation,
+            &request.claim,
+            &self.expected_runtime.zone(),
+            &aggregate_key,
+        )?;
         self.reserve_context(operation, &context)?;
         let result: CompleteWitnessedAssetClaimV2Result = self
             .request(
@@ -1273,6 +1342,7 @@ impl BridgeClient {
     ) -> Result<ObserveFinalizedWitnessedAssetClaimV2Result, BridgeClientError> {
         let operation = BridgeOperation::ObserveFinalizedWitnessedAssetClaimV2;
         let context = request.context.clone();
+        let aggregate_key = request.terms.asset().native().aggregate_x_only_public_key();
         let expected_terms = request.terms.clone();
         let expected_claim = request.claim.clone();
         let expected_transaction_id = match request.target {
@@ -1289,7 +1359,12 @@ impl BridgeClient {
             &request.terms,
             AssetOperationRole::EitherParticipant,
         )?;
-        validate_witnessed_preparation(operation, &request.claim)?;
+        validate_witnessed_preparation(
+            operation,
+            &request.claim,
+            &self.expected_runtime.zone(),
+            &aggregate_key,
+        )?;
         self.reserve_context(operation, &context)?;
         let result: ObserveFinalizedWitnessedAssetClaimV2Result = self
             .request(
@@ -1428,51 +1503,6 @@ impl BridgeClient {
         Ok(result)
     }
 
-    /// Classifies finalized custom-token custody-ATA creation exactly once.
-    ///
-    /// # Errors
-    ///
-    /// Fails closed on native terms, request/response echoes, malformed exact
-    /// bytes, incomplete coverage, timeout, transport, or strict response errors.
-    pub async fn classify_finalized_witnessed_asset_custody_creation_v2(
-        &self,
-        request: ClassifyFinalizedWitnessedAssetCustodyCreationV2Request,
-    ) -> Result<ClassifyFinalizedWitnessedAssetCustodyCreationV2Result, BridgeClientError> {
-        let operation = BridgeOperation::ClassifyFinalizedWitnessedAssetCustodyCreationV2;
-        let context = request.context.clone();
-        let expected_terms = request.terms.clone();
-        let expected_target = request.target.clone();
-        let expected_window = request.window;
-        self.validate_request_runtime(operation, &context, &request.runtime)?;
-        validate_asset_operation_role(
-            operation,
-            &request.runtime,
-            &request.terms,
-            AssetOperationRole::EitherParticipant,
-        )?;
-        validate_asset_target(operation, &request.target)?;
-        self.reserve_context(operation, &context)?;
-        let result: ClassifyFinalizedWitnessedAssetCustodyCreationV2Result = self
-            .request(
-                operation,
-                METHOD_CLASSIFY_FINALIZED_WITNESSED_ASSET_CUSTODY_CREATION_V2,
-                request,
-                &context,
-            )
-            .await?;
-        Self::validate_response_context(operation, &context, &result.context)?;
-        validate_asset_classifier_echo(
-            operation,
-            &expected_terms,
-            &expected_target,
-            expected_window,
-            &result.terms,
-            &result.target,
-            &result.outcome,
-        )?;
-        Ok(result)
-    }
-
     /// Classifies finalized witnessed-asset funding exactly once.
     ///
     /// # Errors
@@ -1530,6 +1560,7 @@ impl BridgeClient {
     ) -> Result<ClassifyFinalizedWitnessedAssetClaimV2Result, BridgeClientError> {
         let operation = BridgeOperation::ClassifyFinalizedWitnessedAssetClaimV2;
         let context = request.context.clone();
+        let aggregate_key = request.terms.asset().native().aggregate_x_only_public_key();
         let expected_terms = request.terms.clone();
         let expected_claim = request.claim.clone();
         let expected_target = request.target.clone();
@@ -1541,7 +1572,12 @@ impl BridgeClient {
             &request.terms,
             AssetOperationRole::EitherParticipant,
         )?;
-        validate_witnessed_preparation(operation, &request.claim)?;
+        validate_witnessed_preparation(
+            operation,
+            &request.claim,
+            &self.expected_runtime.zone(),
+            &aggregate_key,
+        )?;
         validate_asset_target(operation, &request.target)?;
         self.reserve_context(operation, &context)?;
         let result: ClassifyFinalizedWitnessedAssetClaimV2Result = self
@@ -1659,6 +1695,9 @@ impl BridgeClient {
                     scanned_window: result.scanned_window,
                 })
             }
+            FinalizedWitnessedFundingScanOutcome::Reverted { .. } => {
+                Err(BridgeClientError::MalformedObservation { operation })
+            }
         }
     }
 
@@ -1672,7 +1711,7 @@ impl BridgeClient {
     /// # Errors
     ///
     /// Fails closed on context/runtime drift, request-ID reuse, substituted
-    /// bytes or identity, decoded signer/instruction/account mismatch, unstable
+    /// bytes or identity, decoded signer/message/account mismatch, unstable
     /// or incomplete finality, timeout, transport uncertainty, or typed remote
     /// error.
     pub async fn classify_finalized_witnessed_initialization(
@@ -1748,6 +1787,9 @@ impl BridgeClient {
                     finalized_clock: result.finalized_clock,
                     scanned_window: result.scanned_window,
                 })
+            }
+            FinalizedWitnessedInitializationScanOutcome::Reverted { .. } => {
+                Err(BridgeClientError::MalformedObservation { operation })
             }
         }
     }
@@ -1845,13 +1887,19 @@ impl BridgeClient {
     ) -> Result<PrepareWitnessedClaimResult, BridgeClientError> {
         let operation = BridgeOperation::PrepareWitnessedClaim;
         let context = request.context.clone();
+        let aggregate_key = request.terms.aggregate_x_only_public_key();
         self.validate_request_runtime(operation, &context, &request.runtime)?;
         self.reserve_context(operation, &context)?;
         let result: PrepareWitnessedClaimResult = self
             .request(operation, METHOD_PREPARE_WITNESSED_CLAIM, request, &context)
             .await?;
         Self::validate_response_context(operation, &context, &result.context)?;
-        validate_witnessed_preparation(operation, &result.claim)?;
+        validate_witnessed_preparation(
+            operation,
+            &result.claim,
+            &self.expected_runtime.zone(),
+            &aggregate_key,
+        )?;
         Ok(result)
     }
 
@@ -1872,7 +1920,7 @@ impl BridgeClient {
         let operation = BridgeOperation::CompleteWitnessedClaim;
         let context = request.context.clone();
         self.validate_request_runtime(operation, &context, &request.runtime)?;
-        validate_witnessed_preparation(operation, &request.claim)?;
+        validate_witnessed_transcript_shape(operation, &request.claim)?;
         self.reserve_context(operation, &context)?;
         let result: CompleteWitnessedClaimResult = self
             .request(
@@ -1910,6 +1958,7 @@ impl BridgeClient {
     ) -> Result<FinalizedWitnessedClaimPresence, BridgeClientError> {
         let operation = BridgeOperation::ClassifyFinalizedWitnessedClaim;
         let context = request.context.clone();
+        let aggregate_key = request.terms.aggregate_x_only_public_key();
         let expected_transaction_id = match request.target {
             FinalizedWitnessedClaimObservationTarget::Exact {
                 claim_transaction_id,
@@ -1921,7 +1970,12 @@ impl BridgeClient {
         let expected_program = request.runtime.escrow_program_id;
         let expected_window = request.window;
         self.validate_request_runtime(operation, &context, &request.runtime)?;
-        validate_witnessed_preparation(operation, &request.claim)?;
+        validate_witnessed_preparation(
+            operation,
+            &request.claim,
+            &self.expected_runtime.zone(),
+            &aggregate_key,
+        )?;
         self.reserve_context(operation, &context)?;
         let result: ClassifyFinalizedWitnessedClaimResult = match self
             .request(
@@ -1933,28 +1987,7 @@ impl BridgeClient {
             .await
         {
             Ok(result) => result,
-            Err(BridgeClientError::Remote(remote)) => {
-                return match remote.code() {
-                    ErrorCode::Unavailable => Ok(FinalizedWitnessedClaimPresence::Unavailable(
-                        FinalizedWitnessedClaimUnavailable::NodeFinalityOrHistory,
-                    )),
-                    ErrorCode::MovingTip => Ok(FinalizedWitnessedClaimPresence::Unavailable(
-                        FinalizedWitnessedClaimUnavailable::MovingTip,
-                    )),
-                    _ => Err(BridgeClientError::Remote(remote)),
-                };
-            }
-            Err(BridgeClientError::Timeout { .. }) => {
-                return Ok(FinalizedWitnessedClaimPresence::Uncertain(
-                    FinalizedWitnessedClaimUncertain::Timeout,
-                ));
-            }
-            Err(BridgeClientError::Transport { .. }) => {
-                return Ok(FinalizedWitnessedClaimPresence::Uncertain(
-                    FinalizedWitnessedClaimUncertain::Transport,
-                ));
-            }
-            Err(error) => return Err(error),
+            Err(error) => return claim_presence_without_response(error),
         };
         Self::validate_response_context(operation, &context, &result.context)?;
         let (window_start, window_end, window_complete) = validate_scanned_tip_prefix(
@@ -2003,6 +2036,9 @@ impl BridgeClient {
                     scanned_window: result.scanned_window,
                 })
             }
+            FinalizedWitnessedClaimScanOutcome::Reverted { .. } => {
+                Err(BridgeClientError::MalformedObservation { operation })
+            }
         }
     }
 
@@ -2019,6 +2055,7 @@ impl BridgeClient {
     ) -> Result<ObserveFinalizedWitnessedClaimResult, BridgeClientError> {
         let operation = BridgeOperation::ObserveFinalizedWitnessedClaim;
         let context = request.context.clone();
+        let aggregate_key = request.terms.aggregate_x_only_public_key();
         let expected_transaction_id = match request.target {
             FinalizedWitnessedClaimObservationTarget::Exact {
                 claim_transaction_id,
@@ -2033,7 +2070,12 @@ impl BridgeClient {
             .checked_add(u64::from(request.window.max_blocks() - 1))
             .ok_or(BridgeClientError::MalformedObservation { operation })?;
         self.validate_request_runtime(operation, &context, &request.runtime)?;
-        validate_witnessed_preparation(operation, &request.claim)?;
+        validate_witnessed_preparation(
+            operation,
+            &request.claim,
+            &self.expected_runtime.zone(),
+            &aggregate_key,
+        )?;
         self.reserve_context(operation, &context)?;
         let result: ObserveFinalizedWitnessedClaimResult = self
             .request(
@@ -2063,7 +2105,9 @@ impl BridgeClient {
     /// # Errors
     ///
     /// Fails closed on context/runtime mismatch, unknown delivery, strict
-    /// decoding failure, or typed remote error.
+    /// decoding failure, typed remote error, or found facts whose metadata
+    /// and custody are not the one escrow account under the native token
+    /// program.
     pub async fn observe_revealing_claim(
         &self,
         request: ObserveRevealingClaimRequest,
@@ -2076,6 +2120,14 @@ impl BridgeClient {
             .request(operation, METHOD_OBSERVE_REVEALING_CLAIM, request, &context)
             .await?;
         Self::validate_response_context(operation, &context, &result.context)?;
+        if let RevealingClaimObservation::Found(facts) = &result.claim {
+            validate_one_escrow_account(
+                operation,
+                facts.metadata.account_id,
+                facts.metadata.custody_account_id,
+                &facts.custody,
+            )?;
+        }
         Ok(result)
     }
 
@@ -2106,13 +2158,14 @@ impl BridgeClient {
     /// # Errors
     ///
     /// Fails closed unless the dedicated Maker runtime, agreement, response
-    /// echo, and returned official message are all exact.
+    /// echo, and returned transaction message are all exact.
     pub async fn prepare_native_xmr_claim_v3(
         &self,
         request: PrepareNativeXmrClaimV3Request,
     ) -> Result<PrepareNativeXmrClaimV3Result, BridgeClientError> {
         let operation = BridgeOperation::PrepareNativeXmrClaimV3;
         let context = request.context.clone();
+        let aggregate_key = request.terms.to_input().claim_aggregate_x_only_public_key;
         let expected_terms = request.terms;
         self.validate_request_runtime(operation, &context, &request.runtime)?;
         validate_xmr_request_binding(
@@ -2133,7 +2186,12 @@ impl BridgeClient {
             .await?;
         Self::validate_response_context(operation, &context, &result.context)?;
         validate_xmr_terms_echo(operation, &expected_terms, &result.terms)?;
-        validate_witnessed_preparation(operation, &result.claim)?;
+        validate_witnessed_preparation(
+            operation,
+            &result.claim,
+            &self.expected_runtime.zone(),
+            &aggregate_key,
+        )?;
         Ok(result)
     }
 
@@ -2149,6 +2207,7 @@ impl BridgeClient {
     ) -> Result<CompleteNativeXmrClaimV3Result, BridgeClientError> {
         let operation = BridgeOperation::CompleteNativeXmrClaimV3;
         let context = request.context.clone();
+        let aggregate_key = request.terms.to_input().claim_aggregate_x_only_public_key;
         let expected_terms = request.terms;
         self.validate_request_runtime(operation, &context, &request.runtime)?;
         validate_xmr_request_binding(
@@ -2158,7 +2217,12 @@ impl BridgeClient {
             &request.terms,
             XmrOperationRole::Maker,
         )?;
-        validate_witnessed_preparation(operation, &request.claim)?;
+        validate_witnessed_preparation(
+            operation,
+            &request.claim,
+            &self.expected_runtime.zone(),
+            &aggregate_key,
+        )?;
         self.reserve_context(operation, &context)?;
         let result: CompleteNativeXmrClaimV3Result = self
             .request(
@@ -2179,13 +2243,14 @@ impl BridgeClient {
     /// # Errors
     ///
     /// Fails closed unless the dedicated Taker runtime, agreement, response
-    /// echo, and returned official message are all exact.
+    /// echo, and returned transaction message are all exact.
     pub async fn prepare_native_xmr_refund_v3(
         &self,
         request: PrepareNativeXmrRefundV3Request,
     ) -> Result<PrepareNativeXmrRefundV3Result, BridgeClientError> {
         let operation = BridgeOperation::PrepareNativeXmrRefundV3;
         let context = request.context.clone();
+        let aggregate_key = request.terms.to_input().refund_aggregate_x_only_public_key;
         let expected_terms = request.terms;
         self.validate_request_runtime(operation, &context, &request.runtime)?;
         validate_xmr_request_binding(
@@ -2206,7 +2271,12 @@ impl BridgeClient {
             .await?;
         Self::validate_response_context(operation, &context, &result.context)?;
         validate_xmr_terms_echo(operation, &expected_terms, &result.terms)?;
-        validate_witnessed_preparation(operation, &result.refund)?;
+        validate_witnessed_preparation(
+            operation,
+            &result.refund,
+            &self.expected_runtime.zone(),
+            &aggregate_key,
+        )?;
         Ok(result)
     }
 
@@ -2222,6 +2292,7 @@ impl BridgeClient {
     ) -> Result<CompleteNativeXmrRefundV3Result, BridgeClientError> {
         let operation = BridgeOperation::CompleteNativeXmrRefundV3;
         let context = request.context.clone();
+        let aggregate_key = request.terms.to_input().refund_aggregate_x_only_public_key;
         let expected_terms = request.terms;
         self.validate_request_runtime(operation, &context, &request.runtime)?;
         validate_xmr_request_binding(
@@ -2231,7 +2302,12 @@ impl BridgeClient {
             &request.terms,
             XmrOperationRole::Taker,
         )?;
-        validate_witnessed_preparation(operation, &request.refund)?;
+        validate_witnessed_preparation(
+            operation,
+            &request.refund,
+            &self.expected_runtime.zone(),
+            &aggregate_key,
+        )?;
         self.reserve_context(operation, &context)?;
         let result: CompleteNativeXmrRefundV3Result = self
             .request(
@@ -2442,12 +2518,15 @@ impl BridgeClient {
         Ok(result)
     }
 
-    /// Observes canonical native escrow state and an optional refund lookup once.
+    /// Observes the escrow account's state and native balance and an optional
+    /// refund lookup once.
     ///
     /// # Errors
     ///
     /// Fails closed on context/runtime mismatch, unknown delivery, strict
-    /// decoding failure, or typed remote error.
+    /// decoding failure, typed remote error, or account facts whose metadata
+    /// and custody are not the one escrow account under the native token
+    /// program.
     pub async fn observe_native_refund(
         &self,
         request: ObserveNativeRefundRequest,
@@ -2460,6 +2539,17 @@ impl BridgeClient {
             .request(operation, METHOD_OBSERVE_NATIVE_REFUND, request, &context)
             .await?;
         Self::validate_response_context(operation, &context, &result.context)?;
+        if let NativeEscrowAccountObservation::Found(facts) = &result.accounts {
+            let (account_id, custody_account_id) = match &facts.metadata {
+                NativeRefundMetadataFacts::Hashlock(metadata) => {
+                    (metadata.account_id, metadata.custody_account_id)
+                }
+                NativeRefundMetadataFacts::Witnessed(metadata) => {
+                    (metadata.account_id, metadata.custody_account_id)
+                }
+            };
+            validate_one_escrow_account(operation, account_id, custody_account_id, &facts.custody)?;
+        }
         Ok(result)
     }
 
@@ -2655,6 +2745,32 @@ impl XmrReleaseClient {
     }
 }
 
+/// Classifies a claim-presence request that produced no accepted response:
+/// node unavailability and ambiguous delivery are typed non-authorizing
+/// presence states, every other failure stays an error.
+fn claim_presence_without_response(
+    error: BridgeClientError,
+) -> Result<FinalizedWitnessedClaimPresence, BridgeClientError> {
+    match error {
+        BridgeClientError::Remote(remote) => match remote.code() {
+            ErrorCode::Unavailable => Ok(FinalizedWitnessedClaimPresence::Unavailable(
+                FinalizedWitnessedClaimUnavailable::NodeFinalityOrHistory,
+            )),
+            ErrorCode::MovingTip => Ok(FinalizedWitnessedClaimPresence::Unavailable(
+                FinalizedWitnessedClaimUnavailable::MovingTip,
+            )),
+            _ => Err(BridgeClientError::Remote(remote)),
+        },
+        BridgeClientError::Timeout { .. } => Ok(FinalizedWitnessedClaimPresence::Uncertain(
+            FinalizedWitnessedClaimUncertain::Timeout,
+        )),
+        BridgeClientError::Transport { .. } => Ok(FinalizedWitnessedClaimPresence::Uncertain(
+            FinalizedWitnessedClaimUncertain::Transport,
+        )),
+        error => Err(error),
+    }
+}
+
 fn validate_terms_echo(
     operation: BridgeOperation,
     expected: &WitnessedLezAssetTermsV2,
@@ -2739,6 +2855,13 @@ fn validate_xmr_classifier_echo(
         | FinalizedNativeXmrScanOutcomeV3::Uncertain {
             finalized_clock,
             scanned_window,
+        }
+        // An included, reverted effect is a complete, terminal answer: the
+        // actor falls back to the timelock path or plans the step again.
+        | FinalizedNativeXmrScanOutcomeV3::Reverted {
+            finalized_clock,
+            scanned_window,
+            ..
         } => Some((*finalized_clock, *scanned_window)),
         FinalizedNativeXmrScanOutcomeV3::Unavailable { .. } => None,
     };
@@ -2769,20 +2892,13 @@ fn validate_asset_operation_role(
     terms: &WitnessedLezAssetTermsV2,
     required_role: AssetOperationRole,
 ) -> Result<(), BridgeClientError> {
-    let (depositor, depositor_account, claimant, claimant_account) = match terms.asset() {
-        WitnessedLezAssetV2::Native(terms) => (
-            terms.depositor(),
-            terms.depositor_account_id(),
-            terms.claimant(),
-            terms.claimant_account_id(),
-        ),
-        WitnessedLezAssetV2::CustomToken(terms) => (
-            terms.depositor(),
-            terms.depositor_owner_account_id(),
-            terms.claimant(),
-            terms.claimant_owner_account_id(),
-        ),
-    };
+    let native = terms.asset().native();
+    let (depositor, depositor_account, claimant, claimant_account) = (
+        native.depositor(),
+        native.depositor_account_id(),
+        native.claimant(),
+        native.claimant_account_id(),
+    );
     let depositor_valid =
         runtime.sidecar_role == depositor && runtime.signer_account_id == depositor_account;
     let claimant_valid =
@@ -2991,6 +3107,9 @@ fn validate_asset_classifier_echo<T>(
             scanned_window,
         } => Some((*finalized_clock, *scanned_window)),
         FinalizedWitnessedAssetScanOutcomeV2::Unavailable { .. } => None,
+        FinalizedWitnessedAssetScanOutcomeV2::Reverted { .. } => {
+            return Err(BridgeClientError::MalformedObservation { operation });
+        }
     };
     if let Some((clock, window)) = coverage {
         let window_end = expected_window
@@ -3091,7 +3210,7 @@ fn validate_finalized_witnessed_funding_facts(
     operation: BridgeOperation,
     expected_transaction_id: Option<lez_bridge_protocol::TransactionId>,
     expected_terms: &WitnessedNativeEscrowTerms,
-    expected_program: lez_bridge_protocol::Hex32,
+    expected_program: Hex32,
     window_start: u64,
     window_end: u64,
     finalized_tip: ChainTip,
@@ -3124,7 +3243,7 @@ fn validate_finalized_witnessed_funding_facts(
         || instruction.swap_id != expected_terms.swap_id()
         || instruction.ordered_account_ids.as_slice() != expected_accounts
         || metadata != &expected_metadata
-        || custody.account_id != metadata.custody_account_id
+        || !is_one_escrow_account(metadata.account_id, metadata.custody_account_id, custody)
         || custody.owner_program_id != expected_terms.authenticated_transfer_program_id()
         || custody.balance < expected_terms.amount()
         || !exact_signer
@@ -3145,7 +3264,7 @@ fn validate_finalized_witnessed_initialization_facts(
     expected_transaction_id: lez_bridge_protocol::TransactionId,
     expected_transaction_bytes: &lez_bridge_protocol::ExactTransactionBytes,
     expected_terms: &WitnessedNativeEscrowTerms,
-    expected_program: lez_bridge_protocol::Hex32,
+    expected_program: Hex32,
     window_start: u64,
     window_end: u64,
     finalized_tip: ChainTip,
@@ -3180,7 +3299,7 @@ fn validate_finalized_witnessed_initialization_facts(
         || &instruction.terms != expected_terms
         || instruction.ordered_account_ids.as_slice() != expected_accounts
         || metadata != &expected_metadata
-        || custody.account_id != metadata.custody_account_id
+        || !is_one_escrow_account(metadata.account_id, metadata.custody_account_id, custody)
         || custody.owner_program_id != expected_terms.authenticated_transfer_program_id()
         || block.timestamp_ms == 0
         || block.block_id < window_start
@@ -3200,7 +3319,7 @@ fn validate_finalized_witnessed_claim_facts(
     expected_transaction_id: Option<lez_bridge_protocol::TransactionId>,
     expected_claim: &PreparedWitnessedClaim,
     expected_terms: &WitnessedNativeEscrowTerms,
-    expected_program: lez_bridge_protocol::Hex32,
+    expected_program: Hex32,
     window_start: u64,
     window_end: u64,
     finalized_tip: ChainTip,
@@ -3238,7 +3357,7 @@ fn validate_finalized_witnessed_claim_facts(
         || &instruction.claim != expected_claim
         || instruction.ordered_account_ids.as_slice() != expected_accounts
         || metadata != &expected_metadata
-        || custody.account_id != metadata.custody_account_id
+        || !is_one_escrow_account(metadata.account_id, metadata.custody_account_id, custody)
         || custody.owner_program_id != expected_terms.authenticated_transfer_program_id()
         || !aggregate_signature_is_valid(
             claim.aggregate_signature.as_bytes(),
@@ -3255,6 +3374,47 @@ fn validate_finalized_witnessed_claim_facts(
         return Err(BridgeClientError::MalformedObservation { operation });
     }
     Ok(())
+}
+
+/// Whether a metadata and custody pair describes the one escrow account of a
+/// swap: the escrow state names itself as its custody account, the custody
+/// facts are read from that same account, and the balance is the account's
+/// state under the native token program.
+fn is_one_escrow_account(
+    metadata_account_id: Hex32,
+    metadata_custody_account_id: Hex32,
+    custody: &NativeCustodyFacts,
+) -> bool {
+    metadata_custody_account_id == metadata_account_id
+        && custody.account_id == metadata_account_id
+        && custody.owner_program_id == NATIVE_TOKEN_PROGRAM_ID
+}
+
+fn validate_one_escrow_account(
+    operation: BridgeOperation,
+    metadata_account_id: Hex32,
+    metadata_custody_account_id: Hex32,
+    custody: &NativeCustodyFacts,
+) -> Result<(), BridgeClientError> {
+    if is_one_escrow_account(metadata_account_id, metadata_custody_account_id, custody) {
+        Ok(())
+    } else {
+        Err(BridgeClientError::MalformedObservation { operation })
+    }
+}
+
+/// The same rule for facts that carry the escrow state only: the state names
+/// its own account as the custody account.
+fn validate_escrow_state_account(
+    operation: BridgeOperation,
+    metadata_account_id: Hex32,
+    metadata_custody_account_id: Hex32,
+) -> Result<(), BridgeClientError> {
+    if metadata_custody_account_id == metadata_account_id {
+        Ok(())
+    } else {
+        Err(BridgeClientError::MalformedObservation { operation })
+    }
 }
 
 fn validate_endpoint(endpoint: &str) -> Result<(), BridgeClientError> {
@@ -3292,30 +3452,54 @@ fn validate_prepared(
 fn validate_witnessed_preparation(
     operation: BridgeOperation,
     claim: &PreparedWitnessedClaim,
+    zone: &[u8; 32],
+    aggregate_x_only_key: &Hex32,
 ) -> Result<(), BridgeClientError> {
-    validate_prepared_witnessed_claim(claim)
+    validate_prepared_witnessed_claim(claim, zone, aggregate_x_only_key.as_bytes())
         .map_err(|_| BridgeClientError::MalformedPreparedTransaction { operation })
 }
 
-/// Validates a persisted unsigned witnessed-claim artifact without transport.
+/// The check of a transcript sent back for completion without its terms:
+/// the sidecar holds the reservation it completes and checks the signature
+/// against it; the actor checked the transcript against its agreement with
+/// [`validate_prepared_witnessed_claim`] when it was prepared.
+fn validate_witnessed_transcript_shape(
+    operation: BridgeOperation,
+    claim: &PreparedWitnessedClaim,
+) -> Result<(), BridgeClientError> {
+    if claim.exact_message_bytes.as_slice().is_empty() {
+        return Err(BridgeClientError::MalformedPreparedTransaction { operation });
+    }
+    Ok(())
+}
+
+/// Validates a persisted unsigned aggregate-signed transcript without
+/// transport.
 ///
-/// This is the same pure official-message hash and nonempty-byte check used by
-/// preparation, completion, and finalized observation. It lets a fresh actor
-/// reject a changed public artifact before opening a chain client without
-/// copying the pinned LEZ message-domain constant.
+/// The transcript's `message_hash` must be the value the aggregate key signs
+/// for its exact message bytes in `zone`
+/// ([`lez_bridge_protocol::lez_aggregate_signed_digest`]). The zone is the
+/// zone of the chain the agreement names: the runtime's
+/// [`RuntimeDescriptor::zone`], or the agreement terms' own channel id and
+/// genesis block hash ([`lez_bridge_protocol::lez_genesis_zone`]). This is
+/// the check used by preparation, completion, and finalized observation; it
+/// lets a fresh actor reject a changed public artifact, or one bound to
+/// another chain, before opening a chain client.
 ///
 /// # Errors
 ///
-/// Returns [`PreparedWitnessedClaimValidationError`] when the exact official
-/// message bytes are empty or do not hash to the retained message identity.
+/// Returns [`PreparedWitnessedClaimValidationError`] when the exact message
+/// bytes are empty or the retained value is not the one the aggregate key
+/// signs for them in `zone`.
 pub fn validate_prepared_witnessed_claim(
     claim: &PreparedWitnessedClaim,
+    zone: &[u8; 32],
+    aggregate_x_only_key: &[u8; 32],
 ) -> Result<(), PreparedWitnessedClaimValidationError> {
-    let mut hasher = Sha256::new();
-    hasher.update(OFFICIAL_PUBLIC_MESSAGE_HASH_PREFIX);
-    hasher.update(claim.exact_message_bytes.as_slice());
-    let computed: [u8; 32] = hasher.finalize().into();
-    if claim.message_hash.as_bytes() != &computed || claim.exact_message_bytes.as_slice().is_empty()
+    let bytes = claim.exact_message_bytes.as_slice();
+    if bytes.is_empty()
+        || claim.message_hash.as_bytes()
+            != &lez_aggregate_signed_digest(bytes, zone, aggregate_x_only_key)
     {
         Err(PreparedWitnessedClaimValidationError)
     } else {
@@ -3382,7 +3566,7 @@ const fn configuration(reason: ConfigurationError) -> BridgeClientError {
 #[cfg(test)]
 mod tests {
     use lez_bridge_protocol::{
-        ChainPosition, ExactMessageBytes, Hex32, RuntimeCompatibility, TransactionId,
+        ChainPosition, ExactMessageBytes, RuntimeCompatibility, TransactionId,
         WitnessedNativeEscrowTermsInput,
     };
 
@@ -3397,21 +3581,41 @@ mod tests {
     }
 
     #[test]
-    fn witnessed_preparation_hashes_the_exact_returned_message_bytes() {
+    fn witnessed_preparation_holds_the_value_the_aggregate_key_signs_in_the_zone() {
         let bytes = b"canonical-official-message";
-        let mut hasher = Sha256::new();
-        hasher.update(OFFICIAL_PUBLIC_MESSAGE_HASH_PREFIX);
-        hasher.update(bytes);
-        let message_hash = hasher.finalize().into();
+        let zone = lez_bridge_protocol::lez_genesis_zone(&[1; 32], &[2; 32]);
+        let key = [6; 32];
+        let signed = lez_aggregate_signed_digest(bytes, &zone, &key);
+        validate_prepared_witnessed_claim(&prepared_message(bytes, signed), &zone, &key).unwrap();
 
-        validate_prepared_witnessed_claim(&prepared_message(bytes, message_hash)).unwrap();
+        // The plain message hash, the value of another zone and the value of
+        // another key are all refused.
+        let plain = lez_bridge_protocol::lez_public_message_hash(bytes);
+        let other_zone = lez_bridge_protocol::lez_genesis_zone(&[1; 32], &[3; 32]);
+        for (message_hash, zone, key) in [
+            (plain, zone, key),
+            (signed, other_zone, key),
+            (signed, zone, [7; 32]),
+        ] {
+            assert_eq!(
+                validate_prepared_witnessed_claim(
+                    &prepared_message(bytes, message_hash),
+                    &zone,
+                    &key
+                ),
+                Err(PreparedWitnessedClaimValidationError)
+            );
+        }
     }
 
     #[test]
     fn witnessed_preparation_rejects_message_bytes_not_bound_by_returned_hash() {
-        let error =
-            validate_prepared_witnessed_claim(&prepared_message(b"mutated-message", [9; 32]))
-                .unwrap_err();
+        let error = validate_prepared_witnessed_claim(
+            &prepared_message(b"mutated-message", [9; 32]),
+            &[1; 32],
+            &[6; 32],
+        )
+        .unwrap_err();
 
         assert_eq!(error, PreparedWitnessedClaimValidationError);
     }
@@ -3432,14 +3636,14 @@ mod tests {
                 aggregate_x_only_public_key: Hex32::from_bytes([6; 32]),
                 amount: 7,
                 refund_at_ms: 8,
-                authenticated_transfer_program_id: Hex32::from_bytes([9; 32]),
+                authenticated_transfer_program_id: Hex32::from_bytes([0; 32]),
             })
             .unwrap(),
         );
         let runtime = |role, signer_account_id| {
             RuntimeDescriptor::new(
                 role,
-                RuntimeCompatibility::LeeV0_2_0,
+                RuntimeCompatibility::LeeV0_4_1,
                 Hex32::from_bytes([10; 32]),
                 Hex32::from_bytes([11; 32]),
                 Hex32::from_bytes([12; 32]),

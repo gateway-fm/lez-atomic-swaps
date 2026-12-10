@@ -3741,9 +3741,9 @@ mod finalized_effect_gate_tests {
             swap_id: h(1),
             activation_commitment: h(2),
             escrow_program_id: h(3),
-            authenticated_transfer_program_id: h(4),
+            authenticated_transfer_program_id: Hex32::from_bytes([0; 32]),
             metadata_account_id: h(5),
-            custody_account_id: h(6),
+            custody_account_id: h(5),
             depositor: BridgeParticipant::Taker,
             depositor_account_id: h(7),
             claimant: BridgeParticipant::Maker,
@@ -3902,11 +3902,12 @@ mod finalized_effect_gate_tests {
                 ChainPosition::new(h(70), 100, 2),
                 AccountIds::new(vec![h(12)]).expect("refund signer"),
                 true,
+                true,
             ),
             XmrNativeInstructionFactsV3::new(
                 XmrNativeEffectV3::Refund,
                 h(3),
-                AccountIds::new(vec![h(5), h(6), h(7), h(12)]).expect("refund account order"),
+                AccountIds::new(vec![h(5), h(5), h(7), h(12)]).expect("refund account order"),
                 h(1),
                 h(18),
                 None,
@@ -3915,7 +3916,7 @@ mod finalized_effect_gate_tests {
             Some(signature),
             FinalizedBlockIdentity::new(100, h(70), 15_000),
             XmrNativeEscrowMetadataFactsV3::from_terms(terms, XmrNativeEscrowStateV3::Refunded),
-            NativeCustodyFacts::new(h(6), h(4), 0),
+            NativeCustodyFacts::new(h(5), Hex32::from_bytes([0; 32]), 0),
         );
         let result = ClassifyFinalizedNativeXmrEffectV3Result::new(
             MessageContext::new(

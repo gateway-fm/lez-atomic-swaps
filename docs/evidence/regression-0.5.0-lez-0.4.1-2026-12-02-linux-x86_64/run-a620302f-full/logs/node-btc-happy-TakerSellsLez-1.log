@@ -1,0 +1,16 @@
+[00:01:03] === happy (stamp 1796256063)
+[00:01:04] preflight: indexer historical reads
+[00:01:04]   indexer serves historical reads at the tip (9290)
+[00:01:04] preflight: LEZ finality check waived by request
+[00:01:05]   Maker published offer-e2e-1796256063
+[00:01:08]   Taker took offer-e2e-1796256063: swap 327bdc4eafd8 (not_activated)
+[00:01:09]   Taker locked lez: 7b4c737fa443 (replay=False)
+[00:01:09]   [0 s] waiting for the Taker's 327bdc4eafd8 to reach claim_available (Maker funding): taker awaiting_first_lock (gen 0) | maker leased | LEZ finalized 9288, tip 9293 (5 unfinalized) [heartbeat]
+[00:01:19]   [10 s] waiting for the Taker's 327bdc4eafd8 to reach claim_available (Maker funding): taker awaiting_second_lock (gen 1) | maker taker_lock_confirmed | LEZ finalized 9288, tip 9293 (5 unfinalized) [heartbeat]
+[00:01:26]   [16 s] waiting for the Taker's 327bdc4eafd8 to reach claim_available (Maker funding): taker claim_available (gen 2) | maker both_legs_locked | LEZ finalized 9305, tip 9310 (5 unfinalized) [heartbeat]
+[00:01:26]   Taker claimed Bitcoin (replay=False)
+[00:01:27]   [0 s] waiting for the Taker's 327bdc4eafd8 to reach completed (Maker follow-up claim): taker claim_in_progress (gen 2) | maker both_legs_locked | LEZ finalized 9305, tip 9310 (5 unfinalized) [heartbeat]
+[00:01:46]   [19 s] waiting for the Taker's 327bdc4eafd8 to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 9323, tip 9326 (3 unfinalized) [heartbeat]
+[00:01:46]   both Nodes report 327bdc4eafd8 completed
+[00:01:47]   the Bitcoin claim a1f5550344a1 is a Taproot key-path spend: one 64-byte signature, no script
+[00:01:47] === happy: passed in 43s

@@ -127,8 +127,9 @@ const PUNISH_S: u64 = 1_000;
 /// Stand-ins for what the Stage-A planner reads from the LEZ runtime.
 const LEZ_CHANNEL_ID: [u8; 32] = [0x1c; 32];
 const LEZ_GENESIS: [u8; 32] = [0x1e; 32];
-const ESCROW_PROGRAM_ID: [u32; 8] = [0xe5c0; 8];
-const TRANSFER_PROGRAM_ID: [u32; 8] = [0x7a5f; 8];
+const ESCROW_PROGRAM_ID: [u8; 32] = [0xe5; 32];
+/// The native token program: 32 zero bytes.
+const TRANSFER_PROGRAM_ID: [u8; 32] = [0; 32];
 /// The genesis an offline run commits in place of monerod's.
 const OFFLINE_MONERO_GENESIS: [u8; 32] = [0x4d; 32];
 /// The escrow guest's tag-14 commitment domain
@@ -603,8 +604,9 @@ fn compose_stage_a(
             ESCROW_PROGRAM_ID,
             TRANSFER_PROGRAM_ID,
             profile.required_lez_finality_units(),
+            // One escrow account: the metadata account is the custody account.
             derived(b"metadata-account"),
-            derived(b"custody-account"),
+            derived(b"metadata-account"),
             taker.identity.lez_owner_account(),
             maker.identity.lez_owner_account(),
             claim_key,

@@ -14,7 +14,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libgles2 libgl1-mesa-dri \
     && rm -rf /var/lib/apt/lists/*
 
-# portable (self-contained) Basecamp 0.2.0-RC3 test twin with the QML
+# portable (self-contained) Basecamp 0.4.0 (protocol 0.9.0) test twin with the QML
 # inspector enabled; pristine role install trees; qt-mcp test framework
 COPY assets/bundle /opt/basecamp
 COPY assets/maker-user /var/lez-assets/maker-user
@@ -23,6 +23,7 @@ COPY assets/network-user /var/lez-assets/network-user
 COPY assets/zcash-user /var/lez-assets/zcash-user
 COPY assets/qt-mcp /opt/qt-mcp
 COPY entrypoint.sh /entrypoint.sh
+COPY delivery-config.sh /usr/local/lib/lez/delivery-config.sh
 COPY open-desks.mjs /opt/lez-open-desks.mjs
 COPY signer-health.sh /usr/local/bin/lez-signer-health
 
@@ -36,7 +37,11 @@ RUN chmod 0755 /entrypoint.sh /opt/basecamp/bin/LogosBasecamp \
     && chown -R 4713:4713 /var/lez /var/lez-assets \
     && chmod -R u+rwX /var/lez /var/lez-assets
 
+# chat_module v0.4.0 publishes its account to a public contact registry at
+# init; every Basecamp of this devnet names one nothing listens on instead, so
+# nothing leaves the devnet (ADR 0229; compose.yaml sets it as well).
 ENV DISPLAY=:0 \
+    LOGOS_CHAT_CONTACT_REGISTRY_URL=http://127.0.0.1:9 \
     LIBGL_ALWAYS_SOFTWARE=1 \
     LEZ_MAKER_RPC_SOCKET=/run/lez/maker/node.sock \
     LEZ_TAKER_RPC_SOCKET=/run/lez/taker/node.sock \

@@ -7,6 +7,7 @@
 
 mod agreement_v1;
 mod asset_sdk;
+mod lez_message;
 mod p2tr;
 mod preagreement_v1;
 mod sdk;
@@ -17,9 +18,9 @@ pub use agreement_v1::{
     BtcAdaptorSessionDomain, BtcAgreementBodyV1, BtcAgreementDraftV1, BtcAgreementRecordV1,
     BtcAgreementTermsV1, BtcAgreementV1, BtcAgreementV1Error, BtcChainPolicyV1, BtcClaimTermsV1,
     BtcFundingTermsV1, BtcLezAssetExtensionBodyV1, BtcLezAssetExtensionRecordV1,
-    BtcLezAssetExtensionV1, BtcLezAssetExtensionV1Error, BtcLezAssetV1, BtcLezCustomTokenTermsV1,
-    BtcLezTermsV1, BtcMakerAgreementProposalV1, BtcOutputKeyParityV1, BtcP2trTermsV1,
-    BtcParticipantIdentityV1, BtcParticipantsV1, BtcRecoveryPlanV1,
+    BtcLezAssetExtensionV1, BtcLezAssetExtensionV1Error, BtcLezAssetV1, BtcLezTermsV1,
+    BtcMakerAgreementProposalV1, BtcOutputKeyParityV1, BtcP2trTermsV1, BtcParticipantIdentityV1,
+    BtcParticipantsV1, BtcRecoveryPlanV1, LEZ_NATIVE_TOKEN_PROGRAM_ID,
     MAX_BITCOIN_REQUIRED_CONFIRMATIONS, MAX_BTC_AGREEMENT_RECORD_BYTES,
     MAX_BTC_LEZ_ASSET_EXTENSION_RECORD_BYTES,
 };
@@ -34,6 +35,11 @@ pub use lez_adaptor_signature::{
     aggregate_adaptor_presignature, extract_adaptor_secret, sign_persisted_adaptor_partial,
     verify_adaptor_partial_signature, verify_adaptor_presignature, verify_adaptor_secret,
     verify_final_signature, verify_nonce_commitment,
+};
+pub use lez_message::{
+    LEZ_GENESIS_ZONE_DOMAIN, LEZ_PUBLIC_KEYED_MESSAGE_PREFIX, LEZ_PUBLIC_MESSAGE_PREFIX,
+    LEZ_SCHNORR_KEY_COMMITMENT_DOMAIN, lez_aggregate_signed_digest, lez_genesis_zone,
+    lez_public_message_hash,
 };
 pub use p2tr::{
     CsvBlockDelay, CsvBlockDelayError, InvalidXOnlyKey, OutputKeyParity, P2trSwapOutput,

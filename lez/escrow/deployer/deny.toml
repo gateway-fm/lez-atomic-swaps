@@ -1,0 +1,46 @@
+# Dependency policy of lez-escrow-deployer, the deployment tool.
+# Every entry of `ignore` names what brings the crate into this graph, why
+# the advisory is accepted here and what removes it.
+# scripts/verify-lez-escrow.sh checks this file with cargo-deny and fails when
+# the set of ignored advisories differs from the one it lists.
+[advisories]
+unmaintained = "workspace"
+yanked = "deny"
+unused-ignored-advisory = "deny"
+ignore = [
+    { id = "RUSTSEC-2025-0055", reason = "tracing-subscriber 0.2.25 enters through ark-relations 0.5.1 <- ark-groth16 0.5.0 <- risc0-groth16 3.0.6 <- risc0-zkvm 3.1.0, a dependency of lee and lee_core (LEZ v0.4.1). The advisory is the fmt formatter writing ANSI escape sequences from logged input; ark-relations asks for the crate without default features and nothing in this graph enables fmt or ansi, so the formatter is not compiled (scripts/verify-lez-escrow.sh fails when either feature appears). risc0-zkvm 3.1.0 is the newest release and still depends on arkworks 0.5; remove this entry when a RISC Zero pin moves to ark-relations 0.6." },
+    { id = "RUSTSEC-2023-0071", reason = "rsa 0.9.10 enters through rzup 0.5.2, which risc0-build 3.0.7 and risc0-zkvm 3.1.0 use to find the installed RISC Zero toolchain; rzup 0.5.2 requires rsa ^0.9 and the fixed rsa 0.10 is outside that range. The advisory is a timing leak of an RSA private key. rzup is built here without features, and its only private-key operation (signing a published toolchain) is compiled under its publish feature; without it rzup holds no RSA private key (scripts/verify-lez-escrow.sh fails when publish or install appears). Remove this entry when RISC Zero depends on an rzup that uses rsa 0.10." },
+    { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5.5 enters through elliptic-curve 0.13.8 <- k256 0.13.4 <- lee of LEZ v0.4.1, which pins k256 0.13; the fixed crypto-bigint 0.7.6 belongs to k256 0.14. The advisory is secret-dependent timing in big-integer arithmetic. Here lee signs the deployment transactions with the payer's key (k256 Schnorr). The tool is run by its operator, once per deployment, and submits only to a sequencer on a literal loopback address, so no other party triggers a signature or measures one over the network; what remains is another user of the operator's host timing that run, accepted for a tool that deploys to a devnet. Remove this entry when a LEZ pin moves lee to k256 0.14." },
+]
+
+[licenses]
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Zlib",
+]
+confidence-threshold = 0.93
+exceptions = [
+    # Mozilla CA certificate data in rustls-platform-verifier 0.5.3, which
+    # jsonrpsee's HTTP client depends on for Android targets.
+    { crate = "webpki-root-certs@0.26.11", allow = ["CDLA-Permissive-2.0"] },
+    { crate = "webpki-root-certs@1.0.10", allow = ["CDLA-Permissive-2.0"] },
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-git = "deny"
+unknown-registry = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = [
+    "https://github.com/logos-blockchain/logos-execution-zone.git",
+]

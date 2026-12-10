@@ -20,8 +20,8 @@ use lez_zec_swap_sdk::{
     NegotiationTranscriptV1, ZEC_CONCRETE_AGREEMENT_SCHEMA_V2, ZcashTransparentDestinationV1,
     ZecAgreementBodyV1, ZecAgreementRecordV1, ZecAgreementV1, ZecLezTermsV1,
     ZecParticipantIdentityV1, ZecParticipantsV1, ZecProfileId, ZecProfileRecordV1, ZecRefundPlanV1,
-    ZecSwapBinding, ZecSwapBindingRecordV1, ZecTransactionPolicyV1, derive_lez_metadata_account_v1,
-    derive_lez_native_custody_account_v1, derive_lez_swap_id_v1,
+    ZecSwapBinding, ZecSwapBindingRecordV1, ZecTransactionPolicyV1, derive_lez_escrow_account,
+    derive_lez_swap_id_v1,
 };
 use secp256k1::{Message, PublicKey, Secp256k1, SecretKey};
 use serde_json::{Value, json};
@@ -143,7 +143,7 @@ fn write_authority_material(paths: &FixturePaths) -> Result<()> {
 }
 
 fn create_agreement(arguments: &Arguments, basis_time: u64, keys: &FixtureKeys) -> Result<Vec<u8>> {
-    let escrow_program = [1u32; 8];
+    let escrow_program = [1_u8; 32];
     let onchain_swap_id = derive_lez_swap_id_v1(arguments.swap_id.as_bytes());
     let secret_digest: [u8; 32] = Sha256::digest(CLAIM_PREIMAGE).into();
     let binding = ZecSwapBinding::new(
@@ -171,14 +171,14 @@ fn create_agreement(arguments: &Arguments, basis_time: u64, keys: &FixtureKeys) 
         ),
         secret_digest,
         ZecLezTermsV1::new(
-            LezChainIdentityV1::new(LezEnvironmentV1::DeterministicLocalV0_2, [8; 32], [7; 32]),
+            LezChainIdentityV1::new(LezEnvironmentV1::DeterministicLocalV0_4, [8; 32], [7; 32]),
             escrow_program,
             LezAssetV1::Native {
-                authenticated_transfer_program_id: [2u32; 8],
+                authenticated_transfer_program_id: [0; 32],
             },
             25_000,
-            derive_lez_metadata_account_v1(&escrow_program, &onchain_swap_id),
-            derive_lez_native_custody_account_v1(&escrow_program, &onchain_swap_id),
+            derive_lez_escrow_account(&escrow_program, &onchain_swap_id),
+            derive_lez_escrow_account(&escrow_program, &onchain_swap_id),
         ),
         ZecSwapBindingRecordV1::from_binding(&binding),
         ZecTransactionPolicyV1::new(
@@ -231,7 +231,7 @@ fn create_maker_config(
             "capability_file": paths.maker.join("bridge.capability"),
             "runtime": {
                 "sidecar_role": "maker",
-                "compatibility": "lee_v0_2_0",
+                "compatibility": "lee_v0_4_1",
                 "chain_id": "06".repeat(32),
                 "channel_id": "08".repeat(32),
                 "genesis_block_hash": "07".repeat(32),

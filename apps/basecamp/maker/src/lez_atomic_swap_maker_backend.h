@@ -1,14 +1,14 @@
 #pragma once
 
 #include "rep_lez_atomic_swap_maker_source.h"
-#include "logos_ui_plugin_context.h"
+#include "logos_module_context.h"
 #include "local_json_rpc_client.h"
 #include "logos_chat_bridge.h"
 
 #include <memory>
 
 class LezAtomicSwapMakerBackend : public LezAtomicSwapMakerSimpleSource,
-                                  public LogosUiPluginContext
+                                  public LogosModuleContext
 {
 public:
     LezAtomicSwapMakerBackend();
@@ -36,4 +36,9 @@ private:
     // Same socket, with the budget a market snapshot needs on a Node with history.
     LocalJsonRpcClient snapshotRpc_;
     std::unique_ptr<LogosChatBridge> chat_;
+    void startRole();
+    static constexpr int kStartAttempts = 60;
+    bool signerStarted_ = false;
+    bool nodeStarted_ = false;
+    int startAttempts_ = 0;
 };

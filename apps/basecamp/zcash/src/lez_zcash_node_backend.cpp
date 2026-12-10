@@ -3,11 +3,23 @@
 
 #include "lez_zcash_host.h"
 
+#include <QTimer>
+
 void LezZcashNodeBackend::onContextReady()
 {
+    startNode();
+}
+
+void LezZcashNodeBackend::startNode()
+{
     // The Zcash node this Basecamp hosts (lez_zcash_host.h): configured and
-    // started when the stack names its network.
-    started_ = lez_zcash_host::start(modules().zebrad_module);
+    // started when the stack names its network. A refused call (Basecamp
+    // 0.4.0 can refuse a module backend's first calls while it registers it)
+    // is tried again every two seconds, for two minutes.
+    bool refused = false;
+    started_ = lez_zcash_host::start(modules().zebrad_module, &refused);
+    if (refused && ++startAttempts_ < kStartAttempts)
+        QTimer::singleShot(2000, this, [this] { startNode(); });
 }
 
 QString LezZcashNodeBackend::status()

@@ -953,14 +953,14 @@ mod tests {
         ZecLezRole {
             runtime: RuntimeDescriptor::new(
                 role,
-                RuntimeCompatibility::LeeV0_2_0,
+                RuntimeCompatibility::LeeV0_4_1,
                 Hex32::from_bytes([1; 32]),
                 Hex32::from_bytes([1; 32]),
                 Hex32::from_bytes([2; 32]),
                 Hex32::from_bytes([3; 32]),
                 Hex32::from_bytes([account; 32]),
             ),
-            authenticated_transfer_program_id: [9; 32],
+            authenticated_transfer_program_id: [0; 32],
         }
     }
 

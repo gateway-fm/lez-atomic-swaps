@@ -1,0 +1,66 @@
+{
+  "scenario": "xmr-taker-cheats",
+  "pair": "Monero",
+  "direction": "TakerSellsLez",
+  "stamp": "179639772602",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "refunded_swap": "e33692de6f999ec0f02a17a37c295bd3406eaef322401be2ff576cd7d9d8f2af",
+  "completed_swap": "147c6f4978eba37fb3ff4e8a49f0a104f5cedfc8e5f9cb3a4cb84c789c911283",
+  "windows": {
+    "LEZ_XMR_MAKER_FUNDING_CUTOFF_SECONDS": 320,
+    "LEZ_XMR_REFUND_SECONDS": 720,
+    "LEZ_XMR_PUNISH_SECONDS": 1000
+  },
+  "completed_settlement": {
+    "lez_before": {
+      "maker": 1000000350000,
+      "taker": 999900930864
+    },
+    "lez_deltas": {
+      "maker": 50000,
+      "taker": -50000
+    },
+    "outcome": "completed",
+    "taker_monero_before": {
+      "address": "43AHHPvKRjB9SDF7ydBE3V4yfEAoq4Kp4RnB2rV5Ef36AXbsbimZG3bFeP1fRLGEorGYgND7KckiiRmZnxKSKDsFVN2AzCR",
+      "balance_piconero": 2469037146114414,
+      "daemon_height": 270,
+      "state": "available",
+      "unlocked_piconero": 1765661428682993
+    },
+    "taker_monero_after": {
+      "address": "43AHHPvKRjB9SDF7ydBE3V4yfEAoq4Kp4RnB2rV5Ef36AXbsbimZG3bFeP1fRLGEorGYgND7KckiiRmZnxKSKDsFVN2AzCR",
+      "balance_piconero": 2821689658538048,
+      "daemon_height": 290,
+      "state": "available",
+      "unlocked_piconero": 2118354186884171
+    },
+    "taker_monero_sweep": {
+      "txid": "5b98a6ffd74c7d87e20ad037f18172cafbfc87d549a235d438470fc1e5f4d542",
+      "amount": 998191600000,
+      "height": 281
+    }
+  },
+  "result": "passed",
+  "seconds": 1668
+}

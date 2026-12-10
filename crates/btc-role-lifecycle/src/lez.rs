@@ -8,6 +8,7 @@ const MAX_CAPABILITY_BYTES: usize = 4096;
 
 use anyhow::{Context as _, Result, ensure};
 use lez_bridge_client::{BridgeClient, BridgeClientConfig, BridgeClientError, SidecarCapability};
+use lez_bridge_protocol::PreparedWitnessedClaim;
 use lez_bridge_protocol::{
     ErrorCode, Hex32, MessageContext, ObserveFinalizedClockRequest, PrepareWitnessedClaimRequest,
     PrepareWitnessedClaimResult, PrepareWitnessedEscrowRequest, PrepareWitnessedEscrowResult,
@@ -18,10 +19,10 @@ use lez_bridge_protocol::{
 use lez_btc_swap_sdk::BtcAgreementV1;
 use lez_swap_core::Participant;
 use lez_zec_swap_sdk::{
-    derive_lez_metadata_account_v1, derive_lez_native_custody_account_v1,
-    derive_lez_public_account_v0_2,
+    derive_lez_escrow_account, derive_lez_public_account_from_secret,
+    derive_lez_public_account_from_x_only_key,
 };
-use secp256k1::{PublicKey, Secp256k1, SecretKey};
+use secp256k1::SecretKey;
 use sha2::Digest as _;
 use zeroize::Zeroizing;
 
@@ -56,46 +57,29 @@ pub fn read_hex_secret(path: &Path) -> Result<Zeroizing<[u8; 32]>> {
     Ok(secret)
 }
 
-/// The official LEZ v0.2 public account of a signer key.
+/// The LEZ v0.4.1 public account a 32-byte account secret holds (the
+/// account id of its nonce-0 Schnorr key).
 ///
 /// # Errors
 ///
 /// Fails on an invalid scalar.
 pub fn signer_account(secret: &Zeroizing<[u8; 32]>) -> Result<[u8; 32]> {
-    let key = SecretKey::from_slice(secret.as_ref()).context("invalid LEZ signer scalar")?;
-    let x_only = PublicKey::from_secret_key(&Secp256k1::signing_only(), &key)
-        .x_only_public_key()
-        .0
-        .serialize();
-    Ok(derive_lez_public_account_v0_2(&x_only))
+    let _ = SecretKey::from_slice(secret.as_ref()).context("invalid LEZ signer scalar")?;
+    Ok(derive_lez_public_account_from_secret(secret))
 }
 
 /// The LEZ account that holds the aggregate (both roles) authority.
 #[must_use]
 pub fn aggregate_authority_account(aggregate_x_only: &[u8; 32]) -> [u8; 32] {
-    derive_lez_public_account_v0_2(aggregate_x_only)
+    derive_lez_public_account_from_x_only_key(aggregate_x_only)
 }
 
-/// The escrow program's metadata and native custody accounts for a swap.
+/// The escrow program's metadata and native custody accounts for a swap:
+/// one escrow account carries both the escrow state and the native balance.
 #[must_use]
 pub fn escrow_accounts(escrow_program_id: &[u8; 32], swap_id: &[u8; 32]) -> ([u8; 32], [u8; 32]) {
-    let words = program_id_words(escrow_program_id);
-    (
-        derive_lez_metadata_account_v1(&words, swap_id),
-        derive_lez_native_custody_account_v1(&words, swap_id),
-    )
-}
-
-/// The runtime's little-endian word view of a 32-byte program id.
-#[must_use]
-pub fn program_id_words(bytes: &[u8; 32]) -> [u32; 8] {
-    let mut words = [0_u32; 8];
-    for (word, chunk) in words.iter_mut().zip(bytes.chunks_exact(4)) {
-        let mut le = [0_u8; 4];
-        le.copy_from_slice(chunk);
-        *word = u32::from_le_bytes(le);
-    }
-    words
+    let escrow = derive_lez_escrow_account(escrow_program_id, swap_id);
+    (escrow, escrow)
 }
 
 /// The nonzero funding id a claim is prepared against before the escrow
@@ -373,7 +357,7 @@ impl LezSidecar {
                         result.context == request.context && result.transaction_id == expected,
                         "sidecar answered another submission"
                     );
-                    return Ok(result.outcome);
+                    return ensure_not_reverted(&expected, result.outcome);
                 }
                 Err(error) if transport_failed(&error) && attempt < TRANSPORT_ATTEMPTS => {
                     eprintln!("LEZ sidecar submit attempt {attempt} failed in transport: {error}");
@@ -421,5 +405,124 @@ pub fn lez_role(agreement: &BtcAgreementV1, role: Participant) -> LezRole {
         LezRole::Depositor
     } else {
         LezRole::Claimant
+    }
+}
+
+/// Refuses an included, reverted submission: its bytes are spent, its signer
+/// nonce is consumed, and it is never resent. Every other outcome passes.
+///
+/// # Errors
+///
+/// Fails on [`SubmissionOutcome::Reverted`], naming the transaction and block.
+pub fn ensure_not_reverted(
+    transaction_id: &TransactionId,
+    outcome: SubmissionOutcome,
+) -> Result<SubmissionOutcome> {
+    if let SubmissionOutcome::Reverted { block_id } = outcome {
+        anyhow::bail!(
+            "LEZ transaction {} is included in block {block_id} and reverted; its bytes are spent \
+             and are never resent",
+            hex::encode(transaction_id.as_bytes())
+        );
+    }
+    Ok(outcome)
+}
+
+/// Whether a prepared witnessed claim is the value the aggregate key
+/// `aggregate_x_only` signs in `zone` for its exact message bytes, and is the
+/// claim message hash the agreement signed.
+#[must_use]
+pub fn prepared_claim_is_signed_in_zone(
+    claim: &PreparedWitnessedClaim,
+    zone: &[u8; 32],
+    aggregate_x_only: &[u8; 32],
+    signed_claim_message_hash: &[u8; 32],
+) -> bool {
+    lez_bridge_client::validate_prepared_witnessed_claim(claim, zone, aggregate_x_only).is_ok()
+        && claim.message_hash.as_bytes() == signed_claim_message_hash
+}
+
+/// [`prepared_claim_is_signed_in_zone`] for the agreement's zone, aggregate
+/// key and signed claim message hash.
+#[must_use]
+pub fn prepared_claim_binds_agreement(
+    claim: &PreparedWitnessedClaim,
+    agreement: &BtcAgreementV1,
+) -> bool {
+    prepared_claim_is_signed_in_zone(
+        claim,
+        &agreement.lez_terms().zone(),
+        &agreement.p2tr_contract().aggregate_internal_key_bytes(),
+        agreement.lez_terms().claim_message_hash(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use lez_bridge_protocol::{ExactMessageBytes, Hex32, RequestId};
+    use lez_btc_swap_sdk::{lez_aggregate_signed_digest, lez_genesis_zone};
+
+    use super::*;
+
+    fn claim_in(zone: &[u8; 32], key: &[u8; 32]) -> PreparedWitnessedClaim {
+        let bytes = vec![0x5a; 48];
+        PreparedWitnessedClaim::new(
+            RequestId::new("lifecycle-claim").expect("request id"),
+            Hex32::from_bytes(lez_aggregate_signed_digest(&bytes, zone, key)),
+            ExactMessageBytes::new(bytes).expect("message bytes"),
+        )
+    }
+
+    #[test]
+    fn a_prepared_claim_binds_only_in_the_agreement_zone() {
+        let zone = lez_genesis_zone(&[2; 32], &[3; 32]);
+        let other_zone = lez_genesis_zone(&[2; 32], &[4; 32]);
+        let key = [7; 32];
+        let claim = claim_in(&zone, &key);
+        let signed = *claim.message_hash.as_bytes();
+        assert!(prepared_claim_is_signed_in_zone(
+            &claim, &zone, &key, &signed
+        ));
+        assert!(!prepared_claim_is_signed_in_zone(
+            &claim,
+            &other_zone,
+            &key,
+            &signed
+        ));
+        assert!(!prepared_claim_is_signed_in_zone(
+            &claim, &zone, &[8; 32], &signed
+        ));
+        assert!(!prepared_claim_is_signed_in_zone(
+            &claim, &zone, &key, &[0; 32]
+        ));
+        // A claim signed in another zone does not bind this agreement's.
+        let foreign = claim_in(&other_zone, &key);
+        assert!(!prepared_claim_is_signed_in_zone(
+            &foreign,
+            &zone,
+            &key,
+            foreign.message_hash.as_bytes()
+        ));
+    }
+
+    #[test]
+    fn a_reverted_submission_is_an_error_and_every_other_outcome_passes() {
+        let id = TransactionId::from_bytes([9; 32]);
+        let error = ensure_not_reverted(&id, SubmissionOutcome::Reverted { block_id: 12 })
+            .expect_err("reverted");
+        assert!(
+            error.to_string().contains("block 12 and reverted"),
+            "{error}"
+        );
+        for outcome in [
+            SubmissionOutcome::Accepted,
+            SubmissionOutcome::AlreadyKnown,
+            SubmissionOutcome::Superseded {
+                planned_nonce: 1,
+                live_nonce: 2,
+            },
+        ] {
+            assert_eq!(ensure_not_reverted(&id, outcome).expect("passes"), outcome);
+        }
     }
 }

@@ -1258,7 +1258,7 @@ fn classify_unchanged_lez_maker_eligibility(
     if status != Phase::TakerLockConfirmed || confirmations < required_confirmations {
         return MakerFundingEligibilityOutcome::AwaitingConfirmations;
     }
-    if environment == crate::LezEnvironmentV1::PublicTestnetV0_2
+    if environment == crate::LezEnvironmentV1::PublicTestnetV0_4
         && inclusion_status != crate::LezInclusionStatusV1::Finalized
     {
         return MakerFundingEligibilityOutcome::AwaitingLezFinality(inclusion_status);
@@ -3387,14 +3387,14 @@ mod tests {
         };
         assert_eq!(
             classify(
-                crate::LezEnvironmentV1::DeterministicLocalV0_2,
+                crate::LezEnvironmentV1::DeterministicLocalV0_4,
                 Some((3, crate::LezInclusionStatusV1::Pending))
             ),
             MakerFundingEligibilityOutcome::Eligible { revision: 9 }
         );
         assert_eq!(
             classify(
-                crate::LezEnvironmentV1::PublicTestnetV0_2,
+                crate::LezEnvironmentV1::PublicTestnetV0_4,
                 Some((3, crate::LezInclusionStatusV1::Pending))
             ),
             MakerFundingEligibilityOutcome::AwaitingLezFinality(
@@ -3403,27 +3403,27 @@ mod tests {
         );
         assert_eq!(
             classify(
-                crate::LezEnvironmentV1::PublicTestnetV0_2,
+                crate::LezEnvironmentV1::PublicTestnetV0_4,
                 Some((3, crate::LezInclusionStatusV1::Safe))
             ),
             MakerFundingEligibilityOutcome::AwaitingLezFinality(crate::LezInclusionStatusV1::Safe)
         );
         assert_eq!(
             classify(
-                crate::LezEnvironmentV1::PublicTestnetV0_2,
+                crate::LezEnvironmentV1::PublicTestnetV0_4,
                 Some((3, crate::LezInclusionStatusV1::Finalized))
             ),
             MakerFundingEligibilityOutcome::Eligible { revision: 9 }
         );
         assert_eq!(
             classify(
-                crate::LezEnvironmentV1::PublicTestnetV0_2,
+                crate::LezEnvironmentV1::PublicTestnetV0_4,
                 Some((2, crate::LezInclusionStatusV1::Finalized))
             ),
             MakerFundingEligibilityOutcome::AwaitingConfirmations
         );
         assert_eq!(
-            classify(crate::LezEnvironmentV1::PublicTestnetV0_2, None),
+            classify(crate::LezEnvironmentV1::PublicTestnetV0_4, None),
             MakerFundingEligibilityOutcome::AwaitingStableObservation(
                 crate::FirstLockStepV1::LezFund
             )

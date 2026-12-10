@@ -19,8 +19,8 @@ tag="${2:?image tag, e.g. v0.2.1}"
 out="${3:-$REPO_ROOT/dist}"
 [[ "$tag" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || { echo "invalid tag: $tag" >&2; exit 64; }
 
-escrow_program_id="$(sed -n 's/^ *expected_image_id="\([0-9a-f]\{64\}\)".*/\1/p' "$REPO_ROOT/scripts/verify-lez-v02-provisional.sh" | head -1)"
-[[ "$escrow_program_id" =~ ^[0-9a-f]{64}$ ]] || { echo "cannot read the escrow program pin" >&2; exit 1; }
+escrow_image_id="$(sed -n 's/^image_id = "\([0-9a-f]\{64\}\)"$/\1/p' "$REPO_ROOT/lez/escrow/methods/guest/deployment-manifest.toml" | head -1)"
+[[ "$escrow_image_id" =~ ^[0-9a-f]{64}$ ]] || { echo "cannot read the escrow guest's image id pin" >&2; exit 1; }
 commit="$(git -C "$REPO_ROOT" rev-parse HEAD)"
 
 name="lez-swap-stack-${tag}-arm64"
@@ -42,7 +42,7 @@ cat >"$stage/$name/release.env" <<ENV
 # written by scripts/package-dist.sh; read by scripts/start.sh
 LEZ_IMAGE_PREFIX=${prefix}
 LEZ_IMAGE_TAG=${tag}
-LEZ_ESCROW_PROGRAM_ID=${escrow_program_id}
+LEZ_ESCROW_IMAGE_ID=${escrow_image_id}
 LEZ_RELEASE_COMMIT=${commit}
 ENV
 chmod 0644 "$stage/$name/release.env"

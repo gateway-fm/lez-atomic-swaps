@@ -1,0 +1,9 @@
+[18:54:15] === tampered-config (stamp 179623765502)
+[18:54:15] preflight: indexer historical reads
+[18:54:16]   indexer serves historical reads at the tip (9437)
+[18:54:16] preflight: LEZ finality check waived by request
+[18:54:16]   Maker published offer-e2e-179623765502
+[18:54:24]   Taker took offer-e2e-179623765502: swap 594c6d523cac (not_activated)
+[18:54:24]   appended one byte to the swap's copied taker-role-config.json
+[18:54:42]   swap 594c6d523cac after the tamper: attention_required; lock refused (lock_swap_unknown)
+[18:54:42] === tampered-config: passed in 27s

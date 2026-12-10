@@ -1,0 +1,23 @@
+[18:34:32] === btc-custody-credit (stamp 179640927202)
+[18:34:32] preflight: indexer historical reads
+[18:34:32]   indexer serves historical reads at the tip (11465)
+[18:34:32] preflight: LEZ finality check waived by request
+[18:34:32]   custody credit: waiting for the maker's escrow to be funded, then 1 unit(s) from heartbeat-echo-02: /usr/local/bin/lez-custody-credit-probe --sequencer-url http://127.0.0.1:3040/ --escrow-program-id 9f78338c8c11d18684d347c6b415edad65ec04d6fa82bcf44a48751a5ab1b1e9 --depositor BwJZzMFy46A4uWcUEsXnuibmKf8LFoqRG7mN8at597Sy --private-key-file /tmp/custody-credit-probe.key --amount 1 --wait-funded-seconds 3600 --observe-seconds 60
+[18:34:33]   Maker published offer-e2e-179640927202
+[18:34:35]   Taker took offer-e2e-179640927202: swap ac3350cd3613 (not_activated)
+[18:34:35]   Taker locked bitcoin: f68e46c025da (replay=False)
+[18:34:36]   [0 s] waiting for the Taker's ac3350cd3613 to reach claim_available (Maker funding): taker awaiting_first_lock (gen 0) | maker leased | LEZ finalized 11452, tip 11456 (4 unfinalized) [heartbeat]
+[18:34:42]   [6 s] waiting for the Taker's ac3350cd3613 to reach claim_available (Maker funding): taker awaiting_second_lock (gen 1) | maker taker_lock_confirmed | LEZ finalized 11469, tip 11474 (5 unfinalized) [heartbeat]
+[18:34:56]   custody credit: 1 unit(s) to 6b4828dc4c74… in block 11484; custody 1000 → 1001 (lot 1000), escrow Funded
+[18:35:03]   [26 s] waiting for the Taker's ac3350cd3613 to reach claim_available (Maker funding): taker claim_available (gen 2) | maker taker_lock_confirmed | LEZ finalized 11484, tip 11487 (3 unfinalized) [heartbeat]
+[18:35:14]   Taker claimed LEZ (replay=False)
+[18:35:15]   [0 s] waiting for the Taker's ac3350cd3613 to reach completed (Maker follow-up claim): taker claim_in_progress (gen 2) | maker both_legs_locked | LEZ finalized 11484, tip 11487 (3 unfinalized) [heartbeat]
+[18:35:28]   [13 s] waiting for the Taker's ac3350cd3613 to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 11498, tip 11504 (6 unfinalized) [heartbeat]
+[18:35:28]   both Nodes report ac3350cd3613 completed
+[18:35:29]   the Bitcoin claim 939cea8bfd61 is a Taproot key-path spend: one 64-byte signature, no script
+[18:35:29]   [0 s] waiting for LEZ finality to reach block 11507 (the swap's last LEZ transaction): LEZ finalized 11498, tip 11504 (6 unfinalized) [heartbeat] | LEZ finalized 11498, tip 11504 (6 unfinalized) [heartbeat]
+[18:35:47]   LEZ is final through block 11507 after 18s
+[18:35:48]   settled completed: LEZ moved {'maker': -1000, 'taker': 1000} as both Nodes say
+[18:35:48]   [0 s] waiting for LEZ finality to reach block 11519 (the swap's ending): LEZ finalized 11514, tip 11518 (4 unfinalized) [heartbeat] | LEZ finalized 11514, tip 11518 (4 unfinalized) [heartbeat]
+[18:36:10]   the escrow account 8DnSdquGyyHQ… still holds the stranger's 1 unit(s) after the ending
+[18:36:10] === btc-custody-credit: passed in 98s

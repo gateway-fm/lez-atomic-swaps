@@ -4,6 +4,7 @@ evidence, the off-chain cut's commands, the settlement arithmetic.
 Docker, bitcoin-cli and the Nodes are never called: the module is loaded and
 its pure helpers are driven with fakes.
 """
+import base64
 import datetime
 import importlib.util
 import inspect
@@ -683,15 +684,16 @@ class RecordingStartsWithoutOffers(unittest.TestCase):
 
 
 REPO = SCRIPTS.parents[1]
-PROBE = 'lez-v02-escrow-claim-probe'
+PROBE = 'lez-escrow-claim-probe'
 
 
 def probe_evidence(**changes):
     snapshot = {'sequencer_tip': 10, 'tip_timestamp_ms': 1_000, 'status': 'Funded', 'custody_balance': 50_000,
-                'claimant_balance': 7, 'claimant_nonce': 1}
-    evidence = {'schema': 'lez_v02_escrow_claim_probe_v1', 'test_only': True, 'stored_secret_digest': 'dd' * 32,
+                'signer_balance': 7, 'signer_nonce': 1}
+    evidence = {'schema': 'lez_escrow_claim_probe_v2', 'test_only': True, 'stored_secret_digest': 'dd' * 32,
                 'presented_preimage_matches_digest': False, 'submitted_before_refund_at': True,
-                'transaction_id': 'ee' * 32, 'included': False, 'included_in_block': None, 'observed_seconds': 30,
+                'transaction_id': 'ee' * 32, 'observed_seconds': 30,
+                'inclusion': {'outcome': 'reverted', 'block_id': 11, 'fee_paid': 400_000},
                 'submission': {'decision': 'accepted', 'error_code': None, 'error_message': None},
                 'before': dict(snapshot), 'after': dict(snapshot), 'escrow_kept_custody': True}
     evidence.update(changes)
@@ -725,7 +727,7 @@ class ZecMakerClaimCollision(unittest.TestCase):
         self.assertIs(e2e.ZEC_SCENARIOS['zec-maker-claim-collision'], e2e.scenario_zec_maker_claim_collision)
         self.assertIn('zec-maker-claim-collision', e2e.NATIVE_REFUSED)
         self.assertEqual(e2e.ZEC_CLAIM_NONCE_THEFT_HOOK, 'claim-nonce-thefts')
-        runtime = (REPO / 'compat/lez-v0_2-sidecar/src/bridge_runtime.rs').read_text()
+        runtime = (REPO / 'lez/sidecar/src/bridge_runtime.rs').read_text()
         self.assertIn(f'crate::test_hooks::take("{e2e.ZEC_CLAIM_NONCE_THEFT_HOOK}")', runtime)
         claim = (REPO / 'crates/zec-swap-sdk/src/claim.rs').read_text()
         attention = int(re.search(r'REVEALING_CLAIM_REPLAN_ATTENTION: u32 = (\d+);', claim).group(1))
@@ -751,7 +753,7 @@ class ZecKillMakerClaim(unittest.TestCase):
         self.assertIn('zec-kill-maker-claim', e2e.NATIVE_REFUSED)
         self.assertEqual([hook for _, hook in e2e.ZEC_CLAIM_HOLDS],
                          ['hold-claim-preparations', 'hold-claim-submissions'])
-        runtime = (REPO / 'compat/lez-v0_2-sidecar/src/bridge_runtime.rs').read_text()
+        runtime = (REPO / 'lez/sidecar/src/bridge_runtime.rs').read_text()
         for _, hook in e2e.ZEC_CLAIM_HOLDS:
             self.assertIn(f'crate::test_hooks::take("{hook}")', runtime)
 
@@ -782,7 +784,7 @@ class ZecKillMakerClaim(unittest.TestCase):
         # before the Node starts: it spawns each swap's sidecar, which reads it
         self.assertLess(entrypoint.index('export LEZ_TEST_HOOKS_DIR'),
                         entrypoint.index('exec "$bin/lez-maker-node" "${args[@]}"'))
-        self.assertNotIn('node_helper "$bin/lez-v02-bridge-poc"', entrypoint)
+        self.assertNotIn('node_helper "$bin/lez-bridge-sidecar"', entrypoint)
 
 
 class ClaimSendFails(unittest.TestCase):
@@ -793,7 +795,7 @@ class ClaimSendFails(unittest.TestCase):
         self.assertIn('claim-send-fails', e2e.NATIVE_REFUSED)
         self.assertEqual(e2e.release_unavailable('node:btc:claim-send-fails:TakerSellsLez'), e2e.RELEASE_HOOKS)
         self.assertEqual(e2e.release_unavailable('node:btc:claim-send-fails:TakerSellsForeign'), e2e.RELEASE_HOOKS)
-        runtime = (REPO / 'compat/lez-v0_2-sidecar/src/bridge_runtime.rs').read_text()
+        runtime = (REPO / 'lez/sidecar/src/bridge_runtime.rs').read_text()
         self.assertIn(f'crate::test_hooks::take("{e2e.CLAIM_SEND_FAILURE_HOOK}")', runtime)
         self.assertGreaterEqual(e2e.CLAIM_SEND_FAILURES, 2)
 
@@ -819,7 +821,7 @@ class ClaimSendFails(unittest.TestCase):
         with patch.object(e2e, 'NATIVE_RUN_ROOT', ''), patch.object(e2e, 'REVERSE', True), \
                 patch.object(e2e.subprocess, 'run', lambda *a, **k: subprocess.CompletedProcess(a, 1, b'', b'')), \
                 patch.object(e2e, 'publish_offer', lambda *_: self.fail('no swap may start')):
-            with self.assertRaisesRegex(e2e.Failure, "the maker's lez-v02-bridge-poc has no devnet test hooks.*LEZ_TEST_HOOKS=1"):
+            with self.assertRaisesRegex(e2e.Failure, "the maker's lez-bridge-sidecar has no devnet test hooks.*LEZ_TEST_HOOKS=1"):
                 e2e.scenario_claim_send_fails('1700000000')
 
     def test_the_takers_claim_may_answer_the_execution_refusal_and_nothing_else(self):
@@ -1365,9 +1367,9 @@ class MakerEarlyClaim(unittest.TestCase):
                 e2e.zec_swap_directory('maker', 'zec-swap-1')
 
     def test_a_claim_the_escrow_paid_fails_the_scenario(self):
-        paid = probe_evidence(escrow_kept_custody=False, included=True, included_in_block=11,
-                              after={'status': 'Claimed', 'custody_balance': 0, 'claimant_balance': 50_007,
-                                     'sequencer_tip': 11, 'tip_timestamp_ms': 2_000, 'claimant_nonce': 2})
+        paid = probe_evidence(escrow_kept_custody=False, inclusion={'outcome': 'succeeded', 'block_id': 11, 'fee_paid': 1},
+                              after={'status': 'Claimed', 'custody_balance': 0, 'signer_balance': 50_007,
+                                     'sequencer_tip': 11, 'tip_timestamp_ms': 2_000, 'signer_nonce': 2})
         with self.assertRaisesRegex(e2e.Failure, 'TM-0030'):
             self.probe(paid, returncode=3)
 
@@ -1379,9 +1381,9 @@ class MakerEarlyClaim(unittest.TestCase):
         catalog = json.loads((REPO / 'deploy/executables.json').read_text())['executables']
         entry = next(item for item in catalog if item['target'] == PROBE)
         self.assertEqual((entry['manifest'], entry['package'], entry['class'], entry['role'], entry['profiles']),
-                         ('compat/lez-v0_2-sidecar/Cargo.toml', 'lez-v0-2-sidecar', 'reference', 'maker', []))
-        self.assertTrue((REPO / f'compat/lez-v0_2-sidecar/src/bin/{PROBE}.rs').is_file())
-        self.assertIn('TEST-ONLY', (REPO / f'compat/lez-v0_2-sidecar/src/bin/{PROBE}.rs').read_text())
+                         ('lez/sidecar/Cargo.toml', 'lez-sidecar', 'reference', 'maker', []))
+        self.assertTrue((REPO / f'lez/sidecar/src/bin/{PROBE}.rs').is_file())
+        self.assertIn('TEST-ONLY', (REPO / f'lez/sidecar/src/bin/{PROBE}.rs').read_text())
         from_scratch = (SCRIPTS / 'from-scratch.sh').read_text()
         self.assertIn(f'--bin {PROBE}', from_scratch)
         self.assertIn(f'install -m 0755 "$PROVISION/sidecar/{PROBE}" "$DEPLOY_ROOT/images/maker-node/"', from_scratch)
@@ -1401,26 +1403,28 @@ XMR_NEW_SCENARIOS = ('xmr-taker-clock-ahead', 'xmr-punish-replans', 'xmr-maker-c
 
 def xmr_probe_evidence(**changes):
     snapshot = {'sequencer_tip': 10, 'tip_timestamp_ms': 1_000, 'status': 'Funded', 'custody_balance': 50_000,
-                'claimant_balance': 7, 'claimant_nonce': 1}
-    evidence = {'schema': 'lez_v02_escrow_claim_probe_v1', 'test_only': True, 'effect': 'xmr-punish',
+                'signer_balance': 7, 'signer_nonce': 1}
+    evidence = {'schema': 'lez_escrow_claim_probe_v2', 'test_only': True, 'effect': 'xmr-punish',
                 'stored_secret_digest': None, 'presented_preimage_matches_digest': False,
                 'submitted_before_refund_at': True, 'punish_at_ms': 5_000, 'submitted_before_punish_at': True,
-                'transaction_id': 'ee' * 32, 'included': False, 'included_in_block': None, 'observed_seconds': 30,
+                'transaction_id': 'ee' * 32, 'observed_seconds': 30,
+                'inclusion': {'outcome': 'reverted', 'block_id': 11, 'fee_paid': 400_000},
                 'submission': {'decision': 'accepted', 'error_code': None, 'error_message': None},
                 'before': dict(snapshot), 'after': dict(snapshot), 'escrow_kept_custody': True}
     evidence.update(changes)
     return evidence
 
 
-CREDIT_PROBE = 'lez-v02-custody-credit-probe'
+CREDIT_PROBE = 'lez-custody-credit-probe'
 
 
 def credit_evidence(**changes):
     before = {'sequencer_tip': 10, 'status': 'Funded', 'custody_balance': 1_000, 'sender_balance': 100_000}
     after = {'sequencer_tip': 12, 'status': 'Funded', 'custody_balance': 1_001, 'sender_balance': 99_999}
-    evidence = {'schema': 'lez_v02_custody_credit_probe_v1', 'test_only': True, 'custody_account': 'cc' * 32,
+    evidence = {'schema': 'lez_custody_credit_probe_v2', 'test_only': True, 'escrow_account': 'cc' * 32,
                 'escrow_amount': 1_000, 'credit_amount': 1, 'sender_is_party': False, 'credit_landed': True,
-                'included': True, 'included_in_block': 12, 'transaction_id': 'ee' * 32,
+                'inclusion': {'outcome': 'succeeded', 'block_id': 12, 'fee_paid': 400_000},
+                'transaction_id': 'ee' * 32,
                 'submission': {'decision': 'accepted', 'error_code': None, 'error_message': None},
                 'before': before, 'after': after}
     evidence.update(changes)
@@ -1487,7 +1491,7 @@ class XmrOwnRefundAndAdversaries(unittest.TestCase):
                                    lez_finalized_time_ms=lambda: 0, wait_lez_time=quiet, node_stop=quiet,
                                    node_start=quiet, wait_healthy=quiet,
                                    taker_view=lambda swap: {'state': 'claim_available'},
-                                   xmr_escrow_probe=lambda *a, **k: {'included_in_block': 7,
+                                   xmr_escrow_probe=lambda *a, **k: {'inclusion': {'outcome': 'succeeded', 'block_id': 7},
                                                                      'before': {'status': 'Refunded'}},
                                    wait_lez_final_through=lambda height, profile, why: order.append(('final', height)),
                                    timing_profile=lambda: {},
@@ -1579,9 +1583,9 @@ class XmrOwnRefundAndAdversaries(unittest.TestCase):
         self.assertEqual(command[command.index('--sequencer-url') + 1], 'http://127.0.0.1:3040/')
 
     def test_an_escrow_that_moved_or_stayed_against_the_expectation_fails(self):
-        moved = xmr_probe_evidence(escrow_kept_custody=False, included=True, included_in_block=11,
-                                   after={'status': 'Claimed', 'custody_balance': 0, 'claimant_balance': 50_007,
-                                          'sequencer_tip': 11, 'tip_timestamp_ms': 6_000, 'claimant_nonce': 2})
+        moved = xmr_probe_evidence(escrow_kept_custody=False, inclusion={'outcome': 'succeeded', 'block_id': 11, 'fee_paid': 1},
+                                   after={'status': 'Claimed', 'custody_balance': 0, 'signer_balance': 50_007,
+                                          'sequencer_tip': 11, 'tip_timestamp_ms': 6_000, 'signer_nonce': 2})
         with self.assertRaisesRegex(e2e.Failure, 'expected it to stay'):
             self.probe(moved, returncode=3)
         self.probe(moved, returncode=3, expect_moved=True)
@@ -1591,9 +1595,8 @@ class XmrOwnRefundAndAdversaries(unittest.TestCase):
             self.probe(xmr_probe_evidence(), returncode=1)
 
     def test_the_probe_sends_the_xmr_effects_the_nodes_never_send(self):
-        probe = (REPO / f'compat/lez-v0_2-sidecar/src/bin/{PROBE}.rs').read_text()
-        for text in ('XmrPunish', 'XmrClaim', 'ZecEscrowInstruction::PunishNativeXmr',
-                     'ZecEscrowInstruction::ClaimNativeXmr', 'TEST-ONLY'):
+        probe = (REPO / f'lez/sidecar/src/bin/{PROBE}.rs').read_text()
+        for text in ('XmrPunish', 'XmrClaim', 'escrow.punish_xmr(', 'Message::ClaimNativeXmr', 'TEST-ONLY'):
             self.assertIn(text, probe)
 
     def test_the_devnet_build_has_the_test_hooks_only_on_request(self):
@@ -1603,7 +1606,7 @@ class XmrOwnRefundAndAdversaries(unittest.TestCase):
         self.assertIn('hooks="--features test-hooks"', from_scratch)
         self.assertIn('test-hooks = ["pair-xmr"]', (REPO / 'crates/taker-node/Cargo.toml').read_text())
         self.assertIn('test-hooks = []', (REPO / 'crates/maker-node/Cargo.toml').read_text())
-        self.assertIn('test-hooks = []', (REPO / 'compat/lez-v0_2-sidecar/Cargo.toml').read_text())
+        self.assertIn('test-hooks = []', (REPO / 'lez/sidecar/Cargo.toml').read_text())
 
     def test_the_scenarios_with_hooks_fail_at_once_without_them(self):
         for scenario, role in ((e2e.scenario_xmr_taker_clock_ahead, 'taker'),
@@ -1622,7 +1625,7 @@ class XmrOwnRefundAndAdversaries(unittest.TestCase):
         for program, text in e2e.XMR_TEST_HOOK_BUILDS.values():
             # The text is read only by code the feature builds in.
             source = {'clock-offset-ms': 'crates/taker-node/src/taker_service/xmr_supervisor.rs',
-                      'punish-nonce-thefts': 'compat/lez-v0_2-sidecar/src/bridge_runtime.rs'}[text]
+                      'punish-nonce-thefts': 'lez/sidecar/src/bridge_runtime.rs'}[text]
             uses = [line for line in (REPO / source).read_text().splitlines()
                     if f'"{text}"' in line]
             self.assertEqual(len(uses), 1, (source, uses))
@@ -1670,7 +1673,7 @@ class XmrKillMakerClaimHolds(unittest.TestCase):
         # the claim is driven again long before R: a Taker that authorised it
         # reads a missed claim as attention_required, never refund_available
         self.assertFalse(set(e2e.XMR_CLAIM_HOLDS) & e2e.XMR_KILL_MAY_REFUND)
-        runtime = (REPO / 'compat/lez-v0_2-sidecar/src/bridge_runtime.rs').read_text()
+        runtime = (REPO / 'lez/sidecar/src/bridge_runtime.rs').read_text()
         for hook in e2e.XMR_CLAIM_HOLDS.values():
             self.assertIn(f'crate::test_hooks::take("{hook}")', runtime)
         self.assertNotIn('SIGSTOP', inspect.getsource(e2e.xmr_kill_point_swap_once))
@@ -1913,7 +1916,7 @@ class CustodyCredit(unittest.TestCase):
                                         'sender_balance': 5},
                                 after={'sequencer_tip': 2, 'status': 'Funded', 'custody_balance': 1_000,
                                        'sender_balance': 4}), 'not funded'),
-            (0, credit_evidence(schema='lez_v02_escrow_claim_probe_v1'), 'another schema'),
+            (0, credit_evidence(schema='lez_escrow_claim_probe_v2'), 'another schema'),
         ]
         for returncode, evidence, message in cases:
             with self.subTest(message), self.assertRaisesRegex(e2e.Failure, message):
@@ -1921,14 +1924,31 @@ class CustodyCredit(unittest.TestCase):
         with self.assertRaisesRegex(e2e.Failure, 'no evidence'):
             e2e.parse_custody_credit_evidence(1, '', 1)
 
-    def test_the_surplus_goes_to_the_claimant_on_a_claim_and_the_depositor_on_a_refund(self):
+    def test_the_credit_reaches_no_party_on_lez_v0_4(self):
+        # ADR 0221: every ending moves exactly the recorded amount
         self.assertEqual(e2e.custody_credit_surplus('completed'), {})
         self.record('taker')
-        self.assertEqual(e2e.custody_credit_surplus('completed'), {'maker': 1})
-        self.assertEqual(e2e.custody_credit_surplus('refunded'), {'taker': 1})
+        self.assertEqual(e2e.custody_credit_surplus('completed'), {})
+        self.assertEqual(e2e.custody_credit_surplus('refunded'), {})
         self.record('maker', units=3)
-        self.assertEqual(e2e.custody_credit_surplus('completed'), {'taker': 3})
-        self.assertEqual(e2e.custody_credit_surplus('refunded'), {'maker': 3})
+        self.assertEqual(e2e.custody_credit_surplus('completed'), {})
+
+    def test_the_credit_stays_on_the_escrow_account(self):
+        evidence = credit_evidence(escrow_account='00' * 31 + 'ff', credit_amount=1)
+        read = []
+        def balance(account):
+            read.append(account)
+            return held
+        for held, ok in ((1, True), (0, False), (1_001, False), (2, False)):
+            with self.subTest(held=held), patch.object(e2e, 'lez_account_balance', balance), \
+                    patch.object(e2e, 'lez_rpc_number', lambda *_: None), patch.object(e2e, 'log', lambda *_: None):
+                if ok:
+                    self.assertEqual(e2e.assert_custody_credit_stays(evidence),
+                                     {'custody_account': '1' * 31 + '5Q', 'custody_after_ending': 1})
+                else:
+                    with self.assertRaisesRegex(e2e.Failure, 'stays there and nothing else'):
+                        e2e.assert_custody_credit_stays(evidence)
+        self.assertEqual(set(read), {'1' * 31 + '5Q'})
 
     def test_a_failed_credit_fails_the_settlement_check(self):
         self.record('taker', error=e2e.Failure('no funded native escrow'))
@@ -1943,17 +1963,19 @@ class CustodyCredit(unittest.TestCase):
             return e2e.assert_lez_settled(before, taker_state, 'completed' if taker_state == 'completed' else 'refunded',
                                           surplus)
 
-    def test_the_settlement_allows_exactly_the_credit_to_exactly_the_recipient(self):
-        # selling LEZ, the Taker deposits: a claim pays the Maker the lot and the credit
+    def test_with_a_credit_the_settlement_moves_the_lot_alone(self):
+        # selling LEZ, the Taker deposits: a claim pays the Maker the lot, not the credit
         self.record('taker')
-        self.assertEqual(self.settle({'maker': 11_001, 'taker': 9_000})['lez_deltas'], {'maker': 1_001, 'taker': -1_000})
-        for after in ({'maker': 11_000, 'taker': 9_000}, {'maker': 11_002, 'taker': 9_000},
+        self.assertEqual(self.settle({'maker': 11_000, 'taker': 9_000})['lez_deltas'], {'maker': 1_000, 'taker': -1_000})
+        for after in ({'maker': 11_001, 'taker': 9_000}, {'maker': 10_999, 'taker': 9_000},
                       {'maker': 11_000, 'taker': 9_001}):
             with self.subTest(after), self.assertRaisesRegex(e2e.Failure, 'LEZ balances moved'):
                 self.settle(after)
-        # a refund returns the lot and the credit to the Taker
-        self.assertEqual(self.settle({'maker': 10_000, 'taker': 10_001}, 'refunded')['lez_deltas'],
-                         {'maker': 0, 'taker': 1})
+        # a refund returns the lot to the Taker, not the credit
+        self.assertEqual(self.settle({'maker': 10_000, 'taker': 10_000}, 'refunded')['lez_deltas'],
+                         {'maker': 0, 'taker': 0})
+        with self.assertRaisesRegex(e2e.Failure, 'LEZ balances moved'):
+            self.settle({'maker': 10_000, 'taker': 10_001}, 'refunded')
 
     def test_without_a_credit_the_settlement_stays_exact(self):
         self.assertEqual(self.settle({'maker': 11_000, 'taker': 9_000})['lez_deltas'], {'maker': 1_000, 'taker': -1_000})
@@ -2030,21 +2052,22 @@ class CustodyCredit(unittest.TestCase):
             with self.assertRaisesRegex(e2e.Failure, 'TakerSellsLez'):
                 scenario('1700000000')
 
-    def test_the_escrow_program_falls_back_to_the_verifiers_pin(self):
-        verifier = (REPO / 'scripts/verify-lez-v02-provisional.sh').read_text()
-        with patch.dict(os.environ, {'LEZ_ESCROW_PROGRAM_ID': ''}):
-            self.assertIn(f'expected_image_id="{e2e.escrow_program_id()}"', verifier)
-        with patch.dict(os.environ, {'LEZ_ESCROW_PROGRAM_ID': 'cd' * 32}):
-            self.assertEqual(e2e.escrow_program_id(), 'cd' * 32)
+    def test_the_escrow_program_is_the_one_the_market_manifest_names(self):
+        with tempfile.TemporaryDirectory() as runtime:
+            (pathlib.Path(runtime) / 'market-bootstrap.env').write_text(
+                'M3_POC_LEZ_ESCROW_IMAGE_ID=' + 'cd' * 32 + '\nM3_POC_LEZ_ESCROW_PROGRAM_ID=' + 'ab' * 32 + '\n')
+            with patch.object(e2e, 'RUNTIME', pathlib.Path(runtime)), \
+                    patch.dict(os.environ, {'LEZ_ESCROW_IMAGE_ID': 'cd' * 32}):
+                self.assertEqual(e2e.escrow_program_id(), 'ab' * 32)
 
     def test_the_probe_ships_like_the_claim_probe_outside_the_role_packages(self):
         catalog = json.loads((REPO / 'deploy/executables.json').read_text())['executables']
         entry = next(item for item in catalog if item['target'] == CREDIT_PROBE)
         self.assertEqual((entry['manifest'], entry['package'], entry['class'], entry['role'], entry['profiles']),
-                         ('compat/lez-v0_2-sidecar/Cargo.toml', 'lez-v0-2-sidecar', 'reference', 'maker', []))
-        source = (REPO / f'compat/lez-v0_2-sidecar/src/bin/{CREDIT_PROBE}.rs').read_text()
+                         ('lez/sidecar/Cargo.toml', 'lez-sidecar', 'reference', 'maker', []))
+        source = (REPO / f'lez/sidecar/src/bin/{CREDIT_PROBE}.rs').read_text()
         self.assertIn('TEST-ONLY', source)
-        self.assertIn('lez_v02_custody_credit_probe_v1', source)
+        self.assertIn('lez_custody_credit_probe_v2', source)
         from_scratch = (SCRIPTS / 'from-scratch.sh').read_text()
         self.assertIn(f'--bin {CREDIT_PROBE}', from_scratch)
         self.assertIn(f'install -m 0755 "$PROVISION/sidecar/{CREDIT_PROBE}" "$DEPLOY_ROOT/images/maker-node/"',
@@ -2079,6 +2102,63 @@ class RuntimePaths(unittest.TestCase):
         with patch.dict(os.environ, {'LEZ_ZEBRA_API_KEY_FILE': '/run/secrets/../../etc/shadow'}):
             with self.assertRaises(e2e.Failure):
                 e2e.configured_file('LEZ_ZEBRA_API_KEY_FILE')
+
+
+class ZecSurvivor(unittest.TestCase):
+    """LEZ v0.4.1's Maker claims from the preimage in the mempool claim and can
+    complete before the scenario mines: the claim is then mined with the Taker
+    still down, and a claim that blocks leave out still fails."""
+
+    def run_survivor(self, included):
+        claim = 'c1' * 32
+        chain = {'mempool': [claim], 'confirmed': {}}
+        events = []
+
+        def zebra(method, params=None):
+            if method == 'getrawmempool':
+                return list(chain['mempool'])
+            if method == 'getrawtransaction':
+                return {'confirmations': chain['confirmed'].get(params[0], 0)}
+            raise AssertionError(method)
+
+        def mine(blocks, why):
+            events.append('mine')
+            if included:
+                for txid in chain['mempool']:
+                    chain['confirmed'][txid] = 1
+                chain['mempool'] = []
+
+        patches = {
+            'zec_provision': lambda: {'offer_id': 'o', 'run_id': 'r', 'receipt_output': {}},
+            'zec_take_or_resume': lambda offer, stamp: 'zec-1',
+            'zec_taker_actor_config': lambda receipt: {},
+            'zec_wait_until': lambda *a, **k: {'progress_generation': 2},
+            'call': lambda *a, **k: {},
+            'zec_taker_sells_lez': lambda: True,
+            'ZEC_PUBLIC': False,
+            'zec_poll_until': lambda *a, **k: None,
+            'zec_mempool': lambda: list(chain['mempool']),
+            'zec_taker_claims': lambda: 'Zcash',
+            'node_stop': lambda role: events.append('stop'),
+            'node_start': lambda role: events.append('start'),
+            'wait_healthy': lambda role: None,
+            'maker_phase': lambda swap: 'completed',
+            'zebra': zebra,
+            'zebra_mine': mine,
+            'wait_completed': lambda *a, **k: None,
+            'log': lambda *a, **k: None,
+        }
+        with patch.multiple(e2e, **patches), patch.object(e2e.time, 'sleep'):
+            return e2e.scenario_zec_survivor('s'), events
+
+    def test_a_maker_done_before_any_block_has_the_claim_mined_with_the_taker_down(self):
+        result, events = self.run_survivor(included=True)
+        self.assertTrue(result['claim_confirmed_while_stopped'])
+        self.assertEqual(events, ['stop', 'mine', 'start'])
+
+    def test_a_claim_the_blocks_leave_out_fails(self):
+        with self.assertRaisesRegex(e2e.Failure, 'still unconfirmed after 3 more block'):
+            self.run_survivor(included=False)
 
 
 if __name__ == '__main__':
@@ -2134,3 +2214,327 @@ class ZebraCookie(unittest.TestCase):
             self.assertEqual(e2e.zebra('getblockcount'), 7)
         self.assertEqual(len(sent), 2)
         self.assertNotEqual(sent[0], sent[1])
+
+
+class ProbeInclusion(unittest.TestCase):
+    """The probes' v2 evidence names the inclusion as LEZ v0.4.1 classifies it."""
+
+    def test_each_outcome_reads_as_the_receipt_says(self):
+        self.assertEqual(e2e.probe_inclusion({'inclusion': {'outcome': 'not_found', 'block_id': None}}), 'not included')
+        self.assertEqual(e2e.probe_inclusion({'inclusion': {'outcome': 'reverted', 'block_id': 9}}),
+                         'included in block 9, reverted')
+        self.assertEqual(e2e.probe_inclusion(probe_evidence()), 'included in block 11, reverted')
+
+    def test_a_refused_effect_is_reverted_and_leaves_the_escrow(self):
+        ok = probe_evidence()  # reverted in block 11, escrow unchanged
+        e2e.require_probe_outcome(ok, moved=False, what='attack')
+        admission = probe_evidence(inclusion={'outcome': 'not_found', 'block_id': None, 'fee_paid': None},
+                                   submission={'decision': 'rejected', 'error_code': -32000, 'error_message': 'no'})
+        e2e.require_probe_outcome(admission, moved=False, what='attack')
+        changed = dict(ok['after'], custody_balance=49_999)
+        for evidence, why in (
+                (probe_evidence(inclusion={'outcome': 'succeeded', 'block_id': 11, 'fee_paid': 1}), 'the escrow took it'),
+                (probe_evidence(inclusion={'outcome': 'not_found', 'block_id': None, 'fee_paid': None}),
+                 'never included'),
+                (probe_evidence(after=changed), 'reverted, yet the escrow went')):
+            with self.subTest(why), self.assertRaisesRegex(e2e.Failure, why):
+                e2e.require_probe_outcome(evidence, moved=False, what='attack')
+
+    def test_an_effect_that_must_move_the_escrow_succeeded(self):
+        e2e.require_probe_outcome(probe_evidence(inclusion={'outcome': 'succeeded', 'block_id': 11, 'fee_paid': 1}),
+                                  moved=True, what='punish')
+        with self.assertRaisesRegex(e2e.Failure, 'moved the escrow but'):
+            e2e.require_probe_outcome(probe_evidence(), moved=True, what='punish')
+
+    def test_the_fixtures_carry_the_probes_own_fields(self):
+        # the probes' v2 evidence structs (serde deny_unknown_fields): a field
+        # the harness reads must be one the probe writes
+        def fields(binary, struct):
+            source = (SCRIPTS.parents[1] / f'lez/sidecar/src/bin/{binary}.rs').read_text()
+            body = re.search(rf'struct {struct} \{{(.*?)\n\}}', source, re.S).group(1)
+            return set(re.findall(r'^\s+(\w+):', body, re.M))
+        claim = fields('lez-escrow-claim-probe', 'EscrowSnapshot')
+        self.assertEqual(set(probe_evidence()['before']), claim)
+        self.assertEqual(set(xmr_probe_evidence()['before']), claim)
+        self.assertLessEqual(set(probe_evidence()) - {'before', 'after'}, fields('lez-escrow-claim-probe', 'ProbeEvidence'))
+        self.assertLessEqual(set(credit_evidence()), fields('lez-custody-credit-probe', 'ProbeEvidence'))
+        self.assertEqual(set(credit_evidence()['before']), fields('lez-custody-credit-probe', 'Snapshot'))
+        source = (SCRIPTS / 'node-e2e.py').read_text()
+        for gone in ('claimant_balance', 'claimant_nonce', 'custody_account'):
+            self.assertNotIn(f"['{gone}']", source)
+
+    def test_the_harness_reads_no_v1_inclusion_field(self):
+        source = (SCRIPTS / 'node-e2e.py').read_text()
+        self.assertNotIn("included_in_block", source)
+        self.assertNotIn("evidence['included']", source)
+
+
+class LezFeesAndBudgets(unittest.TestCase):
+    """LEZ v0.4.1 debits each user transaction's fee (fee_base + tip) from its
+    payer, reverted ones too, and a FundNative pays each aggregate account of
+    the escrow's claim authority its fee budget (ADR 0221, ADR 0223). The
+    settlement balance adds back exactly these, for transactions to the escrow
+    program only, so a swap's lot still moves it to the unit."""
+    PROGRAM = bytes(range(1, 33))
+    NATIVE = '1' * 32
+
+    def setUp(self):
+        self.escrow_program = e2e.b58encode(self.PROGRAM)
+        patcher = patch.object(e2e, 'escrow_program_id', lambda: self.PROGRAM.hex())
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def transaction(self, payer, tag, to_account='escrowPda', actors=(), program=None):
+        return {'Public': {'hash': 'h', 'message': {
+            'fee': {'payer': payer, 'gas_limit': 100_000, 'tip': 0, 'max_fee': 6_531_072},
+            'nonces': [[payer, 0]],
+            'public_context': {'actors': [{'actor': {'account_id': a, 'program_account_id': p}, 'authority': 'None'}
+                                          for a, p in actors]},
+            'root': {'to': {'account_id': to_account, 'program_account_id': program or self.escrow_program},
+                     'message': [tag, 9, 9]}}}}
+
+    @staticmethod
+    def receipt(success=True, fee_base=500_000, tip=7, refund=300_000):
+        return {'success': success, 'fee': {'gas_exec': 1, 'gas_stor': 1, 'fee_base': fee_base, 'tip': tip,
+                                            'refund': refund}}
+
+    @staticmethod
+    def block(block_id, pairs, trailing=1):
+        transactions = [t for t, _ in pairs] + [{'Public': {'message': {'fee': None}}}] * trailing
+        return {'header': {'block_id': block_id}, 'body': {'transactions': transactions,
+                                                            'receipts': [r for _, r in pairs]}}
+
+    def fund_actors(self, *aggregates):
+        return [('taker', self.NATIVE), ('escrowPda', self.escrow_program), ('escrowPda', self.NATIVE),
+                *((a, self.NATIVE) for a in aggregates)]
+
+    @staticmethod
+    def escrow_state(tag, budgets=()):
+        head = bytes([1]) + bytes(32) + bytes(32) + bytes([tag])
+        if tag == 0:
+            return head + bytes(32)
+        if tag == 1:
+            (account, budget), = budgets
+            return head + bytes(32) + account + budget.to_bytes(16, 'little') + bytes(80)
+        (claim, claim_budget), (refund, refund_budget) = budgets
+        return (head + bytes(32) + claim + bytes(32) + refund + bytes(4 * 32) + (900).to_bytes(8, 'little')
+                + claim_budget.to_bytes(16, 'little') + refund_budget.to_bytes(16, 'little') + bytes(80))
+
+    def test_the_budget_constant_is_the_escrows(self):
+        source = (SCRIPTS.parents[1] / 'lez/escrow/program/src/lib.rs').read_text()
+        const = lambda name: int(re.search(rf'pub const {name}: u\d+ = ([\d_]+);', source).group(1).replace('_', ''))
+        self.assertEqual(e2e.LEZ_ESCROW_GAS_LIMIT, const('ESCROW_GAS_LIMIT'))
+        self.assertEqual(e2e.LEZ_ESCROW_TRANSACTION_BYTES_BOUND, const('ESCROW_TRANSACTION_BYTES_BOUND'))
+        self.assertEqual(e2e.LEZ_FEE_PRICE_CEILING, const('FEE_PRICE_CEILING'))
+        self.assertIn('pub const WITNESSED_FEE_BUDGET: u128 = max_fee_for(ESCROW_GAS_LIMIT);', source)
+        self.assertIn('assert_eq!(tag(&Message::FundNative { swap_id: SWAP_ID }), 2);',
+                      (SCRIPTS.parents[1] / 'lez/escrow/program/src/tests.rs').read_text())
+
+    def test_base58_is_bitcoins_alphabet(self):
+        self.assertEqual(e2e.b58encode(bytes(32)), '1' * 32)
+        self.assertEqual(e2e.b58encode(b'\0\x01'), '12')
+        self.assertEqual(e2e.b58encode(bytes.fromhex('00000000000000000000000000000000000000000000000000000000000000ff')),
+                         '1' * 31 + '5Q')
+
+    def test_fees_of_escrow_transactions_go_to_their_payer_reverted_ones_too(self):
+        block = self.block(5, [(self.transaction('taker', 6), self.receipt()),
+                               (self.transaction('maker', 3), self.receipt(success=False, fee_base=100_000, tip=0)),
+                               # not the escrow's: a native transfer's fee is not added back
+                               (self.transaction('maker', 0, program=self.NATIVE), self.receipt())])
+        self.assertEqual(e2e.lez_block_spending(block, self.escrow_program), ({'taker': 500_007, 'maker': 100_000}, []))
+
+    def test_a_transaction_to_another_program_is_listed_not_added_back(self):
+        # a test hook's native transfer (zec-maker-claim-collision's thefts):
+        # its root is the payer's own native-balance actor, its recipient declared
+        transfer = self.transaction('maker', 0, to_account='maker', program=self.NATIVE,
+                                    actors=[('maker', self.NATIVE), ('taker', self.NATIVE)])
+        others = []
+        fees, fundings = e2e.lez_block_spending(self.block(3, [(transfer, self.receipt(fee_base=40, tip=2))]),
+                                                self.escrow_program, others)
+        self.assertEqual((fees, fundings, others), ({}, [], [('maker', ['taker'], self.NATIVE, 42)]))
+        def indexer(method, params):
+            if method == 'getLastFinalizedBlockId':
+                return 3
+            return [self.block(i, [(transfer, self.receipt(fee_base=40, tip=2))]) for i in (3, 2)]
+        with patch.object(e2e, 'lez_indexer', indexer), \
+                patch.dict(e2e._lez_spent, {'through': 1, 'by_account': {}, 'fundings': {}, 'others': {}}):
+            self.assertEqual(e2e.lez_other_transactions('maker', 2), [(3, ['taker'], self.NATIVE, 42)])
+            self.assertEqual(e2e.lez_other_transactions('maker', 1), [(2, ['taker'], self.NATIVE, 42),
+                                                                     (3, ['taker'], self.NATIVE, 42)])
+            self.assertEqual(e2e._lez_spent['by_account'], {})
+
+    def test_the_thefts_are_exactly_the_hooks_transfers(self):
+        native = self.NATIVE
+        theft = lambda block: (block, ['taker'], native, 4_432)
+        for others, ok in (([theft(b) for b in range(3, 9)], True),
+                           ([theft(b) for b in range(3, 8)], False),                  # five
+                           ([theft(b) for b in range(3, 9)] + [(9, ['x'], native, 1)], False),  # one more elsewhere
+                           ([theft(b) for b in range(3, 8)] + [(9, ['taker'], 'P' * 32, 1)], False)):
+            with self.subTest(len(others)), patch.object(e2e, 'lez_other_transactions', lambda *a: others), \
+                    patch.object(e2e, 'log', lambda *_: None):
+                if ok:
+                    self.assertEqual(e2e.lez_theft_transfers('maker', 'taker', 2, 6), 6 * 4_432)
+                else:
+                    with self.assertRaisesRegex(e2e.Failure, '6 native transfers to taker'):
+                        e2e.lez_theft_transfers('maker', 'taker', 2, 6)
+
+    def test_an_applied_funding_names_its_aggregates(self):
+        fund = self.transaction('taker', e2e.LEZ_ESCROW_FUND_NATIVE_TAG, actors=self.fund_actors('claimAgg', 'refundAgg'))
+        self.assertEqual(e2e.lez_block_spending(self.block(1, [(fund, self.receipt(fee_base=10, tip=0))]),
+                                                self.escrow_program),
+                         ({'taker': 10}, [('taker', 'escrowPda', ['claimAgg', 'refundAgg'])]))
+        self.assertEqual(e2e.lez_block_spending(self.block(1, [(fund, self.receipt(False, fee_base=10, tip=0))]),
+                                                self.escrow_program), ({'taker': 10}, []))
+
+    def accounts(self, state, received):
+        """getAccountAtBlock: the escrow's state at block 9, the aggregates' balances at 8 and 9."""
+        def at(account, block_id):
+            if account == 'escrowPda':
+                return {'nonce': 0, 'data': {'actor_states': {self.escrow_program: base64.b64encode(state).decode()}}}
+            units = 1_000 + (received[account] if block_id == 9 else 0)
+            return {'nonce': 0, 'data': {'actor_states': {self.NATIVE: base64.b64encode(units.to_bytes(16, 'little')).decode()}}}
+        return at
+
+    def check(self, state, aggregates, received):
+        with patch.object(e2e, 'lez_account_at', self.accounts(state, received)):
+            return e2e.lez_check_funding(9, 'escrowPda', aggregates, self.escrow_program)
+
+    def test_a_funding_pays_exactly_the_claim_authoritys_budgets(self):
+        budget = e2e.LEZ_WITNESSED_FEE_BUDGET
+        self.assertEqual(budget, (100_000 + 2_048) * 64)
+        claim, refund = bytes([7] * 32), bytes([8] * 32)
+        c, r = e2e.b58encode(claim), e2e.b58encode(refund)
+        xmr = self.escrow_state(2, [(claim, budget), (refund, budget)])
+        self.assertEqual(self.check(xmr, sorted([c, r]), {c: budget, r: budget}), 2 * budget)
+        btc = self.escrow_state(1, [(claim, budget)])
+        self.assertEqual(self.check(btc, [c], {c: budget}), budget)
+        self.assertEqual(self.check(self.escrow_state(0), [], {}), 0)
+        # one unit missing on an aggregate, an aggregate the state does not name, another budget
+        for state, aggregates, received, why in (
+                (xmr, sorted([c, r]), {c: budget, r: budget - 1}, 'received'),
+                (btc, sorted([c, r]), {c: budget, r: budget}, 'budgets go to'),
+                (self.escrow_state(1, [(claim, budget + 1)]), [c], {c: budget + 1}, 'carries a fee budget')):
+            with self.subTest(why), self.assertRaisesRegex(e2e.Failure, why):
+                self.check(state, aggregates, received)
+
+    def test_the_ledger_starts_at_its_first_reading_and_reads_each_block_once(self):
+        calls = []
+        def indexer(method, params):
+            calls.append(params)
+            before, limit = params
+            return [self.block(i, [(self.transaction('taker', 6), self.receipt(fee_base=1, tip=0))])
+                    for i in range(before - 1, before - 1 - limit, -1)]
+        with patch.object(e2e, 'lez_indexer', indexer), patch.object(e2e, 'LEZ_BLOCKS_PER_READ', 4), \
+                patch.dict(e2e._lez_spent, {'through': None, 'by_account': {}, 'fundings': {}, 'others': {}}):
+            self.assertEqual(e2e.lez_spent_through(100), {})  # the baseline
+            self.assertEqual(e2e.lez_spent_through(106), {'taker': 6})
+            self.assertEqual(calls, [[105, 4], [107, 2]])
+            self.assertEqual(e2e.lez_spent_through(107), {'taker': 7})
+            self.assertEqual(e2e.lez_spent_through(3), {})  # a chain shorter than the last: a new baseline
+
+    def test_a_gap_in_the_blocks_is_refused(self):
+        with patch.object(e2e, 'lez_indexer', lambda method, params: [self.block(i, []) for i in (3, 1)]), \
+                patch.dict(e2e._lez_spent, {'through': 0, 'by_account': {}, 'fundings': {}, 'others': {}}), \
+                self.assertRaisesRegex(e2e.Failure, 'served blocks'):
+            e2e.lez_spent_through(3)
+
+    def settle(self, balances, spent, fundings=()):
+        """assert_lez_settled on a Taker selling LEZ: before 10_000 each, after
+        `balances` with `spent` (fees) and `fundings` (budgets) added back."""
+        state = {'through': 50, 'by_account': {}, 'fundings': {}}
+        reads = iter([{'maker': 10_000, 'taker': 10_000}, balances])
+        def indexer(method, params):
+            if method == 'getLastFinalizedBlockId':
+                return 50
+            return {'account': params[0]}
+        def ledger(block_id):
+            state['by_account'].update(spent if state.get('after') else {})
+            return state['by_account']
+        current = {}
+        def native(account):
+            return current[account['account']], 0
+        with patch.object(e2e, 'lez_indexer', indexer), patch.object(e2e, 'lez_spent_through', ledger), \
+                patch.object(e2e, 'lez_native_balance_and_nonce', native), patch.dict(e2e._lez_spent, state), \
+                patch.object(e2e, 'lez_owner_account', lambda role: role), \
+                patch.object(e2e, 'lez_check_funding', lambda block, escrow, aggregates, program: e2e.LEZ_WITNESSED_FEE_BUDGET * len(aggregates)), \
+                patch.object(e2e, 'REVERSE', True), patch.object(e2e, 'LEZ_UNITS', 1_000), \
+                patch.object(e2e, 'lez_rpc_number', lambda *_: None), patch.object(e2e, 'log', lambda *_: None):
+            current.update(next(reads))
+            before = e2e.lez_balances()
+            current.update(next(reads))
+            state['after'] = True
+            e2e._lez_spent['fundings'].update({'taker': [(40, 'escrowPda', list(fundings))]})
+            return e2e.assert_lez_settled(before, 'completed', 'completed', {})
+
+    def test_the_lot_still_moves_to_the_unit(self):
+        budget = e2e.LEZ_WITNESSED_FEE_BUDGET
+        paid = 1_000 + 2 * budget + 777
+        self.assertEqual(self.settle({'maker': 11_000, 'taker': 10_000 - paid}, {'taker': 777}, ['c', 'r'])['lez_deltas'],
+                         {'maker': 1_000, 'taker': -1_000})
+        # one unit missing, an unrelated debit, a budget that was not paid by a funding
+        for balances, spent, fundings in (({'maker': 10_999, 'taker': 10_000 - paid}, {'taker': 777}, ['c', 'r']),
+                                          ({'maker': 11_000, 'taker': 10_000 - paid - 1}, {'taker': 777}, ['c', 'r']),
+                                          ({'maker': 11_000, 'taker': 10_000 - paid}, {'taker': 777}, ['c'])):
+            with self.subTest(balances=balances, fundings=fundings), \
+                    self.assertRaisesRegex(e2e.Failure, 'LEZ balances moved'):
+                self.settle(balances, spent, fundings)
+
+
+class MakerRefundBetweenAttempts(unittest.TestCase):
+    """node:btc:maker-cli-refund (b3, 2026-12-02): the CLI refund went in while
+    the actor's own recovery attempt was in flight; that attempt ended the swap
+    refunded and the store marked the request failed. The CLI scenario now asks
+    before the deadline, and a refund request to a swap the actor already ended
+    fails by name. It is not held back for an attempt in flight: a Zcash Maker
+    keeps one attempt leased for minutes (b5: zec-maker-cli-refund timed out)."""
+
+    def run_with(self, views, replies):
+        sent = []
+        def rpc(role, method, params, **_):
+            sent.append((method, params['expected_generation']))
+            return replies.pop(0)
+        with patch.object(e2e, 'maker_view', lambda swap: views.pop(0)), patch.object(e2e, 'rpc', rpc), \
+                patch.object(e2e.time, 'sleep', lambda s: None), patch.object(e2e, 'log', lambda *_: None):
+            result = e2e.maker_action_with_fresh_generation('maker_actor_refund_v1', 'aa' * 32, 'req-1')
+        return result, sent
+
+    def test_a_refund_goes_in_while_an_attempt_is_in_flight(self):
+        views = [{'schedule_state': 'leased', 'lease_generation': 167}]
+        result, sent = self.run_with(views, [{'result': {'action': 'refund'}}])
+        self.assertEqual(sent, [('maker_actor_refund_v1', 167)])
+
+    def test_a_stale_generation_is_read_again(self):
+        views = [{'schedule_state': 'backoff', 'lease_generation': 62},
+                 {'schedule_state': 'leased', 'lease_generation': 63}]
+        replies = [{'error': {'message': e2e.STALE_GENERATION}}, {'result': {'action': 'refund'}}]
+        result, sent = self.run_with(views, replies)
+        self.assertEqual(sent, [('maker_actor_refund_v1', 62), ('maker_actor_refund_v1', 63)])
+
+    def test_a_claim_is_not_held_back(self):
+        # zec-maker-cli-claim asks for the claim while a hook holds the attempt
+        sent = []
+        with patch.object(e2e, 'maker_view', lambda swap: {'schedule_state': 'leased', 'lease_generation': 7}), \
+                patch.object(e2e, 'rpc', lambda role, method, params, **_: sent.append(method) or {'result': {}}):
+            e2e.maker_action_with_fresh_generation('maker_actor_claim_v1', 'aa' * 32, 'req-2')
+        self.assertEqual(sent, ['maker_actor_claim_v1'])
+
+    def test_a_swap_the_actor_ended_on_its_own_fails_loudly(self):
+        views = [{'schedule_state': 'terminal', 'lease_generation': 61,
+                  'progress': {'observation': {'phase': 'refunded'}}}]
+        with self.assertRaisesRegex(e2e.Failure, 'ended .* on its own \\(refunded\\) before the refund request'):
+            self.run_with(views, [])
+
+    def test_the_zcash_cli_refund_is_asked_before_the_lez_refund_time(self):
+        source = inspect.getsource(e2e.scenario_zec_maker_cli_refund)
+        self.assertIn('scenario_zec_maker_refund_foreign(stamp, request_early=True)', source)
+        refund = inspect.getsource(e2e.scenario_zec_maker_refund_foreign)
+        self.assertIn('wait_until(opens - MAKER_CLI_REFUND_LEAD_SECONDS', refund)
+
+    def test_the_cli_refund_is_asked_before_the_deadline(self):
+        # the actor recovers on its own from its refund deadline: asked before
+        # it, the CLI's request is the one that refunds
+        source = inspect.getsource(e2e.scenario_maker_cli_refund)
+        self.assertIn('scenario_maker_refund(stamp, request_early=True)', source)
+        refund = inspect.getsource(e2e.scenario_maker_refund)
+        self.assertIn('wait_until(started + earlier - MAKER_CLI_REFUND_LEAD_SECONDS', refund)
+        self.assertGreater(e2e.MAKER_CLI_REFUND_LEAD_SECONDS, 0)

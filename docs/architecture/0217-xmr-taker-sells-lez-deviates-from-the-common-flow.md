@@ -75,7 +75,10 @@ the Maker's proof's secp256k1 key and the refund session's is the Taker's.
 
 ## The flow as built
 
-The escrow tags are those of `compat/lez-v0.2-provisional/escrow/src/lib.rs`;
+The escrow tags are those of the LEZ v0.2 escrow (since the port to LEZ
+v0.4.1: the messages `InitializeNativeXmr` to `PunishNativeXmr` of
+`lez/escrow/program/src/lib.rs`, borsh tags 6 to 10; the protocol keeps the
+names tag 13 to tag 17);
 the windows C (the Maker's funding cutoff), R (refund time) and P (punish time)
 are fixed in Stage A (`XmrWindowsV1`). R and P are in the escrow and checked
 against LEZ block time; C is not on chain.

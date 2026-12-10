@@ -74,11 +74,14 @@ public:
 
     /// Serve `account_id_hex`'s LEZ signatures to the role's Node on the
     /// owner-only Unix socket `socket_path`: one JSON line per connection,
-    /// {"account_id", "message_hash"} in, the wallet's {"signature",
-    /// "public_key"} (or {"error"}) out. Every signature is made by Basecamp's
-    /// LEZ wallet (lez_core, sign_public_message_hash); the key never reaches
-    /// this module or the Node. Only that one account is served, and a socket
-    /// already served is left as it is. Returns 0 when serving, else non-zero.
+    /// {"account_id", "message"} in (the hex of a LEZ public transaction
+    /// message's borsh bytes), the wallet's witness entry {"auth_data", "next"}
+    /// (or {"error"}) out. Every signature is made by Basecamp's LEZ wallet
+    /// (lez_core, sign_public_transaction_message), which signs only a message
+    /// whose one signer is that account and recomputes the signed value
+    /// itself; the secret never reaches this module or the Node. Only that one
+    /// account is served, and a socket already served is left as it is.
+    /// Returns 0 when serving, else non-zero.
     int64_t serve_signer(const std::string& socket_path, const std::string& account_id_hex);
 
 protected:

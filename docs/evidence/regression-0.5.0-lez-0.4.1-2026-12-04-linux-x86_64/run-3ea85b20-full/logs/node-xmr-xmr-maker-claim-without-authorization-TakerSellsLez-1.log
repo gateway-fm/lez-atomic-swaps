@@ -1,0 +1,82 @@
+[16:37:25] === xmr-maker-claim-without-authorization (stamp 179640224503)
+[16:37:25] preflight: indexer historical reads
+[16:37:26]   indexer serves historical reads at the tip (5630)
+[16:37:26] preflight: LEZ finality check waived by request
+[16:37:30]   the Maker's Monero wallet holds 6.995 XMR unlocked
+[16:37:40]   Maker CLI published offer-e2e-xmr-179640224503 on its running Node
+[16:37:59]   Taker took offer-e2e-xmr-179640224503: swap 2523323426f4 (not_activated)
+[16:37:59]   windows: the Maker funds by +320 s, the Taker refunds from +720 s, the Maker punishes from +1000 s
+[16:37:59]   the Maker's Monero wallet-rpc stopped
+[16:37:59]   [0 s] waiting for the Taker's 2523323426f4 to reach awaiting_second_lock (the Taker's LEZ lock final, no Monero): taker awaiting_first_lock (actor lez_locking, gen 0) | maker leased | LEZ finalized 5644, tip 5651 (7 unfinalized) [heartbeat]
+[16:38:18]   [19 s] waiting for the Taker's 2523323426f4 to reach awaiting_second_lock (the Taker's LEZ lock final, no Monero): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker taker_lock_confirmed | LEZ finalized 5667, tip 5672 (5 unfinalized) [heartbeat]
+[16:38:18]   xmr-claim as the Maker, without tag 14 or Monero: /usr/local/bin/lez-escrow-claim-probe --effect xmr-claim --sequencer-url http://127.0.0.1:3040/ --escrow-program-id 9f78338c8c11d18684d347c6b415edad65ec04d6fa82bcf44a48751a5ab1b1e9 --swap-id 2523323426f43943152fc4c0197cbd4a0f4d51518d14f2815e8859c2ab5b5d3f --private-key-file /tmp/xmr-probe-lez-signer.key --observe-seconds 30
+[16:38:50]     {
+[16:38:50]       "after": {
+[16:38:50]         "custody_balance": 50000,
+[16:38:50]         "sequencer_tip": 5720,
+[16:38:50]         "signer_balance": 999955181088,
+[16:38:50]         "signer_nonce": 24,
+[16:38:50]         "status": "Funded",
+[16:38:50]         "tip_timestamp_ms": 1796402328919
+[16:38:50]       },
+[16:38:50]       "amount": 50000,
+[16:38:50]       "before": {
+[16:38:50]         "custody_balance": 50000,
+[16:38:50]         "sequencer_tip": 5690,
+[16:38:50]         "signer_balance": 999955181088,
+[16:38:50]         "signer_nonce": 24,
+[16:38:50]         "status": "Funded",
+[16:38:50]         "tip_timestamp_ms": 1796402298869
+[16:38:50]       },
+[16:38:50]       "claimant_account": "3fb88ae90c333dbd23428ef414750888348e87c0896e36941a3439faaaaa8b71",
+[16:38:50]       "effect": "xmr-claim",
+[16:38:50]       "escrow_account": "d1ec65de46fb9dfdacf7f06e00d683d88c5ee93f6ca80486649f32c72e72094d",
+[16:38:50]       "escrow_kept_custody": true,
+[16:38:50]       "escrow_program_id": "9f78338c8c11d18684d347c6b415edad65ec04d6fa82bcf44a48751a5ab1b1e9",
+[16:38:50]       "inclusion": {
+[16:38:50]         "block_id": null,
+[16:38:50]         "fee_paid": null,
+[16:38:50]         "outcome": "not_found"
+[16:38:50]       },
+[16:38:50]       "observed_seconds": 30,
+[16:38:50]       "presented_preimage": null,
+[16:38:50]       "presented_preimage_matches_digest": false,
+[16:38:50]       "presented_preimage_sha256": null,
+[16:38:50]       "punish_at_ms": 1796403261000,
+[16:38:50]       "refund_at_ms": 1796402981000,
+[16:38:50]       "schema": "lez_escrow_claim_probe_v2",
+[16:38:50]       "signer_account": "3fb88ae90c333dbd23428ef414750888348e87c0896e36941a3439faaaaa8b71",
+[16:38:50]       "signer_is_claimant": true,
+[16:38:50]       "stored_secret_digest": null,
+[16:38:50]       "submission": {
+[16:38:50]         "decision": "rejected",
+[16:38:50]         "error_code": -32602,
+[16:38:50]         "error_message": "Refused against the head state: Invalid input: Signer H3W9s4VgqrS4KbLWq1AUiv12HWm4kQToLnksmzwFsQ2V fails authentication: invalid signature"
+[16:38:50]       },
+[16:38:50]       "submitted_before_punish_at": true,
+[16:38:50]       "submitted_before_refund_at": true,
+[16:38:50]       "swap_id": "2523323426f43943152fc4c0197cbd4a0f4d51518d14f2815e8859c2ab5b5d3f",
+[16:38:50]       "test_only": true,
+[16:38:50]       "transaction_id": "6ef92320bcb09e10c24bba9c2b5c02a9b668d91b9a87538f607d848867dbc502",
+[16:38:50]       "zone": "664d23a69a6cf5bd269ac9052a8eb90ec318da60141677fd5c34851685d4528c"
+[16:38:50]     }
+[16:38:50]   xmr-claim without tag 14 or Monero: sequencer rejected, not included; escrow Funded → Funded, custody 50000 → 50000
+[16:38:50]   [0 s] waiting for the Taker's 2523323426f4 to reach refunded (the Taker Node's own refund from R): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker expired | LEZ finalized 5705, tip 5713 (8 unfinalized) [heartbeat]
+[16:39:52]   [62 s] waiting for the Taker's 2523323426f4 to reach refunded (the Taker Node's own refund from R): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker expired | LEZ finalized 5768, tip 5773 (5 unfinalized) [heartbeat]
+[16:41:06]   [135 s] waiting for the Taker's 2523323426f4 to reach refunded (the Taker Node's own refund from R): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker expired | LEZ finalized 5826, tip 5834 (8 unfinalized) [heartbeat]
+[16:42:09]   [199 s] waiting for the Taker's 2523323426f4 to reach refunded (the Taker Node's own refund from R): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker expired | LEZ finalized 5887, tip 5894 (7 unfinalized) [heartbeat]
+[16:43:19]   [268 s] waiting for the Taker's 2523323426f4 to reach refunded (the Taker Node's own refund from R): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker expired | LEZ finalized 5952, tip 5958 (6 unfinalized) [heartbeat]
+[16:44:26]   [336 s] waiting for the Taker's 2523323426f4 to reach refunded (the Taker Node's own refund from R): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker expired | LEZ finalized 6010, tip 6019 (9 unfinalized) [heartbeat]
+[16:45:28]   [397 s] waiting for the Taker's 2523323426f4 to reach refunded (the Taker Node's own refund from R): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker expired | LEZ finalized 6074, tip 6080 (6 unfinalized) [heartbeat]
+[16:46:28]   [457 s] waiting for the Taker's 2523323426f4 to reach refunded (the Taker Node's own refund from R): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker expired | LEZ finalized 6136, tip 6141 (5 unfinalized) [heartbeat]
+[16:47:32]   [522 s] waiting for the Taker's 2523323426f4 to reach refunded (the Taker Node's own refund from R): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker expired | LEZ finalized 6197, tip 6200 (3 unfinalized) [heartbeat]
+[16:48:35]   [584 s] waiting for the Taker's 2523323426f4 to reach refunded (the Taker Node's own refund from R): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker expired | LEZ finalized 6257, tip 6262 (5 unfinalized) [heartbeat]
+[16:49:45]   [654 s] waiting for the Taker's 2523323426f4 to reach refunded (the Taker Node's own refund from R): taker refund_available (actor refund_available, gen 6) | maker expired | LEZ finalized 6317, tip 6322 (5 unfinalized) [heartbeat]
+[16:49:52]   [662 s] waiting for the Taker's 2523323426f4 to reach refunded (the Taker Node's own refund from R): taker refund_in_progress (actor refund_in_flight, gen 8) | maker expired | LEZ finalized 6317, tip 6322 (5 unfinalized) [heartbeat]
+[16:50:06]   [676 s] waiting for the Taker's 2523323426f4 to reach refunded (the Taker Node's own refund from R): taker refunded (actor refunded, gen 9) | maker expired | LEZ finalized 6334, tip 6340 (6 unfinalized) [heartbeat]
+[16:50:07]   the Maker's Monero wallet-rpc started
+[16:50:07]   [0 s] waiting for the Maker's 2523323426f4 to reach a terminal state (past the funding cutoff with nothing funded): maker expired (schedule terminal) | LEZ finalized 6334, tip 6340 (6 unfinalized) [heartbeat]
+[16:50:08]   [0 s] waiting for LEZ finality to reach block 6348 (the swap's last LEZ transaction): LEZ finalized 6334, tip 6340 (6 unfinalized) [heartbeat] | LEZ finalized 6334, tip 6340 (6 unfinalized) [heartbeat]
+[16:50:20]   LEZ is final through block 6348 after 12s
+[16:50:22]   settled refunded: LEZ moved {'maker': 0, 'taker': 0} as both Nodes say
+[16:50:22] === xmr-maker-claim-without-authorization: passed in 777s

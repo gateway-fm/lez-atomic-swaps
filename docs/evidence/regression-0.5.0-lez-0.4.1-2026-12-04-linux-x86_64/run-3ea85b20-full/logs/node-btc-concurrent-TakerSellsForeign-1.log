@@ -1,0 +1,27 @@
+[18:19:45] === concurrent (stamp 1796408385)
+[18:19:45] preflight: indexer historical reads
+[18:19:46]   indexer serves historical reads at the tip (10760)
+[18:19:46] preflight: LEZ finality check waived by request
+[18:19:46]   Maker published offer-e2e-1796408385-a
+[18:19:47]   Maker published offer-e2e-1796408385-b
+[18:19:49]   Taker took offer-e2e-1796408385-a: swap 7ad8c592b042 (not_activated)
+[18:19:50]   rejected as expected: second Taker-sells-BTC swap while the Maker's LEZ lock is owed (initiation_execution_unavailable)
+[18:19:50]   Taker locked bitcoin: 0e5b6ce28f61 (replay=False)
+[18:19:50]   [0 s] waiting for the Taker's 7ad8c592b042 to reach claim_available (Maker funding): taker awaiting_first_lock (gen 0) | maker leased | LEZ finalized 10757, tip 10763 (6 unfinalized) [heartbeat]
+[18:19:53]   [3 s] waiting for the Taker's 7ad8c592b042 to reach claim_available (Maker funding): taker awaiting_second_lock (gen 1) | maker taker_lock_confirmed | LEZ finalized 10757, tip 10763 (6 unfinalized) [heartbeat]
+[18:20:20]   [29 s] waiting for the Taker's 7ad8c592b042 to reach claim_available (Maker funding): taker claim_available (gen 2) | maker taker_lock_confirmed | LEZ finalized 10771, tip 10782 (11 unfinalized) [heartbeat]
+[18:20:20]   [0 s] waiting for the Maker's own lock record for 7ad8c592b042: maker taker_lock_confirmed, no maker_lock effect | LEZ finalized 10792, tip 10796 (4 unfinalized) [heartbeat]
+[18:20:29]   Taker took offer-e2e-1796408385-b: swap 299edc22d402 (not_activated)
+[18:20:29]   Taker locked bitcoin: 86fd3e7742d0 (replay=False)
+[18:20:30]   [0 s] waiting for the Taker's 7ad8c592b042 to reach claim_available (Maker funding): taker claim_available (gen 2) | maker both_legs_locked | LEZ finalized 10792, tip 10796 (4 unfinalized) [heartbeat]
+[18:20:31]   Taker claimed LEZ (replay=False)
+[18:20:31]   [0 s] waiting for the Taker's 299edc22d402 to reach claim_available (Maker funding): taker awaiting_first_lock (gen 0) | maker leased | LEZ finalized 10792, tip 10796 (4 unfinalized) [heartbeat]
+[18:20:35]   [3 s] waiting for the Taker's 299edc22d402 to reach claim_available (Maker funding): taker awaiting_second_lock (gen 1) | maker taker_lock_confirmed | LEZ finalized 10792, tip 10796 (4 unfinalized) [heartbeat]
+[18:21:15]   [43 s] waiting for the Taker's 299edc22d402 to reach claim_available (Maker funding): taker claim_available (gen 2) | maker taker_lock_confirmed | LEZ finalized 10825, tip 10834 (9 unfinalized) [heartbeat]
+[18:21:17]   Taker claimed LEZ (replay=False)
+[18:21:17]   [0 s] waiting for the Taker's 7ad8c592b042 to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 10825, tip 10834 (9 unfinalized) [heartbeat]
+[18:21:18]   both Nodes report 7ad8c592b042 completed
+[18:21:18]   [0 s] waiting for the Taker's 299edc22d402 to reach completed (Maker follow-up claim): taker claim_in_progress (gen 2) | maker both_legs_locked | LEZ finalized 10825, tip 10834 (9 unfinalized) [heartbeat]
+[18:21:35]   [16 s] waiting for the Taker's 299edc22d402 to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 10844, tip 10850 (6 unfinalized) [heartbeat]
+[18:21:35]   both Nodes report 299edc22d402 completed
+[18:21:35] === concurrent: passed in 110s

@@ -69,7 +69,7 @@ bin="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # (swap-store maker_actor_process.rs validate_program_parent), and every LEZ
 # sidecar refuses a state directory with a symlink or a group- or
 # other-writable, non-sticky ancestor, or one owned by another user
-# (lez-v0_2-sidecar durable_reservation.rs validate_trusted_parent_chain). Both
+# (lez/sidecar durable_reservation.rs validate_trusted_parent_chain). Both
 # checks stay. A package manager running under umask 002 (Ubuntu's default)
 # leaves this package's own directories group-writable, so the launcher removes
 # group and other write from what it owns of its package; a directory it does
@@ -123,7 +123,7 @@ for name in SIDECAR_PORT_BASE WALLET_SIGNER_SOCKET BTC_WALLET BTC_CLAIM_DESTINAT
     NODE_STATE_DIR NODE_RUN_ROOT ZEC_STATE_DIR ZEC_SIDECAR_DIR NODE_IDENTITY_DIR MARKET_MANIFEST BTC_RPC_COOKIE_FILE DELIVERY_DIR \
     SEQUENCER_URL INDEXER_URL LEZ_SEQUENCER_ROUTE BITCOIN_CORE_HOST SEQUENCER_HOST INDEXER_HOST ZEBRA_HOST ZEBRA_COOKIE_FILE \
     MONEROD_HOST XMR_WALLET_HOST \
-    V02_CHANNEL_ID AUTH_TRANSFER_PROGRAM_ID BTC_NETWORK LEZ_NETWORK \
+    CHANNEL_ID BTC_NETWORK LEZ_NETWORK \
     BTC_REFUND_CSV_BLOCKS BTC_SECOND_LOCK_REFUND_CSV_BLOCKS BTC_BLOCK_SECONDS_FASTEST BTC_BLOCK_SECONDS_SLOWEST \
     BTC_MAKER_LOCK_CUTOFF_SECONDS BTC_EARLIER_REFUND_SECONDS BTC_LATER_REFUND_SECONDS BTC_REFUND_MARGIN_SECONDS \
     BTC_LOCK_FEE_CONFIRMATION_TARGET BTC_LOCK_FEE_FALLBACK_SAT_PER_VB BTC_LOCK_FEE_MAX_SAT_PER_VB \
@@ -222,8 +222,7 @@ case "$sequencer_route" in
 esac
 sequencer_url="${LEZ_SEQUENCER_URL:-$default_sequencer_url}"
 indexer_url="${LEZ_INDEXER_URL:-http://127.0.0.1:8779}"
-channel_id="${LEZ_V02_CHANNEL_ID:?}"
-auth_transfer_program_id="${LEZ_AUTH_TRANSFER_PROGRAM_ID:-fe96c4228babbe8bc578e3e25b884cacb07f8c86541f27ed676789875eef875a}"
+channel_id="${LEZ_CHANNEL_ID:?}"
 
 umask 077
 mkdir -p "$state" "$run"
@@ -364,7 +363,7 @@ fi
 if [[ "$btc_lifecycle_ready" == 1 ]]; then
   jq -n --arg role "$role" --arg chain "$channel_id" --arg genesis "$lez_genesis_hash" \
     --arg program "$escrow_program_id" --arg signer "$signer_account" '
-    {sidecar_role:$role,compatibility:"lee_v0_2_0",chain_id:$chain,channel_id:$chain,
+    {sidecar_role:$role,compatibility:"lee_v0_4_1",chain_id:$chain,channel_id:$chain,
      genesis_block_hash:$genesis,escrow_program_id:$program,signer_account_id:$signer}' \
     >"$btc_state/runtime.json"
   chmod 0600 "$btc_state/runtime.json"
@@ -409,7 +408,7 @@ if [[ "$btc_lifecycle_ready" == 1 ]]; then
     --argjson wallet "$wallet_json" --argjson claim_destination "$claim_destination_json" \
     --arg btc_genesis "$bitcoin_genesis" \
     --arg channel "$channel_id" --arg genesis "$lez_genesis_hash" --arg program "$escrow_program_id" \
-    --arg transfer "$auth_transfer_program_id" --arg sidecar_program "$bin/lez-v02-bridge-poc" \
+    --arg sidecar_program "$bin/lez-bridge-sidecar" \
     --arg sequencer "$sequencer_url" --arg indexer "$indexer_url" --argjson port_base "$sidecar_port_base" \
     --arg route "$sequencer_route" \
     --arg signer "$signer_key" --arg wallet_socket "$lez_wallet_socket" --arg signer_account "$signer_account" \
@@ -438,7 +437,7 @@ if [[ "$btc_lifecycle_ready" == 1 ]]; then
               lock_fee:{confirmation_target:$fee_target, fallback_sat_per_vb:$fee_fallback,
                         max_sat_per_vb:$fee_max_rate, max_percent_of_value:$fee_max_percent}},
      lez:({network:$lez_network, channel_id:$channel, genesis_block_hash:$genesis, escrow_program_id:$program,
-          authenticated_transfer_program_id:$transfer, sidecar_program:$sidecar_program,
+          sidecar_program:$sidecar_program,
           sequencer_url:$sequencer, indexer_url:$indexer, sidecar_port_base:$port_base, sidecar_port_count:400,
           signer_key_file:(if $wallet_socket == "" then $signer else null end),
           wallet_signer:(if $wallet_socket == "" then null else {socket:$wallet_socket, account_id:($signer_account | ascii_downcase)} end),
@@ -601,7 +600,7 @@ if [[ "$monero_ready" == 1 ]]; then
   fi
   # A package without the Monero programs (a build without pair-xmr) cannot take the role.
   xmr_missing=()
-  for xmr_program in "$bin/lez-v02-xmr-stage-a-plan" $(jq -r '.[]' <<<"$xmr_tools") \
+  for xmr_program in "$bin/lez-xmr-stage-a-plan" $(jq -r '.[]' <<<"$xmr_tools") \
       $([[ "$role" != maker ]] || echo "$bin/lez-xmr-maker-actor"); do
     [[ -x "$xmr_program" ]] || xmr_missing+=("${xmr_program##*/}")
   done
@@ -610,7 +609,7 @@ if [[ "$monero_ready" == 1 ]]; then
     exit 1
   fi
   jq -n --arg role "$role" --arg monerod_login "$monero_state/monerod.login" \
-    --arg wallet_login "$monero_state/monero-wallet-rpc.login" --arg planner "$bin/lez-v02-xmr-stage-a-plan" \
+    --arg wallet_login "$monero_state/monero-wallet-rpc.login" --arg planner "$bin/lez-xmr-stage-a-plan" \
     --argjson cutoff "${LEZ_XMR_MAKER_FUNDING_CUTOFF_SECONDS:?the Monero role needs LEZ_XMR_MAKER_FUNDING_CUTOFF_SECONDS}" \
     --argjson refund "${LEZ_XMR_REFUND_SECONDS:?the Monero role needs LEZ_XMR_REFUND_SECONDS}" \
     --argjson punish "${LEZ_XMR_PUNISH_SECONDS:?the Monero role needs LEZ_XMR_PUNISH_SECONDS}" \

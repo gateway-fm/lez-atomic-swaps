@@ -1,0 +1,25 @@
+[20:36:35] === maker-cli-refund (stamp 179624379503)
+[20:36:36] preflight: indexer historical reads
+[20:36:36]   indexer serves historical reads at the tip (14606)
+[20:36:36] preflight: LEZ finality check waived by request
+[20:36:37]   lez-maker-cli publish-offer: ok after 0 s
+[20:36:37]   Maker published offer-e2e-179624379503
+[20:36:40]   Taker took offer-e2e-179624379503: swap fb4d0af11fa7 (not_activated)
+[20:36:40]   Taker locked bitcoin: fedf808a6d6e (replay=False)
+[20:36:41]   [0 s] waiting for the Taker's fb4d0af11fa7 to reach claim_available (Maker funding): taker awaiting_first_lock (gen 0) | maker leased | LEZ finalized 14586, tip 14598 (12 unfinalized) [heartbeat]
+[20:36:48]   [7 s] waiting for the Taker's fb4d0af11fa7 to reach claim_available (Maker funding): taker awaiting_second_lock (gen 1) | maker taker_lock_confirmed | LEZ finalized 14611, tip 14616 (5 unfinalized) [heartbeat]
+[20:37:14]   [33 s] waiting for the Taker's fb4d0af11fa7 to reach claim_available (Maker funding): taker claim_available (gen 2) | maker taker_lock_confirmed | LEZ finalized 14623, tip 14631 (8 unfinalized) [heartbeat]
+[20:37:15]   Maker locked; the Taker never claims. Waiting for the Maker's refund deadline (115s after the take)
+[20:37:15]   waiting 47s until 30s before the Maker's refund deadline
+[20:37:15]   [0 s] waiting for until 30s before the Maker's refund deadline: sleeping | LEZ finalized 14623, tip 14631 (8 unfinalized) [heartbeat]
+[20:38:02]   lez-maker-cli refund: ok after 0 s
+[20:38:02]   Maker refund queued: {"action": "refund", "requested_after_generation": 33, "schema_version": 1, "swap_id": "fb4d0af11fa75ef6b8c3bd72466f3c57d4ad0ed83656a41691882b888c415ba8", "was_
+[20:38:02]   [0 s] waiting for the Maker to refund its leg: maker both_legs_locked | LEZ finalized 14661, tip 14669 (8 unfinalized) [heartbeat]
+[20:39:05]   [0 s] waiting for the Taker's refund of fb4d0af11fa7 to land: taker refund_available (refund admitted) | maker maker_leg_refunded | LEZ finalized 14723, tip 14727 (4 unfinalized) [heartbeat]
+[20:39:05]   refund request admitted (attempt 1, state refund_available)
+[20:39:16]   both legs refunded
+[20:39:16]   the Bitcoin refund c16fae226056 is a script-path spend: three witness items
+[20:39:16]   lez-maker-cli monitor: fb4d0af11fa7 terminal at refunded, the refund request e2e-maker-refund-179624379503 completed; history lists it Refunded
+[20:39:18]   balances: maker BTC +0 sat, LEZ +0; taker BTC -4100 sat, LEZ +0
+[20:39:18]   settled refunded: both Nodes and both chains agree
+[20:39:18] === maker-cli-refund: passed in 162s

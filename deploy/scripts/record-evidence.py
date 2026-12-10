@@ -112,7 +112,8 @@ print(json.dumps(rows))'''
             balances = {}
             for label, height in [('before_funding', fund-1), ('after_funding', fund),
                                   ('before_refund', recovery-1), ('after_refund', recovery)]:
-                balances[label] = {'height': height, 'balance': X.indexer('getAccountAtBlock', [account, height])['balance']}
+                balances[label] = {'height': height, 'balance': E.lez_native_balance_and_nonce(
+                    X.indexer('getAccountAtBlock', [account, height]))[0]}
             funded = balances['before_funding']['balance'] - balances['after_funding']['balance']
             returned = balances['after_refund']['balance'] - balances['before_refund']['balance']
             if funded != E.LEZ_UNITS or returned != funded:
@@ -190,7 +191,7 @@ def provenance(commit):
                               '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}')
         if pathlib.Path(working_dir).resolve() != DEPLOY.resolve():
             raise RuntimeError(f'{role}: running stack belongs to another checkout ({working_dir})')
-        paths = [f'lez-{role}-node', f'lez-btc-{role}-actor', 'lez-v02-bridge-poc']
+        paths = [f'lez-{role}-node', f'lez-btc-{role}-actor', 'lez-bridge-sidecar']
         for binary in paths:
             actual = command('docker', 'exec', node, 'sha256sum', '/usr/local/bin/'+binary).split()[0]
             # Images strip debug symbols, so compare the running executable

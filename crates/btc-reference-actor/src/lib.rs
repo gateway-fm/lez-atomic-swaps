@@ -568,7 +568,7 @@ impl ActorConfig {
             || self.lez_bridge.request_timeout_millis == 0
             || self.lez_bridge.request_timeout_millis > MAX_REQUEST_TIMEOUT_MILLIS
             || self.lez_bridge.runtime.sidecar_role != self.role.bridge()
-            || self.lez_bridge.runtime.compatibility != RuntimeCompatibility::LeeV0_2_0
+            || self.lez_bridge.runtime.compatibility != RuntimeCompatibility::LeeV0_4_1
             || DiscoveryWindow::new(
                 self.lez_bridge.discovery_start_height,
                 self.lez_bridge.discovery_max_blocks,
@@ -1134,6 +1134,10 @@ pub enum ActorCommandError {
     /// Durable evidence projection failed or lost its predecessor CAS.
     #[error("actor evidence projection is unavailable")]
     ProjectionUnavailable,
+    /// One of the actor's own exact LEZ transactions is included and
+    /// reverted: its bytes are spent and are never resent.
+    #[error("actor LEZ transaction is included and reverted")]
+    LezTransactionReverted,
 }
 
 impl ActorCommandError {
@@ -1152,6 +1156,7 @@ impl ActorCommandError {
             Self::ActivationMaterialUnavailable => "actor_material_unavailable",
             Self::ObservationUnavailable => "actor_observation_unavailable",
             Self::ProjectionUnavailable => "actor_projection_unavailable",
+            Self::LezTransactionReverted => "actor_lez_transaction_reverted",
         }
     }
 }
@@ -1660,6 +1665,9 @@ async fn observe_current_lez_maker_step(
                     exact_public_bytes: step.exact_bytes().as_slice().to_vec(),
                 }
             }
+            WitnessedInitializationObservation::Reverted(_) => {
+                return Err(ActorCommandError::LezTransactionReverted);
+            }
             WitnessedInitializationObservation::Found(found) => {
                 if lez_step_is_exact(step, &found.transaction) {
                     MakerLockStepChainObservationV1::PresentExactPending {
@@ -1681,6 +1689,9 @@ async fn observe_current_lez_maker_step(
                     expected_public_id: step.expected_public_id().as_str().into(),
                     exact_public_bytes: step.exact_bytes().as_slice().to_vec(),
                 }
+            }
+            WitnessedFundingObservation::Reverted(_) => {
+                return Err(ActorCommandError::LezTransactionReverted);
             }
             WitnessedFundingObservation::Found(found) => {
                 if lez_step_is_exact(step, &found.transaction) {
@@ -1778,8 +1789,8 @@ fn asset_scan_step_observation<T>(
     step: &PublicEffectStepV1,
     outcome: FinalizedWitnessedAssetScanOutcomeV2<T>,
     transaction: impl FnOnce(&T) -> &lez_bridge_protocol::ObservedTransactionFacts,
-) -> MakerLockStepChainObservationV1 {
-    match outcome {
+) -> Result<MakerLockStepChainObservationV1, ActorCommandError> {
+    Ok(match outcome {
         FinalizedWitnessedAssetScanOutcomeV2::Found { facts, .. } => {
             if lez_step_is_exact(step, transaction(&facts)) {
                 MakerLockStepChainObservationV1::PresentExactCanonical {
@@ -1797,7 +1808,11 @@ fn asset_scan_step_observation<T>(
         | FinalizedWitnessedAssetScanOutcomeV2::Unavailable { .. } => {
             MakerLockStepChainObservationV1::Uncertain
         }
-    }
+        // The exact step is included and reverted: never resubmitted.
+        FinalizedWitnessedAssetScanOutcomeV2::Reverted { .. } => {
+            return Err(ActorCommandError::LezTransactionReverted);
+        }
+    })
 }
 
 #[derive(Serialize)]
@@ -1854,7 +1869,6 @@ async fn observe_live_lez_asset_maker_step(
         .find(|effect| {
             let semantic = match effect.step {
                 WitnessedAssetPrepareStepV2::InitializeWitnessed => "lez.initialize",
-                WitnessedAssetPrepareStepV2::CreateCustodyAta => "lez.create_custody_ata",
                 WitnessedAssetPrepareStepV2::Fund => "lez.fund",
             };
             semantic == step.step().as_str()
@@ -1879,26 +1893,7 @@ async fn observe_live_lez_asset_maker_step(
                 )
                 .await
                 .map_err(trace_observation_unavailable)?;
-            Ok(asset_scan_step_observation(step, outcome, |facts| {
-                &facts.transaction
-            }))
-        }
-        WitnessedAssetPrepareStepV2::CreateCustodyAta => {
-            let request_id = asset_maker_step_request_id(
-                config,
-                asset_commitment,
-                step,
-                "classify_asset_custody_creation",
-            )?;
-            let outcome = adapter
-                .classify_finalized_btc_asset_custody_creation_v2(
-                    &binding, request_id, target, window,
-                )
-                .await
-                .map_err(trace_observation_unavailable)?;
-            Ok(asset_scan_step_observation(step, outcome, |facts| {
-                &facts.transaction
-            }))
+            asset_scan_step_observation(step, outcome, |facts| &facts.transaction)
         }
         WitnessedAssetPrepareStepV2::Fund => {
             let request_id = asset_maker_step_request_id(
@@ -1911,9 +1906,7 @@ async fn observe_live_lez_asset_maker_step(
                 .classify_finalized_btc_asset_funding_v2(&binding, request_id, target, window)
                 .await
                 .map_err(trace_observation_unavailable)?;
-            Ok(asset_scan_step_observation(step, outcome, |facts| {
-                &facts.transaction
-            }))
+            asset_scan_step_observation(step, outcome, |facts| &facts.transaction)
         }
     }
 }
@@ -2154,6 +2147,10 @@ async fn submit_live_lez_maker_step(
         // The BTC actor plans its LEZ nonce just in time; a superseded plan is
         // an observation-only recovery, never a rebroadcast.
         SubmissionOutcome::Superseded { .. } => BtcMakerLockSubmissionResult::Unknown,
+        // Included and reverted: the bytes are spent and are never resent.
+        SubmissionOutcome::Reverted { .. } => {
+            return Err(ActorCommandError::LezTransactionReverted);
+        }
     })
 }
 
@@ -3461,13 +3458,9 @@ fn prepared_lez_asset_funding(
     result: &PrepareWitnessedAssetEscrowV2Result,
 ) -> Result<PreparedLezAssetFundingV1, ActorCommandError> {
     let plan = witnessed_asset_effect_plan(result)?;
-    match asset {
-        lez_btc_swap_sdk::BtcLezAssetV1::Native => PreparedLezAssetFundingV1::native(plan),
-        lez_btc_swap_sdk::BtcLezAssetV1::CustomToken(_) => {
-            PreparedLezAssetFundingV1::custom_token(plan)
-        }
-    }
-    .map_err(|_| ActorCommandError::ActivationMaterialUnavailable)
+    let lez_btc_swap_sdk::BtcLezAssetV1::Native = asset;
+    PreparedLezAssetFundingV1::native(plan)
+        .map_err(|_| ActorCommandError::ActivationMaterialUnavailable)
 }
 
 fn witnessed_asset_effect_plan(
@@ -3488,7 +3481,6 @@ fn witnessed_asset_effect_plan(
         .map(|effect| {
             let step_id = match effect.step {
                 WitnessedAssetPrepareStepV2::InitializeWitnessed => "lez.initialize",
-                WitnessedAssetPrepareStepV2::CreateCustodyAta => "lez.create_custody_ata",
                 WitnessedAssetPrepareStepV2::Fund => "lez.fund",
             };
             Ok(PublicEffectStepV1::new(
@@ -3536,6 +3528,23 @@ fn read_strict_material<T: DeserializeOwned>(path: &Path) -> Result<T, ActorComm
     Ok(value)
 }
 
+/// Whether a prepared witnessed claim is the value the agreement's aggregate
+/// key signs in the agreement's zone, and the configured runtime is that zone.
+fn prepared_claim_binds_agreement(
+    config: &ActorConfig,
+    agreement: &BtcAgreementV1,
+    claim: &PreparedWitnessedClaim,
+) -> bool {
+    let zone = agreement.lez_terms().zone();
+    config.lez_bridge.runtime.zone() == zone
+        && validate_prepared_witnessed_claim(
+            claim,
+            &zone,
+            &agreement.p2tr_contract().aggregate_internal_key_bytes(),
+        )
+        .is_ok()
+}
+
 fn load_prepared_witnessed_claim(
     config: &ActorConfig,
     agreement: &BtcAgreementV1,
@@ -3555,7 +3564,7 @@ fn load_prepared_witnessed_claim(
     if prepared.context.run_id != config.lez_bridge.run_id
         || prepared.context.sidecar_role != bridge_participant(agreement.lez_claimant())
         || prepared.context.request_id != prepared.claim.preparation_request_id
-        || validate_prepared_witnessed_claim(&prepared.claim).is_err()
+        || !prepared_claim_binds_agreement(config, agreement, &prepared.claim)
         || prepared.claim.message_hash.as_bytes() != agreement.lez_terms().claim_message_hash()
     {
         return Err(ActorCommandError::ActivationMaterialUnavailable);
@@ -3582,7 +3591,7 @@ fn load_prepared_asset_witnessed_claim(
         || (local_is_claimant && prepared.context.run_id != config.lez_bridge.run_id)
         || prepared.context.request_id != prepared.claim.preparation_request_id
         || prepared.terms != *binding.terms()
-        || validate_prepared_witnessed_claim(&prepared.claim).is_err()
+        || !prepared_claim_binds_agreement(config, agreement, &prepared.claim)
         || prepared.claim.message_hash.as_bytes() != agreement.lez_terms().claim_message_hash()
     {
         return Err(ActorCommandError::ActivationMaterialUnavailable);
@@ -6626,7 +6635,10 @@ where
                     found.transaction.exact_bytes.as_slice().to_vec(),
                 )
             }
-            WitnessedAssetRefundObservationV2::Found(_) => {
+            // Included and reverted: the exact bytes are spent; the send
+            // authority is burnt and they are never resent.
+            WitnessedAssetRefundObservationV2::Found(_)
+            | WitnessedAssetRefundObservationV2::Reverted(_) => {
                 PublicEffectObservation::ConflictingPresence
             }
             WitnessedAssetRefundObservationV2::Absent
@@ -7114,7 +7126,11 @@ where
                     found.transaction.exact_bytes.as_slice().to_vec(),
                 )
             }
-            NativeRefundObservation::Found(_) => PublicEffectObservation::ConflictingPresence,
+            // Included and reverted: the exact bytes are spent; the send
+            // authority is burnt and they are never resent.
+            NativeRefundObservation::Found(_) | NativeRefundObservation::Reverted(_) => {
+                PublicEffectObservation::ConflictingPresence
+            }
             NativeRefundObservation::Absent | NativeRefundObservation::UnknownOrPending
                 if account_state == Some(EscrowState::Funded)
                     && response.clock_after.timestamp_ms
@@ -7320,7 +7336,7 @@ fn validate_lez_refund_response(
                 return Err(binding_invalid("refund_response#4"));
             }
         }
-        NativeRefundObservation::UnknownOrPending => {
+        NativeRefundObservation::UnknownOrPending | NativeRefundObservation::Reverted(_) => {
             if request.target == NativeRefundObservationTarget::StateOnly {
                 return Err(binding_invalid("refund_response#5"));
             }
@@ -7423,13 +7439,17 @@ fn validate_lez_refund_found(
     // and does not belong here: it stranded a completed, irreversible refund
     // until the ~1h-lagging finalized clock passed the window end, looping
     // `refund_found#4` forever (public testnet, swap de229f88).
+    // On LEZ v0.4.1 every public transaction is signed by the account that
+    // pays its fee; RefundNative is anyone's to send (it pays the depositor),
+    // so a refund has exactly one signer, whoever it is. (On v0.2 it had
+    // none.)
     if account_state != Some(EscrowState::Refunded)
         || transaction.position.height < window.start_height()
         || transaction.position.height > end
         || transaction.position.height > response.clock_after.height
         || same_height_wrong_hash
         || !transaction.is_public
-        || !transaction.signer_account_ids.as_slice().is_empty()
+        || transaction.signer_account_ids.as_slice().len() != 1
         || found.instruction.program_id != request.runtime.escrow_program_id
         || found.instruction.swap_id != terms.swap_id()
         || found.instruction.ordered_account_ids.as_slice() != expected_accounts
@@ -8187,7 +8207,11 @@ where
                 )
             }
             FinalizedWitnessedAssetScanOutcomeV2::Absent { .. } => PublicEffectObservation::Absent,
-            FinalizedWitnessedAssetScanOutcomeV2::Found { .. } => {
+            // Included and reverted: an aggregate-signed claim burns its
+            // nonce for good; it is never resent and the swap falls back to
+            // its timelock path.
+            FinalizedWitnessedAssetScanOutcomeV2::Found { .. }
+            | FinalizedWitnessedAssetScanOutcomeV2::Reverted { .. } => {
                 PublicEffectObservation::ConflictingPresence
             }
             FinalizedWitnessedAssetScanOutcomeV2::Uncertain { .. }
@@ -8395,6 +8419,24 @@ fn validate_lez_asset_claim_outcome(
                 target.clone(),
                 *finalized_clock,
                 *scanned_window,
+            )
+            .map_err(|_| ActorCommandError::AgreementBindingInvalid)?;
+        }
+        FinalizedWitnessedAssetScanOutcomeV2::Reverted {
+            finalized_clock,
+            scanned_window,
+            transaction_id,
+            position,
+        } => {
+            let _ = ClassifyFinalizedWitnessedAssetClaimV2Result::reverted(
+                context,
+                binding.terms().clone(),
+                claim.clone(),
+                target.clone(),
+                *finalized_clock,
+                *scanned_window,
+                *transaction_id,
+                *position,
             )
             .map_err(|_| ActorCommandError::AgreementBindingInvalid)?;
         }
@@ -9664,10 +9706,7 @@ fn finalized_lez_funding_request(
 fn prepared_lez_maker_step(
     step: &PublicEffectStepV1,
 ) -> Result<PreparedTransaction, ActorCommandError> {
-    if !matches!(
-        step.step().as_str(),
-        "lez.initialize" | "lez.create_custody_ata" | "lez.fund"
-    ) {
+    if !matches!(step.step().as_str(), "lez.initialize" | "lez.fund") {
         return Err(ActorCommandError::AgreementBindingInvalid);
     }
     let transaction_id = hex::decode(step.expected_public_id().as_str())
@@ -10130,7 +10169,7 @@ fn validate_actor_binding(
     let signed = agreement.lez_terms();
     let expected_signer = agreement.participant(config.role.sdk()).lez_owner_account();
     if runtime.sidecar_role != config.role.bridge()
-        || runtime.compatibility != RuntimeCompatibility::LeeV0_2_0
+        || runtime.compatibility != RuntimeCompatibility::LeeV0_4_1
         || runtime.channel_id.as_bytes() != signed.channel_id()
         || runtime.genesis_block_hash.as_bytes() != signed.genesis_block_hash()
         || runtime.escrow_program_id.as_bytes() != signed.escrow_program_id()

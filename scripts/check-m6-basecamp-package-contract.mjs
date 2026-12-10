@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { readFileSync, statSync } from "node:fs";
+import { openSync, readFileSync, readSync, closeSync, statSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -8,10 +8,15 @@ const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const basecampRoot = resolve(repositoryRoot, "apps/basecamp");
 const errors = [];
 
-const chatCommit = "dfe8ccf3eff3e95da0ba54043577270474a216ae";
-const chatNarHash = "sha256-fztN9UpWmNe1SVe4/173vrKvzh4vyHIRxEg/OoUa6Mg=";
-const deliveryCommit = "3258cdb0132e37228aa2519e0c01c0e7429a20dd";
-const deliveryNarHash = "sha256-6shBduxH/12ph+Y2R1Kwq65rjK6QfZCwp5vBU5h0i5Y=";
+// Chat v0.4.0 and the Delivery it pins; the module builder Basecamp 0.4.0
+// builds its own apps with, the first that builds a desk's .rep backend as
+// the core module `<desk>_backend` (ADR 0227).
+const chatCommit = "2d1bb98a1876b614df6601fe6182e83b0da943da";
+const chatNarHash = "sha256-7rT11tw37szjzDlDMmLFho1F5NQokLnHSis78JjL1FI=";
+const deliveryCommit = "b0575d33935ed97354c4dd95878111f057110ad4";
+const deliveryNarHash = "sha256-gfT1h5x6V/NLjii4Vyj8bE+rfTtvYGHP/htTIbaXfBs=";
+const builderCommit = "c1572d8fab858151e2547c752a856dc96215c290";
+const builderNarHash = "sha256-zK3WzqtUDQD28JaGKVwm5hM7qjeUklGj2SI7VYZomRw=";
 
 const packages = [
   {
@@ -19,7 +24,7 @@ const packages = [
     name: "lez_atomic_swap_maker",
     displayName: "LEZ Maker",
     main: "lez_atomic_swap_maker_plugin",
-    icon: "icons/maker-console.svg",
+    icon: "icons/maker-console.png",
     environment: "LEZ_MAKER_RPC_SOCKET",
     methods: [
       "maker_health",
@@ -60,7 +65,7 @@ const packages = [
     name: "lez_atomic_swap_taker",
     displayName: "LEZ Taker",
     main: "lez_atomic_swap_taker_plugin",
-    icon: "icons/taker-route.svg",
+    icon: "icons/taker-route.png",
     environment: "LEZ_TAKER_RPC_SOCKET",
     methods: [
       "taker_health",
@@ -147,14 +152,14 @@ const flakeSource = read(rootFlake, "consumer flake");
 requirePattern(
   rootFlake,
   flakeSource,
-  /logos-module-builder\.follows\s*=\s*"chat_module\/logos-module-builder"/,
-  "must follow the Chat release's module-builder",
+  new RegExp(`logos-module-builder\\.url\\s*=\\s*"github:logos-co\\/logos-module-builder\\/${builderCommit}"`),
+  "must pin the module builder Basecamp 0.4.0 builds its apps with",
 );
 requirePattern(
   rootFlake,
   flakeSource,
-  /chat_module\.url\s*=\s*"github:logos-co\/logos-chat-module\/v0\.2\.2"/,
-  "must pin the official Chat module v0.2.2 release",
+  /chat_module\.url\s*=\s*"github:logos-co\/logos-chat-module\/v0\.4\.0"/,
+  "must pin the official Chat module v0.4.0 release",
 );
 requirePattern(
   rootFlake,
@@ -184,7 +189,7 @@ for (const value of ["maker", "taker"]) {
   // -lgx-portable is the release package (linux-amd64/linux-arm64) that
   // logosctl installs and from-scratch.sh stages; -lgx and -install are the
   // builder's development builds (`<platform>-dev`).
-  for (const suffix of ["", "-lgx", "-lgx-portable", "-install", "-integration-test"]) {
+  for (const suffix of ["", "-lgx", "-lgx-portable", "-install"]) {
     requirePattern(
       rootFlake,
       flakeSource,
@@ -192,6 +197,17 @@ for (const value of ["maker", "taker"]) {
       `must expose canonical lez-${value}-ui${suffix}`,
     );
   }
+  // builder c1572d8f runs a desk's UI tests against a Basecamp (`ui-tests`);
+  // it has no integration-test package
+  requirePattern(
+    rootFlake,
+    flakeSource,
+    new RegExp(`${value}-ui-tests\\s*=\\s*${value}\\.apps\\.\\$\\{system\\}\\.ui-tests;`),
+    `must expose the ${value} desk's UI tests as an app`,
+  );
+}
+if (/\.integration-test\b/.test(flakeSource)) {
+  report(rootFlake, "must not use the builder's integration-test package (gone since c1572d8f, ADR 0227)");
 }
 requirePattern(
   rootFlake,
@@ -220,16 +236,11 @@ for (const role of ["maker", "taker"]) {
   requirePattern(roleFlake, roleSource, /import \.\.\/common\/package-source\.nix/, "must build the catalog package from the shared derived source");
   requirePattern(roleFlake, roleSource, /roleSource\s*=\s*\.\/\./, "must derive the catalog package from this role directory");
   requirePattern(roleFlake, roleSource, new RegExp(`role\\s*=\\s*"${role}"`), `must name the ${role} role`);
-  requirePattern(roleFlake, roleSource, /chat_module\.url\s*=\s*"github:logos-co\/logos-chat-module\/v0\.2\.2"/, "must pin the official Chat module v0.2.2 release");
+  requirePattern(roleFlake, roleSource, /chat_module\.url\s*=\s*"github:logos-co\/logos-chat-module\/v0\.4\.0"/, "must pin the official Chat module v0.4.0 release");
+  requirePattern(roleFlake, roleSource, new RegExp(`logos-module-builder\\.url\\s*=\\s*"github:logos-co\\/logos-module-builder\\/${builderCommit}"`), "must pin the module builder the aggregate flake pins");
 }
-for (const [pattern, message] of [
-  [/withShortRuntimePath/, "must wrap both official UI checks with a short runtime path"],
-  [/export TMPDIR=\/tmp\/lez-ui/, "must keep Qt local sockets below Linux's AF_UNIX path limit"],
-  [/export XDG_RUNTIME_DIR="\$TMPDIR"/, "must give Qt one explicit private runtime directory"],
-  [/chmod 0700 "\$TMPDIR"/, "must keep the UI-test runtime directory owner-private"],
-]) {
-  requirePattern(rootFlake, flakeSource, pattern, message);
-}
+// (The short private TMPDIR the in-build UI checks needed went with them: the
+// builder's ui-tests app runs a Basecamp outside any Nix build.)
 requirePattern(rootFlake, flakeSource, /delivery_module\s*=\s*logos-delivery-module/, "must map the Delivery runtime dependency");
 rejectPattern(
   rootFlake,
@@ -252,7 +263,7 @@ if (lock !== null) {
     chat.locked.rev !== chatCommit ||
     chat.locked.narHash !== chatNarHash
   ) {
-    report(lockFile, "root input must pin Chat v0.2.2 to the approved commit and NAR hash");
+    report(lockFile, "root input must pin Chat v0.4.0 to the approved commit and NAR hash");
   }
   if (
     delivery?.locked?.owner !== "logos-co" ||
@@ -260,15 +271,23 @@ if (lock !== null) {
     delivery.locked.rev !== deliveryCommit ||
     delivery.locked.narHash !== deliveryNarHash
   ) {
-    report(lockFile, "Chat must pin Delivery v0.2.0 to the approved commit and NAR hash");
+    report(lockFile, "Chat must pin Delivery to the approved commit and NAR hash");
+  }
+  const builderName = rootNode?.inputs?.["logos-module-builder"];
+  const builder = typeof builderName === "string" ? lock.nodes?.[builderName] : null;
+  if (
+    builder?.locked?.owner !== "logos-co" ||
+    builder?.locked?.repo !== "logos-module-builder" ||
+    builder.locked.rev !== builderCommit ||
+    builder.locked.narHash !== builderNarHash
+  ) {
+    report(lockFile, "root input must pin the module builder to the approved commit and NAR hash");
   }
   if (
-    JSON.stringify(rootNode?.inputs?.["logos-module-builder"]) !==
-      JSON.stringify(["chat_module", "logos-module-builder"]) ||
     JSON.stringify(rootNode?.inputs?.["logos-delivery-module"]) !==
       JSON.stringify(["chat_module", "logos-delivery-module"])
   ) {
-    report(lockFile, "root builder and Delivery inputs must follow the pinned Chat release");
+    report(lockFile, "the Delivery input must follow the pinned Chat release");
   }
 }
 
@@ -344,6 +363,22 @@ for (const [pattern, message] of [
   requirePattern(chatSource, chatContractText, pattern, message);
 }
 requirePattern(chatHeader, chatHeaderText, /chat\.init\s*\(/, "must initialise the generated Chat client");
+// Basecamp 0.4.0 can refuse the backend's first chat_module.init, in the
+// CallError or as the result's error; a refused init is tried again.
+requirePattern(chatHeader, chatHeaderText, /chat\.init\(config, &error\)[\s\S]*?!error\.ok\(\)[\s\S]*?refusedResult\(result\.template getError<QString>\(\)\)\)[\s\S]*?InitOutcome::Refused/, "must read a refused Chat init as a refusal");
+requirePattern(chatSource, chatText, /case InitOutcome::Refused:[\s\S]*?QTimer::singleShot\(kInitRetryMs[\s\S]*?tryInit\(attemptsLeft - 1\)/, "must try a refused Chat init again");
+// Delivery 0.4.0 logs no peer id: the Maker's bridge logs the one
+// getNodeInfo("PeerId") reports, and ui-e2e.sh's Logos transport dials it.
+requirePattern(chatHeader, chatHeaderText, /delivery\.getNodeInfo\(QStringLiteral\("PeerId"\)\)/, "must read the Delivery node's peer id");
+requirePattern(chatSource, chatText, /"LogosChatBridge:" << role_ << "Delivery node peer id" << deliveryPeer_/, "must log the Delivery node's peer id");
+{
+  const uiE2e = resolve(repositoryRoot, "deploy/scripts/ui-e2e.sh");
+  requirePattern(uiE2e, read(uiE2e, "UI end-to-end script"), /LogosChatBridge: maker Delivery node peer id \\\(\[0-9A-Za-z\]\*\\\)/, "must read the peer id the Maker's bridge logs");
+}
+for (const role of ["maker", "taker"]) {
+  const backend = resolve(basecampRoot, `${role}/src/lez_atomic_swap_${role}_backend.cpp`);
+  requirePattern(backend, read(backend, `${role} desk backend`), /chat_->initialise<logos::CallError>\(/, "must give the Chat bridge the call error type");
+}
 for (const [pattern, message] of [
   [/QTcpSocket|QNetworkAccessManager|QWebSocket/, "must not add a direct web transport"],
   [/QProcess|\bsystem\s*\(|\bpopen\s*\(|\bexec[a-z]*\s*\(/, "must not spawn commands"],
@@ -408,11 +443,10 @@ for (const pkg of packages) {
         report(metadataFile, `must take ${what} API from the committed common/deps/${module}.lidl`);
       }
     }
-    if (
-      metadata.dependency_overrides?.delivery_module?.input !== "chat_module" ||
-      metadata.dependency_overrides?.delivery_module?.file !== "rust-lib/deps/delivery_module.lidl"
-    ) {
-      report(metadataFile, "must reuse Chat's bundled Delivery API contract");
+    // Delivery is a universal module: the builder takes its API from the
+    // delivery_module input itself (Chat v0.4.0 no longer ships a copy).
+    if (metadata.dependency_overrides?.delivery_module !== undefined) {
+      report(metadataFile, "must take Delivery's API from the delivery_module input, not an override");
     }
     if (typeof metadata.description !== "string" || metadata.description.length < 40) {
       report(metadataFile, "must provide a meaningful user-facing description");
@@ -459,9 +493,14 @@ for (const pkg of packages) {
   requirePattern(
     backendHeader,
     header,
-    /SimpleSource[\s\S]*LogosUiPluginContext/,
-    "must inherit the generated QtRO source and LogosUiPluginContext",
+    /SimpleSource[\s\S]*LogosModuleContext/,
+    "must inherit the generated QtRO source and LogosModuleContext (its backend is a core module)",
   );
+  // Basecamp 0.4.0 can refuse a module backend's first calls while it
+  // registers the backend's token: the signer and Node start is tried again.
+  requirePattern(backendSource, source,
+    /void \w+::startRole\(\)[\s\S]*?signerStarted_ = lez_role_signer::start[\s\S]*?nodeStarted_ = lez_role_node::start[\s\S]*?QTimer::singleShot\(2000, this, \[this\] \{ startRole\(\); \}\)/,
+    "must try the signer and Node start again when a call is refused");
   requirePattern(backendSource, source, /modules\(\)\.chat_module/, "must use the generated Chat module wrapper");
   requirePattern(backendSource, source, /modules\(\)\.delivery_module/, "must use the generated Delivery module wrapper");
   requirePattern(
@@ -581,6 +620,94 @@ for (const pkg of packages) {
   );
 }
 
+// A call Basecamp refused answers its type's default (0, ""), which reads as
+// success: the role desks' signer and Node starts check each call's error.
+{
+  const signerFile = resolve(basecampRoot, "common/lez_role_signer.h");
+  const signer = read(signerFile, "role signer start");
+  for (const name of ["openError", "importError", "serveError"]) {
+    requirePattern(signerFile, signer, new RegExp(`&${name}\\)[\\s\\S]*?if \\(!${name}\\.ok\\(\\)\\)`), `must check the ${name} of its call`);
+  }
+  for (const [file, names] of [
+    ["common/lez_network_host.h", ["error"]],
+    ["common/lez_zcash_host.h", ["configureError", "startError"]],
+  ]) {
+    const hostFile = resolve(basecampRoot, file);
+    const host = read(hostFile, "desk host start");
+    for (const name of names) {
+      requirePattern(hostFile, host, new RegExp(`&${name}\\)[\\s\\S]*?!${name}\\.ok\\(\\)`), `must check the ${name} of its call`);
+    }
+  }
+  // ... and a LogosResult call can carry the refusal as its result's error
+  // ("token not recognized"), which is a refusal too
+  for (const [file, pattern] of [
+    ["common/lez_zcash_host.h", /!configured\.success && refusedResult\([\s\S]*?!started\.success && refusedResult\(/],
+    ["common/lez_network_host.h", /!result\.success && result\.template getError<QString>\(\)\.contains\(QLatin1String\("token not recognized"\)\)/],
+  ]) {
+    const hostFile = resolve(basecampRoot, file);
+    requirePattern(hostFile, read(hostFile, "desk host start"), pattern, "must read a refusal carried in a call's result as a refusal");
+  }
+  for (const [file, fn] of [["network/src/lez_network_backend.cpp", "LezNetworkBackend"], ["zcash/src/lez_zcash_node_backend.cpp", "LezZcashNodeBackend"]]) {
+    const backendFile = resolve(basecampRoot, file);
+    requirePattern(backendFile, read(backendFile, "desk backend"),
+      new RegExp(`void ${fn}::startNode\\(\\)[\\s\\S]*?&refused\\);[\\s\\S]*?QTimer::singleShot\\(2000, this, \\[this\\] \\{ startNode\\(\\); \\}\\)`),
+      "must start its node again when a call is refused");
+  }
+  const swapNodeFile = resolve(repositoryRoot, "modules/lez-swap-node/src/lez_swap_node_impl.cpp");
+  requirePattern(swapNodeFile, read(swapNodeFile, "swap node signer"),
+    /sign_public_transaction_message\(account, message, &error\)[\s\S]*?answer->set_value\(error\.ok\(\) \? signature : std::string\(\)\)/,
+    "must answer a refused signing call as unsigned, never with its default");
+  const nodeFile = resolve(basecampRoot, "common/lez_role_node.h");
+  const node = read(nodeFile, "role Node start");
+  for (const name of ["launcherError", "startError"]) {
+    requirePattern(nodeFile, node, new RegExp(`&${name}\\)[\\s\\S]*?if \\(!${name}\\.ok\\(\\)\\) return false`), `must check the ${name} of its call`);
+  }
+}
+
+// Every desk, the two role desks and the LEZ Network and Zcash Node desks:
+// Basecamp 0.4.0 starts an installed app's backend only as the core module
+// `<desk>_backend` ("backend": "module", ADR 0227), and the package builder
+// refuses an icon that is not a 256x256 PNG (logos-package spec, icon contract).
+for (const directory of ["maker", "taker", "network", "zcash"]) {
+  const metadataFile = resolve(basecampRoot, directory, "metadata.json");
+  const metadata = parseJson(metadataFile, "desk metadata");
+  if (metadata === null) continue;
+  if (metadata.backend !== "module") report(metadataFile, 'must run its backend as a core module ("backend": "module")');
+  const header = read(resolve(basecampRoot, directory, `src/${metadata.name}_backend.h`), "desk backend header");
+  requirePattern(resolve(basecampRoot, directory, `src/${metadata.name}_backend.h`), header,
+    /public LogosModuleContext/, "must derive LogosModuleContext, the context of a core module");
+  rejectPattern(resolve(basecampRoot, directory, `src/${metadata.name}_backend.h`), header,
+    /LogosUiPluginContext/, "must not derive LogosUiPluginContext (ui-host's context)");
+  const iconFile = resolve(basecampRoot, directory, metadata.icon ?? "");
+  try {
+    const fd = openSync(iconFile, "r");
+    const head = Buffer.alloc(24);
+    readSync(fd, head, 0, 24, 0);
+    closeSync(fd);
+    const png = head.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    if (!png || head.readUInt32BE(16) !== 256 || head.readUInt32BE(20) !== 256) {
+      report(iconFile, "the desk icon must be a 256x256 PNG");
+    }
+  } catch (error) {
+    report(iconFile, `the desk icon is unavailable (${error.code ?? error.message})`);
+  }
+}
+
+// The role modules Basecamp loads beside the desks (lez_swap_node,
+// lez_<role>_node) are built by the same builder, so they speak the
+// protocol Basecamp 0.4.0 speaks.
+for (const module of ["lez-swap-node", "lez-maker-node", "lez-taker-node"]) {
+  const flakeFile = resolve(repositoryRoot, "modules", module, "flake.nix");
+  requirePattern(flakeFile, read(flakeFile, "role module flake"),
+    new RegExp(`logos-module-builder\\.url\\s*=\\s*"github:logos-co\\/logos-module-builder\\/${builderCommit}"`),
+    "must pin the module builder the desks are built with");
+  const moduleLock = parseJson(resolve(repositoryRoot, "modules", module, "flake.lock"), "role module flake lock");
+  const name = moduleLock?.nodes?.[moduleLock?.root]?.inputs?.["logos-module-builder"];
+  if (moduleLock?.nodes?.[name]?.locked?.rev !== builderCommit) {
+    report(resolve(repositoryRoot, "modules", module, "flake.lock"), "must lock the module builder the desks are built with");
+  }
+}
+
 read(resolve(basecampRoot, "README.md"), "Basecamp package build and operator guide");
 const packageFile = resolve(repositoryRoot, "package.json");
 const packageManifest = parseJson(packageFile, "root package manifest");
@@ -639,8 +766,8 @@ requirePattern(
 );
 
 // The LEZ Network desk (network/): not a swap desk; it only hosts the LEZ
-// network node and the LEZ indexer in a Basecamp, so it may call those two
-// modules — through the committed interface files — and nothing else.
+// network's Bedrock node in a Basecamp, so it may call that module — through
+// the committed interface file — and nothing else.
 {
   const metadataFile = resolve(basecampRoot, "network/metadata.json");
   const metadata = parseJson(metadataFile, "LEZ Network desk metadata");
@@ -648,10 +775,12 @@ requirePattern(
     if (metadata.name !== "lez_network" || metadata.type !== "ui_qml" || metadata.interface !== "universal") {
       report(metadataFile, "must be the universal ui_qml package lez_network");
     }
-    if (JSON.stringify(metadata.dependencies) !== JSON.stringify(["blockchain_module", "lez_indexer_module"])) {
-      report(metadataFile, "must grant only the LEZ network node and LEZ indexer modules");
+    // The LEZ indexer runs beside this Basecamp (no Logos indexer module
+    // targets LEZ v0.4.x): the desk hosts the Bedrock node only.
+    if (JSON.stringify(metadata.dependencies) !== JSON.stringify(["blockchain_module"])) {
+      report(metadataFile, "must grant only the LEZ network node module");
     }
-    for (const module of ["blockchain_module", "lez_indexer_module"]) {
+    for (const module of ["blockchain_module"]) {
       if (
         metadata.dependency_overrides?.[module]?.file !== `deps/${module}.lidl` ||
         metadata.dependency_overrides?.[module]?.input !== undefined
@@ -662,36 +791,34 @@ requirePattern(
   }
 }
 
-// Issue #147: Logos's chat_module 0.2.2 declares a bare delivery_module, so an
-// install of a desk that required it also planned the newest Delivery (0.3.3),
-// which Chat 0.2.2 cannot read. The catalog publishes that release with its
-// Delivery pinned (deploy/scripts/package-chat-module.sh), under a pre-release
-// of 0.2.2 the desks require exactly; its Delivery requirement is the one the
-// desks give their own delivery_module entry (Chat's pinned Delivery v0.2.0).
+// Issue #147: Logos's chat_module 0.2.2 declared a bare delivery_module, so an
+// install of a desk that required it also planned the newest Delivery, and the
+// catalog published its own cut of Chat with Delivery pinned. chat_module 0.4.0,
+// the Chat the desks are built against (apps/basecamp/flake.lock), declares
+// delivery_module with a version: the catalog publishes no Chat, and its set
+// takes Logos's release asset, pinned by sha256, only to set the desks'
+// requirements of Chat and Delivery (deploy/scripts/fetch-chat-module.sh).
 {
-  const chatPackageFile = resolve(repositoryRoot, "deploy/scripts/package-chat-module.sh");
+  const chatPackageFile = resolve(repositoryRoot, "deploy/scripts/fetch-chat-module.sh");
   const chatPackage = read(chatPackageFile, "catalog Chat module script");
   if (chatPackage !== null) {
     const value = (name) => chatPackage.match(new RegExp(`^readonly ${name}=(\\S+)$`, "m"))?.[1];
-    if (value("CHAT_MODULE_SOURCE_VERSION") !== "0.2.2") {
-      report(chatPackageFile, "must cut the catalog's Chat module from the Chat v0.2.2 release the desks are built against");
+    const lock = JSON.parse(readFileSync(resolve(repositoryRoot, "apps/basecamp/flake.lock"), "utf8"));
+    const chatRef = lock.nodes[lock.nodes[lock.root].inputs.chat_module]?.original?.ref;
+    if (`v${value("CHAT_MODULE_VERSION")}` !== chatRef) {
+      report(chatPackageFile, `must take the Chat release the desks are built against (apps/basecamp/flake.lock pins ${chatRef})`);
     }
-    if (!/^[0-9a-f]{64}$/.test(value("CHAT_MODULE_SOURCE_SHA256") ?? "")) {
+    if (!/^[0-9a-f]{64}$/.test(value("CHAT_MODULE_SHA256") ?? "")) {
       report(chatPackageFile, "must pin the Chat release asset by sha256");
     }
-    if (!/^0\.2\.2-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*$/.test(value("CHAT_MODULE_VERSION") ?? "")) {
-      report(chatPackageFile, "must publish a pre-release of 0.2.2, which no official release equals or outranks in a range");
-    }
-    if (value("DELIVERY_REQUIREMENT") !== "'~0.2.0'") {
-      report(chatPackageFile, "must require the Delivery 0.2.x the desks require (Chat v0.2.2 pins Delivery v0.2.0)");
-    }
-    requirePattern(chatPackageFile, chatPackage, /releases\/download\/chat_module-v\$CHAT_MODULE_SOURCE_VERSION\//, "must fetch the official release asset");
+    requirePattern(chatPackageFile, chatPackage, /releases\/download\/chat_module-v\$CHAT_MODULE_VERSION\//, "must fetch the official release asset");
   }
   const workflowFile = resolve(repositoryRoot, ".github/workflows/release-packages.yml");
   const workflow = read(workflowFile, "catalog package workflow");
-  requirePattern(workflowFile, workflow, /deploy\/scripts\/package-chat-module\.sh --out "\$RUNNER_TEMP\/chat_module\.lgx"/, "must build the catalog's Chat module");
-  requirePattern(workflowFile, workflow, /pin-package-dependencies\.sh --out _pinned[^\n]*\\\n[^\n]*"\$RUNNER_TEMP\/chat_module\.lgx"/, "must pin the desks to the catalog's Chat module");
+  requirePattern(workflowFile, workflow, /deploy\/scripts\/fetch-chat-module\.sh --out "\$RUNNER_TEMP\/chat_module\.lgx"/, "must take Logos's released Chat module");
+  requirePattern(workflowFile, workflow, /pin-package-dependencies\.sh --out _pinned[^\n]*\\\n[^\n]*"\$RUNNER_TEMP\/chat_module\.lgx"/, "must pin the desks to the Chat they are built against");
   rejectPattern(workflowFile, workflow, /one chat_module /, "must not publish the Chat module built from its flake");
+  rejectPattern(workflowFile, workflow, /for name in lez_atomic_swap_maker [a-z_ ]*chat_module/, "must not publish Logos's Chat release in the catalog");
   const pinFile = resolve(repositoryRoot, "deploy/scripts/pin-package-dependencies.sh");
   const pinScript = read(pinFile, "dependency pinning script");
   requirePattern(pinFile, pinScript, /return version if name in OURS(?: \| UNRELEASED)? or "-" in version/, "must require every pre-release (patched build) and every unreleased upstream build exactly");
@@ -706,6 +833,6 @@ if (errors.length > 0) {
   process.exitCode = 1;
 } else {
   process.stdout.write(
-    "M6 Basecamp package contract: GREEN (2 ui_qml swap packages and the LEZ Network desk, 19 typed slots, pinned E2EE Chat plus signed Delivery discovery, the catalog Chat module pinned to Delivery 0.2.x)\n",
+    "M6 Basecamp package contract: GREEN (2 ui_qml swap packages and the LEZ Network desk, 19 typed slots, pinned E2EE Chat plus signed Delivery discovery, the desks pinned to the Chat 0.4.0 release)\n",
   );
 }

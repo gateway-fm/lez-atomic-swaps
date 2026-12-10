@@ -21,14 +21,14 @@ cargo build --locked -p lez-runtime-healthcheck
 readonly source_bin_dir="${SOURCE_BIN_DIR:-target/debug}"
 # The LEZ sidecar and, for a build with the Monero role, the Monero Stage-A planner come from
 # the builder image; the staged install is only verified, never run.
-builder_programs=(lez-v02-bridge-poc)
-[[ -e "$source_bin_dir/lez-xmr-maker-actor" ]] && builder_programs+=(lez-v02-xmr-stage-a-plan)
+builder_programs=(lez-bridge-sidecar)
+[[ -e "$source_bin_dir/lez-xmr-maker-actor" ]] && builder_programs+=(lez-xmr-stage-a-plan)
 for builder_program in "${builder_programs[@]}"; do
   printf '#!/bin/sh\nexit 1\n' >"$stage/$builder_program"
   chmod 0755 "$stage/$builder_program"
 done
 SOURCE_BIN_DIR="$source_bin_dir" \
-SIDECAR_PROGRAM="${SIDECAR_PROGRAM:-$stage/lez-v02-bridge-poc}" \
+SIDECAR_PROGRAM="${SIDECAR_PROGRAM:-$stage/lez-bridge-sidecar}" \
 DESTDIR="$stage" \
   ./scripts/install-maker-node-service.sh
 
@@ -56,9 +56,9 @@ if [[ -e "$stage/etc/lez/maker/monero.conf.example" ]]; then
   systemd-analyze verify "$verified_unit"
   test "$(stat -c '%a' "$stage/usr/bin/lez-xmr-maker-actor")" = 755
   test "$(stat -c '%a' "$stage/usr/bin/xmr-reference-tag17")" = 755
-  test "$(stat -c '%a' "$stage/usr/bin/lez-v02-xmr-stage-a-plan")" = 755
+  test "$(stat -c '%a' "$stage/usr/bin/lez-xmr-stage-a-plan")" = 755
 else
-  test ! -e "$stage/usr/bin/lez-xmr-maker-actor" && test ! -e "$stage/usr/bin/lez-v02-xmr-stage-a-plan"
+  test ! -e "$stage/usr/bin/lez-xmr-maker-actor" && test ! -e "$stage/usr/bin/lez-xmr-stage-a-plan"
 fi
 
 test "$(stat -c '%a' "$stage/usr/bin/lez-maker-node")" = 755

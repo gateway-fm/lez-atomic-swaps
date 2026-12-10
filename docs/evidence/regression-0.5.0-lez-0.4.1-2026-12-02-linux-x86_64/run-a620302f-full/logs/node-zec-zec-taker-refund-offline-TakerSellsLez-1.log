@@ -1,0 +1,39 @@
+[00:39:11] === zec-taker-refund-offline (stamp 179625835102)
+[00:39:11] preflight: indexer historical reads
+[00:39:12]   indexer serves historical reads at the tip (11080)
+[00:39:12] preflight: LEZ finality check waived by request
+[00:39:13]   Maker CLI published offer-e2e-zectt-179625835202 on its running Node
+[00:39:15]   Taker took offer-e2e-zectt-179625835202: swap zec-25f986cf (not_activated)
+[00:39:16]   take-time agreement: Maker funds 4ba65afd770fe683…:0, Zcash anchor 533, refund height 549
+[00:39:16]   receipt: swap zec-25f986cf4c36d60d63f1ec31bf3efb69a878e428fec20990798d7f3aa5d8c28a, actor config /var/lib/lez/taker/btc/swaps/1cb2c031c1f628d24d913fb71cd4535fc5fc4037e672482aa29c20764d23daae/zec-actor/taker/actor-config.json
+[00:39:16]   cutting the Maker Node's zebra route: it will observe the Taker's lock but cannot fund Zcash
+[00:39:16]   [0 s] waiting for the Taker actor of zec-25f986cf to reach phase awaiting_maker_confirmations/both_legs_locked/taker_lock_confirmed (Taker LEZ lock confirmed, Maker without zebra): taker not_activated | actor at - | maker leased | zebra 532 | LEZ finalized 11081, tip 11094 (13 unfinalized) [heartbeat]
+[00:39:20]   [3 s] waiting for the Taker actor of zec-25f986cf to reach phase awaiting_maker_confirmations/both_legs_locked/taker_lock_confirmed (Taker LEZ lock confirmed, Maker without zebra): taker awaiting_first_lock | actor at offered | maker offered | zebra 532 | LEZ finalized 11081, tip 11094 (13 unfinalized) [heartbeat]
+[00:39:42]   [25 s] waiting for the Taker actor of zec-25f986cf to reach phase awaiting_maker_confirmations/both_legs_locked/taker_lock_confirmed (Taker LEZ lock confirmed, Maker without zebra): taker awaiting_second_lock | actor at offered | maker offered | zebra 532 | LEZ finalized 11100, tip 11111 (11 unfinalized) [heartbeat]
+[00:39:45]   [29 s] waiting for the Taker actor of zec-25f986cf to reach phase awaiting_maker_confirmations/both_legs_locked/taker_lock_confirmed (Taker LEZ lock confirmed, Maker without zebra): taker awaiting_second_lock | actor at taker_lock_confirmed | maker taker_lock_confirmed | zebra 532 | LEZ finalized 11100, tip 11111 (11 unfinalized) [heartbeat]
+[00:39:46]   [0 s] waiting for the Maker's zec-25f986cf to reach awaiting_maker_confirmations/both_legs_locked/taker_lock_confirmed (Maker observing the Taker's LEZ lock without zebra): maker taker_lock_confirmed (schedule leased) | LEZ finalized 11100, tip 11111 (11 unfinalized) [heartbeat]
+[00:39:46]   the Maker observed the Taker's LEZ lock; stopping the Maker Node so it never funds Zcash
+[00:39:46]   the Taker's side (uid 4713) is refused: connect EACCES, list Delivery EACCES, 0 descriptors into it
+[00:39:47]   both Nodes report chat and delivery unavailable, and degraded; the Maker holds no Chat connection
+[00:39:57]   waiting 450s for the agreement's LEZ refund time (the profile's delay after provisioning)
+[00:39:57]   [0 s] waiting for for the agreement's LEZ refund time (the profile's delay after provisioning): sleeping | LEZ finalized 11100, tip 11111 (11 unfinalized) [heartbeat]
+[00:40:57]   [60 s] waiting for for the agreement's LEZ refund time (the profile's delay after provisioning): sleeping | LEZ finalized 11151, tip 11158 (7 unfinalized) [heartbeat]
+[00:41:57]   [120 s] waiting for for the agreement's LEZ refund time (the profile's delay after provisioning): sleeping | LEZ finalized 11201, tip 11205 (4 unfinalized) [heartbeat]
+[00:42:57]   [180 s] waiting for for the agreement's LEZ refund time (the profile's delay after provisioning): sleeping | LEZ finalized 11251, tip 11256 (5 unfinalized) [heartbeat]
+[00:43:57]   [240 s] waiting for for the agreement's LEZ refund time (the profile's delay after provisioning): sleeping | LEZ finalized 11303, tip 11309 (6 unfinalized) [heartbeat]
+[00:44:57]   [300 s] waiting for for the agreement's LEZ refund time (the profile's delay after provisioning): sleeping | LEZ finalized 11357, tip 11365 (8 unfinalized) [heartbeat]
+[00:45:57]   [360 s] waiting for for the agreement's LEZ refund time (the profile's delay after provisioning): sleeping | LEZ finalized 11407, tip 11412 (5 unfinalized) [heartbeat]
+[00:46:57]   [420 s] waiting for for the agreement's LEZ refund time (the profile's delay after provisioning): sleeping | LEZ finalized 11456, tip 11460 (4 unfinalized) [heartbeat]
+[00:47:28]   the Taker's LEZ lock is confirmed, the Maker is down and the LEZ refund time has passed
+[00:47:28]   [0 s] waiting for the Taker's refund of zec-25f986cf to reach refunded: taker refund_available (generation 1) | maker unreachable | LEZ finalized 11472, tip 11477 (5 unfinalized) [heartbeat]
+[00:47:29]   refund request admitted (attempt 1, taker refund_available | maker: unreachable)
+[00:47:34]   [6 s] waiting for the Taker's refund of zec-25f986cf to reach refunded: taker refund_in_progress (generation 1) | maker unreachable | LEZ finalized 11472, tip 11477 (5 unfinalized) [heartbeat]
+[00:47:51]   [23 s] waiting for the Taker's refund of zec-25f986cf to reach refunded: taker refunded (generation 2) | maker unreachable | LEZ finalized 11490, tip 11494 (4 unfinalized) [heartbeat]
+[00:47:51]   Taker refunded its LEZ escrow
+[00:47:51]   the Taker's side is still refused: connect EACCES, list Delivery EACCES
+[00:48:02]   both dependencies are back and neither Node is degraded
+[00:48:02]   Maker refund queued: {"schema_version": 1, "swap_id": "zec-25f986cf4c36d60d63f1ec31bf3efb69a878e428fec20990798d7f3aa5d8c28a", "action": "refund", "requested_after_generation": 16, "
+[00:48:02]   [0 s] waiting for the Maker's zec-25f986cf to reach a terminal state (reconciling the refunded LEZ leg): maker taker_lock_confirmed (schedule leased) | LEZ finalized 11507, tip 11511 (4 unfinalized) [heartbeat]
+[00:48:12]   [9 s] waiting for the Maker's zec-25f986cf to reach a terminal state (reconciling the refunded LEZ leg): maker refunded (schedule terminal) | LEZ finalized 11507, tip 11511 (4 unfinalized) [heartbeat]
+[00:48:12]   zebra: the provisioned coinbase outpoint 4ba65afd770f:0 is still unspent; Maker ended refunded
+[00:48:12] === zec-taker-refund-offline: passed in 541s

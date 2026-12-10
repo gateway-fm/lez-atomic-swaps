@@ -1,0 +1,6 @@
+apps/basecamp/README.md
+apps/basecamp/flake.nix
+scripts/check-m6-basecamp-package-contract.mjs
+scripts/check-runtime-profiles.py
+scripts/ci-basecamp-nix-store-cache.sh
+scripts/test-m6-basecamp-integration.sh
