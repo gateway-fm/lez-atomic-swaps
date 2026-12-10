@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
-  "measured_on": "2026-12-09",
+  "measured_on": "2026-12-10",
   "execution": {
     "lez": "v0.1.2/cf3639d8252040d13b3d4e933feb19b42c76e14a",
     "risc0": "3.0.5",
-    "elf_sha256": "8385d19ac4e8e1a42a308b334818ff523b25bcc031edae18478705c7d4bc893b",
-    "image_id": "ff0c9ce32cf711c0c5af49798fd4f7fe3e1b7ecf4a8aefd2d934315575cdd19d",
+    "elf_sha256": "545da1fb943b5d10bf07de79ce54f4a84f8255b0104d3ab6215981a00e53aaa1",
+    "image_id": "c9f8a0d8f04fd5354f03a940e4cfefa7234f43849daf30322c6d6f0305c74219",
     "model": "production V03State transition; mandatory Clock excluded; authenticated-transfer and ATA/Token recursion included"
   },
   "operations": [
@@ -17,9 +17,9 @@
           "role": "escrow_root",
           "segments": 1,
           "total_cycles": 524288,
-          "user_cycles": 314372,
+          "user_cycles": 314342,
           "paging_cycles": 59820,
-          "reserved_cycles": 150096
+          "reserved_cycles": 150126
         },
         {
           "position": 2,
@@ -32,7 +32,7 @@
         }
       ],
       "recursive_total_cycles": 655360,
-      "recursive_user_cycles": 361177,
+      "recursive_user_cycles": 361147,
       "recursive_user_cycle_budget": 375000
     },
     {
@@ -43,9 +43,9 @@
           "role": "escrow_root",
           "segments": 1,
           "total_cycles": 524288,
-          "user_cycles": 361996,
+          "user_cycles": 361966,
           "paging_cycles": 64910,
-          "reserved_cycles": 97382
+          "reserved_cycles": 97412
         },
         {
           "position": 2,
@@ -58,7 +58,7 @@
         }
       ],
       "recursive_total_cycles": 655360,
-      "recursive_user_cycles": 442030,
+      "recursive_user_cycles": 442000,
       "recursive_user_cycle_budget": 460000
     },
     {
@@ -69,9 +69,9 @@
           "role": "escrow_root",
           "segments": 1,
           "total_cycles": 524288,
-          "user_cycles": 394713,
+          "user_cycles": 394683,
           "paging_cycles": 67125,
-          "reserved_cycles": 62450
+          "reserved_cycles": 62480
         },
         {
           "position": 2,
@@ -84,7 +84,7 @@
         }
       ],
       "recursive_total_cycles": 655360,
-      "recursive_user_cycles": 474765,
+      "recursive_user_cycles": 474735,
       "recursive_user_cycle_budget": 490000
     },
     {
@@ -95,22 +95,22 @@
           "role": "escrow_root",
           "segments": 1,
           "total_cycles": 524288,
-          "user_cycles": 314282,
+          "user_cycles": 314432,
           "paging_cycles": 59820,
-          "reserved_cycles": 150186
+          "reserved_cycles": 150036
         },
         {
           "position": 2,
           "role": "authenticated_transfer_child",
           "segments": 1,
           "total_cycles": 131072,
-          "user_cycles": 46805,
+          "user_cycles": 46790,
           "paging_cycles": 30942,
-          "reserved_cycles": 53325
+          "reserved_cycles": 53340
         }
       ],
       "recursive_total_cycles": 655360,
-      "recursive_user_cycles": 361087,
+      "recursive_user_cycles": 361222,
       "recursive_user_cycle_budget": 375000
     },
     {
@@ -121,22 +121,22 @@
           "role": "escrow_root",
           "segments": 1,
           "total_cycles": 524288,
-          "user_cycles": 361906,
+          "user_cycles": 362056,
           "paging_cycles": 64910,
-          "reserved_cycles": 97472
+          "reserved_cycles": 97322
         },
         {
           "position": 2,
           "role": "authenticated_transfer_child",
           "segments": 1,
           "total_cycles": 131072,
-          "user_cycles": 80034,
+          "user_cycles": 80019,
           "paging_cycles": 31586,
-          "reserved_cycles": 19452
+          "reserved_cycles": 19467
         }
       ],
       "recursive_total_cycles": 655360,
-      "recursive_user_cycles": 441940,
+      "recursive_user_cycles": 442075,
       "recursive_user_cycle_budget": 460000
     },
     {
@@ -147,22 +147,22 @@
           "role": "escrow_root",
           "segments": 1,
           "total_cycles": 524288,
-          "user_cycles": 376546,
+          "user_cycles": 376696,
           "paging_cycles": 65528,
-          "reserved_cycles": 82214
+          "reserved_cycles": 82064
         },
         {
           "position": 2,
           "role": "authenticated_transfer_child",
           "segments": 1,
           "total_cycles": 131072,
-          "user_cycles": 80034,
+          "user_cycles": 80019,
           "paging_cycles": 31586,
-          "reserved_cycles": 19452
+          "reserved_cycles": 19467
         }
       ],
       "recursive_total_cycles": 655360,
-      "recursive_user_cycles": 456580,
+      "recursive_user_cycles": 456715,
       "recursive_user_cycle_budget": 475000
     },
     {
@@ -173,13 +173,13 @@
           "role": "escrow_root",
           "segments": 1,
           "total_cycles": 524288,
-          "user_cycles": 291722,
+          "user_cycles": 291782,
           "paging_cycles": 54590,
-          "reserved_cycles": 177976
+          "reserved_cycles": 177916
         }
       ],
       "recursive_total_cycles": 524288,
-      "recursive_user_cycles": 291722,
+      "recursive_user_cycles": 291782,
       "recursive_user_cycle_budget": 305000
     },
     {
@@ -190,18 +190,18 @@
           "role": "escrow_root",
           "segments": 1,
           "total_cycles": 524288,
-          "user_cycles": 448977,
+          "user_cycles": 449097,
           "paging_cycles": 61986,
-          "reserved_cycles": 13325
+          "reserved_cycles": 13205
         },
         {
           "position": 2,
           "role": "ata_child",
           "segments": 1,
           "total_cycles": 524288,
-          "user_cycles": 355711,
+          "user_cycles": 355771,
           "paging_cycles": 44072,
-          "reserved_cycles": 124505
+          "reserved_cycles": 124445
         },
         {
           "position": 3,
@@ -214,7 +214,7 @@
         }
       ],
       "recursive_total_cycles": 1310720,
-      "recursive_user_cycles": 911370,
+      "recursive_user_cycles": 911550,
       "recursive_user_cycle_budget": 950000
     },
     {
@@ -225,9 +225,9 @@
           "role": "escrow_root",
           "segments": 1,
           "total_cycles": 1048576,
-          "user_cycles": 468630,
+          "user_cycles": 468690,
           "paging_cycles": 62256,
-          "reserved_cycles": 517690
+          "reserved_cycles": 517630
         },
         {
           "position": 2,
@@ -249,7 +249,7 @@
         }
       ],
       "recursive_total_cycles": 1835008,
-      "recursive_user_cycles": 822952,
+      "recursive_user_cycles": 823012,
       "recursive_user_cycle_budget": 860000
     },
     {
@@ -260,18 +260,18 @@
           "role": "escrow_root",
           "segments": 1,
           "total_cycles": 1048576,
-          "user_cycles": 549522,
+          "user_cycles": 549642,
           "paging_cycles": 70940,
-          "reserved_cycles": 428114
+          "reserved_cycles": 427994
         },
         {
           "position": 2,
           "role": "ata_child",
           "segments": 1,
           "total_cycles": 524288,
-          "user_cycles": 395936,
+          "user_cycles": 395996,
           "paging_cycles": 45399,
-          "reserved_cycles": 82953
+          "reserved_cycles": 82893
         },
         {
           "position": 3,
@@ -284,7 +284,7 @@
         }
       ],
       "recursive_total_cycles": 1835008,
-      "recursive_user_cycles": 1075975,
+      "recursive_user_cycles": 1076155,
       "recursive_user_cycle_budget": 1120000
     },
     {
@@ -295,13 +295,13 @@
           "role": "escrow_root",
           "segments": 1,
           "total_cycles": 524288,
-          "user_cycles": 291572,
+          "user_cycles": 291617,
           "paging_cycles": 54590,
-          "reserved_cycles": 178126
+          "reserved_cycles": 178081
         }
       ],
       "recursive_total_cycles": 524288,
-      "recursive_user_cycles": 291572,
+      "recursive_user_cycles": 291617,
       "recursive_user_cycle_budget": 305000
     },
     {
@@ -312,31 +312,31 @@
           "role": "escrow_root",
           "segments": 1,
           "total_cycles": 524288,
-          "user_cycles": 448197,
+          "user_cycles": 448617,
           "paging_cycles": 61986,
-          "reserved_cycles": 14105
+          "reserved_cycles": 13685
         },
         {
           "position": 2,
           "role": "ata_child",
           "segments": 1,
           "total_cycles": 524288,
-          "user_cycles": 354991,
+          "user_cycles": 355366,
           "paging_cycles": 44072,
-          "reserved_cycles": 125225
+          "reserved_cycles": 124850
         },
         {
           "position": 3,
           "role": "token_grandchild",
           "segments": 1,
           "total_cycles": 262144,
-          "user_cycles": 106352,
+          "user_cycles": 106517,
           "paging_cycles": 40774,
-          "reserved_cycles": 115018
+          "reserved_cycles": 114853
         }
       ],
       "recursive_total_cycles": 1310720,
-      "recursive_user_cycles": 909540,
+      "recursive_user_cycles": 910500,
       "recursive_user_cycle_budget": 950000
     },
     {
@@ -347,31 +347,31 @@
           "role": "escrow_root",
           "segments": 1,
           "total_cycles": 1048576,
-          "user_cycles": 468300,
+          "user_cycles": 468675,
           "paging_cycles": 62256,
-          "reserved_cycles": 518020
+          "reserved_cycles": 517645
         },
         {
           "position": 2,
           "role": "ata_child",
           "segments": 1,
           "total_cycles": 524288,
-          "user_cycles": 223355,
+          "user_cycles": 223685,
           "paging_cycles": 42719,
-          "reserved_cycles": 258214
+          "reserved_cycles": 257884
         },
         {
           "position": 3,
           "role": "token_grandchild",
           "segments": 1,
           "total_cycles": 262144,
-          "user_cycles": 130562,
+          "user_cycles": 130727,
           "paging_cycles": 40787,
-          "reserved_cycles": 90795
+          "reserved_cycles": 90630
         }
       ],
       "recursive_total_cycles": 1835008,
-      "recursive_user_cycles": 822217,
+      "recursive_user_cycles": 823087,
       "recursive_user_cycle_budget": 860000
     },
     {
@@ -382,31 +382,31 @@
           "role": "escrow_root",
           "segments": 1,
           "total_cycles": 1048576,
-          "user_cycles": 494198,
+          "user_cycles": 494618,
           "paging_cycles": 62991,
-          "reserved_cycles": 491387
+          "reserved_cycles": 490967
         },
         {
           "position": 2,
           "role": "ata_child",
           "segments": 1,
           "total_cycles": 524288,
-          "user_cycles": 395966,
+          "user_cycles": 396341,
           "paging_cycles": 45399,
-          "reserved_cycles": 82923
+          "reserved_cycles": 82548
         },
         {
           "position": 3,
           "role": "token_grandchild",
           "segments": 1,
           "total_cycles": 262144,
-          "user_cycles": 130562,
+          "user_cycles": 130727,
           "paging_cycles": 40787,
-          "reserved_cycles": 90795
+          "reserved_cycles": 90630
         }
       ],
       "recursive_total_cycles": 1835008,
-      "recursive_user_cycles": 1020726,
+      "recursive_user_cycles": 1021686,
       "recursive_user_cycle_budget": 1065000
     }
   ]
