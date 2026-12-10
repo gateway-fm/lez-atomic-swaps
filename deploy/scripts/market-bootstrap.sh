@@ -16,7 +16,7 @@ readonly INDEXER_URL="${INDEXER_URL:-http://127.0.0.1:8779}"
 readonly CHANNEL_ID="b6adb2d238911395adde0b2f40b880ec03ffd1a3a8d97e7df8cacadf08873748"
 # LEZ program identity of the pinned escrow guest: its Risc0 image ID, which the
 # deployment evidence's preflight.image_id must equal (checked below).
-readonly ESCROW_PROGRAM_ID="${ESCROW_PROGRAM_ID:-5f200aa6e3d06a9b020f071a71e58497ddaf99f383be03c0c3ce74826f93c0db}"
+readonly ESCROW_PROGRAM_ID="${ESCROW_PROGRAM_ID:-c3aee02ee5cdaae31daf74623fe73c84a10cfdeb132d7e2e1d93854ad8673743}"
 readonly AUTH_TRANSFER_PROGRAM_ID="fe96c4228babbe8bc578e3e25b884cacb07f8c86541f27ed676789875eef875a"
 readonly DEPLOYER="${DEPLOYER:-/provision/escrow-artifact/debug/lez-zec-escrow-v02-deployer}"
 readonly VAULT_CLAIM_BIN="${VAULT_CLAIM_BIN:-/provision/sidecar/lez-v02-vault-claim-poc}"

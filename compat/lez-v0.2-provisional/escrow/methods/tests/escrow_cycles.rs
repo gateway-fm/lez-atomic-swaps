@@ -41,9 +41,9 @@ use spel_framework_core::pda::{compute_pda, seed_from_str};
 /// The program id the deployment manifest pins. The escrow deployed on LEZ
 /// testnet 0.2 (c22d61fc…, block 10566) is the program before the custody
 /// fix of TM-0032; these cycles are measured on the pinned one.
-const DEPLOYED_IMAGE_ID: &str = "5f200aa6e3d06a9b020f071a71e58497ddaf99f383be03c0c3ce74826f93c0db";
+const DEPLOYED_IMAGE_ID: &str = "c3aee02ee5cdaae31daf74623fe73c84a10cfdeb132d7e2e1d93854ad8673743";
 const DEPLOYED_PROGRAM_ID_WORDS: [u32; 8] = [
-    2785681503, 2607468771, 436670210, 2542069105, 4086935517, 3221470851, 2188693187, 3686830959,
+    786476739, 3819621861, 1651814173, 2218583871, 3959229601, 780021011, 1250267933, 1127704536,
 ];
 
 /// The chain's ceiling for one public execution.

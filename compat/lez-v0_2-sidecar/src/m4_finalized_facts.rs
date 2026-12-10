@@ -7,18 +7,18 @@ use crate::{BridgeRuntimeError, FinalizedIndexerApi, HistoricalAccount, M4StageA
 
 /// Exact checked M4 escrow image identifier from the source-controlled deployment manifest.
 pub const CHECKED_M4_ESCROW_PROGRAM_ID_HEX: &str =
-    "5f200aa6e3d06a9b020f071a71e58497ddaf99f383be03c0c3ce74826f93c0db";
+    "c3aee02ee5cdaae31daf74623fe73c84a10cfdeb132d7e2e1d93854ad8673743";
 
 /// Word encoding of [`CHECKED_M4_ESCROW_PROGRAM_ID_HEX`] accepted by official LEZ v0.2.
 pub const CHECKED_M4_ESCROW_PROGRAM_ID: [u32; 8] = [
-    0xa60a_205f,
-    0x9b6a_d0e3,
-    0x1a07_0f02,
-    0x9784_e571,
-    0xf399_afdd,
-    0xc003_be83,
-    0x8274_cec3,
-    0xdbc0_936f,
+    0x2ee0_aec3,
+    0xe3aa_cde5,
+    0x6274_af1d,
+    0x843c_e73f,
+    0xebfd_0ca1,
+    0x2e7e_2d13,
+    0x4a85_931d,
+    0x4337_67d8,
 ];
 
 const FINALIZED_SNAPSHOT_BRACKET: &str =
