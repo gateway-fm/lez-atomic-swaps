@@ -1,0 +1,319 @@
+{
+  "scenario": "xmr-kill-taker",
+  "pair": "Monero",
+  "direction": "TakerSellsLez",
+  "stamp": "1797085684",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "role": "taker",
+  "points": [
+    {
+      "swap_id": "9d0d1d2c6ef208e94e07b2e79f9eec95269beed146797381531643b8b7af4183",
+      "kill": {
+        "point": "after the take",
+        "taker_state": "awaiting_first_lock",
+        "taker_actor_phase": "lez_locking",
+        "maker_phase": "leased",
+        "container": "m4fix-taker-node",
+        "exit_code": 137,
+        "oom_killed": false,
+        "finished_at": "2026-12-12T14:28:38.008723172Z"
+      },
+      "outcome": "completed",
+      "lez_before": {
+        "maker": 2050000,
+        "taker": 1950000
+      },
+      "lez_deltas": {
+        "maker": 50000,
+        "taker": -50000
+      },
+      "lez_transactions": {
+        "maker": 0,
+        "taker": 3
+      },
+      "maker_funding": [
+        {
+          "txid": "24ded5b710ca4426db0c1722c2017467041877bce77443f65b94edda331510f6",
+          "amount": 1000000000000,
+          "height": 111,
+          "destinations": [
+            "41pbo3UxQEEgnUgeVLzZjjVn5hiw4hv1aAJG1hjzgnQVBwpF3aspuaDfEEcBm7ufosAyJfQjzXdmv2fFdV5YcdepFcKLWg7"
+          ]
+        }
+      ],
+      "taker_sweep": {
+        "txid": "d8e92ea7613c8938e19cfcf4426c7abe840f84f71c1b89af09c5c0aae9b74edd",
+        "amount": 998191600000,
+        "height": 121
+      }
+    },
+    {
+      "swap_id": "ff0944798f1b61942ef966929bfed101b5c4346bd8f9d10572788e0c7889f4ac",
+      "kill": {
+        "point": "lock in flight",
+        "taker_state": "awaiting_first_lock",
+        "taker_actor_phase": "lez_locking",
+        "maker_phase": "offered",
+        "container": "m4fix-taker-node",
+        "exit_code": 137,
+        "oom_killed": false,
+        "finished_at": "2026-12-12T14:31:20.827080812Z"
+      },
+      "outcome": "completed",
+      "lez_before": {
+        "maker": 2100000,
+        "taker": 1900000
+      },
+      "lez_deltas": {
+        "maker": 50000,
+        "taker": -50000
+      },
+      "lez_transactions": {
+        "maker": 0,
+        "taker": 3
+      },
+      "maker_funding": [
+        {
+          "txid": "b51e15c04708c6aee3fd3cd36091780c65e9832a62fb4a2a4ae44dd1a15805f0",
+          "amount": 1000000000000,
+          "height": 131,
+          "destinations": [
+            "462M2yY1FzUMTYBW38yNWdTfNWN1qUTiAfq25kvVKJ5WX7PVVfh87gjLginDfqxzSgSSsY51EmgxPB7YRnAY7a9eVLjwKah"
+          ]
+        }
+      ],
+      "taker_sweep": {
+        "txid": "547adb2cf90b9f268fbc7fde82b1afb86c845c90f5d0713ed6562e686871a28c",
+        "amount": 998191600000,
+        "height": 141
+      }
+    },
+    {
+      "swap_id": "b3398f6abd7a824ea4b64fdde221cc2a1b8b0d77b3525e88e98ac0aae1777b55",
+      "kill": {
+        "point": "locked",
+        "taker_state": "awaiting_second_lock",
+        "taker_actor_phase": "taker_lock_confirmed",
+        "maker_phase": "offered",
+        "container": "m4fix-taker-node",
+        "exit_code": 137,
+        "oom_killed": false,
+        "finished_at": "2026-12-12T14:34:37.946051687Z"
+      },
+      "outcome": "completed",
+      "lez_before": {
+        "maker": 2150000,
+        "taker": 1850000
+      },
+      "lez_deltas": {
+        "maker": 50000,
+        "taker": -50000
+      },
+      "lez_transactions": {
+        "maker": 0,
+        "taker": 3
+      },
+      "maker_funding": [
+        {
+          "txid": "e25396c5bc00c1796ec6c4cdb8a83fd5042577aa2f253dd722498258556fcf96",
+          "amount": 1000000000000,
+          "height": 151,
+          "destinations": [
+            "49uR2tmWXJ4Yan8xpB1UbUDXfRhmJU9US7fMhqFSEN2FaySgCzq18aNUUd9HwuaRJHPGPj6u7jSks6ob1hab5yn3FYH3wuo"
+          ]
+        }
+      ],
+      "taker_sweep": {
+        "txid": "1d1fd0b3a0cc45681d663a9dadcefa67b2d9814519909872e2b97ca8070963d4",
+        "amount": 998191600000,
+        "height": 161
+      }
+    },
+    {
+      "swap_id": "a360a9853d73732b57d8c8a1b98f888c6d8c6d9e628fd655a227d56b9530ac64",
+      "kill": {
+        "point": "Monero verified",
+        "taker_state": "claim_available",
+        "taker_actor_phase": "both_legs_locked",
+        "maker_phase": "taker_lock_confirmed",
+        "container": "m4fix-taker-node",
+        "exit_code": 137,
+        "oom_killed": false,
+        "finished_at": "2026-12-12T14:37:42.270519873Z"
+      },
+      "outcome": "completed",
+      "lez_before": {
+        "maker": 2200000,
+        "taker": 1800000
+      },
+      "lez_deltas": {
+        "maker": 50000,
+        "taker": -50000
+      },
+      "lez_transactions": {
+        "maker": 0,
+        "taker": 3
+      },
+      "maker_funding": [
+        {
+          "txid": "6854e88a6f48d6d909647623dc258992b18e8a76a12b3f109f6e743c1e105da9",
+          "amount": 1000000000000,
+          "height": 171,
+          "destinations": [
+            "48q2triSiRUe3t9Htyr3mnW9Cp9AqaCZJXutwChB8trraQ386kLQFxycxvGh96SM2NTZM5wiNh86R23jjgUGRpHVSrjJKVK"
+          ]
+        }
+      ],
+      "taker_sweep": {
+        "txid": "b93ba736f57398aa8a7d7c1fd3d6c0a49e753ae895cc0c33571648976f46fdba",
+        "amount": 998191600000,
+        "height": 181
+      }
+    },
+    {
+      "swap_id": "3db7e3d6559c4078e269d671bb05a1616cb9447f011c886816a9370562dd1c4f",
+      "kill": {
+        "point": "claim authorised",
+        "taker_state": "claim_in_progress",
+        "taker_actor_phase": "claim_authorizing",
+        "maker_phase": "both_legs_locked",
+        "container": "m4fix-taker-node",
+        "exit_code": 137,
+        "oom_killed": false,
+        "finished_at": "2026-12-12T14:40:34.138659301Z"
+      },
+      "outcome": "completed",
+      "lez_before": {
+        "maker": 2250000,
+        "taker": 1750000
+      },
+      "lez_deltas": {
+        "maker": 50000,
+        "taker": -50000
+      },
+      "lez_transactions": {
+        "maker": 0,
+        "taker": 3
+      },
+      "maker_funding": [
+        {
+          "txid": "6febee8495aa10977f8b44c53fc4ad94cbc4fbcf805fda594bcff775530ef9c0",
+          "amount": 1000000000000,
+          "height": 191,
+          "destinations": [
+            "45AADMzwWPCAzUKBTjGwYVVVNcR2ZygkK1z7xXEoToRyARwEZLKhSMk7Xn1UeudfEYbssqAxdpGmkSCF9ZDM6cr478Qs8Tk"
+          ]
+        }
+      ],
+      "taker_sweep": {
+        "txid": "e4b50c044c015663537138e83dd90c0b7c6b9ea2588ea8b94a61d5fdb7f80789",
+        "amount": 998191600000,
+        "height": 201
+      }
+    },
+    {
+      "swap_id": "588a53996216b2e721f1c953d00c15b1dfa67644da45d5383d2e44940edb89bb",
+      "kill": {
+        "point": "waiting for the Maker's claim",
+        "taker_state": "claim_in_progress",
+        "taker_actor_phase": "awaiting_maker_claim",
+        "maker_phase": "claim_evidence_available",
+        "container": "m4fix-taker-node",
+        "exit_code": 137,
+        "oom_killed": false,
+        "finished_at": "2026-12-12T14:43:58.347476019Z"
+      },
+      "outcome": "completed",
+      "lez_before": {
+        "maker": 2300000,
+        "taker": 1700000
+      },
+      "lez_deltas": {
+        "maker": 50000,
+        "taker": -50000
+      },
+      "lez_transactions": {
+        "maker": 0,
+        "taker": 3
+      },
+      "maker_funding": [
+        {
+          "txid": "a441a63a3c6d558c80faae19e2435f908907959158310daf99e7a13162b94a33",
+          "amount": 1000000000000,
+          "height": 211,
+          "destinations": [
+            "49RZoXj9HKuFxoc3gWwfwoQ7QKSGCjHKvArptSCBEkm7d65GxB835Bwcjt4dXpA8rT2m4zerGHercB7X4xAQq61S9fNHADT"
+          ]
+        }
+      ],
+      "taker_sweep": {
+        "txid": "4c6c1d7ee7494cffc19a8427ee2e6261767067d66e12d34e4ed3bd52ecf60a4d",
+        "amount": 998191600000,
+        "height": 221
+      }
+    },
+    {
+      "swap_id": "5c363e1a2e9192a4af5f16de50bc9241ee65a55d945148e3769d3f84efe26d4d",
+      "kill": {
+        "point": "sweeping",
+        "taker_state": "claim_in_progress",
+        "taker_actor_phase": "sweeping",
+        "maker_phase": "claim_evidence_available",
+        "container": "m4fix-taker-node",
+        "exit_code": 137,
+        "oom_killed": false,
+        "finished_at": "2026-12-12T14:47:29.337284689Z"
+      },
+      "outcome": "completed",
+      "lez_before": {
+        "maker": 2350000,
+        "taker": 1650000
+      },
+      "lez_deltas": {
+        "maker": 50000,
+        "taker": -50000
+      },
+      "lez_transactions": {
+        "maker": 0,
+        "taker": 3
+      },
+      "maker_funding": [
+        {
+          "txid": "6b9d9db7c731601b83019efd0d1c8d5a1c2499823fb99e7c992086f8af59cedc",
+          "amount": 1000000000000,
+          "height": 231,
+          "destinations": [
+            "42FsovYcS18DVkWxcvXV4nQf78ZPcNG7vB2BKwcg2wmAFeezCLcMF7vUKXmiDe1nsS6vSo7mWzUqx8Du8HvqzY8B2ZxHusS"
+          ]
+        }
+      ],
+      "taker_sweep": {
+        "txid": "b6a7955e622271c97ffec1029caeb1373915b56f68c730ce3f9b76a07590a677",
+        "amount": 998191600000,
+        "height": 241
+      }
+    }
+  ],
+  "result": "passed",
+  "seconds": 1212
+}

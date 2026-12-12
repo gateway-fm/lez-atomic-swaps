@@ -1,0 +1,80 @@
+{
+  "scenario": "xmr-concurrent",
+  "pair": "Monero",
+  "direction": "TakerSellsLez",
+  "stamp": "179709312102",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swaps": [
+    "285c2582c7617b123111a270c47f31222138e342cc9f4474767dce3c51b3af35",
+    "cea1c9aa3431166f61489dc0ff1b55f31e084b7132759a684a4c23e6d098cc5c"
+  ],
+  "offers": [
+    "offer-e2e-xmr-179709312102-a",
+    "offer-e2e-xmr-179709312102-b"
+  ],
+  "windows": {
+    "LEZ_XMR_MAKER_FUNDING_CUTOFF_SECONDS": 320,
+    "LEZ_XMR_REFUND_SECONDS": 720,
+    "LEZ_XMR_PUNISH_SECONDS": 1000
+  },
+  "lez_before": {
+    "maker": 2500994,
+    "taker": 1499006
+  },
+  "lez_deltas": {
+    "maker": 100000,
+    "taker": -100000
+  },
+  "maker_monero_fundings": [
+    {
+      "txid": "c8c63417d55ab5362d9a9a61b090b6b66d7eadaa7d3875633c893e1759b18e35",
+      "amount": 1000000000000,
+      "height": 431,
+      "destinations": [
+        "4536TtNhKR9GqRAt4cQnKG6NdcED3YSWejiUTdUUHtcwTEreFXjC5rtWDnAjCcS7LFhpMC3MsrH8WDsESY6qfF5JAReZ7ub"
+      ]
+    },
+    {
+      "txid": "b7ea41a1e3c9af4eceabc527962ad845f6c68530104450adc3228598e8dbbef5",
+      "amount": 1000000000000,
+      "height": 441,
+      "destinations": [
+        "46uXkEZbpY5GzqhfgBxAqDJSq1fvQ3ZBbEWwhmM55NVxLeJSbyuEb2NghzqfNf6RPt8aagjhb5QCiJydyeQqXpXjFWKqicQ"
+      ]
+    }
+  ],
+  "taker_monero_sweeps": [
+    {
+      "txid": "1d70cf77e04d3f55ff8bd30dd6ff3901ff8a7c4f49944a9b8dcb1394ce930feb",
+      "amount": 998191600000,
+      "height": 461
+    },
+    {
+      "txid": "9e69ac8136aff05e4bd6061bfc3de1ea09080fafe75091fca5a31da027aa4816",
+      "amount": 998190400000,
+      "height": 451
+    }
+  ],
+  "result": "passed",
+  "seconds": 217
+}
