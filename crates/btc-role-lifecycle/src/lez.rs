@@ -1,10 +1,16 @@
 //! LEZ side: account derivations, witnessed-escrow terms, and the role
 //! sidecar the Node prepares escrows and claims through.
 
-use std::path::Path;
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 /// Upper bound for a sidecar capability file.
 const MAX_CAPABILITY_BYTES: usize = 4096;
+
+/// Upper bound for a durable request-id file (32 hex digits and a newline).
+const MAX_REQUEST_ID_FILE_BYTES: usize = 64;
 
 use anyhow::{Context as _, Result, ensure};
 use lez_bridge_client::{BridgeClient, BridgeClientConfig, BridgeClientError, SidecarCapability};
@@ -197,11 +203,60 @@ impl PreparedEscrow {
     }
 }
 
+/// The request id of one durable sidecar preparation, kept in `file`.
+///
+/// The sidecar stores what an escrow or claim preparation reserved (the signed
+/// transactions, the claim message) under the exact request, its request id
+/// included, and hands it back only to that same request; any other request
+/// for the swap is refused as a second preparation. So the id is written
+/// durably before the first call and read back for every later attempt, in
+/// this process and after a restart: a crash between the sidecar's reservation
+/// and this role's record of the result then recovers the reserved result
+/// instead of wedging the swap (kill-maker at `first lock final`, 2026-12-12).
+///
+/// # Errors
+///
+/// Fails when the file cannot be read or written, is not owner-private, or
+/// does not hold one 32-digit lowercase hex request id.
+pub fn durable_request_id(file: &Path) -> Result<RequestId> {
+    match std::fs::symlink_metadata(file) {
+        Ok(_) => return read_request_id(file),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error).with_context(|| format!("inspect {}", file.display())),
+    }
+    let mut random = [0_u8; 16];
+    getrandom::fill(&mut random).map_err(|_| anyhow::anyhow!("OS randomness unavailable"))?;
+    let request_id = hex::encode(random);
+    if crate::layout::write_private_exact(file, format!("{request_id}\n").as_bytes()).is_err() {
+        // Another writer published the file first: its id stands.
+        return read_request_id(file);
+    }
+    RequestId::new(request_id).context("request id")
+}
+
+fn read_request_id(file: &Path) -> Result<RequestId> {
+    let bytes = crate::layout::read_private(file, MAX_REQUEST_ID_FILE_BYTES)?;
+    let text = std::str::from_utf8(&bytes)
+        .ok()
+        .and_then(|text| text.strip_suffix('\n'))
+        .filter(|text| {
+            text.len() == 32
+                && text
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        })
+        .with_context(|| format!("{} does not hold one request id", file.display()))?;
+    RequestId::new(text.to_owned()).context("request id")
+}
+
 /// This role's LEZ sidecar, bound to one run id and runtime descriptor.
 pub struct LezSidecar {
     client: BridgeClient,
     run_id: RunId,
     runtime: RuntimeDescriptor,
+    endpoint: String,
+    capability_file: PathBuf,
+    request_timeout: Duration,
 }
 
 impl std::fmt::Debug for LezSidecar {
@@ -241,24 +296,79 @@ impl LezSidecar {
         capability_file: &Path,
         run_id: RunId,
     ) -> Result<Self> {
+        Self::connect(
+            endpoint,
+            capability_file,
+            run_id,
+            runtime.runtime_descriptor(),
+            runtime.request_timeout(),
+        )
+    }
+
+    /// As [`Self::connect_to`], from the runtime descriptor and request
+    /// timeout themselves.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the capability file is unreadable or the client config is
+    /// invalid. Performs no network I/O.
+    pub fn connect(
+        endpoint: &str,
+        capability_file: &Path,
+        run_id: RunId,
+        runtime: RuntimeDescriptor,
+        request_timeout: Duration,
+    ) -> Result<Self> {
+        let client = Self::client_for(
+            endpoint,
+            capability_file,
+            &run_id,
+            &runtime,
+            request_timeout,
+        )?;
+        Ok(Self {
+            client,
+            run_id,
+            runtime,
+            endpoint: endpoint.to_owned(),
+            capability_file: capability_file.to_owned(),
+            request_timeout,
+        })
+    }
+
+    fn client_for(
+        endpoint: &str,
+        capability_file: &Path,
+        run_id: &RunId,
+        runtime: &RuntimeDescriptor,
+        request_timeout: Duration,
+    ) -> Result<BridgeClient> {
         let capability_bytes = crate::layout::read_private(capability_file, MAX_CAPABILITY_BYTES)?;
         let capability =
             SidecarCapability::new(String::from_utf8(capability_bytes)?.trim().to_owned())
                 .context("sidecar capability")?;
-        let descriptor = runtime.runtime_descriptor();
-        let client = BridgeClient::connect(BridgeClientConfig::new(
+        BridgeClient::connect(BridgeClientConfig::new(
             endpoint.to_owned(),
             capability,
             run_id.clone(),
-            descriptor.clone(),
-            runtime.request_timeout(),
+            runtime.clone(),
+            request_timeout,
         ))
-        .context("connect LEZ sidecar client")?;
-        Ok(Self {
-            client,
-            run_id,
-            runtime: descriptor,
-        })
+        .context("connect LEZ sidecar client")
+    }
+
+    /// A client of its own for one attempt of a durable preparation: a client
+    /// refuses a request id it has already sent, and a durable preparation
+    /// sends the same request again on purpose (the sidecar's request ledger
+    /// and durable reservation answer it with the result it already holds).
+    fn attempt_client(&self) -> Result<BridgeClient> {
+        Self::client_for(
+            &self.endpoint,
+            &self.capability_file,
+            &self.run_id,
+            &self.runtime,
+            self.request_timeout,
+        )
     }
 
     pub const fn runtime(&self) -> &RuntimeDescriptor {
@@ -268,12 +378,16 @@ impl LezSidecar {
     fn context(&self) -> Result<MessageContext> {
         let mut random = [0_u8; 16];
         getrandom::fill(&mut random).map_err(|_| anyhow::anyhow!("OS randomness unavailable"))?;
-        Ok(MessageContext {
+        Ok(self.context_with(RequestId::new(hex::encode(random)).context("request id")?))
+    }
+
+    fn context_with(&self, request_id: RequestId) -> MessageContext {
+        MessageContext {
             schema_version: SchemaVersion::current(),
             run_id: self.run_id.clone(),
-            request_id: RequestId::new(hex::encode(random)).context("request id")?,
+            request_id,
             sidecar_role: self.runtime.sidecar_role,
-        })
+        }
     }
 
     /// The finalized LEZ tip height, used as the actor's discovery start.
@@ -310,27 +424,34 @@ impl LezSidecar {
     }
 
     /// Prepares (does not submit) the depositor's escrow initialization and
-    /// funding transactions for `terms`.
+    /// funding transactions for `terms`, under the durable request id kept in
+    /// `request_id_file` ([`durable_request_id`]).
     ///
     /// # Errors
     ///
-    /// Fails when the sidecar refuses the terms or is unreachable.
+    /// Fails when the request id cannot be kept, or the sidecar refuses the
+    /// terms or is unreachable.
     pub async fn prepare_escrow(
         &self,
         terms: WitnessedNativeEscrowTerms,
+        request_id_file: &Path,
     ) -> Result<PreparedEscrow> {
+        let request = PrepareWitnessedEscrowRequest {
+            context: self.context_with(durable_request_id(request_id_file)?),
+            runtime: self.runtime.clone(),
+            terms,
+        };
         // A preparation submits nothing, so one whose transport failed is
-        // simply made again; the sidecar can be briefly unreachable right
-        // after it came up or while its observer holds it.
+        // simply made again, as the same request; the sidecar can be briefly
+        // unreachable right after it came up or while its observer holds it.
         let mut attempt = 0;
         loop {
             attempt += 1;
-            let request = PrepareWitnessedEscrowRequest {
-                context: self.context()?,
-                runtime: self.runtime.clone(),
-                terms: terms.clone(),
-            };
-            match self.client.prepare_witnessed_escrow(request.clone()).await {
+            match self
+                .attempt_client()?
+                .prepare_witnessed_escrow(request.clone())
+                .await
+            {
                 Ok(result) => {
                     ensure!(
                         result.context == request.context,
@@ -384,24 +505,27 @@ impl LezSidecar {
         }
     }
 
-    /// Prepares the claimant's witnessed claim message for `terms`.
+    /// Prepares the claimant's witnessed claim message for `terms`, under the
+    /// durable request id kept in `request_id_file` ([`durable_request_id`]).
     ///
     /// # Errors
     ///
-    /// Fails when the sidecar refuses the terms or is unreachable.
+    /// Fails when the request id cannot be kept, or the sidecar refuses the
+    /// terms or is unreachable.
     pub async fn prepare_claim(
         &self,
         terms: WitnessedNativeEscrowTerms,
         escrow_funding_transaction_id: [u8; 32],
+        request_id_file: &Path,
     ) -> Result<PrepareWitnessedClaimResult> {
         let request = PrepareWitnessedClaimRequest {
-            context: self.context()?,
+            context: self.context_with(durable_request_id(request_id_file)?),
             runtime: self.runtime.clone(),
             terms,
             funding_transaction_id: TransactionId::from_bytes(escrow_funding_transaction_id),
         };
         let result = self
-            .client
+            .attempt_client()?
             .prepare_witnessed_claim(request.clone())
             .await
             .context("prepare witnessed LEZ claim")?;
