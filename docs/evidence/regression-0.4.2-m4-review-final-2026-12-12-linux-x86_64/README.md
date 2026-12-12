@@ -58,8 +58,10 @@ own-chain pair at 18:40:06Z. It made one new LEZ chain, for both `zec-balance-re
 
 ## The failure: `node:btc:kill-maker:TakerSellsForeign`
 
-Lane 1, 15:52:38Z to 16:20:10Z, 1,652 s. The scenario kills the Maker Node with SIGKILL at four
-kill points, one swap each, and starts it again; each swap must then settle.
+Lane 1, 15:52:38Z to 16:20:10Z, 1,652 s. The scenario kills the Maker Node with SIGKILL at seven
+kill points (`taken`, `first lock sent`, `first lock final`, `both legs locked`, `claim sent`,
+`both legs locked, refund times running`, `refund admitted`), one swap each, and starts it
+again; each swap must then settle.
 
 - Kill points `taken` (swap `7204faa11887`) and `first lock sent` (`e01484daf400`): both swaps
   completed; both Nodes and both chains agreed.
@@ -70,7 +72,16 @@ kill points, one swap each, and starts it again; each swap must then settle.
   failed: prepare witnessed LEZ escrow: remote LEZ bridge returned error category
   InvalidTransaction`, 45 times. The Maker never funded its LEZ leg and never reached its
   Bitcoin refund either (its refund scan stayed `Immature`). The scenario timed out after
-  1,500 s waiting for the Taker to reach `claim_available`; the fourth kill point did not run.
+  1,500 s waiting for the Taker to reach `claim_available`; the other four kill points did not
+  run.
+
+**Diagnosed after the run ([`DIAGNOSIS-kill-maker.md`](DIAGNOSIS-kill-maker.md)):** a crash
+window in the Maker's escrow preparation, not a LEZ refusal and not the dependency moves. The
+kill landed after the Maker's sidecar had durably reserved the escrow and before the Maker
+recorded it; every later preparation went out under a new random request id, and the sidecar
+gives a reservation back only to the identical request. Three reruns of this test and one of its
+`TakerSellsLez` twin on this stack passed. Fixed in `c76da3d0`. The rest of this section is as
+written after the run.
 
 The Node logs the runner kept do not name the bridge's reason for `InvalidTransaction`. The code
 between `6c239db9` and `2f27bbc0` changes no Maker, Node or bridge source, only dependency
@@ -92,6 +103,7 @@ outside git (`OUTSIDE-GIT.sha256`).
   tries that did not pass, which are not committed.
 - `PROVENANCE.md`: build source, images, the escrow check, the stack, privacy and times.
 - `RESULTS.txt`: the count in short.
+- `DIAGNOSIS-kill-maker.md`: the diagnosis of the failure, added after the run.
 - `SHA256SUMS`: every file here but itself.
 
 `results.tsv`, `chain.tsv` and `regress.log` are in UTC, and so are the per-test logs of
