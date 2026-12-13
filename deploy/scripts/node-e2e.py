@@ -7403,6 +7403,34 @@ def lez_account_nonce(account_id: str) -> int:
         return int(json.load(response)["result"]["nonce"])
 
 
+# A Taker Node back up past P reads punished only once its own supervisor has
+# found the Maker's tag 17 final (ADR 0218): a sweep or more after the start,
+# behind the swap's sidecar it respawns (up to 30 s to answer). Until then the
+# row is one of these, the refund still offered and racing the punishment.
+XMR_TAKER_PUNISHED_SECONDS = 120
+XMR_TAKER_BEFORE_PUNISHED = {("refund_available", "xmr_refund_racing_punishment"),
+                             ("refund_in_progress", "refund_in_flight")}
+
+
+def xmr_wait_taker_punished(swap_id: str, timeout: int) -> dict:
+    """Polls the Taker view until it reads punished with no attention reason.
+    Only the rows of a refund racing the punishment may come first; any other
+    row fails at once, and so does a Taker that has not found the punishment
+    within `timeout`."""
+    wait = Wait(f"the Taker's {swap_id[:12]} to find the punishment final", timeout)
+    while wait.running():
+        view = taker_view(swap_id)
+        row = (view["state"], view.get("attention_reason"))
+        if row == ("punished", None):
+            log(f"  the Taker read punished {wait.clock() - wait.started:.0f} s after its first read")
+            return view
+        if row not in XMR_TAKER_BEFORE_PUNISHED:
+            raise Failure(f"the Taker, back up past the punish time, reads {row[0]} ({row[1]}), not punished")
+        wait.note(row, lambda: f"taker {row[0]} ({row[1]}, actor {view.get('actor_phase')})")
+        time.sleep(3)
+    raise wait.failure()
+
+
 def scenario_xmr_punish(stamp: str) -> dict:
     """The Maker funds the Monero, the Taker neither claims nor refunds (its
     Node is stopped once it has verified the Monero) and from the punish time
@@ -7455,12 +7483,9 @@ def scenario_xmr_punish(stamp: str) -> dict:
     if xmr_received_since("maker", before) or xmr_received_since("taker", before):
         raise Failure("Monero left the shared address of a punished swap")
     log(f"  the Maker's Monero funding {funded[0]['txid'][:16]}… stays at the shared address: neither party received it")
-    view = taker_view(swap_id)
     # Terminal on the Taker's side as well: nothing is left to drive, so the
     # swap no longer counts as open (reset-swaps.sh, the desk's active rows).
-    if (view["state"], view.get("attention_reason")) != ("punished", None):
-        raise Failure(f"the Taker, back up past the punish time, reads {view['state']} "
-                      f"({view.get('attention_reason')}), not punished")
+    view = xmr_wait_taker_punished(swap_id, XMR_TAKER_PUNISHED_SECONDS)
     log(f"  the Taker, back up, reads {view['state']} (actor {view.get('actor_phase')})")
     return {"swap_id": swap_id, "offer_id": offer_id, "windows": windows, "lez_before": before["lez"],
             "lez_deltas": deltas, "maker_terminal_phase": phase, "maker_owner_nonce_before": nonce,
