@@ -30,7 +30,9 @@ as well (sign-off, tests with every behavioural change).
   ([ADR 0217](docs/architecture/0217-xmr-taker-sells-lez-deviates-from-the-common-flow.md)):
   a Monero output has no hash lock and no time lock, so there the Taker
   authorises, the Maker claims LEZ first and reveals its Monero share, and
-  the Taker's LEZ refund, open in [R, P), is the only refund; XMR offers no
+  the Taker's LEZ refund, open from R until the Maker's punishment lands
+  ([ADR 0218](docs/architecture/0218-xmr-refund-stays-valid-until-the-punishment-lands.md)),
+  is the only refund; XMR offers no
   `TakerSellsForeign`. No other pair or direction may deviate without its own
   accepted ADR.
 

@@ -2209,11 +2209,12 @@ async fn tag_14_through_tag_17_are_classified_by_owner_and_counterparty() {
         bridge.stop().await.expect("tag-16 sidecar stops");
     }
 
+    // ADR 0218: tag 16 is valid from refund_at with no end.
     for (timestamp, accepted) in [
         (9_999, false),
         (10_000, true),
         (19_999, true),
-        (20_000, false),
+        (20_000, true),
     ] {
         let id = format!("tag16-boundary-{timestamp}");
         let indexer = finalized_effect_indexer_at(
@@ -2250,14 +2251,14 @@ async fn tag_14_through_tag_17_are_classified_by_owner_and_counterparty() {
             )
             .await;
         if accepted {
-            let classified = result.expect("timestamp inside [refund_at, punish_at)");
+            let classified = result.expect("timestamp at or after refund_at");
             assert!(matches!(
                 classified.outcome,
                 FinalizedNativeXmrScanOutcomeV3::Found { .. }
             ));
         } else {
             assert_remote_code(
-                result.expect_err("timestamp outside refund window fails closed"),
+                result.expect_err("timestamp before refund_at fails closed"),
                 ErrorCode::InvalidTransaction,
             );
         }

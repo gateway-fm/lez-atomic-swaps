@@ -1,0 +1,22 @@
+{"event": "listening", "fault": "none", "listen": "127.0.0.1:34889", "time": 1796647608.093, "upstream": "127.0.0.1:35853"}
+{"path": "/getheight", "time": 1796647612.212, "upstream_status": 401}
+{"path": "/getheight", "time": 1796647612.253, "upstream_status": 200}
+{"path": "/getblocks.bin", "time": 1796647623.919, "upstream_status": 200}
+{"path": "/getblocks.bin", "time": 1796647627.074, "upstream_status": 401}
+{"path": "/getblocks.bin", "time": 1796647627.115, "upstream_status": 200}
+{"path": "/json_rpc", "time": 1796647627.173, "upstream_status": 200}
+{"path": "/json_rpc", "time": 1796647627.215, "upstream_status": 200}
+{"path": "/json_rpc", "time": 1796647627.258, "upstream_status": 200}
+{"path": "/json_rpc", "time": 1796647627.307, "upstream_status": 200}
+{"path": "/json_rpc", "time": 1796647627.349, "upstream_status": 200}
+{"path": "/json_rpc", "time": 1796647627.396, "upstream_status": 200}
+{"path": "/json_rpc", "time": 1796647627.44, "upstream_status": 200}
+{"path": "/json_rpc", "time": 1796647627.482, "upstream_status": 200}
+{"path": "/json_rpc", "time": 1796647627.525, "upstream_status": 200}
+{"path": "/get_output_distribution.bin", "time": 1796647627.571, "upstream_status": 200}
+{"path": "/get_outs.bin", "time": 1796647627.616, "upstream_status": 200}
+{"daemon_answer": {"credits": 0, "double_spend": false, "fee_too_low": false, "invalid_input": false, "invalid_output": false, "low_mixin": false, "nonzero_unlock_time": false, "not_relayed": false, "overspend": false, "reason": "", "sanity_check_failed": false, "status": "OK", "too_big": false, "too_few_outputs": false, "top_hash": "", "tx_extra_too_big": false, "untrusted": false}, "path": "/sendrawtransaction", "request_tx_hex_bytes": 1507, "time": 1796647627.912, "upstream_status": 200, "wallet_got": "answer"}
+{"path": "/getblocks.bin", "time": 1796647628.726, "upstream_status": 200}
+{"path": "/getblocks.bin", "time": 1796647632.063, "upstream_status": 401}
+{"path": "/getblocks.bin", "time": 1796647632.109, "upstream_status": 200}
+{"path": "/get_transaction_pool_hashes.bin", "time": 1796647632.182, "upstream_status": 200}

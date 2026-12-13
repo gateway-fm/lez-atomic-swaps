@@ -1,0 +1,11 @@
+[reset 18:33:55] holding both Nodes down inside their Basecamps (their per-swap sidecars stop with them)
+[reset 18:33:56] Taker: swap directories and registry rows
+  registry: swaps, authorities and requests cleared
+[reset 18:33:56] Maker: swap directories, actor registrations, negotiations, consumed offers
+  maker_btc_negotiations: 1 rows removed
+  maker_offers (reserved/consumed): 1 rows removed
+  swaps (+ actor registrations, progress, events, projections): 1 rows removed
+[reset 18:33:56] Bitcoin wallets: release coins reserved by plans that never broadcast
+[reset 18:33:57] exported evidence: back to the certified sample
+[reset 18:33:57] releasing both Nodes
+[reset 18:34:02] done: Taker lists 0 swaps, Maker lists 0

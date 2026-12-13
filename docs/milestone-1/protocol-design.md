@@ -206,12 +206,16 @@ roles configure alike (`funding_cutoff_seconds`, `refund_seconds`,
   clock, and the escrow admits tags 14 and 15 only before R by block time, so
   a late funding shortens only the Maker's claim window (at most those 120 s
   of the (R − C)/2 from C to R − (R − C)/2, 200 s on every devnet profile);
-  the Taker's refund window [R, P) is untouched.
+  the Taker's refund, valid from R, is untouched.
 - **R, the refund time.** Tags 13–15 are valid before R; tag 16 from R.
   The Maker claims (tag 15) only on a tag 14 it sees final before
   R − (R − C)/2, so its claim lands before R. A Maker that does not act within
   its claim window forfeits it and the swap falls back to the Taker's refund.
-- **P, the punish time.** Tag 16 is valid before P; tag 17 from P.
+- **P, the punish time.** Tag 17 is valid from P. Tag 16 stays valid with no
+  end; from P the two race, and whichever lands first ends the escrow: each
+  needs `Funded` or `XmrClaimAuthorized` and leaves it, so the other is
+  refused ([ADR 0218](../architecture/0218-xmr-refund-stays-valid-until-the-punishment-lands.md)). Escrows created under the program before it (ImageID
+  `ca66e0dc…`) accept tag 16 only before P.
 
 The SDK requires R − C and P − R of at least 10 s on regtest. The devnet
 derives the windows in `deploy/scripts/gen-config.sh`, in seconds after the
@@ -227,7 +231,8 @@ counted at 80 s and the 20 s the ten Monero confirmations take on regtest:
 
 With the defaults, R − C = 400 s on every profile. `fast` (B = 240 s,
 M = 60 s), which every Monero scenario runs on, gives C, R, P = +320, +720,
-+1000 s and a refund window P − R of 280 s; `refund` (B = 2S + 20 + T = 100 s,
++1000 s and a P − R of 280 s, the time the Taker has from R before a
+Maker's punishment may race its refund; `refund` (B = 2S + 20 + T = 100 s,
 M = 15 s) +320, +720, +955 s and 235 s; `local` (B = 1800 s, M = 300 s)
 +1820, +2220, +2740 s and 520 s.
 The Monero output must have 10 confirmations.
@@ -251,11 +256,11 @@ sequenceDiagram
         Maker->>LEZ: tag 15, claim signature completed with the Maker's share
         LEZ-->>Taker: final tag 15 reveals the Maker's share
         Taker->>XMR: sweep with both shares to its own wallet
-    else Owner refunds in [R, P)
+    else The Taker refunds from R (tag 16 lands before any tag 17)
         Taker->>LEZ: tag 16, refund signature completed with the Taker's share
         LEZ-->>Maker: final tag 16 reveals the Taker's share
         Maker->>XMR: sweep with both shares back to its own wallet
-    else Nobody claims or refunds before P
+    else No claim, and tag 17 from P lands before any refund
         Maker->>LEZ: tag 17, the Maker takes the LEZ
         Note over XMR: the Monero stays locked for good
     end
@@ -272,7 +277,7 @@ sequenceDiagram
   the Maker's DLEQ proof, adds its own share, sweeps the output to its role
   wallet and mines 10 confirmations; it reports `completed` once it sees the
   swept output.
-- **Refund.** In [R, P) the Taker Node sends tag 16 by itself (or on its
+- **Refund.** From R the Taker Node sends tag 16 by itself (or on its
   owner's refund, see below); the Maker Node
   extracts the Taker's share from it and sweeps its Monero back. A Taker that
   sent tag 14 and saw no tag 15 by R refunds the same way (the escrow refunds
@@ -281,41 +286,57 @@ sequenceDiagram
   fund, the Maker's actor ends `expired` with nothing of its own at stake, and
   the Taker refunds from R.
 
-### PUNISH: a Taker that does not act before P loses its LEZ
+### PUNISH: a Taker whose refund has not landed loses its LEZ to a punishment
 
-**If the Taker neither completes (tag 14 and the Maker's tag 15) nor refunds
-(tag 16) before the punish time P, the Maker can take the LEZ with tag 17, and
-the Maker's Monero stays locked in the shared address for good.** Spending it
+**If the Taker has neither completed (tag 14 and the Maker's tag 15) nor
+landed its refund (tag 16) by the punish time P, the Maker can send tag 17,
+which races the Taker's refund from P. If tag 17 lands first the Maker takes
+the LEZ, the Taker's refund is refused, and the Maker's Monero stays locked in
+the shared address for good; if tag 16 lands first the punishment is refused
+and both refund** ([ADR 0218](../architecture/0218-xmr-refund-stays-valid-until-the-punishment-lands.md)). Spending it
 needs both shares; the Maker learns the Taker's share only from a tag 16, the
 Taker learns the Maker's only from a tag 15, and after a tag 17 neither can
 ever be sent. This is the COMIT punish branch, kept as designed: without it a
 Taker that disappears would keep the Maker's Monero and its own LEZ locked
 forever; with it the Maker gets the LEZ instead. On the devnet's `fast`
-profile the refund window [R, P) is 280 s (P − R above).
+profile the Taker has 280 s from R (P − R above) before a punishment may
+race its refund. A refund that loses the race has revealed the Taker's share
+to whoever saw it before it was refused; that share gives the Maker nothing
+of the Taker's.
 
 - The escrow allows tag 17 from Funded too, with no condition on Monero: a
   Maker that never funded Monero, running other software than this
-  repository's Maker Node, can also take the LEZ from P (threat TM-0031). The
+  repository's Maker Node, can also send tag 17 from P, and takes the LEZ if it lands before the
+  Taker's refund (threat TM-0031). The
   reference Maker Node punishes only a swap whose Monero funding it invoked
-  (an unfunded swap ends `expired`). A Taker must refund before P in every
-  case, whether or not Monero was funded.
+  (an unfunded swap ends `expired`), and its punishment not yet reconciled
+  gives way to a Taker's refund found final first: it then sweeps its Monero
+  back with the share tag 16 revealed. A Taker keeps its LEZ for sure only by
+  refunding before P, whether or not Monero was funded.
 - **The Taker Node refunds by itself.** From R by the finalized LEZ time, on
   a funded escrow the Maker has not claimed (funded with Monero or not), its
   supervisor sends tag 16 with no owner's command on its next sweep
   (`--observer-sweep-seconds`, 3 s on the devnet's `fast` and `refund`
-  profiles) and sends it again until it is final or LEZ time reaches P. The
+  profiles) and sends it again, also past P, until it is final. Before
+  completing or sending it, it reads the escrow at the sequencer tip: a claim
+  or punishment there holds the refund back for good, so the Taker's share is
+  not handed to a Maker that already has the LEZ. The
   owner's `taker_swap_refund_v1` (`lez-taker-cli swap refund`) is still
   offered from R (`available_action: "refund"`, actor phase
   `refund_available`); `initiation.xmr_automatic_refund: false` leaves the
-  refund to it alone. A Taker Node that is down through [R, P) loses the LEZ.
+  refund to it alone. A Taker Node that is down through P refunds when it is
+  back, and loses the LEZ only if a punishment landed first.
 - **The Taker Node warns.** From R + (P − R)/2 (R + 140 s on `fast`) a swap
   whose escrow is funded and not yet refunded is
   `attention_required` with `attention_reason: "refund_window_closing"` (the CLI
-  prints "the refund window is half over: refund now, or from the punish time
-  the Maker takes your LEZ and the Monero stays locked"); from R a swap whose
-  tag 14 the Maker did not answer reads `xmr_maker_did_not_claim`; from P the
-  swap is `punished`, a terminal state, actor phase `punish_open`, and no
-  action
+  prints "the refund window is half over: refund now; from the punish time the
+  Maker can punish, and if its punishment lands first it takes your LEZ and
+  the Monero stays locked"); from R a swap whose tag 14 the Maker did not
+  answer reads `xmr_maker_did_not_claim`; from P a swap with no refund sent
+  stays `attention_required` with `xmr_refund_racing_punishment`, actor phase
+  `refund_after_punish_time`, the refund still offered; it is `punished`, a
+  terminal state with no action, only once the Maker's tag 17 is final, never
+  on the clock alone
   (`crates/taker-node/src/taker_service/xmr_supervisor.rs`, `xmr_taker_view`).
   Nothing outside the owner's own polling delivers the warning.
 
@@ -419,12 +440,12 @@ and submit before the earlier refund path can defeat completion.
    follow-up claim.
 4. For BTC and ZEC, in both directions, the maker-funded refund matures before
    the taker-funded refund (for ZEC `TakerSellsLez` this departs from RFP F4;
-   see ADR 0216). For XMR, the taker's LEZ refund (tag 16) in [R, P)
+   see ADR 0216). For XMR, the taker's LEZ refund (tag 16) from R
    publishes the taker's share, which completes the maker's recovery of the
    maker-funded Monero output; a LEZ claim (tag 15) is valid only before R. If
-   neither happens before P, the maker takes the LEZ (tag 17) and the Monero
-   stays locked: that terminal path is neither "both claimed" nor "both
-   recovered", and it is the taker's loss by design ([PUNISH](#punish-a-taker-that-does-not-act-before-p-loses-its-lez)).
+   neither has landed when the maker's punishment from P (tag 17) lands, the
+   maker takes the LEZ and the Monero stays locked: that terminal path is neither "both claimed" nor "both
+   recovered", and it is the taker's loss by design ([PUNISH](#punish-a-taker-whose-refund-has-not-landed-loses-its-lez-to-a-punishment)).
 5. A confirmation regression suspends claims and pins the committed transaction;
    refunds remain available. A pre-maker removed lock may be explicitly replaced.
 

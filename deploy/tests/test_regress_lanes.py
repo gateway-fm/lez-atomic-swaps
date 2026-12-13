@@ -323,7 +323,7 @@ class Tiers(unittest.TestCase):
         self.assertNotIn('node:zec:zec-maker-early-claim:TakerSellsForeign', full)
         for tier in ('smoke', 'refunds'):
             self.assertFalse([test for test in self.tier(tier) if ':zec-maker-early-claim:' in test], tier)
-        self.assertEqual(len(full), 180)
+        self.assertEqual(len(full), 183)
 
     def test_full_has_the_maker_claim_kill_selling_lez_only(self):
         full = self.tier('full')
@@ -372,11 +372,12 @@ class Tiers(unittest.TestCase):
                          'xmr-shared-address-dust'):
             self.assertIn(f'node:xmr:{scenario}:TakerSellsLez', full)
 
-    def test_full_has_the_four_monero_desk_journeys_selling_lez_only(self):
+    def test_full_has_the_five_monero_desk_journeys_selling_lez_only(self):
         full = self.tier('full')
         self.assertEqual([test for test in full if test.startswith('ui:xmr:')],
                          [f'ui:xmr:{scenario}:TakerSellsLez'
-                          for scenario in ('xmr-happy', 'xmr-taker-refund', 'xmr-concurrent', 'xmr-punish')])
+                          for scenario in ('xmr-happy', 'xmr-taker-refund', 'xmr-concurrent', 'xmr-punish',
+                                           'xmr-maker-never-funds')])
         for tier in ('smoke', 'refunds'):
             self.assertFalse([test for test in self.tier(tier) if test.startswith('ui:xmr:')], tier)
 

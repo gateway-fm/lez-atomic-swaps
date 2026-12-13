@@ -751,15 +751,17 @@ impl ModelEscrow {
     }
 
     /// Tag 16 `RefundNativeXmr`: Funded or `XmrClaimAuthorized` to Refunded,
-    /// in [R, P), under the refund aggregate key. LEZ back to the Taker.
+    /// from R with no end, under the refund aggregate key. LEZ back to the
+    /// Taker. From P it races tag 17; whichever lands first ends the escrow
+    /// (ADR 0218).
     ///
     /// # Errors
     ///
-    /// Refuses outside [R, P), a wrong state or a signature that does not verify.
+    /// Refuses before R, a wrong state or a signature that does not verify.
     pub fn refund(&mut self, signature: [u8; 64], now_s: u64) -> Result<()> {
         check(
-            (self.plan.refund_at_ms()..self.plan.punish_at_ms()).contains(&at_ms(now_s)),
-            "tag 16 is valid only in [R, P)",
+            at_ms(now_s) >= self.plan.refund_at_ms(),
+            "tag 16 is valid only from R",
         )?;
         self.require(&[EscrowState::Funded, EscrowState::XmrClaimAuthorized])?;
         verify_bip340(
@@ -1309,6 +1311,27 @@ pub fn refunded(seed: &str, narrator: &mut Narrator) -> Result<Settlement> {
     settle_refund_for_the_maker(swap, narrator)
 }
 
+/// Refunded after P: the Taker is silent through [R, P) and the Maker has
+/// not punished when the Taker returns; tag 16 is still valid and lands
+/// first (ADR 0218), the Maker's tag 17 after it is refused, and the Maker
+/// rebuilds the key from tag 16 and sweeps its Monero back.
+///
+/// # Errors
+///
+/// Fails on any step the protocol must accept, or any refusal it must make.
+pub fn refunded_after_punish_time(seed: &str, narrator: &mut Narrator) -> Result<Settlement> {
+    let mut swap = Swap::lock_both(Terms::new(5, 110_000_000_000, 220), seed, narrator)?;
+    narrator.say(Some(90), "Taker: down from here until after P");
+    swap.taker_refunds_from_stage_b(PUNISH_S + 30, narrator)?;
+    let maker_account = swap.maker.lez_account;
+    narrator.refused(
+        Some(PUNISH_S + 40),
+        "tag 17 after the late refund",
+        swap.escrow.punish(maker_account, PUNISH_S + 40),
+    )?;
+    settle_refund_for_the_maker(swap, narrator)
+}
+
 /// Refunded after authorising: tag 14 is on chain but the Maker does not
 /// claim before R; tag 15 is refused from R, the Taker refunds from
 /// `XmrClaimAuthorized`, and the Maker, after a restart, rebuilds the key
@@ -1381,10 +1404,10 @@ fn settle_refund_for_the_maker(mut swap: Swap, narrator: &mut Narrator) -> Resul
     })
 }
 
-/// Punished: the Taker neither authorises nor refunds before P. Tag 16 is
-/// refused from P, the Maker takes the LEZ with tag 17, and no signature on
-/// chain reveals a share: neither role can rebuild the key, and the Monero
-/// stays at the shared address.
+/// Punished: the Taker neither authorises nor refunds before P, and the
+/// Maker's tag 17 lands first: the Maker takes the LEZ, the Taker's tag 16
+/// after it is refused, and no signature on chain reveals a share: neither
+/// role can rebuild the key, and the Monero stays at the shared address.
 ///
 /// # Errors
 ///
@@ -1398,18 +1421,6 @@ pub fn punished(seed: &str, narrator: &mut Narrator) -> Result<Settlement> {
         "tag 17 by the Taker owner",
         swap.escrow.punish(taker_account, PUNISH_S),
     )?;
-    let (agreement, activated) = swap.taker.restored()?;
-    let context = agreement.refund_session_descriptor().context()?;
-    let late_refund = adapt_presignature(
-        &context,
-        activated.body().refund_presignature(),
-        swap.taker.share()?.adaptor_scalar_big_endian(),
-    )?;
-    narrator.refused(
-        Some(PUNISH_S),
-        "the Taker's tag 16 at P",
-        swap.escrow.refund(late_refund, PUNISH_S),
-    )?;
     swap.escrow.punish(maker_account, PUNISH_S)?;
     narrator.say(
         Some(PUNISH_S),
@@ -1418,6 +1429,18 @@ pub fn punished(seed: &str, narrator: &mut Narrator) -> Result<Settlement> {
             swap.terms.lez_amount, swap.escrow.state
         ),
     );
+    let (agreement, activated) = swap.taker.restored()?;
+    let context = agreement.refund_session_descriptor().context()?;
+    let late_refund = adapt_presignature(
+        &context,
+        activated.body().refund_presignature(),
+        swap.taker.share()?.adaptor_scalar_big_endian(),
+    )?;
+    narrator.refused(
+        Some(PUNISH_S + 10),
+        "the Taker's tag 16 after the punishment",
+        swap.escrow.refund(late_refund, PUNISH_S + 10),
+    )?;
     narrator.refused(
         None,
         "the Maker's key without a tag 16",

@@ -1,0 +1,71 @@
+{
+  "scenario": "zec-concurrent",
+  "pair": "Zcash",
+  "direction": "TakerSellsLez",
+  "stamp": "179709532402",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swaps": [
+    {
+      "swap_id": "zec-fbfc4c0fd80fc1be60056753f5fc01adbd971c47c96e56ae81156f2d8821365c",
+      "offer_id": "offer-e2e-zectt-179709532602",
+      "entry": 0,
+      "zcash_funding": {
+        "transaction_id": "425b6e4fa7be2adf8cceb18e494a6b9bbb26308712886ea555ad597076399d65",
+        "height": 1061
+      },
+      "zcash_claim": {
+        "transaction_id": "d3722f64fdd42d91411236cee41f1e3556a503b22f25e309e913c721d1da6ff5",
+        "height": 1063
+      },
+      "taker_lez_replans": [
+        {
+          "replan_index": 1,
+          "step": "lez_initialize",
+          "superseded_nonce": 93,
+          "replanned_nonce": 95,
+          "superseded_transaction_id": "1e3341878b7fff67037bfb01528025dc19295fb654855516792075c8a112d6c7",
+          "replanned_transaction_id": "399e69c031e9db588502a6c23cd76d24e3ce7bc6240e6e130c3d3edf8c785e38"
+        }
+      ]
+    },
+    {
+      "swap_id": "zec-9b5d4063a5c47a6282610927aecccbc5bf08803ae1d14d9368238dc65b6905ba",
+      "offer_id": "offer-e2e-zectt-179709532602-1",
+      "entry": 1,
+      "zcash_funding": {
+        "transaction_id": "b2a96750cde40bab3d8788772ccc23fd1ff69212061393e5863dc71ce344035e",
+        "height": 1061
+      },
+      "zcash_claim": {
+        "transaction_id": "e3a3acdc26491eea1674f9371b00d57fa9165ba946f9580845eb59aef28d7ba5",
+        "height": 1063
+      },
+      "taker_lez_replans": []
+    }
+  ],
+  "corridor": "take-time-1797095327",
+  "profile": "deterministic-local-devnet-v7",
+  "killed": null,
+  "result": "passed",
+  "seconds": 101
+}

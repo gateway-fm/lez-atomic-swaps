@@ -1,0 +1,113 @@
+{
+  "scenario": "xmr-custody-credit",
+  "pair": "Monero",
+  "direction": "TakerSellsLez",
+  "stamp": "179709334402",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swap_id": "04671b19f2d5d3b4626e3cb5a98e77237f21c887b9708597e8177342849a8967",
+  "offer_id": "offer-e2e-xmr-179709334402",
+  "windows": {
+    "LEZ_XMR_MAKER_FUNDING_CUTOFF_SECONDS": 320,
+    "LEZ_XMR_REFUND_SECONDS": 720,
+    "LEZ_XMR_PUNISH_SECONDS": 1000
+  },
+  "lez_before": {
+    "maker": 2600994,
+    "taker": 1399006
+  },
+  "lez_deltas": {
+    "maker": 50001,
+    "taker": -50000
+  },
+  "outcome": "completed",
+  "taker_monero_before": {
+    "address": "457SKA9oNwSSs2wRMvUKcSb8ztpZmmsqM2A6SqXszm6R5Bvskoi9RzV185zX5F2B6HFuACUtzt4BNbCBAedbAnEETVpSpLf",
+    "balance_piconero": 4936981014543442,
+    "daemon_height": 470,
+    "state": "available",
+    "unlocked_piconero": 3882346652973509
+  },
+  "taker_monero_after": {
+    "address": "457SKA9oNwSSs2wRMvUKcSb8ztpZmmsqM2A6SqXszm6R5Bvskoi9RzV185zX5F2B6HFuACUtzt4BNbCBAedbAnEETVpSpLf",
+    "balance_piconero": 5289499407634267,
+    "daemon_height": 490,
+    "state": "available",
+    "unlocked_piconero": 4234905276492249
+  },
+  "taker_monero_sweep": {
+    "txid": "c9872c3baf5abccaa0c5f5d318546331fb13f7b8322622789f44aead407943f0",
+    "amount": 998190400000,
+    "height": 481
+  },
+  "custody_credit": {
+    "schema": "lez_v02_custody_credit_probe_v1",
+    "test_only": true,
+    "escrow_program_id": "c3aee02ee5cdaae31daf74623fe73c84a10cfdeb132d7e2e1d93854ad8673743",
+    "swap_id": "04671b19f2d5d3b4626e3cb5a98e77237f21c887b9708597e8177342849a8967",
+    "metadata_account": "e2630223373c07c5470c10398056ed953ac04c93bf124fc979f0ca51b329405a",
+    "custody_account": "a215862941f5ab95a7c08b69029bea7ef66c5a332868a70e21aab7f5de5d9999",
+    "depositor_account": "340c0e954d1e5bc529acd0aedf5be7cea565111919ab5af44c55d46903c8ab15",
+    "claimant_account": "4e766fc6480a3718c61236d6ee5f745e527c9046f1bafc3e00cf7838cfa84153",
+    "sender_account": "5fb51dc74bfe0a03db3c0bef1bc4828668e323890f56d2defb834059171a97f0",
+    "sender_is_party": false,
+    "escrow_amount": 50000,
+    "credit_amount": 1,
+    "found_by": "depositor",
+    "found_in_block": 6712,
+    "transaction_id": "efb6b155b1bbaf2711f90f948845168e491c07f5f395a5a60f51ca10e09dfff0",
+    "submission": {
+      "decision": "accepted",
+      "error_code": null,
+      "error_message": null
+    },
+    "included": true,
+    "included_in_block": 6714,
+    "observed_seconds": 1,
+    "before": {
+      "sequencer_tip": 6713,
+      "status": "Funded",
+      "custody_balance": 50000,
+      "sender_balance": 100459
+    },
+    "after": {
+      "sequencer_tip": 6714,
+      "status": "Funded",
+      "custody_balance": 50001,
+      "sender_balance": 100458
+    },
+    "credit_landed": true
+  },
+  "custody_credit_lez": {
+    "lez_before": {
+      "maker": 2600994,
+      "taker": 1399006
+    },
+    "lez_deltas": {
+      "maker": 50001,
+      "taker": -50000
+    },
+    "outcome": "completed"
+  },
+  "result": "passed",
+  "seconds": 163
+}

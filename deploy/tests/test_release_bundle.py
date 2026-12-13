@@ -405,7 +405,7 @@ class BundleRegressionEntryPoints(unittest.TestCase):
         # scenario_xmr_kill_walk checks the hooks for the Maker's walk only
         self.assertEqual(hooked - {'xmr-kill-taker'}, {
             'xmr-taker-clock-ahead', 'xmr-punish-replans', 'xmr-taker-cheats', 'xmr-kill-maker',
-            'zec-kill-maker-claim', 'zec-activate-after-expiry'})
+            'xmr-refund-after-punish-time', 'zec-kill-maker-claim', 'zec-activate-after-expiry'})
         self.assertLessEqual(hooked - {'xmr-kill-taker'}, named)
         self.assertLessEqual(harness.ZEC_CATALOG_SCENARIOS | harness.ZEC_DEALER_LAYOUT_SCENARIOS, named)
         self.assertIn('maker-price-module', named)
@@ -446,9 +446,9 @@ class BundleRegressionEntryPoints(unittest.TestCase):
             line = next(line for line in said if f'=== {test}: ' in line)
             self.assertIn('not run on release images (', line)
         self.assertEqual(len(said), len(left_out))
-        # six need the hooks, five the dealer fixture (the two catalog tests in
+        # seven need the hooks, five the dealer fixture (the two catalog tests in
         # both directions and zec-maker-early-claim), one the repository
-        self.assertEqual(len(left_out), 12, left_out)
+        self.assertEqual(len(left_out), 13, left_out)
         for test in ('node:zec:zec-happy:TakerSellsLez', 'node:btc:btc-custody-credit:TakerSellsForeign',
                      'node:zec:zec-custody-credit:TakerSellsLez', 'node:btc:regenerated-config:TakerSellsForeign',
                      'node:xmr:xmr-kill-taker:TakerSellsLez', 'ui:btc:happy:TakerSellsLez',

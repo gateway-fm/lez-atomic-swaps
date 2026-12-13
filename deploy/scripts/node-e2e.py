@@ -271,6 +271,7 @@ NATIVE_REFUSED = {"late-claim-confirms", "late-claim-unmined", "early-lock", "of
                   # the XMR scenarios that write a Node's test hooks or switch,
                   # stop a wallet-rpc container or run the Maker's probe
                   "xmr-taker-refund", "xmr-taker-refund-kill", "xmr-taker-clock-ahead", "xmr-punish-replans",
+                  "xmr-refund-after-punish-time",
                   "xmr-maker-claim-without-authorization", "xmr-maker-early-punish", "xmr-unfunded-punish",
                   "xmr-taker-cheats"}
 # What a release bundle cannot run: release images carry no devnet test hooks
@@ -288,6 +289,7 @@ RELEASE_DEALER = ("needs the Zcash dealer test fixture (tests/fixtures/zec-catal
 RELEASE_UNAVAILABLE = (
     ("node:xmr:xmr-taker-clock-ahead:*", RELEASE_HOOKS),
     ("node:xmr:xmr-punish-replans:*", RELEASE_HOOKS),
+    ("node:xmr:xmr-refund-after-punish-time:*", RELEASE_HOOKS),
     ("node:xmr:xmr-taker-cheats:*", RELEASE_HOOKS),
     ("node:xmr:xmr-kill-maker:*", RELEASE_HOOKS + " (its claim kill points hold the claim in the Maker's sidecar)"),
     ("node:zec:zec-kill-maker-claim:*", RELEASE_HOOKS),
@@ -7777,6 +7779,102 @@ def scenario_xmr_punish_replans(stamp: str) -> dict:
             "punish_replans": slots, "maker_owner_transactions": moved, "lez_deltas": deltas}
 
 
+def xmr_wait_past(started: float, seconds: int, describe: str) -> None:
+    """Waits on the host clock until `seconds` after `started` (a take)."""
+    left = started + seconds - time.time()
+    if left > 0:
+        log(f"  waiting {left:.0f} s {describe}")
+        time.sleep(left)
+
+
+def scenario_xmr_refund_after_punish_time(stamp: str) -> dict:
+    """ADR 0218: from P the Taker's refund (tag 16) is still valid and races the
+    Maker's punishment (tag 17). The Maker funds; the Taker Node is stopped once
+    it verified the Monero and stays down through [R, P); the Maker's
+    punishment is activated past P but held back by its sidecar's test hook
+    (punish-nonce-thefts, every attempt's nonce taken, one LEZ unit to the
+    Taker each), so it cannot land. The Taker Node, started past P, refunds by
+    itself; the hook is then cleared. Asserted: the Taker refunded past P by
+    itself; the Maker's punishment gave way and the Maker swept its
+    Monero back (refunded); LEZ back to the Taker, plus the stolen units."""
+    xmr_require_test_hooks("maker")
+    maker_owner = lez_owner_account("maker")
+    before = xmr_before()
+    slots_before = xmr_punish_supersessions()
+    nonce = lez_account_nonce(maker_owner)
+    offer_id = f"offer-e2e-xmr-{stamp}"
+    taken_at = time.time()
+    swap_id, windows = xmr_take(stamp, offer_id)
+    xmr_wait_funded(swap_id, windows)
+    log("  the Taker has verified the Maker's Monero; stopping the Taker Node through [R, P)")
+    node_stop("taker")
+    xmr_hook("maker", "punish-nonce-thefts", "100000")
+    try:
+        try:
+            xmr_wait_past(taken_at, windows["LEZ_XMR_PUNISH_SECONDS"] + 30, "(past the punish time)")
+            wait = Wait("the Maker's punishment to be activated and held back", 900)
+            while wait.running() and xmr_punish_supersessions() <= slots_before:
+                time.sleep(10)
+            if xmr_punish_supersessions() <= slots_before:
+                raise wait.failure()
+            log("  the Maker activated its punishment past P; its sidecar holds it back")
+        finally:
+            node_start("taker")
+        wait_healthy("taker")
+        xmr_wait_until(swap_id, {"refunded"}, timeout=900,
+                       describe="(the Taker Node's own refund, past P, racing the held punishment)")
+    finally:
+        xmr_hook("maker", "punish-nonce-thefts", None)
+    phase = wait_maker_terminal(swap_id, timeout=900,
+                                describe="(the punishment gives way; the Maker sweeps its Monero back)")
+    if phase != "refunded":
+        raise Failure(f"the Maker ended in {phase}, not refunded: its punishment did not give way to the refund")
+    swept = xmr_assert_swept("maker", before, "the Maker's sweep back")
+    thefts = lez_account_nonce(maker_owner) - nonce
+    log(f"  the Maker's owner signed {thefts} transactions while its punishment was held back")
+    lez = assert_lez_settled(before["lez"], "refunded", phase,
+                             surplus={role: (thefts if role == "taker" else -thefts) for role in before["lez"]})
+    return {"swap_id": swap_id, "offer_id": offer_id, "windows": windows, **lez, "maker_terminal_phase": phase,
+            "maker_monero_refund_sweep": swept, "punish_nonce_thefts": thefts}
+
+
+def scenario_xmr_maker_never_funds_late_refund(stamp: str) -> dict:
+    """ADR 0218, issue #211's third question: the Maker never funds (its Node
+    is stopped once the take is agreed) and the Taker Node is down from its
+    LEZ lock until past the punish time P. Started past P, it refunds by itself;
+    the stock Maker never punishes a swap it did not fund, so nothing races the
+    refund. Asserted: the Taker refunded by itself, LEZ unchanged
+    to the unit, the Maker expired, no Monero moved."""
+    before = xmr_before()
+    offer_id = f"offer-e2e-xmr-{stamp}"
+    taken_at = time.time()
+    swap_id, windows = xmr_take(stamp, offer_id)
+    log("  stopping the Maker Node before its Monero funding")
+    node_stop("maker")
+    try:
+        xmr_wait_until(swap_id, {"awaiting_second_lock"}, timeout=windows["LEZ_XMR_MAKER_FUNDING_CUTOFF_SECONDS"] + 120,
+                       describe="(the Taker's LEZ lock)")
+        log("  the Taker's LEZ is locked; stopping the Taker Node until past the punish time")
+        node_stop("taker")
+        try:
+            xmr_wait_past(taken_at, windows["LEZ_XMR_PUNISH_SECONDS"] + 60, "(the Taker Node down through [R, P))")
+        finally:
+            node_start("taker")
+        wait_healthy("taker")
+        xmr_wait_until(swap_id, {"refunded"}, timeout=900, describe="(the Taker Node's own refund, past P)")
+    finally:
+        node_start("maker")
+    wait_healthy("maker")
+    phase = wait_maker_terminal(swap_id, timeout=300, describe="(back up past the funding cutoff)")
+    if phase != "expired":
+        raise Failure(f"the Maker ended in {phase}, not expired")
+    lez = assert_lez_settled(before["lez"], "refunded", phase)
+    sent = [t for t in xmr_lane("balance", "--role", "maker")["sent"] if t["txid"] not in before["sent"]["maker"]]
+    if sent or xmr_received_since("taker", before):
+        raise Failure(f"Monero moved in a swap the Maker never funded: the Maker sent {sent}")
+    return {"swap_id": swap_id, "offer_id": offer_id, "windows": windows, **lez, "maker_terminal_phase": phase}
+
+
 def scenario_xmr_maker_claim_without_authorization(stamp: str) -> dict:
     """A cheating Maker sends its LEZ claim (tag 15) with no tag 14 from the
     Taker and no Monero funded (its wallet-rpc stopped, so it cannot fund):
@@ -9086,6 +9184,8 @@ XMR_SCENARIOS = {
     "xmr-cut-after-lock": scenario_xmr_cut_after_lock,
     "xmr-taker-clock-ahead": scenario_xmr_taker_clock_ahead,
     "xmr-punish-replans": scenario_xmr_punish_replans,
+    "xmr-refund-after-punish-time": scenario_xmr_refund_after_punish_time,
+    "xmr-maker-never-funds-late-refund": scenario_xmr_maker_never_funds_late_refund,
     "xmr-maker-claim-without-authorization": scenario_xmr_maker_claim_without_authorization,
     "xmr-maker-early-punish": scenario_xmr_maker_early_punish,
     "xmr-unfunded-punish": scenario_xmr_unfunded_punish,

@@ -16,8 +16,8 @@ risc0_rust_version="1.94.1"
 rzup_version="0.5.1"
 circuits_version="v0.4.2"
 circuits_sha256="e9131ffac8b08a80e1a7152b34fdd5d5c52674d4cb396e8162131ca5dd7c858d"
-expected_elf_sha256="3a016fd0059390384da2d6f86d366e6f2036b6ffdda3c8b5cd4a7d965bdc47f3"
-expected_image_id="ca66e0dc4118597e0a9010670fd49aec923bba9c332e9e6a26d9208dbdf6af98"
+expected_elf_sha256="45edd4bbbbb760e880a0365cbc3a28349848f831e947b3c8399e04e34478b3cd"
+expected_image_id="c3aee02ee5cdaae31daf74623fe73c84a10cfdeb132d7e2e1d93854ad8673743"
 expected_idl_sha256="04895050affb173d3e87329994ecbbed54781a38d5454ce5b36e155916e4134f"
 expected_generated_client_sha256="20d9cd5721bc0121fd21954e9826b219e0050c33a5d599992c170ef7c5da8c72"
 risc0_guest_builder_tag="r0.1.94.1@sha256:c2f63fdd720337c0727e05c5e1733083baba04c00a864a89b0e3f4f8d92617be"
@@ -387,7 +387,8 @@ expected_root_advisories="$(printf '%s\n' \
   RUSTSEC-2026-0538 \
   RUSTSEC-2026-0549 \
   RUSTSEC-2026-0550 \
-  RUSTSEC-2026-0551)"
+  RUSTSEC-2026-0551 \
+  RUSTSEC-2026-0620)"
 actual_root_advisories="$(rg -o 'RUSTSEC-[0-9]{4}-[0-9]{4}' compat/lez-v0.2-provisional/deny.toml | sort -u)"
 if [[ "$actual_root_advisories" != "$expected_root_advisories" ]]; then
   echo "provisional root advisory exceptions changed; review scope and reachability" >&2
@@ -451,7 +452,8 @@ check_policy_advisories \
   RUSTSEC-2026-0538 \
   RUSTSEC-2026-0549 \
   RUSTSEC-2026-0550 \
-  RUSTSEC-2026-0551
+  RUSTSEC-2026-0551 \
+  RUSTSEC-2026-0620
 
 rsa_tree="$(cargo tree --locked --manifest-path "$root_manifest" -e features -i rsa@0.9.10)"
 for dependency in "rzup v0.5.1" "risc0-zkvm v3.0.5" "lee_core v0.1.0"; do
