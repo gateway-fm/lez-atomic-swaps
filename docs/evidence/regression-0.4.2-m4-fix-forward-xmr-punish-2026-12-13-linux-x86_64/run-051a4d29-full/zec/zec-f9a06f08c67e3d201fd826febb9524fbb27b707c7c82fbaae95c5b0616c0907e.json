@@ -1,0 +1,77 @@
+{
+  "corridor": "take-time-1797168792",
+  "direction": "TakerSellsForeign",
+  "exported_at_unix_seconds": 1797168866,
+  "maker": {
+    "error": null,
+    "node_view": {
+      "actor_kind": "zcash",
+      "attempt_count": 13,
+      "lease_generation": 13,
+      "manual_action": null,
+      "progress": {
+        "observation": {
+          "next_action": "complete",
+          "phase": "completed",
+          "revision": 5,
+          "state": "active"
+        },
+        "observed_at": 1797168850,
+        "source_generation": 13
+      },
+      "schedule_state": "terminal",
+      "schema_version": 1,
+      "swap_id": "zec-f9a06f08c67e3d201fd826febb9524fbb27b707c7c82fbaae95c5b0616c0907e"
+    }
+  },
+  "offer_id": "offer-e2e-zectt-179716877403-1",
+  "pair": "Zcash",
+  "profile": "deterministic-local-devnet-v5",
+  "schema_version": 1,
+  "swap_id": "zec-f9a06f08c67e3d201fd826febb9524fbb27b707c7c82fbaae95c5b0616c0907e",
+  "taker": {
+    "actor_status": {
+      "lez_refund_at_ms": 1797169512000,
+      "next_action": "complete",
+      "phase": "completed",
+      "required_margin_ms": 30000,
+      "revealing_claim_hold_attention_ms": 240000,
+      "revision": 4,
+      "role": "taker",
+      "schema_version": 1,
+      "state": "active"
+    },
+    "node_view": {
+      "actor_phase": "completed",
+      "available_action": null,
+      "foreign_units": 100000000,
+      "lez_units": 50000,
+      "offer_id": "offer-e2e-zectt-179716877403-1",
+      "privacy_guidance": null,
+      "progress_generation": 4,
+      "route": {
+        "direction": "TakerSellsForeign",
+        "pair": "Zcash"
+      },
+      "schema_version": 1,
+      "state": "completed",
+      "swap_id": "zec-f9a06f08c67e3d201fd826febb9524fbb27b707c7c82fbaae95c5b0616c0907e"
+    }
+  },
+  "zcash_refund_height": 1225,
+  "zebra": {
+    "funding_output_spend": {
+      "height": 1220,
+      "transaction_id": "9c4430556ec32df866d6131e6fd8d01f3e089e48de4dcd56960be64d83a08a73"
+    },
+    "maker_funding": {
+      "height": 1218,
+      "transaction_id": "24f69ad4dd1a9791672578acaec685e5c77919d63fe16bcfae5fe2a845162f13"
+    },
+    "provisioned_outpoint": {
+      "output_index": 0,
+      "transaction_id": "ef23a970db8986f34dec49bf8f83bc17bb5186223692d41ec35ab9de16898487"
+    },
+    "tip_height": 1220
+  }
+}
