@@ -17,7 +17,7 @@ import unittest
 SCRIPTS = pathlib.Path(__file__).resolve().parents[1] / 'scripts'
 LIVE = 'a' * 64
 OLD = 'b' * 64
-PROGRAM = 'ca66e0dc4118597e0a9010670fd49aec923bba9c332e9e6a26d9208dbdf6af98'
+PROGRAM = 'c3aee02ee5cdaae31daf74623fe73c84a10cfdeb132d7e2e1d93854ad8673743'
 WALLETS = ('maker-munich-01', 'maker-basel-02', 'taker-zurich-01', 'taker-limmat-02')
 
 

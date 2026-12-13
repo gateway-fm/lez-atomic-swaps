@@ -1,0 +1,5 @@
+[03:41:47] regression run: 1 tests at e3f2fd1a (tree dirty: 0), results in runtime/regress/20261213T034147Z
+[03:41:47] profile fast: a Bitcoin block every 2 s; Maker cutoff 240 s, refunds at 420 and 840 s
+[03:41:58]     node:btc:kill-maker:TakerSellsForeign (try 1) starts: LEZ finalized 144, tip 146
+[03:55:27] === node:btc:kill-maker:TakerSellsForeign (try 1): PASSED in 809 s (+11 s before it); LEZ finalized 714, tip 722
+[03:55:27] regression run: 1 of 1 passed in 13 min, 0 new chains, 0 profile switches, 0 frozen tries

@@ -39,7 +39,7 @@ the same file unless stated otherwise; they run in CI under
 | Cross-curve DLEQ | `CrossCurveScalar::{generate, from_monero_little_endian, adaptor_scalar_big_endian, monero_public_key}`, `CrossCurveDleqProofV1::{prove, verify, verify_scalar, to_wire_bytes, from_wire_bytes}` | `cross_curve.rs` | [`tests/cross_curve_vectors.rs`](../crates/xmr-swap-sdk/tests/cross_curve_vectors.rs): `dleq_vectors_reproduce_and_verify_from_fixed_bytes`, `tampered_proof_and_commitment_are_rejected`, `wrong_point_on_either_curve_is_rejected`, `truncated_and_over_long_encodings_are_rejected`, `trailing_proof_bytes_are_rejected`, `non_minimal_inner_proof_encoding_is_rejected`, `alternate_generators_are_the_published_nums_points`, `proofs_interoperate_with_the_eigenwallet_parameters`, `archived_xmr_btc_swap_basepoint_parameters_are_refused` |
 | Shared address and key-share recovery | `MoneroPrivateViewKey`, `MoneroSharedAddressV1::{derive, derive_from_public_view_key}`, `ReconstructedMoneroSpendKey::reconstruct`, `MoneroAddressNetworkV1` | `shared_spend.rs` | `claim_and_signed_refund_reveal_orders_reconstruct_the_same_spend_key`, `unrelated_extracted_or_retained_share_cannot_open_the_funded_address`; `tests/cross_curve_vectors.rs`: `recovery_vector_reconstructs_the_same_key_on_both_paths`, `share_that_does_not_match_is_rejected` |
 | Recovery without the adaptor journal | `XmrActivatedAgreementV1::{recover_claim_spend_key, recover_refund_spend_key}` | `agreement_v1.rs` | `a_role_without_its_journal_recovers_the_spend_key_from_public_data`; [`tests/full_lifecycle.rs`](../crates/xmr-swap-sdk/tests/full_lifecycle.rs): `a_taker_without_its_session_state_recovers_the_original_key_after_the_claim`, `a_maker_without_its_session_state_recovers_the_original_key_after_the_refund`, `a_refund_after_an_unanswered_authorisation_recovers_the_original_key`, `a_punished_swap_reveals_no_share_and_no_key_can_be_recovered` |
-| A lifecycle facade | `XmrPairSdk`, `ActiveXmrSwap`, `XmrRoleActorPort`, `XmrNegotiationEnvelopeV1`, `XmrLifecyclePhaseV1` | `sdk.rs` | `lifecycle_transition_graph_accepts_claim_refund_and_exact_replay`, `negotiation_envelope_rejects_empty_trailing_and_unknown_schema`; see [the facade](#the-facade-is-not-what-the-nodes-run) |
+| A lifecycle facade | `XmrPairSdk`, `ActiveXmrSwap`, `XmrRoleActorPort`, `XmrNegotiationEnvelopeV1`, `XmrLifecyclePhaseV1` | `sdk.rs` | `lifecycle_transition_graph_accepts_claim_refund_and_exact_replay`, `negotiation_envelope_rejects_empty_trailing_and_unknown_schema`; see [the facade](#the-facade-on-the-actor-layer) |
 
 ### The agreement stages
 
@@ -172,9 +172,9 @@ cargo run -p lez-xmr-swap-sdk --example full-lifecycle
 | Swap | What happens | Information lost, and what still works |
 | --- | --- | --- |
 | 1, completed | Stage A, both sessions, Stage B, tag 13, the Maker's lock check before C (a lock final after C refused), the Monero funding and the Taker's check of it with its view key; tag 14 (another partial refused), tag 15, the Taker's sweep | The Maker restarts after tag 14 without its adaptor journal and claims from Stage B and the published partial with its share. The Taker rebuilds the key from its journal, restarts without it, and rebuilds the same key with `recover_claim_spend_key` |
-| 2, refunded | No claim; tag 16 before R and tag 17 before P refused; tag 16 in [R, P); tag 17 after it refused; the Maker's sweep back | The Taker loses its journal before tag 14: its withheld claim partial is gone, it cannot authorise, and it refunds from Stage B's refund presignature and its share. The Maker rebuilds the key from its journal, restarts without it, and rebuilds the same key with `recover_refund_spend_key` |
+| 2, refunded | No claim; tag 16 before R and tag 17 before P refused; tag 16 from R; tag 17 after it refused; the Maker's sweep back | The Taker loses its journal before tag 14: its withheld claim partial is gone, it cannot authorise, and it refunds from Stage B's refund presignature and its share. The Maker rebuilds the key from its journal, restarts without it, and rebuilds the same key with `recover_refund_spend_key` |
 | 3, refunded after tag 14 | Tag 14, no tag 15 before R (the Maker's tag 15 at R refused), tag 16 from `XmrClaimAuthorized` | The Maker, restarted without its journal, rebuilds the key with `recover_refund_spend_key` |
-| 4, punished | The Taker silent; tag 16 at P and a tag 17 by the Taker refused; tag 17 by the Maker from P | Neither role can rebuild the key: no tag 15 or 16 reveals a share, and the Monero stays at the shared address |
+| 4, punished | The Taker silent through P; a tag 17 by the Taker refused; tag 17 by the Maker from P lands first, and the Taker's tag 16 after it is refused | Neither role can rebuild the key: no tag 15 or 16 reveals a share, and the Monero stays at the shared address |
 
 After each recovery the SDK refuses another own share, a partial Stage B does
 not commit to and the other session's signature, and a second sweep of the
@@ -190,7 +190,12 @@ fixed seed; the `MuSig2` nonces come from the operating system. It prints
 public values only.
 
 [`tests/full_lifecycle.rs`](../crates/xmr-swap-sdk/tests/full_lifecycle.rs)
-runs the same swaps (the shared code is `tests/support/lifecycle.rs`) and
+runs the same swaps (the shared code is `tests/support/lifecycle.rs`), and
+one more, `refunded_after_punish_time`: the Taker silent through P refunds
+after it with no punishment landed, the Maker's tag 17 after that refund is
+refused, and the Maker sweeps its Monero back (the refund is valid from R
+with no end and races the punishment from P,
+[ADR 0218](architecture/0218-xmr-refund-stays-valid-until-the-punishment-lands.md)). It
 asserts each outcome: the escrow state, who received the LEZ and who swept
 the Monero, every refusal, and that every rebuilt key, from the journal and
 after the restart, equals the shared address's private spend key computed
@@ -211,7 +216,7 @@ the types the Nodes run (this SDK, `xmr-reference-actor`,
 | Escrow creation | Both MuSig2 adaptor sessions (rounds R3 to R6) run on the role runner's seats with each role's SQLite adaptor journal, the Taker's claim partial withheld (asserted absent from every byte sent) and committed in Stage B; tag 13 locks the LEZ; the lock candidate passes `validate_lez_lock_candidate` before C |
 | Monero lock | The shared address is funded from the lane's funding wallet, ten blocks are mined, and the Taker's view-only wallet checks the exact output with `MoneroOutputVerifier` |
 | Claim (swap 1) | Tag 14 publishes the Taker's partial, checked against its commitment; the Maker completes tag 15 with its share; the Taker extracts the Maker's share and sweeps the Monero with `ReconstructedMoneroSpendKey`. Ends `Completed` |
-| Refund (swap 2) | The Taker completes tag 16 with its share in [R, P); the Maker extracts the Taker's share and sweeps its Monero back. Ends `Refunded` |
+| Refund (swap 2) | The Taker completes tag 16 with its share from R; the Maker extracts the Taker's share and sweeps its Monero back. Ends `Refunded` |
 | Partial information loss | Before it recovers, the recovering role drops its session state and deletes its adaptor journal, keeping only its share, the view key and the Stage A and Stage B bytes. From those and the public escrow, through `recover_claim_spend_key` (Stage B's Maker partial and nonces plus the tag-14 partial, then tag 15) or `recover_refund_spend_key` (Stage B's refund pre-signature and tag 16), it extracts the other share and rebuilds the spend key; that key is the one that sweeps |
 
 The escrow also refuses a wrong tag-14 partial, tag 16 before R and after
@@ -268,19 +273,60 @@ cargo run --locked -p lez-xmr-swap-sdk --example dleq-spike
 It needs no feature flag and no network. CI runs it in the `rust` job. The refund order, and an
 unrelated share being refused, are the unit tests named in the table above.
 
-## The facade is not what the Nodes run
+## The facade on the actor layer
 
 `XmrPairSdk` composes Delivery, Chat and an `XmrRoleActorPort` and hands back
 an `ActiveXmrSwap` whose `advance`, `claim` and `refund` delegate every effect
-to the actor port. No Node uses it: the Maker and Taker Nodes run the
-take-time Chat rounds and their Monero actors directly on
-`xmr-reference-actor`, which uses the agreement, DLEQ and recovery types
-above. [`examples/lifecycle-wiring.rs`](../crates/xmr-swap-sdk/examples/lifecycle-wiring.rs)
-is a **type-checked skeleton**, not a runnable lifecycle: its actor port's
-`activate` and `drive` are `unreachable!()`. The runnable lifecycles are
-[the full-lifecycle example](#the-full-lifecycle-example) and
-[the actor layer's](#the-actor-layers-full-lifecycle-example), which use the
-types the Nodes use and not this facade.
+to the actor port. The actor layer implements that port:
+[`XmrReferenceRoleActor`](../crates/xmr-reference-actor/src/lifecycle_port.rs)
+in `xmr-reference-actor` works on the role roots the take-time rounds R1 to
+R6 leave behind, one per swap. `activate` requires the negotiated Stage A and
+Stage B to be the role root's own bytes and validates Stage B with the role's
+view key; the actor keeps the swap's lifecycle record (`lifecycle.json` in
+the role root, replaced atomically, each effect's intent recorded before the
+effect) and computes every signature and key itself: the Taker's tag-14
+partial (from its adaptor journal, the one thing only the journal holds until
+tag 14 publishes it) and its tag-16 signature from Stage B and its share, the
+Maker's tag-15 signature from Stage B and the published partial, and the
+Monero spend key with `recover_claim_spend_key` or `recover_refund_spend_key`.
+After tag 14 it reads no adaptor journal. Reading the LEZ escrow, sending
+tags 13 to 17 and the Monero funding, check and sweep go through the narrow
+`XmrLifecycleChainsV1` trait; the actor makes every protocol check on what the
+chains return. A sweep or a Monero funding that was started and not recorded
+is not made again by the actor: it stops with an error that says so.
+
+[`examples/lifecycle-wiring.rs`](../crates/xmr-reference-actor/examples/lifecycle-wiring.rs)
+in `xmr-reference-actor` runs the facade end to end for both roles: a
+completed and a refunded swap through `publish_offer`, `discover_offers`,
+`negotiate`, `activate`, `resume`, `advance`, `claim` and `refund`. Its Chat
+runs R1 to R6 between two role roots on the actor layer's own functions; each
+recovering role restarts with a new actor, resumes from the identity the
+application kept, and has its adaptor journal deleted before it recovers:
+
+```sh
+LEZ_XMR_EXAMPLE_MONERO=off cargo run --locked -p xmr-reference-actor --example lifecycle-wiring
+```
+
+What it models, and why: the LEZ escrow and its clock (the escrow's sidecars
+run inside the Node containers and are not reachable from the host; the model,
+`examples/support/model_escrow.rs`, is the one
+[the actor layer's full-lifecycle example](#the-actor-layers-full-lifecycle-example)
+uses), the LEZ facts the Stage-A planner derives (`examples/support/take.rs`),
+and Delivery and Chat, which are function calls. Its Monero leg is the
+devnet's regtest through `lez-xmr-monero-adapter` with
+`LEZ_XMR_EXAMPLE_MONERO=live` (the default; same endpoints and logins as the
+full-lifecycle example, regtest only), or off. CI runs it with the Monero leg
+off; [`tests/lifecycle_port.rs`](../crates/xmr-reference-actor/tests/lifecycle_port.rs)
+asserts both outcomes, restarts and replays, the recovery without the
+journal, a Taker that lost its journal before tag 14 refunding from R, and
+that another role's root or another take's Stage B is refused.
+
+The Nodes do not run the facade: the Maker and Taker Nodes run the take-time
+Chat rounds and their Monero actors directly on `xmr-reference-actor`, which
+uses the agreement, DLEQ and recovery types above. The facade's lifecycle
+graph has no step from `ClaimAuthorized` to a refund, so a Taker whose tag 14
+was not answered by R refunds through its Node, not through the facade (the
+actor stops with an error that says so).
 
 ## How the Nodes use it
 
@@ -289,8 +335,129 @@ types the Nodes use and not this facade.
 | Per-swap role material: keys, share, DLEQ proof, view key | `CrossCurveScalar::generate`, `CrossCurveDleqProofV1::prove`, `MoneroPrivateViewKey::generate` | `provision_role_root`, `crates/xmr-reference-actor/src/lib.rs` |
 | Stage A composed and checked at take time | `ValidatedXmrAgreementBodyV1::from_unsigned_wire`, `XmrAgreementV1::from_wire` | `reserve_xmr_maker_role`, `check_xmr_taker_role`, `crates/xmr-reference-actor/src/reserve.rs` |
 | Both MuSig2 sessions and Stage B | the session descriptors, `ValidatedXmrActivationBodyV1`, `XmrActivatedAgreementV1` | `crates/xmr-reference-actor/src/ceremony.rs` |
-| The Taker's sweep after the Maker's LEZ claim | `ReconstructedMoneroSpendKey::reconstruct` | `crates/taker-node/src/taker_service/xmr_supervisor.rs` |
+| The Maker's Monero funding of the shared address: attempted again only after a failure that proves nothing was sent; a transfer that may have reached monerod (its answer lost, or an error wallet2 can raise after it submitted) is in doubt and never sent again, and the Maker's observer finds it at the shared address | `XmrAgreementV1::shared_address`, `MoneroPrivateViewKey` (the observer's view-only wallet) | `send_maker_funding`, `crates/xmr-reference-actor/src/monero_funding.rs`; `scripts/run-monero-funding-fault-e2e.sh` |
+| The Taker's sweep after the Maker's LEZ claim, without reading the adaptor journal once the claim partial is known: the partial from the journal while it is readable, else from tag 14's finalized facts on LEZ | `XmrActivatedAgreementV1::recover_claim_spend_key` | `maker_claim_key`, `claim_partial`, `crates/taker-node/src/taker_service/xmr_supervisor.rs` |
+| A Taker sweep in doubt, reconciled by the shared output's key image before anything is sent again | `recover_claim_spend_key`; the adapter's `MoneroRegtestWalletEffects::reconcile_shared_sweep` | `reconcile_sweep_step`, `crates/taker-node/src/taker_service/xmr_supervisor.rs` |
+| The Maker's sweep back after the Taker's refund, without the adaptor journal | `XmrActivatedAgreementV1::recover_refund_spend_key` | `crates/xmr-reference-actor/src/bin/xmr-reference-monero-refund.rs` |
+| An operator's recovery of either role's Monero by hand | `recover_claim_spend_key`, `recover_refund_spend_key` | `xmr-reference-actor recover-monero`, `crates/xmr-reference-actor/src/recover.rs` |
 | The Taker's LEZ refund (tag 16): the refund pre-signature completed with the Taker's share, sent by the Taker Node by itself from R by finalized LEZ time and again until it is final or LEZ time reaches P, never while the Maker's claim is at the sequencer tip | `XmrAgreementV1::refund_session_descriptor`, `CrossCurveScalar::adaptor_scalar_big_endian` | `refund_signature`, `refund_step`, `crates/taker-node/src/taker_service/xmr_supervisor.rs` |
+
+## Recovering the Monero
+
+The Nodes rebuild the Monero spend key with the SDK's journal-free recovery,
+and `xmr-reference-actor recover-monero` does the same by hand. The adaptor
+journal (`adaptor.sqlite3`) is needed only until the Taker's tag 14 is final:
+before that it holds the Taker's withheld claim partial (lost then, the Taker
+cannot authorise the claim and refunds with tag 16, which needs only its share
+and Stage B).
+
+### What to retain
+
+Paths are under the Node's swap directory `<swaps root>/<swap>/`.
+
+| Role | Needed for journal-free recovery | Where the LEZ signature is |
+| --- | --- | --- |
+| Taker | `xmr/manifest.json`, `xmr/xmr-share.key`, `xmr/monero-view.key`, `xmr/taker-packet.json`, `xmr/stage-a.wire`, `xmr/stage-b.wire`; for the Node to go on driving the swap also `xmr-swap.json` and `xmr-taker-progress.json` with the Node's own state | `xmr-taker-progress.json`: `maker_claim.signature` (the Maker's tag 15) and `published_claim_partial` (tag 14), which the Node records; without the journal the Node reads the partial from tag 14's finalized facts on LEZ |
+| Maker | `xmr/manifest.json`, `xmr/xmr-share.key`, `xmr/monero-view.key`, `xmr/stage-a.wire`, `xmr/stage-b.wire` | `xmr-effect/evidence/finalized-refund-signature.json` (the Taker's tag 16), written when the Maker Node ingests the refund |
+
+`xmr-share.key` and `monero-view.key` are secrets: back them up as the role
+wallet's keys are. Everything else in the table is public or derived from
+public data.
+
+### What the Nodes do by themselves
+
+- **Taker, journal lost after tag 14.** The sweep rebuilds the key from the
+  files above and the recorded tag-15 signature; the claim partial comes from
+  the journal while it is readable, else from LEZ, and is recorded in
+  `xmr-taker-progress.json`. Nothing reads or makes the journal again.
+- **Taker, sweep in doubt** (`attention_required`, `xmr_claim_sweep_in_doubt`:
+  the sweep was started and its outcome not recorded: a crash, or the
+  wallet-rpc's answer lost). After 15 s the Node rebuilds the key, restores
+  the attempt's wallet file `xmr-<swap>-claim-<attempt>` from it on the role's
+  wallet-rpc, or reopens it if the sweep got that far (a crash after the
+  in-doubt flag was saved and before the file was made is handled the same
+  way), and asks `monerod` (`/is_key_image_spent`) for the shared output's key
+  image. Spent in a block: that is the sweep (after tag 15 only the Taker holds
+  the key); it is recorded and confirmed as usual. In the pool: the Node mines
+  it on Regtest and looks again. Unspent: nothing is pending, and the sweep is
+  sent again from a fresh wallet file, at most five times; past that the row
+  stays in doubt and the Node sends nothing more. A reconciliation that fails
+  (monerod down) sends nothing and is made again after a back-off that
+  doubles up to 15 minutes. `status_detail` says which case the row is in.
+- **Maker, journal lost after the Taker's refund.** The refund sweep worker
+  (`xmr-reference-monero-refund`) rebuilds the key from Stage B's refund
+  pre-signature and the tag-16 signature, and does not open the journal. In
+  the Maker Node the adaptor journal is also the actor's state database, so a
+  Maker Node whose journal is gone may not reach that worker; then recover by
+  hand.
+
+### Recovering by hand
+
+`recover-monero` reads only the retained files and prints a JSON report with
+public values: the shared address, the rebuilt public spend key and whether it
+opens the address, the output's state and any sweep. It never prints a private
+key. Build it with `cargo build --locked -p xmr-reference-actor --bin
+xmr-reference-actor`. The examples use the Taker; for the Maker give `maker`,
+its role root, `--lez-signature-packet
+<swap>/xmr-effect/evidence/finalized-refund-signature.json` (or
+`--lez-signature <hex>`), no claim partial, and `--wallet-password-file` for
+the new wallet file.
+
+1. Rebuild and check the key, with no RPC:
+
+   ```sh
+   S=<swaps root>/<swap>
+   xmr-reference-actor recover-monero taker --private-root "$S/xmr" \
+     --lez-signature "$(jq -r .maker_claim.signature "$S/xmr-taker-progress.json")" \
+     --published-claim-partial "$(jq -r .published_claim_partial "$S/xmr-taker-progress.json")"
+   ```
+
+   `key_opens_shared_address` must be `true`.
+
+2. Reconcile the shared output, sending nothing. Use the attempt's wallet
+   name from `status_detail` (`xmr-<swap>-claim-<attempt>`): the tool reopens
+   it if it exists and restores it from the rebuilt key if it does not (the
+   crash before the wallet file was made). For the Taker the wallet password
+   defaults to the one the Node derives from its share. Hold the role's
+   wallet-rpc lock, so that the Node does not switch the wallet meanwhile:
+
+   ```sh
+   xmr-reference-actor recover-monero taker --private-root "$S/xmr" \
+     --lez-signature ... --published-claim-partial ... --mode status \
+     --monerod-url http://127.0.0.1:18081/ --monerod-login-file <daemon.login> \
+     --wallet-rpc-url http://127.0.0.1:18083/ --wallet-rpc-login-file <wallet.login> \
+     --role-wallet taker --wallet-name xmr-<swap>-claim-<attempt> \
+     --wallet-lock-file <state>/monero-rpc/wallet.lock
+   ```
+
+   `monero.state` is one of `spent` (the sweep's transaction and amount: wait
+   for its confirmations in the role wallet, nothing more to do),
+   `spend_pending` (a sweep is in the pool: wait and run `status` again),
+   `unspent` (nothing is pending) or `output_not_found` (the wallet sees no
+   confirmed output of the swap's amount: check the daemon is synchronized and
+   the restore height, `--restore-height`, is below the funding).
+
+3. Only when `status` says `unspent`, sweep, with a **new** `--wallet-name`
+   (for example `xmr-<swap>-claim-manual-1`), so that no wallet file with a
+   failed transaction is reused:
+
+   ```sh
+   xmr-reference-actor recover-monero taker ... --mode sweep --wallet-name xmr-<swap>-claim-manual-1 ...
+   ```
+
+   `sweep` reconciles again first and sends only if the output is still
+   unspent with nothing in the pool; on Regtest it mines the confirmations.
+   If the command fails after sending, run `status` with the same
+   `--wallet-name` before anything else. Two sweeps of the one output cannot
+   both confirm (they spend the same key image), and each pays the role
+   wallet.
+
+What is not covered: the tool does not read the LEZ signature from the chain
+itself; it takes it from the files the Nodes keep, which the Taker Node writes
+as it goes and the Maker Node writes when it ingests the refund. The Node's
+reconciliation and resend, and `recover-monero`, are tested against fake
+wallet-rpc and monerod origins and in-process role roots; no devnet scenario
+deletes a journal or leaves a sweep in doubt.
 
 ## Scope
 

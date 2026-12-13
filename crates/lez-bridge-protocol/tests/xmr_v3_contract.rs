@@ -770,14 +770,17 @@ fn xmr_effects_accept_a_credited_custody_and_never_a_credit_as_the_lock() {
 }
 
 #[test]
-fn refund_finalized_facts_enforce_half_open_refund_window() {
+fn refund_finalized_facts_open_at_refund_time_with_no_end() {
+    // ADR 0218: tag 16 is valid from R with no end; at and after P it races
+    // the punishment and the escrow's state decides.
     let clock = ChainClock::new(h(71), 110, 30_000);
     let window = DiscoveryWindow::new(90, 21).expect("window");
     for (timestamp_ms, accepted) in [
         (9_999, false),
         (10_000, true),
         (19_999, true),
-        (20_000, false),
+        (20_000, true),
+        (29_999, true),
     ] {
         let (target, mut facts) = effect_fixture(XmrNativeEffectV3::Refund);
         facts.containing_block.timestamp_ms = timestamp_ms;
@@ -789,7 +792,7 @@ fn refund_finalized_facts_enforce_half_open_refund_window() {
             FinalizedNativeXmrScanOutcomeV3::found(clock, window, facts),
         );
         if accepted {
-            let _ = result.expect("refund timestamp inside [refund_at, punish_at)");
+            let _ = result.expect("refund timestamp at or after refund_at");
         } else {
             assert_eq!(
                 result,

@@ -224,6 +224,7 @@ require_fixed 'cargo clippy --locked --workspace --all-targets' "$ci_workflow"
 require_fixed 'cargo test --locked --workspace --all-targets' "$ci_workflow"
 require_fixed 'cargo run --locked -p lez-xmr-swap-sdk --example full-lifecycle' "$ci_workflow"
 require_fixed 'cargo run --locked -p xmr-reference-actor --example full-lifecycle' "$ci_workflow"
+require_fixed 'cargo run --locked -p xmr-reference-actor --example lifecycle-wiring' "$ci_workflow"
 require_fixed 'cargo test --locked --manifest-path compat/lez-v0.2-provisional/Cargo.toml -p lez-zec-escrow-v02 --lib' "$ci_workflow"
 require_fixed 'cargo clippy --locked -p zec-reference-actor --features dealer-fixture --all-targets -- -D warnings' "$ci_workflow"
 # The test payer the release Taker image carries is linted and tested under
@@ -458,6 +459,7 @@ require_fixed "git ls-files --cached --others --exclude-standard -z -- '*.sh'" "
 require_fixed './scripts/test-v0-1-1-release-media-contract.sh' "$quality_runner"
 require_fixed './scripts/check-m3-cryptographic-vectors.sh' "$quality_runner"
 require_fixed './scripts/test-bitcoin-testnet4-route-contract.sh' "$quality_runner"
+require_fixed './scripts/test-monero-stagenet-guide-contract.sh' "$quality_runner"
 require_fixed 'node ./scripts/check-m6-prototype-contract.mjs' "$quality_runner"
 require_fixed 'node ./scripts/check-m6-basecamp-package-contract.mjs' "$quality_runner"
 require_fixed './scripts/check-desk-views-generated.sh' "$quality_runner"
@@ -515,6 +517,8 @@ for required in \
   'if: failure()'; do
   require_fixed "$required" "$fuzz_workflow"
 done
+# RUSTSEC-2026-0620: the nightly fuzz build must not compile curve25519-dalek's AVX-512 backend.
+require_fixed "--env RUSTFLAGS='--cfg curve25519_dalek_backend=\"serial\"'" scripts/run-fuzz.sh
 ! rg -q -e '^  (pull_request|pull_request_target|push):' -e 'secrets\.' -e 'write' "$fuzz_workflow" \
   || fail "$fuzz_workflow must stay scheduled, read-only and secret-free"
 ! rg -Fq -e 'run-fuzz.sh' -e 'cargo fuzz' -e 'nightly' "$ci_workflow" "$quality_runner" \
@@ -610,10 +614,10 @@ require_fixed 'export RISC0_DOCKER_CONTAINER_TAG="$risc0_guest_builder_tag"' "$p
 require_fixed 'risc0_build::embed_methods_with_options' "$provisional_methods_build"
 require_fixed 'r0.1.94.1@sha256:c2f63fdd720337c0727e05c5e1733083baba04c00a864a89b0e3f4f8d92617be' "$provisional_methods_build"
 require_fixed '.root_dir("../..")' "$provisional_methods_build"
-require_fixed 'expected_elf_sha256="3a016fd0059390384da2d6f86d366e6f2036b6ffdda3c8b5cd4a7d965bdc47f3"' "$provisional_verifier"
-require_fixed 'expected_image_id="ca66e0dc4118597e0a9010670fd49aec923bba9c332e9e6a26d9208dbdf6af98"' "$provisional_verifier"
-require_fixed 'elf_sha256 = "3a016fd0059390384da2d6f86d366e6f2036b6ffdda3c8b5cd4a7d965bdc47f3"' "$provisional_artifact_manifest"
-require_fixed 'image_id = "ca66e0dc4118597e0a9010670fd49aec923bba9c332e9e6a26d9208dbdf6af98"' "$provisional_artifact_manifest"
+require_fixed 'expected_elf_sha256="45edd4bbbbb760e880a0365cbc3a28349848f831e947b3c8399e04e34478b3cd"' "$provisional_verifier"
+require_fixed 'expected_image_id="c3aee02ee5cdaae31daf74623fe73c84a10cfdeb132d7e2e1d93854ad8673743"' "$provisional_verifier"
+require_fixed 'elf_sha256 = "45edd4bbbbb760e880a0365cbc3a28349848f831e947b3c8399e04e34478b3cd"' "$provisional_artifact_manifest"
+require_fixed 'image_id = "c3aee02ee5cdaae31daf74623fe73c84a10cfdeb132d7e2e1d93854ad8673743"' "$provisional_artifact_manifest"
 if rg -Fq 'risc0_build::embed_methods();' "$provisional_methods_build"; then
   fail "v0.2 methods must embed the canonical Docker-built guest"
 fi

@@ -129,7 +129,7 @@ fn a_punished_swap_reveals_no_share_and_no_key_can_be_recovered() {
     let refused = refusals(&narrator);
     for expected in [
         "tag 17 by the Taker owner",
-        "the Taker's tag 16 at P",
+        "the Taker's tag 16 after the punishment",
         "the Maker's key without a tag 16",
         "the Taker's key without a tag 15",
     ] {
@@ -138,6 +138,25 @@ fn a_punished_swap_reveals_no_share_and_no_key_can_be_recovered() {
             "{expected} was not refused: {refused:#?}"
         );
     }
+}
+
+/// From P the refund is still valid until the punishment lands (ADR 0218):
+/// a Taker back after P refunds, the Maker's later tag 17 is refused, and
+/// the Maker sweeps its Monero back with the key tag 16 revealed.
+#[test]
+fn a_refund_after_the_punish_time_lands_while_no_punishment_did() {
+    let mut narrator = Narrator::new("refunded after P", false);
+    let settlement =
+        lifecycle::refunded_after_punish_time(DEFAULT_SEED, &mut narrator).expect("refunded swap");
+    assert_eq!(settlement.swap.escrow.state, EscrowState::Refunded);
+    assert_eq!(settlement.swap.escrow.lez_paid_to, Some(XmrRoleV1::Taker));
+    assert_eq!(settlement.swap.output.swept_by, Some(XmrRoleV1::Maker));
+    assert_recovered_original(&settlement);
+    assert!(
+        refusals(&narrator)
+            .iter()
+            .any(|line| line.contains("tag 17 after the late refund"))
+    );
 }
 
 #[test]

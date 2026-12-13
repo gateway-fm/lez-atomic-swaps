@@ -1,6 +1,10 @@
 # ADR 0217 — XMR selling LEZ keeps its own order, an exception to the common flow
 
-Status: Accepted, 2026-11-21 (proposed 2026-11-20). Relates to issue #161 (the XMR leg, RFP-003 M4)
+Status: Accepted, 2026-11-21 (proposed 2026-11-20); amended by
+[ADR 0218](0218-xmr-refund-stays-valid-until-the-punishment-lands.md)
+(2026-12-07): the Taker's refund (tag 16) is valid from R until the
+Maker's punishment lands, not only in [R, P). What follows describes the
+flow before that amendment wherever it names the [R, P) window. Relates to issue #161 (the XMR leg, RFP-003 M4)
 and to [ADR 0216](0216-zec-taker-reveals-first-in-both-directions.md), which
 fixes the common flow for BTC and ZEC and leaves XMR as it is. It changes no
 code, no escrow instruction and no profile. Threat-model delta: TM-0031, the
@@ -198,7 +202,7 @@ Every abort point, from the code above:
 | Before the Taker's lock | nothing at stake | nothing at stake; the reservation lapses after 900 s | — |
 | Taker locked; Maker never funds, or the lock is final after C | its Node refunds LEZ with tag 16 from R by itself, or on the owner's refund; a lock it has not seen final by C (it was down, its scan lagged, a submission's answer was lost) it keeps looking for until it is found or the finalized LEZ time reaches R with the escrow empty | nothing at stake; its actor ends `expired`; the share tag 16 reveals opens an empty address | `xmr-maker-never-funds` (passed at `d4475300` with the owner's refund; since rewritten for the Node's own refund: the Maker Node is kept down until the Taker Node has refunded from R with no command, which passed at `7b4e46da`); the refund by itself: unit test `the_node_refunds_by_itself_from_r_without_an_owner_command`; a lock seen late: `a_lock_final_before_c_and_seen_after_c_is_found`, `a_lock_final_after_c_is_found_and_refunded_from_r`, `a_lost_submit_answer_does_not_stop_the_look_for_the_lock` |
 | Maker funded; Taker never authorises | its Node refunds LEZ with tag 16 from R by itself, or on the owner's refund | sweeps its Monero back with the revealed share | `xmr-taker-refund`, `xmr-taker-refund-kill` (owner's refund) |
-| Taker's refund sent and dropped (its clock ahead of LEZ time, or lost by the sequencer) | sends nothing before the finalized LEZ time reaches R, then sends the same tag 16 again on every tick until it is final or LEZ time reaches P | sweeps its Monero back once tag 16 is final; punishes only with no tag 16 to the finalized tip from P | unit tests: `a_refund_accepted_and_never_included_is_sent_again_until_it_lands`, `a_host_clock_ahead_of_lez_time_does_not_send_the_refund_early`, `a_refund_not_final_at_p_says_so` (Taker supervisor), `tag16_not_included_is_sent_again_until_it_lands` (sidecar); devnet: `xmr-taker-clock-ahead` (the Taker's clock 60 s ahead; no refund recorded as sent before the finalized LEZ time reaches R) |
+| Taker's refund sent and dropped (its clock ahead of LEZ time, or lost by the sequencer) | sends nothing before the finalized LEZ time reaches R, then sends the same tag 16 again on every tick until it is final or LEZ time reaches P | sweeps its Monero back once tag 16 is final; punishes only with no tag 16 to the finalized tip from P | unit tests: `a_refund_accepted_and_never_included_is_sent_again_until_it_lands`, `a_host_clock_ahead_of_lez_time_does_not_send_the_refund_early`, `a_refund_not_final_past_p_is_still_in_flight` (Taker supervisor), `tag16_not_included_is_sent_again_until_it_lands` (sidecar); devnet: `xmr-taker-clock-ahead` (the Taker's clock 60 s ahead; no refund recorded as sent before the finalized LEZ time reaches R) |
 | Taker authorised (tag 14); Maker does not claim by its deadline | from R the escrow refunds from `XmrClaimAuthorized`; the Node shows `xmr_maker_did_not_claim` with `refund`; refunds with tag 16 | sweeps its Monero back with the revealed share; a Maker that claims later than its own deadline but before R gives the Taker the share instead | unit tests: `a_late_claim_authorization_is_left_to_the_takers_refund` (Maker actor), `the_claim_path_reads_in_the_status_table` (Taker supervisor); no devnet scenario holds the Maker there |
 | Maker claimed (tag 15), also when the claim is at the sequencer tip and not yet final | has the Maker's share; sweeps whenever it is back, no deadline; sends no refund, by itself or on command | has the LEZ | `xmr-happy`, `xmr-concurrent`, `xmr-kill-taker` (7 kill points, among them "waiting for the Maker's claim" and "sweeping"); unit tests `after_the_makers_claim_the_node_sweeps_and_never_refunds`, `a_maker_claim_at_the_tip_holds_the_refund_back` (Taker supervisor), `the_escrow_is_read_at_the_sequencer_tip` (sidecar) |
 | Taker Node down through [R, P), Maker funded | loses its LEZ | takes the LEZ with tag 17, re-planned past any number of taken nonces; its Monero stays locked | `xmr-punish`; re-plans and resends: unit test `a_punishment_replanned_more_than_five_times_still_lands` (sidecar); devnet: `xmr-punish-replans` (the punishment's nonce taken six times; it lands) |
@@ -256,7 +260,7 @@ first residual risk below.
 
 - **Unfunded punishment.** A Maker running other software than this
   repository's Maker Node can send tag 17 from P on a swap it never funded
-  ([PUNISH](../milestone-1/protocol-design.md#punish-a-taker-that-does-not-act-before-p-loses-its-lez),
+  ([PUNISH](../milestone-1/protocol-design.md#punish-a-taker-whose-refund-has-not-landed-loses-its-lez-to-a-punishment),
   TM-0031). The Taker bears it; what bounds it is the Taker's refund in [R, P), which
   the Taker Node sends by itself from R, so a Taker Node that runs through
   [R, P) keeps its LEZ. The Taker Node marks a funded swap not yet

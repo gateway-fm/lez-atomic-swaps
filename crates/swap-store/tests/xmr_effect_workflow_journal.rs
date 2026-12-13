@@ -216,3 +216,102 @@ fn a_reconciled_maker_claim_and_a_taker_claim_never_give_way() {
         );
     }
 }
+
+/// From P the Taker's refund (tag 16) races the Maker's punishment (tag 17)
+/// (ADR 0218): a Maker's Punish branch whose tag 17 has not reconciled gives
+/// way to the Refund branch the chain proved, never to the Claim, and a
+/// reconciled punishment never gives way.
+#[test]
+fn an_unreconciled_maker_punishment_gives_way_only_to_the_refund() {
+    let root = tempdir().expect("isolated XMR workflow root");
+    fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    for reconciled in [false, true] {
+        let identity = XmrWorkflowIdentityV1::new(
+            SwapId::new("13".repeat(32)).unwrap(),
+            Participant::Maker,
+            "m5-xmr-workflow-run-003".into(),
+            [0x22; 32],
+            [0x33; 32],
+            [0x44; 32],
+        )
+        .unwrap();
+        let database = root.path().join(format!("punish-{reconciled}.sqlite3"));
+        let mut journal = SqliteXmrWorkflowJournal::create_new(&database).unwrap();
+        journal.initialize(&identity).unwrap();
+        journal
+            .prepare_step(&identity, XmrWorkflowStep::FundMonero)
+            .unwrap();
+        let _ = journal
+            .authorize_once(&identity, XmrWorkflowStep::FundMonero)
+            .unwrap();
+        journal
+            .reconcile_succeeded(
+                &identity,
+                XmrWorkflowStep::FundMonero,
+                &XmrWorkflowReconciliationV2::new(
+                    [0x55; 32],
+                    [0x56; 32],
+                    XmrWorkflowReconciliationSource::MoneroWalletTransaction,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        journal
+            .select_branch(&identity, XmrWorkflowBranch::Punish)
+            .unwrap();
+        journal
+            .prepare_step(&identity, XmrWorkflowStep::PunishLezTag17)
+            .unwrap();
+        let _ = journal
+            .authorize_once(&identity, XmrWorkflowStep::PunishLezTag17)
+            .unwrap();
+        if reconciled {
+            journal
+                .reconcile_succeeded(
+                    &identity,
+                    XmrWorkflowStep::PunishLezTag17,
+                    &XmrWorkflowReconciliationV2::new(
+                        [0x57; 32],
+                        [0x58; 32],
+                        XmrWorkflowReconciliationSource::LezFinalizedEvent,
+                    )
+                    .unwrap(),
+                )
+                .unwrap();
+        }
+        assert!(
+            journal
+                .select_branch(&identity, XmrWorkflowBranch::Claim)
+                .is_err(),
+            "a punishment never gives way to the claim"
+        );
+        let refund = journal.select_branch(&identity, XmrWorkflowBranch::Refund);
+        if reconciled {
+            assert!(refund.is_err(), "a landed punishment keeps its place");
+            assert_eq!(
+                journal.selected_branch(&identity).unwrap(),
+                Some(XmrWorkflowBranch::Punish)
+            );
+        } else {
+            refund.expect("an unreconciled punishment gives way to the proved refund");
+            assert_eq!(
+                journal.selected_branch(&identity).unwrap(),
+                Some(XmrWorkflowBranch::Refund)
+            );
+            journal
+                .prepare_step(&identity, XmrWorkflowStep::SweepMoneroRefund)
+                .expect("the refund sweep follows the funding");
+            assert!(
+                journal
+                    .select_branch(&identity, XmrWorkflowBranch::Punish)
+                    .is_err(),
+                "the refund branch never gives way"
+            );
+            drop(journal);
+            SqliteXmrWorkflowJournal::open_existing(&database)
+                .expect("a replaced branch reopens")
+                .validate_initialized(&identity)
+                .expect("the replaced branch validates");
+        }
+    }
+}
