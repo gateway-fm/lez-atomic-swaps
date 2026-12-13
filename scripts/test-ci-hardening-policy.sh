@@ -199,7 +199,7 @@ require_fixed 'ripgrep-14.1.1-x86_64-unknown-linux-musl.tar.gz' "$ripgrep_instal
 require_fixed '4cf9f2741e6c465ffdb7c26f38056a59e2a2544b51f7cc128ef28337eeae4d8e' "$ripgrep_installer"
 require_fixed 'npm audit --audit-level=moderate' "$ci_workflow"
 require_fixed 'npm run audit:licenses' "$ci_workflow"
-require_fixed 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1' "$ci_workflow"
+require_fixed 'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce' "$ci_workflow"
 require_fixed 'node-version: 24.22.3' "$ci_workflow"
 require_fixed 'gitleaks_8.30.1_linux_x64.tar.gz' "$public_workflow"
 require_fixed '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb' "$public_workflow"
@@ -425,7 +425,7 @@ require_fixed 'GITHUB_TOKEN="$rzup_github_token" "$rzup_bin" install "$@"' "$pro
   "$provisional_verifier" deploy/scripts/from-scratch.sh scripts/test-m6-basecamp-integration.sh "$nix_store_cache" \
   || fail "a script that receives a token traces or prints it"
 
-readonly cargo_deny_action='uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd'
+readonly cargo_deny_action='uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa'
 readonly cargo_deny_policy='advisories bans licenses sources'
 readonly expected_cargo_deny_steps=10
 cargo_deny_steps="$(rg -Fc -- "$cargo_deny_action" "$ci_workflow")"
