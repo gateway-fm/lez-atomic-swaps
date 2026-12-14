@@ -71,7 +71,8 @@ do not run from a bundle:
 
 - they need the devnet test hooks (`LEZ_TEST_HOOKS=1`):
   `node:xmr:xmr-taker-clock-ahead`, `node:xmr:xmr-punish-replans`,
-  `node:xmr:xmr-taker-cheats`, `node:xmr:xmr-kill-maker` (its claim kill
+  `node:xmr:xmr-refund-after-punish-time`, `node:xmr:xmr-taker-cheats`,
+  `node:xmr:xmr-kill-maker` (its claim kill
   points hold the claim in the Maker's sidecar), `node:zec:zec-kill-maker-claim`,
   `node:zec:zec-maker-cli-claim`, `node:zec:zec-maker-claim-collision`,
   `node:zec:zec-activate-after-expiry` and `node:btc:claim-send-fails`;
@@ -412,7 +413,7 @@ inclusion lookup refuses it. The actor's journal then holds a send with an
 unknown outcome and nothing is on the chain to observe; each next drive that
 still finds the claim absent sends the same bytes again, and the swap must
 complete on both Nodes once the refusals are used up
-([ADR 0218](../docs/architecture/0218-resend-an-exact-lez-claim-that-did-not-land.md)).
+([ADR 0231](../docs/architecture/0231-resend-an-exact-lez-claim-that-did-not-land.md)).
 Selling Bitcoin, the Taker's claim request may answer the transient
 `taker_action_execution_unavailable`; its admission is durable and the Node's
 observer drives it from there.

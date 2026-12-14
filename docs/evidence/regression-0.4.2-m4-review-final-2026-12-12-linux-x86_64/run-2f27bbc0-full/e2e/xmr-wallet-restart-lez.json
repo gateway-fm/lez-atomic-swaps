@@ -1,0 +1,118 @@
+{
+  "scenario": "xmr-wallet-restart",
+  "pair": "Monero",
+  "direction": "TakerSellsLez",
+  "stamp": "179709247502",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "maker": {
+    "swap_id": "67b2977605ed4a64793159c236e79da8ae57766004942b08a09530d1d00ecf5c",
+    "role": "maker",
+    "restarts": [
+      {
+        "container": "m4fix-l2-maker-xmr-wallet",
+        "when": "after the take",
+        "open_wallet_error": "No wallet file",
+        "taker_actor_phase": "lez_locking",
+        "maker_phase": "leased"
+      }
+    ],
+    "lez_before": {
+      "maker": 2600994,
+      "taker": 1399006
+    },
+    "lez_deltas": {
+      "maker": 50000,
+      "taker": -50000
+    },
+    "outcome": "completed",
+    "taker_monero_before": {
+      "address": "457SKA9oNwSSs2wRMvUKcSb8ztpZmmsqM2A6SqXszm6R5Bvskoi9RzV185zX5F2B6HFuACUtzt4BNbCBAedbAnEETVpSpLf",
+      "balance_piconero": 3526780045888983,
+      "daemon_height": 390,
+      "state": "available",
+      "unlocked_piconero": 2823592124176137
+    },
+    "taker_monero_after": {
+      "address": "457SKA9oNwSSs2wRMvUKcSb8ztpZmmsqM2A6SqXszm6R5Bvskoi9RzV185zX5F2B6HFuACUtzt4BNbCBAedbAnEETVpSpLf",
+      "balance_piconero": 3879352080573509,
+      "daemon_height": 410,
+      "state": "available",
+      "unlocked_piconero": 2824590315776137
+    },
+    "taker_monero_sweep": {
+      "txid": "00b2ae297497258efc45f21d09c1d85133f45ac4982fba8353e974862d6c1305",
+      "amount": 998191600000,
+      "height": 401
+    }
+  },
+  "taker": {
+    "swap_id": "f550372f2bb81d5a578f7f65cba1611f96528bde6e4647dba9de4bb597574157",
+    "role": "taker",
+    "restarts": [
+      {
+        "container": "m4fix-l2-taker-xmr-wallet",
+        "when": "watching for the Monero",
+        "open_wallet_error": "No wallet file",
+        "taker_actor_phase": "taker_lock_confirmed",
+        "maker_phase": "offered"
+      },
+      {
+        "container": "m4fix-l2-taker-xmr-wallet",
+        "when": "before the sweep",
+        "open_wallet_error": "No wallet file",
+        "taker_actor_phase": "awaiting_maker_claim",
+        "maker_phase": "claim_evidence_available"
+      }
+    ],
+    "lez_before": {
+      "maker": 2650994,
+      "taker": 1349006
+    },
+    "lez_deltas": {
+      "maker": 50000,
+      "taker": -50000
+    },
+    "outcome": "completed",
+    "taker_monero_before": {
+      "address": "457SKA9oNwSSs2wRMvUKcSb8ztpZmmsqM2A6SqXszm6R5Bvskoi9RzV185zX5F2B6HFuACUtzt4BNbCBAedbAnEETVpSpLf",
+      "balance_piconero": 3879352080573509,
+      "daemon_height": 410,
+      "state": "available",
+      "unlocked_piconero": 2824590315776137
+    },
+    "taker_monero_after": {
+      "address": "457SKA9oNwSSs2wRMvUKcSb8ztpZmmsqM2A6SqXszm6R5Bvskoi9RzV185zX5F2B6HFuACUtzt4BNbCBAedbAnEETVpSpLf",
+      "balance_piconero": 4231910704092249,
+      "daemon_height": 430,
+      "state": "available",
+      "unlocked_piconero": 3177189173127067
+    },
+    "taker_monero_sweep": {
+      "txid": "ff9745b158e540e310b382e38591b46c6e6db724f018f0643eb8ceaf1d468e58",
+      "amount": 998190400000,
+      "height": 421
+    }
+  },
+  "result": "passed",
+  "seconds": 336
+}

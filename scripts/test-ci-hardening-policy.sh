@@ -200,7 +200,7 @@ require_fixed 'ripgrep-14.1.1-x86_64-unknown-linux-musl.tar.gz' "$ripgrep_instal
 require_fixed '4cf9f2741e6c465ffdb7c26f38056a59e2a2544b51f7cc128ef28337eeae4d8e' "$ripgrep_installer"
 require_fixed 'npm audit --audit-level=moderate' "$ci_workflow"
 require_fixed 'npm run audit:licenses' "$ci_workflow"
-require_fixed 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1' "$ci_workflow"
+require_fixed 'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce' "$ci_workflow"
 require_fixed 'node-version: 24.22.3' "$ci_workflow"
 require_fixed 'gitleaks_8.30.1_linux_x64.tar.gz' "$public_workflow"
 require_fixed '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb' "$public_workflow"
@@ -225,6 +225,7 @@ require_fixed 'cargo clippy --locked --workspace --all-targets' "$ci_workflow"
 require_fixed 'cargo test --locked --workspace --all-targets' "$ci_workflow"
 require_fixed 'cargo run --locked -p lez-xmr-swap-sdk --example full-lifecycle' "$ci_workflow"
 require_fixed 'cargo run --locked -p xmr-reference-actor --example full-lifecycle' "$ci_workflow"
+require_fixed 'cargo run --locked -p xmr-reference-actor --example lifecycle-wiring' "$ci_workflow"
 # The escrow program's own unit tests (the handler's rules) run in the
 # verifier, which the lez-escrow job runs.
 require_fixed '"${escrow_cargo[@]}" test --locked --manifest-path "$program_manifest" --all-targets' "$escrow_verifier"
@@ -449,7 +450,7 @@ require_fixed 'GITHUB_TOKEN="$rzup_github_token" "$rzup_bin" install "$@"' "$esc
   && [[ "$(rg -c '^ +rzup_install ' "$escrow_verifier")" == 2 ]] \
   || fail "$escrow_verifier must run every rzup install with its own RISC0_HOME, CARGO_HOME and RUSTUP_HOME"
 
-readonly cargo_deny_action='uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd'
+readonly cargo_deny_action='uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa'
 readonly cargo_deny_policy='advisories bans licenses sources'
 readonly expected_cargo_deny_steps=8
 cargo_deny_steps="$(rg -Fc -- "$cargo_deny_action" "$ci_workflow")"
@@ -493,6 +494,7 @@ require_fixed "git ls-files --cached --others --exclude-standard -z -- '*.sh'" "
 require_fixed './scripts/test-v0-1-1-release-media-contract.sh' "$quality_runner"
 require_fixed './scripts/check-m3-cryptographic-vectors.sh' "$quality_runner"
 require_fixed './scripts/test-bitcoin-testnet4-route-contract.sh' "$quality_runner"
+require_fixed './scripts/test-monero-stagenet-guide-contract.sh' "$quality_runner"
 require_fixed 'node ./scripts/check-m6-prototype-contract.mjs' "$quality_runner"
 require_fixed 'node ./scripts/check-m6-basecamp-package-contract.mjs' "$quality_runner"
 require_fixed './scripts/check-desk-views-generated.sh' "$quality_runner"

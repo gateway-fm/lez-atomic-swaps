@@ -45,5 +45,6 @@ url = "=2.5.9"
 zeroize = "=1.9.0"
 
 [dev-dependencies]
+jsonrpsee = { version = "0.26.0", features = ["server"] }
 tempfile = "=3.27.0"
 tokio = { version = "1.52.0", features = ["macros", "rt"] }

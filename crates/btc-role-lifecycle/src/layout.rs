@@ -182,6 +182,21 @@ impl SwapLayout {
         self.root.join("lez").join("prepared-escrow.json")
     }
 
+    /// The request id of this swap's escrow preparation, written before the
+    /// sidecar is first asked and reused on every attempt
+    /// ([`crate::lez::durable_request_id`]).
+    #[must_use]
+    pub fn escrow_request_id_file(&self) -> PathBuf {
+        self.root.join("lez").join("prepare-escrow-request-id")
+    }
+
+    /// The request id of this swap's claim preparation, as for
+    /// [`Self::escrow_request_id_file`].
+    #[must_use]
+    pub fn claim_request_id_file(&self) -> PathBuf {
+        self.root.join("lez").join("prepare-claim-request-id")
+    }
+
     /// The exact signed Bitcoin funding transaction (lowercase hex).
     #[must_use]
     pub fn funding_transaction_file(&self) -> PathBuf {

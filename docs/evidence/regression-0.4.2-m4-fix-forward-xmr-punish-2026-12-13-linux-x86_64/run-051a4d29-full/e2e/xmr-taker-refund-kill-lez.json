@@ -1,0 +1,57 @@
+{
+  "scenario": "xmr-taker-refund-kill",
+  "pair": "Monero",
+  "direction": "TakerSellsLez",
+  "stamp": "1797122453",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swap_id": "72169a8be68818901a45b509a728de6a3e88e1eb9067997943d55de6d9e48f56",
+  "offer_id": "offer-e2e-xmr-1797122453",
+  "windows": {
+    "LEZ_XMR_MAKER_FUNDING_CUTOFF_SECONDS": 320,
+    "LEZ_XMR_REFUND_SECONDS": 720,
+    "LEZ_XMR_PUNISH_SECONDS": 1000
+  },
+  "lez_before": {
+    "maker": 2499994,
+    "taker": 1500006
+  },
+  "lez_deltas": {
+    "maker": 0,
+    "taker": 0
+  },
+  "outcome": "refunded",
+  "killed": {
+    "container": "m4fix-taker-node",
+    "exit_code": 137,
+    "oom_killed": false,
+    "finished_at": "2026-12-13T00:53:17.268132736Z"
+  },
+  "maker_terminal_phase": "refunded",
+  "maker_monero_refund_sweep": {
+    "txid": "225bd8be5e221f54708080c73e30b126a0e51bff0a3d2da4e0ef2c75efa4e6fd",
+    "amount": 998189200000,
+    "height": 541
+  },
+  "result": "passed",
+  "seconds": 866
+}

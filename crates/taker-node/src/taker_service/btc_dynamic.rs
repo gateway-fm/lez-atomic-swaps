@@ -602,7 +602,11 @@ pub(super) async fn prepare(
                 })?;
                 let (_, sidecar) = dynamic.sidecar(&layout, &reservation_id)?;
                 let prepared = sidecar
-                    .prepare_claim(terms, planning_escrow_funding_placeholder(&reserve.swap_id))
+                    .prepare_claim(
+                        terms,
+                        planning_escrow_funding_placeholder(&reserve.swap_id),
+                        &layout.claim_request_id_file(),
+                    )
                     .await?;
                 write_private_exact(
                     &layout.prepared_claim_file(),
@@ -995,7 +999,12 @@ pub(super) async fn lock(
         let result = read_private(&layout.escrow_result_file(), MAX_RECORD_BYTES)?;
         serde_json::from_slice::<PrepareWitnessedEscrowResult>(&result)?
     } else {
-        let escrow = sidecar.prepare_escrow(agreement_terms(&agreement)?).await?;
+        let escrow = sidecar
+            .prepare_escrow(
+                agreement_terms(&agreement)?,
+                &layout.escrow_request_id_file(),
+            )
+            .await?;
         let mut request = serde_json::to_vec(&escrow.request)?;
         request.push(b'\n');
         let mut result = serde_json::to_vec(&escrow.result)?;

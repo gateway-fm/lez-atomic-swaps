@@ -33,6 +33,16 @@ What has run on Stagenet, and what has not:
   ([its run](#the-sdk-examples-run-of-2026-11-21)). CI starts the same
   `monerod` on Stagenet in every run, without syncing it to the tip
   ([below](#in-ci)).
+- **Setup followed as written, without coins.** On 2026-12-07, on an x86_64
+  Linux host, each route was followed from an empty `$WORK` through
+  [the release](#the-pinned-release), the verifier, [the image](#the-image),
+  [the shared setup](#shared-setup) and the route, to the funding wallet's
+  address and balance in [Stagenet coins](#stagenet-coins), and stopped
+  before the faucet; the Docker objects were named `m4fix-stagenet-*`
+  instead of `lez-m4-stagenet-*`, which another run on the host held. Route
+  1's `monerod` synced 19,920 blocks in six minutes and was then removed, the
+  SDK's three Stagenet tests passing on it; route 2's wallet-rpc and
+  forwarder answered through `stagenet.xmr-tw.org` and `node.monerodevs.org`.
 - **Not run.** LEZ was the devnet's, not LEZ testnet, and one operator ran
   both Nodes, and the one `monerod` both read, on one host. No Monero testnet
   or mainnet run exists.
@@ -53,28 +63,73 @@ the same signed file lists. Both run on Stagenet; 0.18.5.1 follows Stagenet's
 current hard fork, version 16.
 
 `$REPO` is the repository's checkout and `$WORK` an empty, private
-directory for the downloads, configuration and logins:
+directory, named by an absolute path, for the downloads, configuration and
+logins. Every command below runs in `$WORK`. First name the archive of the
+host's architecture and the directory it unpacks to; run the line of your
+host:
 
 ```sh
 cd "$WORK"
-curl -fsSLO https://downloads.getmonero.org/cli/monero-linux-armv8-v0.18.5.1.tar.bz2
+# arm64 hosts (an Apple-silicon Mac, an arm64 Linux host):
+MONERO_ARCHIVE=monero-linux-armv8-v0.18.5.1.tar.bz2 MONERO_ROOT=monero-aarch64-linux-gnu-v0.18.5.1
+# x86_64 hosts:
+MONERO_ARCHIVE=monero-linux-x64-v0.18.5.1.tar.bz2 MONERO_ROOT=monero-x86_64-linux-gnu-v0.18.5.1
+```
+
+Then fetch and check it:
+
+```sh
+curl -fsSLO "https://downloads.getmonero.org/cli/$MONERO_ARCHIVE"
 mkdir -m 700 gnupg
 LC_ALL=C gpg --homedir gnupg --import "$REPO/tests/e2e/monero/release/binaryfate-v0.18.5.1.asc"
 LC_ALL=C gpg --homedir gnupg --verify "$REPO/tests/e2e/monero/release/hashes-v0.18.5.1.txt"
-grep linux-armv8 "$REPO/tests/e2e/monero/release/hashes-v0.18.5.1.txt"
-shasum -a 256 monero-linux-armv8-v0.18.5.1.tar.bz2
+grep -F "$MONERO_ARCHIVE" "$REPO/tests/e2e/monero/release/hashes-v0.18.5.1.txt"
+shasum -a 256 "$MONERO_ARCHIVE"
 ```
 
 `gpg` prints `Good signature from "binaryFate <binaryfate@getmonero.org>"`
 and the key fingerprint above (GnuPG 2.4 labels it `Primary key
 fingerprint:`, 2.5 prints it alone on the next line), with a warning that the
 key is not certified, which only says that you have not signed it yourself.
-The archive's SHA-256 must equal the line `grep` prints. On x86_64 replace
-`linux-armv8` by `linux-x64`.
-`scripts/verify-monero-release.sh` does all of this for the archive of the
-host's architecture (`MONERO_ARCH`, by default `uname -m`), and also checks
-the source tag on GitHub, the archive's members and the binaries'
-`--version`.
+The archive's SHA-256 must equal the line `grep` prints.
+
+### The verifier
+
+[`scripts/verify-monero-release.sh`](../scripts/verify-monero-release.sh)
+does all of this for the archive of one architecture (`MONERO_ARCH`:
+`x86_64` or `aarch64`, by default `uname -m`), and also checks the source
+tag on GitHub (`git ls-remote`), the archive's size and members, and the
+binaries' `--version`. It runs on Linux only: it uses GNU `stat -c` and
+`cp --reflink`, and it runs the extracted Linux binaries, so the host must be
+a Linux host of the archive's architecture (on a Mac, run the commands above
+instead, or the script in a Linux container of the image's architecture). It
+needs `awk`, `bzip2` (for `tar -j`), `chmod`, `cp`, `curl`, `date`, `diff`,
+`git`, `gpg`, `gpgconf`, `jq`, `mkdir`, `mktemp`, `mv`, `rg` (ripgrep), `rm`,
+`sha256sum`, `sort`, `stat` and `tar`, and HTTPS access to
+downloads.getmonero.org and github.com. It takes three absolute paths, none
+of them a symbolic link:
+
+- `MONERO_CACHE_DIR`: a directory for the downloaded archive and its member
+  list; it is created if missing, set to mode 0700 and reused by later runs
+  (a cached archive is checked again, not downloaded again).
+- `MONERO_BUILD_CONTEXT`: a directory that must not exist yet; the script
+  creates it with `bin/monerod` and `bin/monero-wallet-rpc`, the layout the
+  image's Dockerfile builds from.
+- `MONERO_PROVENANCE_EVIDENCE`: a JSON file that must not exist yet; the
+  script writes what it checked there, and sets the directory holding it to
+  mode 0700.
+
+```sh
+MONERO_CACHE_DIR="$WORK/monero-cache" \
+MONERO_BUILD_CONTEXT="$WORK/monero-verified" \
+MONERO_PROVENANCE_EVIDENCE="$WORK/monero-provenance.json" \
+  "$REPO/scripts/verify-monero-release.sh"
+```
+
+It ends with `Monero 0.18.5.1 (x86_64) release provenance verified:` and
+the evidence file's path (`aarch64` on an arm64 host). Run again, it refuses
+to overwrite the build context and the evidence: give it new paths, or remove
+both.
 
 ## The image
 
@@ -84,13 +139,52 @@ image's:
 
 ```sh
 mkdir -p ctx/bin
-tar -xjf monero-linux-armv8-v0.18.5.1.tar.bz2
-cp monero-aarch64-linux-gnu-v0.18.5.1/monerod monero-aarch64-linux-gnu-v0.18.5.1/monero-wallet-rpc ctx/bin/
+tar -xjf "$MONERO_ARCHIVE"
+cp "$MONERO_ROOT/monerod" "$MONERO_ROOT/monero-wallet-rpc" ctx/bin/
 docker build -q -f "$REPO/tests/e2e/monero/Dockerfile" -t lez-m4-stagenet-monero:0.18.5.1 ctx
 docker run --rm lez-m4-stagenet-monero:0.18.5.1
 ```
 
-The last command prints `Monero 'Fluorine Fermi' (v0.18.5.1-release)`.
+On x86_64 the `cp` line reads `cp
+monero-x86_64-linux-gnu-v0.18.5.1/monerod
+monero-x86_64-linux-gnu-v0.18.5.1/monero-wallet-rpc ctx/bin/`, on arm64 `cp
+monero-aarch64-linux-gnu-v0.18.5.1/monerod
+monero-aarch64-linux-gnu-v0.18.5.1/monero-wallet-rpc ctx/bin/`. The
+verifier's `$WORK/monero-verified` holds the same two files and can be the
+build context instead of `ctx`. The last command prints `Monero 'Fluorine
+Fermi' (v0.18.5.1-release)`.
+
+## Shared setup
+
+Both routes and the [Stagenet coins](#stagenet-coins) use one Docker network
+and one funding wallet-rpc, behind a Digest login, holding a wallet whose
+file is encrypted with a password. Make them before choosing a route:
+
+```sh
+umask 077
+openssl rand -hex 24 > wallet-rpc.pass
+openssl rand -hex 24 > wallet.pass
+printf 'operator:%s\n' "$(cat wallet-rpc.pass)" > wallet.login
+printf 'digest\nuser = "operator:%s"\nheader = "content-type: application/json"\n' "$(cat wallet-rpc.pass)" > wallet.curlrc
+docker network create lez-m4-stagenet-net
+```
+
+The two passwords do different things:
+
+- `wallet-rpc.pass` authenticates RPC: it is the password of the
+  wallet-rpc's login `operator` (its `rpc-login`), which every request to the
+  wallet-rpc must present. `wallet.login` (`operator:<password>`, for the
+  SDK's tests and example) and `wallet.curlrc` (for `curl -K`) carry it.
+- `wallet.pass` protects the wallet file: it encrypts the `funding` wallet's
+  keys file on the wallet volume ([Stagenet coins](#stagenet-coins) creates
+  it with this password). Whoever reaches the wallet-rpc can use the wallet
+  while it is open; the password is needed to open the file again
+  (`open_wallet`), and the SDK example reads it
+  (`LEZ_XMR_FUNDING_WALLET_PASSWORD_FILE`). The role wallets and route 1's
+  `self-hosted` wallet have no password.
+
+Each route sets `WALLET_PORT`, the host port of its funding wallet-rpc:
+38084 on route 1, 38083 on route 2. The coins section uses it.
 
 ## Route 1: a self-hosted monerod
 
@@ -101,11 +195,8 @@ login. The login sits in a config file, not on the command line, so that
 ```sh
 umask 077
 openssl rand -hex 24 > daemon.pass
-openssl rand -hex 24 > wallet-rpc.pass
 printf 'daemon:%s\n' "$(cat daemon.pass)" > daemon.login
-printf 'operator:%s\n' "$(cat wallet-rpc.pass)" > wallet.login
 printf 'digest\nuser = "daemon:%s"\nheader = "content-type: application/json"\n' "$(cat daemon.pass)" > daemon.curlrc
-printf 'digest\nuser = "operator:%s"\nheader = "content-type: application/json"\n' "$(cat wallet-rpc.pass)" > wallet.curlrc
 cat > monerod.conf <<EOF
 stagenet=1
 data-dir=/var/lib/monero
@@ -124,7 +215,6 @@ check-updates=disabled
 log-level=0
 EOF
 chmod 644 monerod.conf
-docker network create lez-m4-stagenet-net
 docker run -d --name lez-m4-stagenet-monerod --network lez-m4-stagenet-net --network-alias monerod \
   -v lez-m4-stagenet:/var/lib/monero -v "$PWD/monerod.conf:/run-config/monerod.conf:ro" \
   -p 127.0.0.1:38081:38081 --cpus 3 --memory 3g --read-only --tmpfs /tmp \
@@ -192,10 +282,11 @@ the tip: its topology check refuses a daemon still syncing
 on 2 CPUs, reached height 647,823 of 2,255,424 and was stopped and removed
 when the host's Docker disk ran full.
 
-A wallet-rpc on the self-hosted node, behind the wallet-rpc login made
-above:
+A wallet-rpc on the self-hosted node, behind the wallet-rpc login of the
+[shared setup](#shared-setup), on host port 38084:
 
 ```sh
+WALLET_PORT=38084
 cat > wallet-self.conf <<EOF
 stagenet=1
 wallet-dir=/var/lib/monero-wallet
@@ -216,12 +307,13 @@ docker run -d --name lez-m4-stagenet-wallet-self --network lez-m4-stagenet-net \
   --cap-drop ALL --security-opt no-new-privileges:true \
   --entrypoint /usr/local/bin/monero-wallet-rpc lez-m4-stagenet-monero:0.18.5.1 \
   --config-file=/run-config/wallet.conf
-curl -s -K wallet.curlrc http://127.0.0.1:38084/json_rpc -d '{"jsonrpc":"2.0","id":0,"method":"get_version"}'
-curl -s -K wallet.curlrc http://127.0.0.1:38084/json_rpc \
+until curl -s -K wallet.curlrc "http://127.0.0.1:$WALLET_PORT/json_rpc" -d '{"jsonrpc":"2.0","id":0,"method":"get_version"}'; do sleep 2; done
+curl -s -K wallet.curlrc "http://127.0.0.1:$WALLET_PORT/json_rpc" \
   -d '{"jsonrpc":"2.0","id":0,"method":"create_wallet","params":{"filename":"self-hosted","password":"","language":"English"}}'
 ```
 
-`get_version` answers `{"release":true,"version":65567}`.
+The wallet-rpc takes a few seconds to listen; the loop waits for it, and
+`get_version` then answers `{"release":true,"version":65567}`.
 `trusted-daemon=1` is right only for a daemon you run yourself.
 
 The SDK and the adapter on this route: the Stagenet tests CI runs, pointed at
@@ -259,8 +351,11 @@ answered on 2026-11-21, all at the same Stagenet height:
 (`"restricted":true`), which serves what a wallet and the project's verifier
 read and refuses mining and administration.
 
+Its wallet-rpc, behind the login of the [shared setup](#shared-setup), on
+host port 38083:
+
 ```sh
-openssl rand -hex 24 > wallet.pass
+WALLET_PORT=38083
 docker run -d --name lez-m4-stagenet-wallet-rpc --network lez-m4-stagenet-net \
   -v lez-m4-stagenet-wallet:/var/lib/monero-wallet -p 127.0.0.1:38083:38083 --cpus 1 --memory 1g \
   --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
@@ -268,6 +363,7 @@ docker run -d --name lez-m4-stagenet-wallet-rpc --network lez-m4-stagenet-net \
   --stagenet --wallet-dir=/var/lib/monero-wallet --rpc-bind-ip=0.0.0.0 --rpc-bind-port=38083 \
   --confirm-external-bind --rpc-login=operator:$(cat wallet-rpc.pass) \
   --daemon-address=stagenet.xmr-tw.org:38081 --untrusted-daemon --non-interactive --log-level=0
+until curl -s -K wallet.curlrc "http://127.0.0.1:$WALLET_PORT/json_rpc" -d '{"jsonrpc":"2.0","id":0,"method":"get_version"}'; do sleep 2; done
 ```
 
 (Here the login is on the command line; use a config file as on route 1 where
@@ -303,13 +399,15 @@ on the tip for a moment, which the verifier reads as "not yet" and rereads.
 
 ## Stagenet coins
 
-Create a wallet and read its address (a Stagenet address starts with `5`):
+On either route, in `$WORK` with the route's `WALLET_PORT` set, create the
+funding wallet, encrypted with `wallet.pass`, and read its address (a
+Stagenet address starts with `5`):
 
 ```sh
 req=$(jq -cn --arg p "$(cat wallet.pass)" \
   '{jsonrpc:"2.0",id:0,method:"create_wallet",params:{filename:"funding",password:$p,language:"English"}}')
-curl -s -K wallet.curlrc http://127.0.0.1:38083/json_rpc -d "$req"
-curl -s -K wallet.curlrc http://127.0.0.1:38083/json_rpc \
+curl -s -K wallet.curlrc "http://127.0.0.1:$WALLET_PORT/json_rpc" -d "$req"
+curl -s -K wallet.curlrc "http://127.0.0.1:$WALLET_PORT/json_rpc" \
   -d '{"jsonrpc":"2.0","id":0,"method":"get_address"}' | jq -r .result.address | tee funding.address
 ```
 
@@ -329,9 +427,9 @@ address. Watch the coins arrive and unlock (ten blocks after the block that
 holds them):
 
 ```sh
-curl -s -K wallet.curlrc http://127.0.0.1:38083/json_rpc \
+curl -s -K wallet.curlrc "http://127.0.0.1:$WALLET_PORT/json_rpc" \
   -d '{"jsonrpc":"2.0","id":0,"method":"get_transfers","params":{"in":true,"pool":true}}'
-curl -s -K wallet.curlrc http://127.0.0.1:38083/json_rpc \
+curl -s -K wallet.curlrc "http://127.0.0.1:$WALLET_PORT/json_rpc" \
   -d '{"jsonrpc":"2.0","id":0,"method":"get_balance"}' | jq -c '.result|{balance,unlocked_balance,blocks_to_unlock}'
 ```
 
@@ -352,7 +450,8 @@ finalized LEZ time is before C; the Taker verifies the output at ten
 confirmations and authorises the Maker's claim (tag 14) before R; the Maker
 claims (tag 15) only on a tag 14 it sees final before its claim deadline
 D = R − (R − C)/2, so that tag 15 lands before R; the Taker refunds (tag 16)
-in [R, P); from P the Maker punishes (tag 17).
+from R, with no end; from P the Maker may punish (tag 17), and the two race:
+whichever lands first ends the escrow ([ADR 0218](architecture/0218-xmr-refund-stays-valid-until-the-punishment-lands.md)).
 
 Assumptions, for Stagenet and the devnet's LEZ:
 
@@ -371,9 +470,9 @@ Assumptions, for Stagenet and the devnet's LEZ:
   a public node that stalls does not hold a refund back.
 - A late Monero confirmation costs liveness, not funds: a tag 14 seen after D
   is not claimed, and the swap falls back to the Taker's refund at R, in
-  which the Maker sweeps its Monero back. A Taker that cannot land its
-  refund in [R, P) loses its LEZ (TM-0031); P − R is the only window whose
-  shortness costs funds.
+  which the Maker sweeps its Monero back. A Taker whose refund has not
+  landed by P can lose its LEZ to a punishment that lands first (TM-0031);
+  P − R is the only window whose shortness costs funds.
 
 What each window must hold:
 
@@ -394,8 +493,9 @@ confirmations, the Maker's claim and the Taker's sweep with its own ten
 confirmations: about an hour. A refund cannot start before R, two hours
 after the take, and a punishment before P, four hours after it. P − R is the
 Taker's safety window: a Taker Node down for less than two hours from R
-still refunds, and a longer wait for the punishment costs the Maker only
-time. The Node-driven run of 2026-11-22 ran under these windows; the first
+still refunds before any punishment is valid; one down for longer still
+refunds when it is back, unless the Maker's punishment landed first. A longer
+wait for the punishment costs the Maker only time. The Node-driven run of 2026-11-22 ran under these windows; the first
 run, of 2026-11-21, under an earlier draft of the profile, P = +2.5 h
 (P − R 30 minutes).
 
@@ -448,14 +548,19 @@ wallets, under a lock no other process holds. The role wallets are named
 after the roles (`maker`, `taker`) and have no password, as on regtest. The
 Maker's wallet must hold unlocked Stagenet coins, one output of at least the
 lot and its fee per swap in flight: a funding's change is locked for ten
-blocks.
+blocks. On either route the Maker's wallet-rpc answers on `127.0.0.1:38083`
+behind the login in `maker-wallet-rpc.pass` (`maker-wallet-rpc.login`,
+`maker-wallet.curlrc`) and the Taker's on `127.0.0.1:38085` behind
+`taker-wallet-rpc.pass`; [the stack](#the-stack) reads the two `.login`
+files.
 
 On the self-hosted route both wallet-rpcs read the operator's `monerod`:
-`wallet-maker.conf` and `wallet-taker.conf` are `wallet-self.conf`, each with
-its role's own login (`maker-wallet-rpc.pass`, `taker-wallet-rpc.pass`), the
-same `daemon-address=monerod:38081`, `daemon-login` and `trusted-daemon=1`.
-Each mounts its role's wallet volume, and a wallet volume is mounted by one
-wallet-rpc at a time:
+`wallet-maker.conf` and `wallet-taker.conf` are route 1's `wallet-self.conf`,
+each with its role's own login, the same `daemon-address=monerod:38081`,
+`daemon-login` and `trusted-daemon=1`. Each mounts its role's wallet volume,
+and a wallet volume is mounted by one wallet-rpc at a time. Route 1's funding
+wallet-rpc (`lez-m4-stagenet-wallet-self`, port 38084) keeps serving the
+funding wallet:
 
 ```sh
 for role in maker taker; do
@@ -471,18 +576,42 @@ docker run -d --name lez-m4-stagenet-wallet-maker --network lez-m4-stagenet-net 
   --cap-drop ALL --security-opt no-new-privileges:true --restart unless-stopped \
   --entrypoint /usr/local/bin/monero-wallet-rpc lez-m4-stagenet-monero:0.18.5.1 \
   --config-file=/run-config/wallet.conf
+docker run -d --name lez-m4-stagenet-wallet-taker --network lez-m4-stagenet-net \
+  -v lez-m4-stagenet-wallet-taker:/var/lib/monero-wallet -v "$PWD/wallet-taker.conf:/run-config/wallet.conf:ro" \
+  -p 127.0.0.1:38085:38083 --cpus 1 --memory 1g --read-only --tmpfs /tmp \
+  --cap-drop ALL --security-opt no-new-privileges:true --restart unless-stopped \
+  --entrypoint /usr/local/bin/monero-wallet-rpc lez-m4-stagenet-monero:0.18.5.1 \
+  --config-file=/run-config/wallet.conf
 ```
 
-and the same for the Taker, `lez-m4-stagenet-wallet-taker` on the volume
-`lez-m4-stagenet-wallet-taker` and `127.0.0.1:38085`.
-
-On route 2, route 2's wallet-rpc serves the Maker; a second one serves the
-Taker (`wallet-taker.conf` is `wallet-self.conf` with the Taker's login and a
-public node as `daemon-address`, `untrusted-daemon=1` instead of
-`trusted-daemon=1`, and no `daemon-login`):
+On route 2, route 2's wallet-rpc (`lez-m4-stagenet-wallet-rpc`, port 38083)
+serves the Maker as well as the funding wallet, so the Maker's login files
+are copies of the [shared setup](#shared-setup)'s. A second wallet-rpc
+serves the Taker, on its own public node (another than the Maker's, since a
+public node limits the connections of one address), with a configuration of
+its own: `untrusted-daemon=1` and no `daemon-login`:
 
 ```sh
+umask 077
+cp wallet-rpc.pass maker-wallet-rpc.pass
+cp wallet.login maker-wallet-rpc.login
+cp wallet.curlrc maker-wallet.curlrc
 openssl rand -hex 24 > taker-wallet-rpc.pass
+printf 'operator:%s\n' "$(cat taker-wallet-rpc.pass)" > taker-wallet-rpc.login
+printf 'digest\nuser = "operator:%s"\nheader = "content-type: application/json"\n' "$(cat taker-wallet-rpc.pass)" > taker-wallet.curlrc
+cat > wallet-taker.conf <<EOF
+stagenet=1
+wallet-dir=/var/lib/monero-wallet
+rpc-bind-ip=0.0.0.0
+rpc-bind-port=38083
+confirm-external-bind=1
+rpc-login=operator:$(cat taker-wallet-rpc.pass)
+daemon-address=node.monerodevs.org:38089
+untrusted-daemon=1
+non-interactive=1
+log-level=0
+EOF
+chmod 644 wallet-taker.conf
 docker volume create lez-m4-stagenet-wallet-taker
 docker run -d --name lez-m4-stagenet-wallet-taker --network lez-m4-stagenet-net \
   -v lez-m4-stagenet-wallet-taker:/var/lib/monero-wallet -v "$PWD/wallet-taker.conf:/run-config/wallet.conf:ro" \
@@ -490,17 +619,36 @@ docker run -d --name lez-m4-stagenet-wallet-taker --network lez-m4-stagenet-net 
   --cap-drop ALL --security-opt no-new-privileges:true \
   --entrypoint /usr/local/bin/monero-wallet-rpc lez-m4-stagenet-monero:0.18.5.1 \
   --config-file=/run-config/wallet.conf
-curl -s -K wallet.curlrc http://127.0.0.1:38083/json_rpc \
+```
+
+Then, on either route, wait for both, create the role wallets, read the
+Maker's address and put the logins where [the stack](#the-stack) reads them
+(on route 2 `monerod.login` is any `user:password`, since a public node has
+no login):
+
+```sh
+until curl -s -K maker-wallet.curlrc http://127.0.0.1:38083/json_rpc -d '{"jsonrpc":"2.0","id":0,"method":"get_version"}'; do sleep 2; done
+until curl -s -K taker-wallet.curlrc http://127.0.0.1:38085/json_rpc -d '{"jsonrpc":"2.0","id":0,"method":"get_version"}'; do sleep 2; done
+curl -s -K maker-wallet.curlrc http://127.0.0.1:38083/json_rpc \
   -d '{"jsonrpc":"2.0","id":0,"method":"create_wallet","params":{"filename":"maker","password":"","language":"English"}}'
 curl -s -K taker-wallet.curlrc http://127.0.0.1:38085/json_rpc \
   -d '{"jsonrpc":"2.0","id":0,"method":"create_wallet","params":{"filename":"taker","password":"","language":"English"}}'
+MAKER_ADDRESS=$(curl -s -K maker-wallet.curlrc http://127.0.0.1:38083/json_rpc \
+  -d '{"jsonrpc":"2.0","id":0,"method":"get_address"}' | jq -r .result.address)
+mkdir -p logins
+if [ -f daemon.login ]; then cp daemon.login logins/monerod.login; else echo 'public:public' > logins/monerod.login; fi
+cp maker-wallet-rpc.login taker-wallet-rpc.login logins/
 ```
 
 Fund `maker` from the funding wallet, several outputs at once (here four of
-0.015 XMR), and wait the ten blocks of their unlock:
+0.015 XMR), and wait the ten blocks of their unlock. The funding wallet is
+on the route's `WALLET_PORT`; open it first, since on route 2 the same
+wallet-rpc now has `maker` open:
 
 ```sh
-curl -s -K wallet.curlrc http://127.0.0.1:38083/json_rpc -d "$(jq -cn --arg a "$MAKER_ADDRESS" \
+req=$(jq -cn --arg p "$(cat wallet.pass)" '{jsonrpc:"2.0",id:0,method:"open_wallet",params:{filename:"funding",password:$p}}')
+curl -s -K wallet.curlrc "http://127.0.0.1:$WALLET_PORT/json_rpc" -d "$req"
+curl -s -K wallet.curlrc "http://127.0.0.1:$WALLET_PORT/json_rpc" -d "$(jq -cn --arg a "$MAKER_ADDRESS" \
   '{jsonrpc:"2.0",id:0,method:"transfer",params:{destinations:[range(4)|{address:$a,amount:15000000000}],priority:0}}')"
 ```
 
@@ -637,9 +785,11 @@ taker-sells-lez --minimum-foreign-units 10000000000 --maximum-foreign-units
 A swap the Taker does not claim is refunded from R: by the Taker Node
 itself, or, with its own refund off (`xmr-automatic-refund`), by the owner's
 `taker_swap_refund_v1`; the Maker rebuilds the key from the refund signature
-and sweeps its Monero back. A swap the Taker neither claims nor refunds
-before P is punished: the Maker takes the LEZ and the Monero stays at the
-shared address.
+and sweeps its Monero back. From P the Maker may punish a swap
+the Taker has neither claimed nor refunded; the Taker Node keeps sending its
+refund until it is final or the escrow shows the punishment, and whichever
+lands first ends the swap. A punishment that lands first gives the Maker the
+LEZ, and the Monero stays at the shared address.
 
 ## A daemon the Node does not run
 
@@ -893,7 +1043,7 @@ so any value) and `funding.login` (`operator:<wallet-rpc password>`); from
 ```sh
 LEZ_XMR_EXAMPLE_NETWORK=stagenet \
 LEZ_XMR_MONEROD_URL=http://127.0.0.1:38089/ \
-LEZ_XMR_FUNDING_WALLET_URL=http://127.0.0.1:38083/ \
+LEZ_XMR_FUNDING_WALLET_URL="http://127.0.0.1:$WALLET_PORT/" \
 LEZ_XMR_MONERO_LOGINS="$WORK/logins" \
 LEZ_XMR_FUNDING_WALLET=funding \
 LEZ_XMR_FUNDING_WALLET_PASSWORD_FILE="$WORK/wallet.pass" \
@@ -902,8 +1052,8 @@ LEZ_XMR_EXAMPLE_SEED="$(openssl rand -hex 32)" \
 ```
 
 On the self-hosted route, once it is at the tip, point `LEZ_XMR_MONEROD_URL`
-at `http://127.0.0.1:38081/` with its login and `LEZ_XMR_FUNDING_WALLET_URL`
-at the wallet-rpc of route 1. The keys come from the seeded stream named by
+at `http://127.0.0.1:38081/` with its login; `LEZ_XMR_FUNDING_WALLET_URL`
+follows the route's `WALLET_PORT`. The keys come from the seeded stream named by
 `LEZ_XMR_EXAMPLE_SEED`: anyone who knows the seed can rebuild the shared
 spend key and sweep the output first, so on Stagenet the example refuses to
 run without a seed of your own of at least 32 characters (regtest keeps the
@@ -930,8 +1080,8 @@ What to expect, in order (the run's own lines are in
 6. Swap 1: tags 14 and 15, the Maker's claim, the Taker drops its state,
    rebuilds the key from the claim signature and sweeps the shared output to
    the funding wallet; the sweep waits for its own ten confirmations. Swap 2
-   (it has not completed on Stagenet): no claim, the Taker's refund in
-   [R, P), the Maker rebuilds the key from the refund signature and sweeps
+   (it has not completed on Stagenet): no claim, the Taker's refund from
+   R, the Maker rebuilds the key from the refund signature and sweeps
    its Monero back.
 7. The two outcome lines and `private_key_bytes_printed=false`.
 
@@ -1020,14 +1170,18 @@ ended.
 ```sh
 (cd "$REPO/deploy" && bash scripts/down.sh --wipe)    # the second stack, from its own deploy directory
 docker rm -f lez-m4-stagenet-monerod lez-m4-stagenet-wallet-rpc lez-m4-stagenet-wallet-self \
-  lez-m4-stagenet-wallet-taker lez-m4-stagenet-remote-node lez-m4-stagenet-remote-node-taker
+  lez-m4-stagenet-wallet-maker lez-m4-stagenet-wallet-taker lez-m4-stagenet-remote-node \
+  lez-m4-stagenet-remote-node-taker
 docker network rm lez-m4-stagenet-net
 docker volume rm lez-m4-stagenet lez-m4-stagenet-wallet lez-m4-stagenet-wallet-self lez-m4-stagenet-wallet-taker
 docker image rm lez-m4-stagenet-monero:0.18.5.1
 ```
 
 These commands were not run in the session, apart from removing the
-self-hosted node's container and chain volume. The wallet volumes hold
+self-hosted node's container and chain volume. On 2026-12-07 all but the
+first line removed what each route's setup had made (under the names
+`m4fix-stagenet-*`); a name the route had not made is reported missing and
+skipped. The wallet volumes hold
 Stagenet keys; delete them with the volumes.
 
 ## Known limits
@@ -1041,8 +1195,9 @@ Stagenet keys; delete them with the volumes.
 - Ten confirmations is a constant of the agreement: a reorganisation deeper
   than that after the Taker's authorisation takes the Monero side (TM-0034).
 - P − R is two hours on Stagenet: a Taker Node down for longer from R loses
-  its LEZ (TM-0031), as swap C2 of the run of 2026-11-22 and swap C of the run
-  of 2026-11-26 show.
+  its LEZ if the Maker's punishment lands before its refund (TM-0031), as
+  swap C2 of the run of 2026-11-22 and swap C of the run of 2026-11-26 show
+  (under the program before [ADR 0218](architecture/0218-xmr-refund-stays-valid-until-the-punishment-lands.md), whose refund ended at P).
 - The role wallets have no password; the Maker's needs one unlocked output
   per swap in flight; fees are the wallet-rpc's default (TM-0035).
 - A Maker Node pins each swap's actor program: a swap taken under one build

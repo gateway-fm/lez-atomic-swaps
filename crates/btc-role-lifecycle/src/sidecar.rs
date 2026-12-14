@@ -33,6 +33,23 @@ const MAX_LOG_SCAN_BYTES: usize = 16 * 1024 * 1024;
 const READY_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_RECORD_BYTES: usize = 16 * 1024;
 
+/// Takes the exclusive spawn lock of one swap's sidecar (an advisory lock on
+/// `path`, released when the returned file is dropped). The file is opened
+/// close-on-exec, so the spawned sidecar never inherits the lock.
+fn spawn_lock(path: &std::path::Path) -> Result<fs::File> {
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .mode(0o600)
+        .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits().cast_signed())
+        .open(path)
+        .with_context(|| format!("open {}", path.display()))?;
+    rustix::fs::flock(&file, rustix::fs::FlockOperation::LockExclusive)
+        .with_context(|| format!("lock {}", path.display()))?;
+    Ok(file)
+}
+
 /// The bridge run id of one swap: derived, so both roles agree on it.
 ///
 /// # Errors
@@ -115,6 +132,12 @@ impl SwapSidecar {
             "sidecar record names another run id"
         );
         let sidecar = Self { record, run_id };
+        // Probe and spawn under the swap's spawn lock: after a Node restart
+        // the sidecar respawner and the first swap request both find the
+        // port silent, and a second spawn only fails on the sidecar's state
+        // lease ("already owned by another process"). A caller that waited
+        // probes again and finds the first one's sidecar answering.
+        let _spawning = spawn_lock(&layout.root().join("sidecar.spawn.lock"))?;
         if !sidecar.answers() {
             sidecar.spawn(runtime)?;
         }
@@ -382,7 +405,39 @@ pub fn recorded_swaps(swaps_root: &std::path::Path) -> Result<Vec<PathBuf>> {
 mod tests {
     use std::{fs, os::unix::fs::PermissionsExt as _, sync::Barrier};
 
-    use super::{SidecarRecordV1, record_with_free_port};
+    use super::{SidecarRecordV1, record_with_free_port, spawn_lock};
+
+    /// After a Node restart the sidecar respawner and the first swap request
+    /// both probed a silent port and both spawned; the second spawn failed on
+    /// the sidecar's state lease. The spawn lock makes the second caller wait
+    /// for the first one's spawn and then probe again.
+    #[test]
+    fn a_second_spawner_waits_for_the_first() {
+        let swap = tempfile::tempdir().unwrap();
+        let path = swap.path().join("sidecar.spawn.lock");
+        let first = spawn_lock(&path).unwrap();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let waiter = {
+            let path = path.clone();
+            std::thread::spawn(move || {
+                let _second = spawn_lock(&path).unwrap();
+                sender.send(()).unwrap();
+            })
+        };
+        assert!(
+            receiver
+                .recv_timeout(std::time::Duration::from_millis(300))
+                .is_err(),
+            "the second spawner must wait while the first holds the lock"
+        );
+        drop(first);
+        receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the second spawner proceeds once the first is done");
+        waiter.join().unwrap();
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+    }
 
     /// Two activations of different pairs used to probe the same free port
     /// and record it both: each pair takes its own round lock, and the

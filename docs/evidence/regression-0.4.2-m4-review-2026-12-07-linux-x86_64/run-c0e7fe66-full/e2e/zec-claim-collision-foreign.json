@@ -1,0 +1,39 @@
+{
+  "scenario": "zec-claim-collision",
+  "pair": "Zcash",
+  "direction": "TakerSellsForeign",
+  "stamp": "1796692606",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swap_a": "zec-f078904610e7707315a4b56031f7e1dc76f50f095d3e989412d2f2569996e7dc",
+  "swap_c": "zec-6b882c4c392c67696f61c225b192fa9fed6e8389bc999761dbeb96ba1b63f5e6",
+  "corridor": "take-time-1796692615",
+  "claim_supersessions": [
+    "actor claim: revealing LEZ claim superseded (planned nonce 104, live 105); re-plan 1 at nonce 105: f89634e607286f654b7fc3b4606967c539d69804cc79999dc8ed3021bd8ae8db -> 054e1ff5aed90778ea3320ebad76d9ac81ad7611b77774ebd06df4dbd9940961; 669 s left before the LEZ refund time"
+  ],
+  "c_first_lock_replans": [
+    "taker actor zec-6b882c4c392c67696f61c225b192fa9fed6e8389bc999761dbeb96ba1b63f5e6: drive \u2192 submitted lez_fund (phase offered, revision 0, next create_and_fund_lez) re-planned [1 lez_fund nonce 105\u2192106 tx e34c21031471b0a9a5ea71edbe387ed482478659887a86870518ed0f7bb3b974\u2192140030122f3c0cad0ff7674e8209ac9bba057437e6c9cbb8572e71e3b0146f61]"
+  ],
+  "claim_press_delay_seconds": 2.9,
+  "result": "passed",
+  "seconds": 78
+}

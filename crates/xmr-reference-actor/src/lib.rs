@@ -22,11 +22,15 @@ mod effect_input_custody;
 #[cfg(feature = "sessions")]
 mod effect_route;
 #[cfg(feature = "sessions")]
+mod lifecycle_port;
+#[cfg(feature = "sessions")]
 mod maker_refund_activation;
 #[cfg(feature = "sessions")]
 mod monero_funding;
 #[cfg(feature = "sessions")]
 mod monero_scope;
+#[cfg(feature = "sessions")]
+mod recover;
 #[cfg(feature = "sessions")]
 mod reserve;
 
@@ -91,6 +95,11 @@ pub use monero_scope::{
     agreement_monero_network, agreement_restore_height,
 };
 #[cfg(feature = "sessions")]
+pub use recover::{
+    RecoverMoneroMode, RecoverMoneroRequest, RecoverMoneroRpc, recover_monero,
+    recover_monero_report, xmr_taker_claim_wallet_password,
+};
+#[cfg(feature = "sessions")]
 pub use reserve::{
     MAX_ANCHOR_CLOCK_SKEW_SECONDS, MAX_RESTORE_HEIGHT_SKEW_BLOCKS, XMR_ADAPTOR_JOURNAL_FILE,
     XMR_MAKER_PACKET_FILE, XMR_STAGE_A_FILE, XMR_STAGE_A_UNSIGNED_FILE, XMR_STAGE_B_FILE,
@@ -138,6 +147,11 @@ use lez_xmr_swap_sdk::{
     XmrActivationBodyV1, XmrSessionTranscriptV1,
 };
 #[cfg(feature = "sessions")]
+pub use lifecycle_port::{
+    XMR_LIFECYCLE_RECORD_FILE, XmrEscrowObservationV1, XmrEscrowStateV1, XmrLifecycleChainsV1,
+    XmrLifecycleRecordV1, XmrMoneroFundingV1, XmrReferenceActorError, XmrReferenceRoleActor,
+};
+#[cfg(feature = "sessions")]
 pub use maker_refund_activation::{
     activate_maker_claim_workflow, activate_maker_claim_workflow_bytes,
     activate_maker_punish_workflow_bytes, activate_maker_refund_workflow,
@@ -151,7 +165,7 @@ use monero::Address as MoneroAddress;
 pub use monero_funding::{
     MoneroFundingNotSent, XMR_MAKER_FUNDING_EVIDENCE_FILE, XMR_MAKER_FUNDING_RECEIPT_FILE,
     XMR_MONERO_FUNDING_NOT_SENT_EXIT, XmrRoleWalletRpcV1, fund_maker_monero,
-    observe_maker_monero_funding,
+    observe_maker_monero_funding, send_maker_funding,
 };
 #[cfg(feature = "sessions")]
 use rustix::fs::Dir;
@@ -741,6 +755,81 @@ pub enum Action {
         /// New owner-private conditional cross-chain refund binding evidence.
         #[arg(long, value_name = "NEW_PRIVATE_JSON")]
         output_binding_evidence: PathBuf,
+    },
+    /// Rebuild a swap's Monero spend key without the adaptor journal, from
+    /// the role root's share and view key, Stage A, Stage B and the public
+    /// LEZ signature; reconcile the shared output on the chain (`status`)
+    /// and sweep it to the role wallet once it is proven unspent (`sweep`).
+    /// Prints no private key.
+    #[cfg(feature = "sessions")]
+    RecoverMonero {
+        /// The recovering role: the Taker after the Maker's claim (tag 15),
+        /// the Maker after the Taker's refund (tag 16).
+        #[arg(value_enum)]
+        role: ActorRole,
+        /// The swap's role root: its `xmr-share.key`, `monero-view.key` and
+        /// `manifest.json` (the Taker Node's `<swap>/xmr`).
+        #[arg(long, value_name = "PRIVATE_ROOT")]
+        private_root: PathBuf,
+        /// Stage A (default: `<PRIVATE_ROOT>/stage-a.wire`).
+        #[arg(long, value_name = "STAGE_A")]
+        agreement_stage_a: Option<PathBuf>,
+        /// Stage B (default: `<PRIVATE_ROOT>/stage-b.wire`).
+        #[arg(long, value_name = "STAGE_B")]
+        activation_stage_b: Option<PathBuf>,
+        /// The finalized LEZ signature, 64 bytes of hex: the Maker's tag-15
+        /// claim signature for the Taker, the Taker's tag-16 refund
+        /// signature for the Maker.
+        #[arg(
+            long,
+            value_name = "HEX64",
+            required_unless_present = "lez_signature_packet"
+        )]
+        lez_signature: Option<String>,
+        /// The same signature as the Node keeps it, a final-signature packet
+        /// (the Maker's `xmr-effect/evidence/finalized-refund-signature.json`).
+        #[arg(long, value_name = "JSON", conflicts_with = "lez_signature")]
+        lez_signature_packet: Option<PathBuf>,
+        /// Taker only: the claim partial tag 14 published, 32 bytes of hex.
+        #[arg(long, value_name = "HEX32")]
+        published_claim_partial: Option<String>,
+        /// `key`: rebuild and check the key, no RPC; `status`: reconcile the
+        /// shared output, send nothing; `sweep`: reconcile, and sweep only an
+        /// output proven unspent with nothing in the pool.
+        #[arg(long, value_enum, default_value = "key")]
+        mode: recover::RecoverMoneroMode,
+        /// The role's monerod (literal loopback).
+        #[arg(long, value_name = "URL", required_if_eq_any = [("mode", "status"), ("mode", "sweep")])]
+        monerod_url: Option<String>,
+        /// monerod's Digest login, `user:password`.
+        #[arg(long, value_name = "FILE", required_if_eq_any = [("mode", "status"), ("mode", "sweep")])]
+        monerod_login_file: Option<PathBuf>,
+        /// The role's wallet-rpc (literal loopback).
+        #[arg(long, value_name = "URL", required_if_eq_any = [("mode", "status"), ("mode", "sweep")])]
+        wallet_rpc_url: Option<String>,
+        /// The wallet-rpc's Digest login, `user:password`.
+        #[arg(long, value_name = "FILE", required_if_eq_any = [("mode", "status"), ("mode", "sweep")])]
+        wallet_rpc_login_file: Option<PathBuf>,
+        /// The role wallet the sweep pays and the wallet-rpc is left on.
+        #[arg(long, value_name = "NAME", required_if_eq_any = [("mode", "status"), ("mode", "sweep")])]
+        role_wallet: Option<String>,
+        /// The role wallet's password [default: none].
+        #[arg(long, value_name = "FILE")]
+        role_wallet_password_file: Option<PathBuf>,
+        /// The shared wallet file to restore, or reopen if it exists.
+        #[arg(long, value_name = "NAME", required_if_eq_any = [("mode", "status"), ("mode", "sweep")])]
+        wallet_name: Option<String>,
+        /// That wallet's password [Taker default: the Taker Node's claim
+        /// wallet password, derived from its share].
+        #[arg(long, value_name = "FILE")]
+        wallet_password_file: Option<PathBuf>,
+        /// Restore height [default: the one Stage A's anchor gives].
+        #[arg(long)]
+        restore_height: Option<u64>,
+        /// The role's wallet-rpc lock file, held while the tool runs (the
+        /// Node's `<state>/monero-rpc/wallet.lock`, beside its swaps root).
+        #[arg(long, value_name = "FILE")]
+        wallet_lock_file: Option<PathBuf>,
     },
 }
 
@@ -1515,6 +1604,68 @@ pub fn execute(cli: Cli) -> Result<()> {
             &monero_receipt_evidence,
             &output_binding_evidence,
         ),
+        #[cfg(feature = "sessions")]
+        Action::RecoverMonero {
+            role,
+            private_root,
+            agreement_stage_a,
+            activation_stage_b,
+            lez_signature,
+            lez_signature_packet,
+            published_claim_partial,
+            mode,
+            monerod_url,
+            monerod_login_file,
+            wallet_rpc_url,
+            wallet_rpc_login_file,
+            role_wallet,
+            role_wallet_password_file,
+            wallet_name,
+            wallet_password_file,
+            restore_height,
+            wallet_lock_file,
+        } => {
+            let rpc = match (
+                monerod_url,
+                monerod_login_file,
+                wallet_rpc_url,
+                wallet_rpc_login_file,
+                role_wallet,
+                wallet_name,
+            ) {
+                (
+                    Some(monerod_url),
+                    Some(monerod_login_file),
+                    Some(wallet_rpc_url),
+                    Some(wallet_rpc_login_file),
+                    Some(role_wallet),
+                    Some(wallet_name),
+                ) => Some(RecoverMoneroRpc {
+                    monerod_url,
+                    monerod_login_file,
+                    wallet_rpc_url,
+                    wallet_rpc_login_file,
+                    role_wallet,
+                    role_wallet_password_file,
+                    wallet_name,
+                    wallet_password_file,
+                    restore_height,
+                    wallet_lock_file,
+                }),
+                _ => None,
+            };
+            recover_monero(&RecoverMoneroRequest {
+                role,
+                private_root,
+                agreement_stage_a,
+                activation_stage_b,
+                lez_signature,
+                lez_signature_packet,
+                published_claim_partial,
+                mode,
+                rpc,
+            })
+        }
     }
 }
 

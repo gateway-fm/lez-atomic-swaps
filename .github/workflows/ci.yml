@@ -246,7 +246,7 @@ jobs:
           persist-credentials: false
       - name: Install checksum-pinned ripgrep
         run: ./scripts/install-ci-ripgrep.sh
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.22.3
           cache: npm
@@ -285,8 +285,9 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace --all-targets
       # The XMR pair's examples run to the end, offline. The actor layer's
-      # full-lifecycle example leaves out its Monero leg, which needs the
-      # devnet's funded Monero regtest (LEZ_XMR_EXAMPLE_MONERO=off).
+      # full-lifecycle and lifecycle-wiring examples leave out their Monero
+      # leg, which needs the devnet's funded Monero regtest
+      # (LEZ_XMR_EXAMPLE_MONERO=off).
       - name: Run the XMR SDK and actor full-lifecycle examples offline
         env:
           LEZ_XMR_EXAMPLE_MONERO: "off"
@@ -294,6 +295,7 @@ jobs:
           cargo run --locked -p lez-xmr-swap-sdk --example full-lifecycle
           cargo run --locked -p lez-xmr-swap-sdk --example dleq-spike
           cargo run --locked -p xmr-reference-actor --example full-lifecycle
+          cargo run --locked -p xmr-reference-actor --example lifecycle-wiring
       # Nine Node test files are `#![cfg(feature = "pair-zec")]`, so the default
       # workspace run above compiles them to nothing and reports zero tests.
       # M2 is the ZEC leg, so they run here; the two Maker supervisor files
@@ -416,13 +418,13 @@ jobs:
       - name: Install checksum-pinned ripgrep
         run: ./scripts/install-ci-ripgrep.sh
       - run: ./scripts/check-spin-lock-remediation.sh
-      - uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           rust-version: "1.96.0"
           command: check advisories bans licenses sources
           arguments: --all-features
       - name: Audit LEZ sidecar graph
-        uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           rust-version: "1.98.1"
           manifest-path: lez/sidecar/Cargo.toml
@@ -433,7 +435,7 @@ jobs:
       # advisory is justified in that graph's deny.toml and paired with the
       # verifier's feature and reachability checks.
       - name: Audit LEZ escrow program graph
-        uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           rust-version: "1.98.1"
           manifest-path: lez/escrow/program/Cargo.toml
@@ -441,7 +443,7 @@ jobs:
           arguments: --all-features --config lez/escrow/program/deny.toml
           command-arguments: advisories bans licenses sources
       - name: Audit LEZ escrow methods graph
-        uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           rust-version: "1.98.1"
           manifest-path: lez/escrow/methods/Cargo.toml
@@ -449,7 +451,7 @@ jobs:
           arguments: --all-features --config lez/escrow/methods/deny.toml
           command-arguments: advisories bans licenses sources
       - name: Audit LEZ escrow guest graph
-        uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           rust-version: "1.98.1"
           manifest-path: lez/escrow/methods/guest/Cargo.toml
@@ -457,7 +459,7 @@ jobs:
           arguments: --all-features --config lez/escrow/methods/guest/deny.toml
           command-arguments: advisories bans licenses sources
       - name: Audit LEZ escrow deployer graph
-        uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           rust-version: "1.98.1"
           manifest-path: lez/escrow/deployer/Cargo.toml
@@ -465,7 +467,7 @@ jobs:
           arguments: --all-features --config lez/escrow/deployer/deny.toml
           command-arguments: advisories bans licenses sources
       - name: Audit isolated fuzz graph
-        uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           rust-version: "1.96.0"
           manifest-path: fuzz/Cargo.toml
@@ -473,7 +475,7 @@ jobs:
           arguments: --all-features --config fuzz/deny.toml
           command-arguments: advisories bans licenses sources
       - name: Audit LEZ v0.2 XMR release service graph
-        uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           rust-version: "1.96.0"
           manifest-path: lez/xmr-release-service/Cargo.toml

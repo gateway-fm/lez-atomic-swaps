@@ -379,10 +379,11 @@ SwapRow takerRow(const QString& nodeState, const QString& availableAction, bool 
     // Monero (TakerSellsLez only; the words are the Taker CLI's): the Node
     // locks the LEZ itself, so there is no Lock button. Claim authorises the
     // Maker's LEZ claim, whose signature hands the Taker the Monero key; the
-    // refund is valid only between the refund and the punish time, after
-    // which the Maker takes the LEZ and the Monero stays locked.
+    // refund is valid from the refund time until the Maker's punishment
+    // lands, which it can send from the punish time: whichever lands first
+    // ends the swap, and after a punishment the Monero stays locked.
     if (pair == QStringLiteral("Monero")) {
-        const QString punish = "; from the punish time the Maker takes your LEZ and the Monero stays locked";
+        const QString punish = "; from the punish time the Maker can punish, and if its punishment lands first it takes your LEZ and the Monero stays locked";
         if (nodeState == "awaiting_first_lock")
             return {"lock_pending", "LEZ lock pending", 20,
                     "Your Node is locking your LEZ (automatic, no Lock button); the desk follows it", "", ""};
@@ -414,6 +415,10 @@ SwapRow takerRow(const QString& nodeState, const QString& availableAction, bool 
         if (attentionReason == QStringLiteral("refund_window_closing") && availableAction == QStringLiteral("refund"))
             return {"attention_required", "Refund window closing", 70,
                     "The refund window is half over: Refund " + mine + " now" + punish, "refund_lez", "Refund " + mine};
+        if (attentionReason == QStringLiteral("xmr_refund_racing_punishment") && availableAction == QStringLiteral("refund"))
+            return {"attention_required", "Punish time passed", 75,
+                    "Refund " + mine + " now: your refund still lands until the Maker's punishment does, and whichever lands first takes your LEZ",
+                    "refund_lez", "Refund " + mine};
         if (attentionReason == QStringLiteral("xmr_maker_did_not_claim") && availableAction == QStringLiteral("refund"))
             return {"attention_required", "The Maker did not claim", 70,
                     "The Maker did not claim before the refund time, so it no longer can: Refund " + mine + " before the punish time" + punish,
@@ -425,16 +430,13 @@ SwapRow takerRow(const QString& nodeState, const QString& availableAction, bool 
             return {"refunding", "LEZ refund sent", 80, "Your LEZ refund is sent; your Node sends it again until it is final", "", ""};
         if (attentionReason == QStringLiteral("xmr_refund_not_final_by_punish_time"))
             return {"attention_required", "Refund not final", 0,
-                    "Your LEZ refund was sent and did not land before the punish time: unless your Node still finds it final, the Maker can punish and take your LEZ", "", ""};
-        if (attentionReason == QStringLiteral("xmr_watching_for_maker_claim"))
-            return {"attention_required", "Watching for the Maker's claim", 90,
-                    "The punish time passed after your claim: your Node looks for the Maker's claim, which hands you the Monero, and for its punishment", "", ""};
+                    "Your LEZ refund was sent and did not land before the punish time: your Node sends it again until it is final; if the Maker's punishment lands first, it takes your LEZ", "", ""};
         if (attentionReason == QStringLiteral("xmr_maker_claim_scan_failing"))
             return {"attention_required", "Cannot look for the Maker's claim", 90,
                     "Your Node cannot read LEZ for the Maker's claim: if the Maker claimed before the refund time, the Monero is yours to sweep once it can again", "", ""};
         if (nodeState == "punished")
             return {"punished", "Punished", 100,
-                    "The refund window closed without a refund: your LEZ is the Maker's to take by its punishment, and the Monero stays locked", "", ""};
+                    "The Maker's punishment landed before a refund: your LEZ is the Maker's, and the Monero stays locked", "", ""};
     }
     if (pair == QStringLiteral("Zcash")) {
         // The Taker Node has no lock RPC for ZEC: its supervisor drives the

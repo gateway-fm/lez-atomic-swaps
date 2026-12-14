@@ -1,0 +1,62 @@
+{
+  "scenario": "zec-concurrent",
+  "pair": "Zcash",
+  "direction": "TakerSellsForeign",
+  "stamp": "179709519203",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swaps": [
+    {
+      "swap_id": "zec-9061e76acbc53f09b5518a8c0dd5340a8b6986ceb11fb98875f414a7446c1d05",
+      "offer_id": "offer-e2e-zectt-179709519303",
+      "entry": 0,
+      "zcash_funding": {
+        "transaction_id": "325f2b80f8c6c9802ab34ee7b16bb3fc4a3157e0142941e1182aeec1df741c51",
+        "height": 1171
+      },
+      "zcash_claim": {
+        "transaction_id": "5b939c5f343c91480ba6cb069ef6ecce0566e7582f8f16eff225f9bee82ba966",
+        "height": 1174
+      },
+      "taker_lez_replans": []
+    },
+    {
+      "swap_id": "zec-c816689fa59b104f631eeb839504985fbb133bc52ef305ae5f69a78a20301c35",
+      "offer_id": "offer-e2e-zectt-179709519303-1",
+      "entry": 1,
+      "zcash_funding": {
+        "transaction_id": "dbbdb290b5751de45b24b91b04dc9002cca899c4669510b08ac6b5ed1fbd9f96",
+        "height": 1172
+      },
+      "zcash_claim": {
+        "transaction_id": "3cacc0ef615e73a938dbf0d27844eb1b041219ed58f3bfaf48eec8e8e63b31a4",
+        "height": 1175
+      },
+      "taker_lez_replans": []
+    }
+  ],
+  "corridor": "take-time-1797095204",
+  "profile": "deterministic-local-devnet-v5",
+  "killed": null,
+  "result": "passed",
+  "seconds": 118
+}

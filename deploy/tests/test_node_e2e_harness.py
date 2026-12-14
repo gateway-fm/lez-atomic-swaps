@@ -2538,3 +2538,60 @@ class MakerRefundBetweenAttempts(unittest.TestCase):
         refund = inspect.getsource(e2e.scenario_maker_refund)
         self.assertIn('wait_until(started + earlier - MAKER_CLI_REFUND_LEAD_SECONDS', refund)
         self.assertGreater(e2e.MAKER_CLI_REFUND_LEAD_SECONDS, 0)
+
+
+Wait = e2e.Wait
+
+
+class XmrPunishTakerRead(unittest.TestCase):
+    """xmr-punish's last check (the e3f2fd1a run): a Taker Node back up past P
+    reads punished only once its supervisor has found the tag 17 final, a
+    sweep or more after its start; a refund racing the punishment comes first."""
+    SWAP = 'aa' * 32
+    RACING = {'state': 'refund_available', 'attention_reason': 'xmr_refund_racing_punishment',
+              'actor_phase': 'refund_after_punish_time'}
+    PUNISHED = {'state': 'punished', 'attention_reason': None, 'actor_phase': 'punished'}
+
+    def run_scenario(self, views, clock=None):
+        views = iter(views)
+        balances = iter([{'maker': 0, 'taker': 0}, {'maker': 1_000, 'taker': -1_000}])
+        before = {'lez': next(balances), 'sent': {'maker': []}}
+        quiet = lambda *a, **k: None
+        stubs = dict(lez_owner_account=lambda role: 'b' * 44, lez_account_nonce=lambda account: 9,
+                     xmr_before=lambda: before, xmr_take=lambda stamp, offer: (self.SWAP, {'LEZ_XMR_PUNISH_SECONDS': 1}),
+                     xmr_wait_funded=quiet, node_stop=quiet, node_start=quiet, wait_healthy=quiet,
+                     wait_maker_terminal=lambda *a, **k: 'punished', lez_balances=lambda: next(balances),
+                     xmr_lane=lambda *a: {'sent': [{'txid': 'cd' * 32, 'amount': e2e.XMR_FOREIGN_UNITS}]},
+                     xmr_received_since=lambda role, before: [], taker_view=lambda swap: next(views),
+                     maker_phase=lambda swap: 'punished', lez_chain_reading=lambda: READING, log=quiet)
+        with patch.multiple(e2e, **stubs), patch.object(e2e, 'REVERSE', True), \
+                patch.object(e2e, 'FOREIGN_UNITS', e2e.XMR_FOREIGN_UNITS), patch.object(e2e, 'LEZ_UNITS', 1_000), \
+                patch.object(e2e.time, 'sleep', clock.advance if clock else (lambda s: None)), \
+                patch.object(e2e, 'Wait', lambda what, timeout: Wait(what, timeout, clock=clock or time.time)):
+            return e2e.scenario_xmr_punish('1797120418')
+
+    def test_a_taker_that_finds_the_punishment_after_its_first_read_passes(self):
+        result = self.run_scenario([self.RACING, self.RACING, self.PUNISHED])
+        self.assertEqual((result['taker_state'], result['taker_attention_reason']), ('punished', None))
+
+    def test_a_refund_in_flight_may_come_before_the_punishment(self):
+        flight = {'state': 'refund_in_progress', 'attention_reason': 'refund_in_flight'}
+        self.assertEqual(self.run_scenario([flight, self.PUNISHED])['taker_state'], 'punished')
+
+    def test_any_other_row_fails_at_once(self):
+        for row in ({'state': 'attention_required', 'attention_reason': 'xmr_maker_claim_scan_failing'},
+                    {'state': 'refunded', 'attention_reason': None},
+                    {'state': 'punished', 'attention_reason': 'xmr_refund_racing_punishment'},
+                    {'state': 'refund_available', 'attention_reason': None}):
+            with self.subTest(row=row), self.assertRaises(e2e.Failure) as failed:
+                self.run_scenario([row, self.PUNISHED])
+            self.assertIn('not punished', str(failed.exception))
+
+    def test_a_taker_that_never_finds_the_punishment_fails_on_the_bound(self):
+        class Advancing(Clock):
+            def advance(self, seconds):
+                self.now += seconds
+        clock = Advancing()
+        with self.assertRaises(e2e.Failure) as failed:
+            self.run_scenario(iter(lambda: self.RACING, None), clock)
+        self.assertIn(f'timed out after {e2e.XMR_TAKER_PUNISHED_SECONDS} s', str(failed.exception))

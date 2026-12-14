@@ -308,14 +308,16 @@ Scope:
 - No third-party review of the construction (DLEQ and adaptor composition);
   S12 and S13 are M7.
 
-Protocol, by design ([ADR 0217](../docs/architecture/0217-xmr-taker-sells-lez-deviates-from-the-common-flow.md)):
+Protocol, by design ([ADR 0217](../docs/architecture/0217-xmr-taker-sells-lez-deviates-from-the-common-flow.md),
+[ADR 0218](../docs/architecture/0218-xmr-refund-stays-valid-until-the-punishment-lands.md)):
 
-- The Taker's refund is open only in [R, P) (a departure from F5). From P the
-  Maker's punishment takes the LEZ and the Monero stays locked for good (a
-  departure from F6).
+- The Taker's refund is valid from R with no end, but from P the Maker's
+  punishment races it, and whichever lands first ends the escrow. A
+  punishment that lands first takes the LEZ and the Monero stays locked for
+  good (a departure from F6).
 - TM-0031: a Maker running other software can punish from P a swap it never
-  funded; a Taker Node down through all of [R, P) loses its LEZ, funded or
-  not.
+  funded; the Taker loses its LEZ only if that punishment lands before its
+  refund, which its Node sends from R.
 - TM-0019: the Taker's claim partial is committed, not verifiably encrypted;
   a Taker that never authorises leaves the Maker's Monero to its refund.
 - The escrow verifies no DLEQ proof on chain; each party verifies both proofs
@@ -325,8 +327,8 @@ Protocol, by design ([ADR 0217](../docs/architecture/0217-xmr-taker-sells-lez-de
   when it sweeps.
 - The single LEZ sequencer sees every refund in its mempool, and with it the
   Taker's share. An operator colluding with the Maker could include a
-  backdated claim after seeing a refund; a refund it drops until P leaves the
-  Maker the LEZ.
+  backdated claim after seeing a refund; a refund it holds back until P and
+  then puts after the Maker's punishment leaves the Maker the LEZ.
 
 The escrow (TM-0032):
 
@@ -349,6 +351,27 @@ The Maker Node:
   stops, failing closed.
 - Its funding tool makes three attempts five seconds apart; a wallet-rpc
   that answers none of them ends the swap `expired` (refunded, nothing lost).
+  It attempts again only after a failure that proves nothing was sent: a
+  transfer the wallet-rpc refused or did not run, or one it answered with an
+  error that Monero v0.18.5.1's wallet2 raises only before it submits the
+  transaction to monerod (not enough unlocked money, too few ring members, a
+  wrong address and the like). Wallet2 submits before it records the
+  transaction, so when monerod accepts it and its answer is lost (a closed
+  connection or an HTTP 500), the wallet-rpc answers `no connection to
+  daemon` and holds no record of the payment; such an error, and any other
+  that can follow the submission, leaves the funding in doubt: never sent
+  again, and observed at the shared address until it is found. On Regtest
+  with a fault-injecting proxy between the wallet-rpc and monerod
+  (`scripts/run-monero-funding-fault-e2e.sh`) the earlier classification
+  paid the shared address twice when the wallet had a second unlocked
+  output, and otherwise ended `expired` with the payment confirmed; with the
+  current classification each of the four faulted cases ended in doubt with
+  one confirmed payment, the Maker actor reading `maker_funding_in_doubt`
+  ([evidence](../docs/evidence/monero-funding-fault-2026-12-07/), 6 of 6
+  cases on the first try, at `2a3127ea`). A
+  funding in doubt that monerod never accepted is never found: the swap
+  keeps reading `maker_funding_in_doubt` (no tool closes it), the Taker
+  refunds at R, and nothing of the Maker's moved.
 - A funding it sent and cannot record (its daemon refused as not
   synchronized or stale, or the output missed by its view-only wallet)
   still lets it find and record the Taker's refund from R; the sweep back
@@ -374,15 +397,23 @@ The Maker Node:
 
 The Taker Node:
 
-- A sweep it has started and cannot prove unsent is marked in doubt and never
-  sent again; recovering the Monero from it is by hand, and no tool does it.
+- A sweep it has started and cannot prove unsent is marked in doubt and
+  reconciled on the chain by the shared output's key image before it is sent
+  again (at most five times, only once the output is proven unspent with
+  nothing in the pool); tested against fake wallet-rpc and monerod origins,
+  not seen on the devnet. The files to keep and the steps by hand
+  (`xmr-reference-actor recover-monero`) are in the
+  [SDK guide](../docs/sdk-lez-xmr.md#recovering-the-monero); that tool takes
+  the LEZ signature from the files the Nodes keep and does not read it from
+  the chain itself.
 - Its read-only Monero steps wait at most 30 s for the role's wallet-rpc and
   take at most 2 minutes; a claim sweep has no overall bound, as one cut off
   after its transfer would read as never sent. Every swap's refund runs
   before any of them.
 - It records a claim sweep as in doubt before it takes the wallet lock and
-  creates the sweep's wallet file; a crash in between leaves a sweep that
-  never went out marked in doubt, recovered by hand like one that did.
+  creates the sweep's wallet file; a crash in between leaves no wallet file,
+  and the reconciliation restores it from the rebuilt key, finds the output
+  unspent and sends the sweep.
 
 On Monero Stagenet (the [Stagenet guide](../docs/monero-stagenet-guide.md#a-daemon-the-node-does-not-run)
 and TM-0033 to TM-0036):
@@ -438,7 +469,7 @@ The sidecar:
   recovery), and so does the reference clock transaction. Since version
   0.5.0 the completed witnessed claim is the exception: the sidecar decides
   its submission on the chain again and the actor sends it again while it is
-  absent (ADR 0218, [M5 boundary](#m5-boundary)). Unit tests only;
+  absent (ADR 0231, [M5 boundary](#m5-boundary)). Unit tests only;
   no devnet scenario kills a sidecar mid-submission except
   `xmr-kill-maker`'s "claim tool running" (tag 15).
 - Its request store holds at most 4,096 entries (`MAX_STORE_ENTRIES`). When
@@ -582,7 +613,7 @@ Evidence:
   ([`fuzz-0.5.0-2026-11-28`](../docs/evidence/fuzz-0.5.0-2026-11-28/README.md))
   are 20 minutes for each coordinator target and 5 minutes for each decoder,
   with 2 jobs on a loaded host.
-- A release bundle leaves 12 of the 200 tests out: 10 need the devnet test
+- A release bundle leaves 13 of the 203 tests out: 11 need the devnet test
   hooks, which no release image carries (among them `claim-send-fails`,
   `zec-maker-claim-collision` and `zec-maker-cli-claim`), and 2 compile the
   repository's test price module.
@@ -640,7 +671,7 @@ The coordinator and the three fixes:
   state. The store's schema migrations are crate-tested on older schemas the
   tests build; no test opens a store written by an earlier release, and no
   upgrade with open swaps has run on the stack.
-- **#174, ADR 0218.** A claim the node accepted and the sequencer later
+- **#174, ADR 0231.** A claim the node accepted and the sequencer later
   dropped is not sent again by the Bitcoin actor: once accepted, the row is
   only observed. The actor does not bound a claim's first send in time; a
   Node drives the claim only while its status offers it. The revealing claim
@@ -749,7 +780,7 @@ observing, and the desk's row carries no Refund while it waits.
   sidecar (its own journal sends each once; a lost one falls back to
   observation and recovery). So does the reference clock transaction.
 - The BTC actor's exact LEZ claim is the exception since version 0.5.0
-  ([ADR 0218](../docs/architecture/0218-resend-an-exact-lez-claim-that-did-not-land.md),
+  ([ADR 0231](../docs/architecture/0231-resend-an-exact-lez-claim-that-did-not-land.md),
   issue #174): a claim whose send failed, ended ambiguously or was cut by a
   stopped process is sent again as the same bytes while the chain shows it
   absent, under the same request id, and the sidecar decides the completed

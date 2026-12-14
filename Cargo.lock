@@ -4450,6 +4450,7 @@ name = "xmr-reference-actor"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "clap",
  "command-fds",
  "hex",
@@ -4461,6 +4462,7 @@ dependencies = [
  "lez-bridge-protocol",
  "lez-node-common",
  "lez-swap-core",
+ "lez-swap-sdk-core",
  "lez-swap-store",
  "lez-xmr-monero-adapter",
  "lez-xmr-release-authority",

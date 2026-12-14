@@ -617,7 +617,8 @@ impl SqliteXmrWorkflowJournal {
 
     /// Selects one branch with a durable compare-and-set. A Maker's selected
     /// Claim branch may be replaced once by Refund or Punish while its
-    /// `ClaimLezTag15` step has not succeeded.
+    /// `ClaimLezTag15` step has not succeeded, and a Maker's selected Punish
+    /// branch by Refund while its `PunishLezTag17` step has not succeeded.
     ///
     /// # Errors
     ///
@@ -639,20 +640,28 @@ impl SqliteXmrWorkflowJournal {
         // once, to the branch the chain proved instead: the Taker's finalized
         // refund, or the punish time passed with neither. The caller holds
         // that proof; the guest admits tags 16 and 17 only while no tag 15
-        // has landed, and neither branch gives way again.
+        // has landed. A Punish branch whose tag 17 never reconciled gives way
+        // likewise to the Taker's finalized refund: from P both are valid and
+        // whichever lands first ends the escrow (ADR 0218). The Refund
+        // branch never gives way.
         let claim_gives_way = selected == Some(XmrWorkflowBranch::Claim)
             && branch != XmrWorkflowBranch::Claim
             && identity.local_role == Participant::Maker
             && load_step(&transaction, XmrWorkflowStep::ClaimLezTag15)?
                 .is_none_or(|claim| claim.state != StepState::Succeeded);
+        let punish_gives_way = selected == Some(XmrWorkflowBranch::Punish)
+            && branch == XmrWorkflowBranch::Refund
+            && identity.local_role == Participant::Maker
+            && load_step(&transaction, XmrWorkflowStep::PunishLezTag17)?
+                .is_none_or(|punish| punish.state != StepState::Succeeded);
         match (selected, revision) {
-            (Some(_), 1) if claim_gives_way => {
+            (Some(current), 1) if claim_gives_way || punish_gives_way => {
                 let changed = transaction.execute(
                     "UPDATE xmr_workflow_identity
                      SET selected_branch = ?1
                      WHERE singleton_id = 1
-                       AND selected_branch = 'claim' AND revision = 1",
-                    [branch.name()],
+                       AND selected_branch = ?2 AND revision = 1",
+                    [branch.name(), current.name()],
                 )?;
                 if changed != 1 {
                     return Err(StoreError::XmrWorkflowConflict);

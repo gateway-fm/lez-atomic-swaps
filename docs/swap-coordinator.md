@@ -282,7 +282,7 @@ These rules are about the journal row. What an actor may do for a step whose row
 is set by ADR 0033, ADR 0036 and, after a reveal, ADR 0040. One effect has a second send:
 `resend_exact_lez_claim` authorizes the same bytes of a Bitcoin swap's exact LEZ claim again when
 its row is `Started` or `Unknown` and the chain still shows it absent, and never after a recorded
-conflicting presence ([ADR 0218](architecture/0218-resend-an-exact-lez-claim-that-did-not-land.md),
+conflicting presence ([ADR 0231](architecture/0231-resend-an-exact-lez-claim-that-did-not-land.md),
 `an_exact_lez_claim_left_unknown_or_started_is_sent_again_while_still_absent`).
 
 ### State that cannot be read

@@ -1,0 +1,29 @@
+Full regression of 2f27bbc0 (head of m4-review for PR #216: the M4 review fixes #211 to #215 on
+0.4.2, with the dependency moves after them; escrow ImageID c3aee02e) on Linux x86_64 (8 cores,
+Docker 29.1.3), 2026-12-12 13:52Z -> 18:44Z, UTC
+
+Every test of `deploy/scripts/regress.sh full` (183: `regress.sh list full`) on images built from
+2f27bbc0 (every image, the Maker and Taker Nodes included), with the devnet test hooks
+(LEZ_TEST_HOOKS=1), Monero regtest up (LEZ_MONERO=1), three lanes at a time (LEZ_LANES=3),
+starting on a fresh LEZ chain. One operator ran both parties, Maker and Taker, on one host.
+Escrow ImageID c3aee02ee5cdaae31daf74623fe73c84a10cfdeb132d7e2e1d93854ad8673743.
+See README.md and PROVENANCE.md.
+
+Result on 2f27bbc0: 182 of 183 passed in 292 min, 181 of them on their first try. 0 frozen tries.
+1 NOT-EXERCISED try: node:zec:zec-claim-collision:TakerSellsForeign (no nonce race on try 1;
+passed on try 2). 1 failure, on its first and only try:
+
+  node:btc:kill-maker:TakerSellsForeign                     2f27bbc0 FAILED 1652 s
+
+The Maker Node, killed at the kill point 'first lock final' and started again, never funded its
+LEZ escrow for the third swap: every escrow preparation pass failed with "remote LEZ bridge
+returned error category InvalidTransaction"; the scenario timed out after 1500 s with the Taker
+at awaiting_second_lock and the Maker at taker_lock_confirmed. Not fixed here (README.md).
+
+Both ADR 0218 scenarios passed on their first try:
+
+  node:xmr:xmr-refund-after-punish-time:TakerSellsLez       2f27bbc0 PASSED 1160 s
+  node:xmr:xmr-maker-never-funds-late-refund:TakerSellsLez  2f27bbc0 PASSED 1133 s
+
+By kind: node:btc 56, node:zec 59, node:xmr 24, ui:btc 17, ui:zec 22, ui:xmr 5. Test time summed
+over lanes: 49,749 s. Every first try is kept in results.tsv.
