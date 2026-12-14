@@ -303,7 +303,7 @@ The sidecar:
   recovery), and so does the reference clock transaction. Since version
   0.5.0 the completed witnessed claim is the exception: the sidecar decides
   its submission on the chain again and the actor sends it again while it is
-  absent (ADR 0218, [M5 boundary](#m5-boundary)). Unit tests only;
+  absent (ADR 0231, [M5 boundary](#m5-boundary)). Unit tests only;
   no devnet scenario kills a sidecar mid-submission except
   `xmr-kill-maker`'s "claim tool running" (tag 15).
 - Its request store holds at most 4,096 entries (`MAX_STORE_ENTRIES`). When
@@ -502,7 +502,7 @@ The coordinator and the three fixes:
   state. The store's schema migrations are crate-tested on older schemas the
   tests build; no test opens a store written by an earlier release, and no
   upgrade with open swaps has run on the stack.
-- **#174, ADR 0218.** A claim the node accepted and the sequencer later
+- **#174, ADR 0231.** A claim the node accepted and the sequencer later
   dropped is not sent again by the Bitcoin actor: once accepted, the row is
   only observed. The actor does not bound a claim's first send in time; a
   Node drives the claim only while its status offers it. The revealing claim
@@ -611,7 +611,7 @@ observing, and the desk's row carries no Refund while it waits.
   sidecar (its own journal sends each once; a lost one falls back to
   observation and recovery). So does the reference clock transaction.
 - The BTC actor's exact LEZ claim is the exception since version 0.5.0
-  ([ADR 0218](../docs/architecture/0218-resend-an-exact-lez-claim-that-did-not-land.md),
+  ([ADR 0231](../docs/architecture/0231-resend-an-exact-lez-claim-that-did-not-land.md),
   issue #174): a claim whose send failed, ended ambiguously or was cut by a
   stopped process is sent again as the same bytes while the chain shows it
   absent, under the same request id, and the sidecar decides the completed

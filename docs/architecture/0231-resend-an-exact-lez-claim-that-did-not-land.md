@@ -1,4 +1,4 @@
-# ADR 0218 — An exact LEZ claim that did not land is sent again
+# ADR 0231 — An exact LEZ claim that did not land is sent again
 
 Status: Accepted, 2026-11-27. Relates to issue #174. Amends the no-rearm rule
 of [ADR 0033](0033-persist-public-effects-before-submission.md) and
