@@ -94,7 +94,8 @@ impl XmrStageAPlanner for ExamplePlanner {
             XmrLezTermsV1::new(
                 *input.lez_channel_id.as_bytes(),
                 *input.lez_genesis_hash.as_bytes(),
-                [0xe5; 32],
+                // The escrow program's account id: the role runtime's.
+                *input.lez_escrow_program_id.as_bytes(),
                 // The native token program: 32 zero bytes.
                 [0; 32],
                 profile.required_lez_finality_units(),
