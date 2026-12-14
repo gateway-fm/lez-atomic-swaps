@@ -649,8 +649,9 @@ fn effect_candidate(
     let zone = descriptor_zone(runtime);
     let message = included.transaction.message();
     let block_timestamp = included.header.timestamp;
+    // Tag 16 is valid from R with no end, tag 17 from P (ADR 0218).
     let effect_window_valid = !((effect == XmrNativeEffectV3::Refund
-        && !(input.refund_at_ms..input.punish_at_ms).contains(&block_timestamp))
+        && block_timestamp < input.refund_at_ms)
         || (effect == XmrNativeEffectV3::Punish && block_timestamp < input.punish_at_ms));
     let published_claim_partial = if effect == XmrNativeEffectV3::AuthorizeClaim {
         let Some(EscrowMessage::AuthorizeNativeXmrClaim {

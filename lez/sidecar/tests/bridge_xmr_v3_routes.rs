@@ -1890,7 +1890,7 @@ async fn an_xmr_claim_within_the_margin_before_its_window_closes_is_not_sent() {
     maker.stop().await;
 }
 
-// The refund is sent only inside [R, P) less the margin, and only while the
+// The refund is sent only from R (open with no end, ADR 0218), and only while the
 // refund account's only nonce is unspent.
 #[tokio::test]
 async fn an_xmr_refund_is_sent_only_inside_its_finalized_window() {

@@ -769,7 +769,7 @@ fn a_musig2_aggregate_signature_claims() {
 }
 
 #[test]
-fn an_xmr_escrow_claims_only_after_the_partial_and_refunds_before_punishment() {
+fn an_xmr_escrow_claims_only_after_the_partial_and_refunds_from_the_refund_time() {
     let claim_key = WitnessKey::new(23);
     let refund_key = WitnessKey::new(24);
     let claim = Message::ClaimNativeXmr { swap_id: SWAP_ID };
@@ -807,15 +807,18 @@ fn an_xmr_escrow_claims_only_after_the_partial_and_refunds_before_punishment() {
     assert_eq!(world.status(), EscrowStatus::Claimed);
     assert_eq!(world.balance(claimant), CLAIMANT_BALANCE + AMOUNT);
 
-    // Refund path: open in [refund_at, punish_at), signed by the refund aggregate.
+    // Refund path: open from refund_at with no end (ADR 0218), signed by the
+    // refund aggregate.
     let mut world = funded(&xmr(&claim_key, &refund_key));
-    for outside in [REFUND_AT - 1, PUNISH_AT] {
-        let mut early_or_late = funded(&xmr(&claim_key, &refund_key));
-        assert!(matches!(
-            early_or_late.send_witnessed(&refund_key, depositor, &refund, outside),
-            Err(LeeError::OutOfValidityWindow)
-        ));
-    }
+    let mut early = funded(&xmr(&claim_key, &refund_key));
+    assert!(matches!(
+        early.send_witnessed(&refund_key, depositor, &refund, REFUND_AT - 1),
+        Err(LeeError::OutOfValidityWindow)
+    ));
+    let mut late = funded(&xmr(&claim_key, &refund_key));
+    late.send_witnessed(&refund_key, depositor, &refund, PUNISH_AT)
+        .unwrap();
+    assert_eq!(late.status(), EscrowStatus::Refunded);
     assert!(
         world
             .send_witnessed(&claim_key, depositor, &refund, REFUND_AT)

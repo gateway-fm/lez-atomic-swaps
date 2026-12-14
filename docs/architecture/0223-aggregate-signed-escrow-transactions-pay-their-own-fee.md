@@ -109,6 +109,6 @@ its nonce at claim time is not known then.
   (`lez/escrow/program/src/tests.rs`).
 - `a_witnessed_claim_is_one_aggregate_signature_at_nonce_zero`,
   `a_musig2_aggregate_signature_claims`,
-  `an_xmr_escrow_claims_only_after_the_partial_and_refunds_before_punishment`,
+  `an_xmr_escrow_claims_only_after_the_partial_and_refunds_from_the_refund_time`,
   `every_escrow_message_fits_the_declared_gas_limit`
   (`lez/escrow/methods/tests/escrow_engine.rs`).

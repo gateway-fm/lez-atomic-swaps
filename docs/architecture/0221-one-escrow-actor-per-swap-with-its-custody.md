@@ -55,8 +55,8 @@ or authenticated-transfer program.
    authority; it does not hand the program X's balance. Only funding asks for
    the balance grant.
 6. **Time locks are validity windows**, as before: claim and funding in
-   `..refund_at`, refund from `refund_at`, the XMR refund in
-   `refund_at..punish_at`, punishment from `punish_at`, checked by the
+   `..refund_at`, refund from `refund_at`, the XMR refund from `refund_at`
+   with no end (ADR 0218), punishment from `punish_at`, checked by the
    sequencer against the including block's timestamp.
 7. **Native only.** The token instructions are removed.
 8. **The program is identified by its header.** A program address is the

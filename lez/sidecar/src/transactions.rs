@@ -479,8 +479,9 @@ pub struct AggregateSubmissionFacts<'state> {
 /// Whether an aggregate-signed `message` may be submitted (ADR 0223): never
 /// speculatively. The state must already allow it, the custody and the fee
 /// budget must be present, nonce 0 unspent, and the newest block's timestamp
-/// must leave [`AGGREGATE_WINDOW_MARGIN_MS`] before the window closes (and be
-/// inside it, for a refund).
+/// must leave [`AGGREGATE_WINDOW_MARGIN_MS`] before a claim's window closes, or
+/// be at or past the refund time for an XMR refund, whose window has no end
+/// (ADR 0218).
 ///
 /// # Errors
 ///
@@ -503,9 +504,11 @@ pub fn aggregate_submission_is_safe(
             &[EscrowStatus::XmrClaimAuthorized],
             !closes_within_margin(state.refund_at),
         ),
-        (Message::RefundNativeXmr { .. }, ClaimAuthority::XmrDualAdaptor { punish_at, .. }) => (
+        // The XMR refund is open from R with no end (ADR 0218): past P it
+        // races the punishment, and nonce 0 keeps it to one transaction.
+        (Message::RefundNativeXmr { .. }, ClaimAuthority::XmrDualAdaptor { .. }) => (
             &[EscrowStatus::Funded, EscrowStatus::XmrClaimAuthorized],
-            now >= state.refund_at && !closes_within_margin(punish_at),
+            now >= state.refund_at,
         ),
         _ => return Err(AggregateSubmissionRefusal::WrongState),
     };
@@ -713,6 +716,50 @@ mod tests {
             aggregate_submission_is_safe(&Message::ClaimNativeXmr { swap_id: SWAP }, &facts),
             Err(AggregateSubmissionRefusal::WrongState)
         );
+    }
+
+    #[test]
+    fn an_xmr_refund_is_submitted_from_the_refund_time_with_no_end() {
+        const REFUND_AT: u64 = 1_000_000;
+        const PUNISH_AT: u64 = 2_000_000;
+        let refund_key = [6; 32];
+        let state = EscrowState {
+            claim_authority: ClaimAuthority::XmrDualAdaptor {
+                claim_aggregate_x_only_public_key: KEY,
+                claim_aggregate_account_id: witnessed_account_id(&KEY),
+                refund_aggregate_x_only_public_key: refund_key,
+                refund_aggregate_account_id: witnessed_account_id(&refund_key),
+                maker_dleq_transcript_commitment: [1; 32],
+                taker_dleq_transcript_commitment: [2; 32],
+                claim_partial_context_binding: [3; 32],
+                claim_partial_commitment: [4; 32],
+                punish_at: PUNISH_AT,
+                claim_fee_budget: WITNESSED_FEE_BUDGET,
+                refund_fee_budget: WITNESSED_FEE_BUDGET,
+            },
+            refund_at: REFUND_AT,
+            ..witnessed_state(EscrowStatus::Funded)
+        };
+        let message = Message::RefundNativeXmr { swap_id: SWAP };
+        let at = |newest_block_timestamp_ms| AggregateSubmissionFacts {
+            state: &state,
+            custody_balance: 75,
+            aggregate_balance: WITNESSED_FEE_BUDGET,
+            aggregate_nonce: 0,
+            newest_block_timestamp_ms,
+        };
+        assert_eq!(
+            aggregate_submission_is_safe(&message, &at(REFUND_AT - 1)),
+            Err(AggregateSubmissionRefusal::WindowMargin)
+        );
+        for now in [
+            REFUND_AT,
+            PUNISH_AT - AGGREGATE_WINDOW_MARGIN_MS,
+            PUNISH_AT,
+            PUNISH_AT * 2,
+        ] {
+            assert_eq!(aggregate_submission_is_safe(&message, &at(now)), Ok(()));
+        }
     }
 
     #[test]

@@ -334,7 +334,7 @@ async fn two_applied_fundings_are_conflicting_matches() {
 }
 
 #[tokio::test]
-async fn a_refund_inside_its_window_is_found_and_a_claimed_escrow_excludes_it() {
+async fn a_refund_from_its_refund_time_is_found_and_a_claimed_escrow_excludes_it() {
     let refund = refund();
     let input = terms().to_input();
     let indexer = indexer(&refund, true, EscrowStatus::Refunded, 0);
@@ -348,9 +348,23 @@ async fn a_refund_inside_its_window_is_found_and_a_claimed_escrow_excludes_it() 
             if facts.instruction.message_hash == input.refund_message_hash
     ));
 
-    // Outside [refund_at, punish_at) an applied refund is not a refund.
+    // Past punish_at it still is (ADR 0218: tag 16 is valid from refund_at
+    // with no end).
+    let result = classify(indexer_after_punish(&refund), XmrNativeEffectV3::Refund)
+        .await
+        .unwrap();
+    assert!(matches!(
+        result.outcome,
+        FinalizedNativeXmrScanOutcomeV3::Found { .. }
+    ));
+
+    // Before refund_at an applied refund is not a refund.
+    let early = crate::indexer(&refund, true, EscrowStatus::Refunded, 0);
+    let mut block = early.chain().blocks[&EFFECT_BLOCK].clone();
+    block.header.timestamp = input.refund_at_ms - 1;
+    early.replace_block(block);
     assert_eq!(
-        classify(indexer_after_punish(&refund), XmrNativeEffectV3::Refund)
+        classify(early, XmrNativeEffectV3::Refund)
             .await
             .unwrap_err(),
         ObservationError::InvalidObservation

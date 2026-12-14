@@ -578,13 +578,14 @@ fn xmr_claim_needs_the_published_partial_then_the_claim_aggregate() {
 }
 
 #[test]
-fn xmr_refund_is_signed_by_the_refund_aggregate_and_closes_at_the_punish_time() {
+fn xmr_refund_is_signed_by_the_refund_aggregate_and_stays_open_past_the_punish_time() {
     let refund_aggregate = witnessed_account_id(&XMR_REFUND_KEY);
     let refund = Message::RefundNativeXmr { swap_id: SWAP_ID };
     for state in [funded(initialize_xmr()), xmr_authorized()] {
         let response = deliver(&state, &[signed(refund_aggregate)], refund.clone()).unwrap();
         assert_pays(&response, DEPOSITOR, EscrowStatus::Refunded);
-        assert_eq!(timestamps(&response), (Some(REFUND_AT), Some(PUNISH_AT)));
+        // Open from R with no end: the refund is not closed by P (ADR 0218).
+        assert_eq!(timestamps(&response), (Some(REFUND_AT), None));
         for grants in [
             vec![],
             vec![signed(DEPOSITOR)],
@@ -608,6 +609,30 @@ fn xmr_punishment_pays_the_claimant_from_the_punish_time() {
         assert_eq!(
             deliver(&state, &[signed(DEPOSITOR)], punish.clone()).unwrap_err(),
             EscrowError::MissingAuthorization
+        );
+    }
+}
+
+#[test]
+fn xmr_refund_and_punishment_race_and_whichever_lands_first_ends_the_escrow() {
+    // From P both are valid (ADR 0218); each leaves `Funded` or
+    // `XmrClaimAuthorized`, so the one that lands first refuses the other.
+    let refund_aggregate = witnessed_account_id(&XMR_REFUND_KEY);
+    let refund = Message::RefundNativeXmr { swap_id: SWAP_ID };
+    let punish = Message::PunishNativeXmr { swap_id: SWAP_ID };
+    for state in [funded(initialize_xmr()), xmr_authorized()] {
+        let punished = bytes_of(&deliver(&state, &[signed(CLAIMANT)], punish.clone()).unwrap());
+        assert_eq!(
+            deliver(&punished, &[signed(refund_aggregate)], refund.clone()).unwrap_err(),
+            EscrowError::WrongStatus,
+            "no refund once the punishment landed"
+        );
+        let refunded =
+            bytes_of(&deliver(&state, &[signed(refund_aggregate)], refund.clone()).unwrap());
+        assert_eq!(
+            deliver(&refunded, &[signed(CLAIMANT)], punish.clone()).unwrap_err(),
+            EscrowError::WrongStatus,
+            "no punishment once the refund landed"
         );
     }
 }

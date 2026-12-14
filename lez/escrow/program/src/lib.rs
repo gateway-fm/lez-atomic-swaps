@@ -670,7 +670,6 @@ pub fn handle(input: &ReceiveInput, message: Message) -> Result<Response, Escrow
             )?;
             let ClaimAuthority::XmrDualAdaptor {
                 refund_aggregate_account_id,
-                punish_at,
                 ..
             } = state.claim_authority
             else {
@@ -678,10 +677,13 @@ pub fn handle(input: &ReceiveInput, message: Message) -> Result<Response, Escrow
             };
             delivery.require_signed_by(refund_aggregate_account_id)?;
             state.status = EscrowStatus::Refunded;
-            store(&state)
+            // Open from R with no end (ADR 0218): the punishment from P does
+            // not close it. Tags 16 and 17 both need `Funded` or
+            // `XmrClaimAuthorized` and each leaves it, so whichever lands
+            // first ends the escrow.
+            Ok(store(&state)
                 .send(delivery.pay(&state, state.depositor))
-                .try_timestamp_window(state.refund_at..punish_at)
-                .map_err(|_| EscrowError::InvalidTerms)
+                .timestamp_window(state.refund_at..))
         }
         Message::PunishNativeXmr { swap_id } => {
             let mut state = delivery.state(&swap_id)?;
