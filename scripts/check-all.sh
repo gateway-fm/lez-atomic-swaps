@@ -217,6 +217,11 @@ non_rust_checks() {
   fi
   note_skip "docker compose config needs the CI environment; ${quality_job} runs it (scripts/run-ci-quality-gates.sh)"
   run "GitHub Action pins" ./scripts/check-github-action-pins.sh
+  if command -v rg >/dev/null && command -v python3 >/dev/null; then
+    run "Monero Stagenet guide contract" ./scripts/test-monero-stagenet-guide-contract.sh
+  else
+    note_skip "the Monero Stagenet guide contract needs rg and python3; ${quality_job} runs it"
+  fi
   if command -v rg >/dev/null && command -v jq >/dev/null; then
     run "CI hardening policy" ./scripts/test-ci-hardening-policy.sh
   else

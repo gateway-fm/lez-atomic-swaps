@@ -1,0 +1,62 @@
+{
+  "scenario": "zec-concurrent",
+  "pair": "Zcash",
+  "direction": "TakerSellsForeign",
+  "stamp": "1797127520",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swaps": [
+    {
+      "swap_id": "zec-77bfdd3b84f058a26b1c08c9a8b68672f2ce07d45b18f3ad5c47e7d9be210e88",
+      "offer_id": "offer-e2e-zectt-1797127520",
+      "entry": 0,
+      "zcash_funding": {
+        "transaction_id": "6b19916c20cb450906136a16bc794282ec093707e6e3ce283b5f88c6c84b8b06",
+        "height": 1268
+      },
+      "zcash_claim": {
+        "transaction_id": "c1fe059651d7667f3dde93bf1210ff3c0f7aefc3b2c32ee8c11e1f652337b4fb",
+        "height": 1271
+      },
+      "taker_lez_replans": []
+    },
+    {
+      "swap_id": "zec-02757db364ec0ca02db8819f047587d54bc7feae0b51ad2884cc02441a5121d0",
+      "offer_id": "offer-e2e-zectt-1797127520-1",
+      "entry": 1,
+      "zcash_funding": {
+        "transaction_id": "8f6bb5284c955a6f905ee8b940d1b041d10209b9081ee3f8174af872ee977044",
+        "height": 1269
+      },
+      "zcash_claim": {
+        "transaction_id": "fec27988d31b05e70a3308b6153784f42e7a45cf03096a827b8b56dc47428407",
+        "height": 1271
+      },
+      "taker_lez_replans": []
+    }
+  ],
+  "corridor": "take-time-1797127530",
+  "profile": "deterministic-local-devnet-v5",
+  "killed": null,
+  "result": "passed",
+  "seconds": 112
+}

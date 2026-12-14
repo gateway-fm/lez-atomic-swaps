@@ -1,0 +1,92 @@
+{
+  "scenario": "xmr-maker-claim-without-authorization",
+  "pair": "Monero",
+  "direction": "TakerSellsLez",
+  "stamp": "179709052702",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swap_id": "9a6d289e713594e469e8198ece197cf8f0ce456a66ab3f596c0cd9f30aa46939",
+  "offer_id": "offer-e2e-xmr-179709052702",
+  "windows": {
+    "LEZ_XMR_MAKER_FUNDING_CUTOFF_SECONDS": 320,
+    "LEZ_XMR_REFUND_SECONDS": 720,
+    "LEZ_XMR_PUNISH_SECONDS": 1000
+  },
+  "claim_probe": {
+    "schema": "lez_v02_escrow_claim_probe_v1",
+    "test_only": true,
+    "effect": "xmr-claim",
+    "escrow_program_id": "c3aee02ee5cdaae31daf74623fe73c84a10cfdeb132d7e2e1d93854ad8673743",
+    "swap_id": "9a6d289e713594e469e8198ece197cf8f0ce456a66ab3f596c0cd9f30aa46939",
+    "metadata_account": "ceb52d27f32e81fcadd55a0ff45e295d0db6fb3e3f0f32d18575c0fdf5687d04",
+    "custody_account": "d15a254b8adb914272572649f81c7a8f45723a36a0472dccb9b9fd763cca5865",
+    "claimant_account": "4e766fc6480a3718c61236d6ee5f745e527c9046f1bafc3e00cf7838cfa84153",
+    "signer_is_claimant": true,
+    "stored_secret_digest": null,
+    "presented_preimage": null,
+    "presented_preimage_sha256": null,
+    "presented_preimage_matches_digest": false,
+    "amount": 50000,
+    "refund_at_ms": 1797091266000,
+    "submitted_before_refund_at": true,
+    "punish_at_ms": 1797091546000,
+    "submitted_before_punish_at": true,
+    "transaction_id": "d2b3cdc17d71bc2073113c50d5b76a91611f69b7d527a09d8e1c686e07833ff7",
+    "submission": {
+      "decision": "accepted",
+      "error_code": null,
+      "error_message": null
+    },
+    "included": false,
+    "included_in_block": null,
+    "observed_seconds": 30,
+    "before": {
+      "sequencer_tip": 4879,
+      "tip_timestamp_ms": 1797090583227,
+      "status": "Funded",
+      "custody_balance": 50000,
+      "claimant_balance": 2499994,
+      "claimant_nonce": 9
+    },
+    "after": {
+      "sequencer_tip": 4899,
+      "tip_timestamp_ms": 1797090614356,
+      "status": "Funded",
+      "custody_balance": 50000,
+      "claimant_balance": 2499994,
+      "claimant_nonce": 9
+    },
+    "escrow_kept_custody": true
+  },
+  "lez_before": {
+    "maker": 2499994,
+    "taker": 1500006
+  },
+  "lez_deltas": {
+    "maker": 0,
+    "taker": 0
+  },
+  "outcome": "refunded",
+  "maker_terminal_phase": "expired",
+  "result": "passed",
+  "seconds": 792
+}

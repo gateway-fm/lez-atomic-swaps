@@ -1,7 +1,12 @@
 # LEZ compute units: initialise, claim and refund (RFP Performance 01)
 
-Measured against **LEZ v0.2.4** on the escrow program the deployment manifest
-pins (program id `ca66e0dc…`). LEZ testnet 0.2 runs the program before the
+Measured against **LEZ v0.2.4** on the escrow program `c3aee02e…`, which the
+deployment manifest pins since
+[ADR 0218](architecture/0218-xmr-refund-stays-valid-until-the-punishment-lands.md)
+opened the validity window of `RefundNativeXmr` (tag 16) from R with no end.
+Against the program before it (`ca66e0dc…`, measured on 2026-11-21) the
+counts moved by 117 to 138 cycles up for every operation but two:
+`AuthorizeNativeXmrClaim` costs 93 fewer and `RefundNativeXmr` 263 fewer. LEZ testnet 0.2 runs the program before the
 custody fix of TM-0032 (`c22d61fc…`, deployed in block 10566); the fix added
 165 to 185 cycles to every operation that reads the custody and 45 to
 `AuthorizeNativeXmrClaim`.
@@ -20,17 +25,17 @@ reproduce exactly across runs, unlike wall-clock time.
 
 | Operation | Instruction (tag) | User cycles | Segments | Share of the 32M limit |
 |---|---|---:|---:|---:|
-| Initialise escrow | `InitializeNativeWitnessed` (1) | 369,083 | 1 | 1.10% |
-| Fund escrow | `FundNative` (2) | 379,093 | 1 | 1.13% |
-| Claim | `ClaimNativeWitnessed` (4) | 442,097 | 1 | 1.32% |
-| Refund | `RefundNative` (5) | 393,294 | 1 | 1.17% |
+| Initialise escrow | `InitializeNativeWitnessed` (1) | 369,205 | 1 | 1.10% |
+| Fund escrow | `FundNative` (2) | 379,227 | 1 | 1.13% |
+| Claim | `ClaimNativeWitnessed` (4) | 442,226 | 1 | 1.32% |
+| Refund | `RefundNative` (5) | 393,428 | 1 | 1.17% |
 
 `MAX_NUM_CYCLES_PUBLIC_EXECUTION` in LEZ's state machine is 32 MiB of cycles
 (33,554,432). Every escrow operation runs in a single segment at roughly one
 percent of that ceiling.
 
 Funding is listed because a BTC↔LEZ lock is two transactions — initialise then
-fund — so locking costs the sum of the first two rows (748,176 cycles). Claim
+fund — so locking costs the sum of the first two rows (748,432 cycles). Claim
 and refund are the two mutually exclusive endings, each measured on the same
 funded state.
 
@@ -43,17 +48,16 @@ claims by revealing the preimage (`ClaimNative`), and `RefundNative` is the
 other ending. The sidecar builds exactly these in `prepare_native_escrow`,
 `prepare_revealing_claim` and `prepare_native_refund`. Measured by a second test
 in `escrow_cycles.rs`, with the same executor, the same embedded ELF and the
-same pinned-program-id assertion, on rustc 1.96.0, Darwin arm64 (2026-11-21,
-in the same run as the BTC and XMR rows):
+same pinned-program-id assertion, in the same run as the BTC and XMR rows:
 
 | Operation | Instruction (tag) | User cycles | Segments | Share of the 32M limit |
 |---|---|---:|---:|---:|
-| Initialise escrow | `InitializeNative` (0) | 316,068 | 1 | 0.94% |
-| Fund escrow | `FundNative` (2), on the preimage escrow | 364,089 | 1 | 1.09% |
-| Claim | `ClaimNative` (3) | 397,911 | 1 | 1.19% |
-| Refund | `RefundNative` (5), on the preimage escrow | 378,290 | 1 | 1.13% |
+| Initialise escrow | `InitializeNative` (0) | 316,195 | 1 | 0.94% |
+| Fund escrow | `FundNative` (2), on the preimage escrow | 364,223 | 1 | 1.09% |
+| Claim | `ClaimNative` (3) | 398,045 | 1 | 1.19% |
+| Refund | `RefundNative` (5), on the preimage escrow | 378,424 | 1 | 1.13% |
 
-Locking costs 680,157 cycles. `FundNative` and `RefundNative` are the
+Locking costs 680,418 cycles. `FundNative` and `RefundNative` are the
 instructions the BTC table lists too, measured again here because their cost
 depends on the metadata they rewrite (see below).
 
@@ -98,20 +102,20 @@ executor, the same embedded ELF and the same pinned-program-id assertion:
 
 | Operation | Instruction (tag) | User cycles | Segments | Share of the 32M limit |
 |---|---|---:|---:|---:|
-| Initialise escrow | `InitializeNativeXmr` (13) | 515,523 | 1 | 1.54% |
-| Fund escrow | `FundNative` (2), on the XMR escrow | 473,202 | 1 | 1.41% |
-| Publish the claim partial | `AuthorizeNativeXmrClaim` (14) | 414,196 | 1 | 1.23% |
-| Claim | `ClaimNativeXmr` (15) | 536,531 | 1 | 1.60% |
-| Refund | `RefundNativeXmr` (16) | 537,016 | 1 | 1.60% |
-| Punish | `PunishNativeXmr` (17) | 488,586 | 1 | 1.46% |
+| Initialise escrow | `InitializeNativeXmr` (13) | 515,640 | 1 | 1.54% |
+| Fund escrow | `FundNative` (2), on the XMR escrow | 473,336 | 1 | 1.41% |
+| Publish the claim partial | `AuthorizeNativeXmrClaim` (14) | 414,103 | 1 | 1.23% |
+| Claim | `ClaimNativeXmr` (15) | 536,669 | 1 | 1.60% |
+| Refund | `RefundNativeXmr` (16) | 536,753 | 1 | 1.60% |
+| Punish | `PunishNativeXmr` (17) | 488,720 | 1 | 1.46% |
 
 `FundNative` is the same instruction as in the BTC table but costs more here
-(473,202 against 379,093 cycles), for the reason given above: it reads and
+(473,336 against 379,227 cycles), for the reason given above: it reads and
 rewrites the escrow's metadata, and the XMR metadata (version 3) carries two
 aggregate keys and accounts, two DLEQ transcript commitments, the claim-partial
 binding and commitment and the punish time.
 
-Locking LEZ is initialise then fund (988,725 cycles). The happy path adds the
+Locking LEZ is initialise then fund (988,976 cycles). The happy path adds the
 Taker's `AuthorizeNativeXmrClaim` and the Maker's `ClaimNativeXmr`; the other
 endings are `RefundNativeXmr` (the Taker, from the refund time) and
 `PunishNativeXmr` (the Maker, from the punish time). Claim runs on the
@@ -132,12 +136,12 @@ program rather than to new ones.
 | | |
 |---|---|
 | Program | `zec_escrow_v02`, the one escrow program of every pair |
-| ImageID / program id | `ca66e0dc4118597e0a9010670fd49aec923bba9c332e9e6a26d9208dbdf6af98` |
-| Guest ELF SHA-256 | `3a016fd0059390384da2d6f86d366e6f2036b6ffdda3c8b5cd4a7d965bdc47f3` (488,748 bytes, stripped) |
+| ImageID / program id | `c3aee02ee5cdaae31daf74623fe73c84a10cfdeb132d7e2e1d93854ad8673743` |
+| Guest ELF SHA-256 | `45edd4bbbbb760e880a0365cbc3a28349848f831e947b3c8399e04e34478b3cd` (489,020 bytes, stripped), built by `scripts/verify-lez-v02-provisional.sh` |
 | LEZ | v0.2.4, commit `47eba256479f6f785acbd138834340703cd03401` |
 | spel | commit `7f13e71f91372a32e26b71d19dbbb60532711048` |
 | RISC Zero | 3.0.5 (`r0vm` 3.0.5, guest builder `r0.1.94.1@sha256:c2f63fdd…`) |
-| Measured on | rustc 1.96.0, Darwin arm64, 2026-11-21, every row in one run |
+| Measured on | rustc 1.96.0, Linux 6.8 x86_64, 2026-12-07, every row in one run |
 
 The benchmark runs against the **pinned ELF**, not a rebuild:
 `methods/build.rs` takes the binary through `LEZ_V02_PREBUILT_GUEST_ELF`, runs

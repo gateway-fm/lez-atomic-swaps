@@ -1,0 +1,11 @@
+[02:39:55] regression run: 3 tests at 40b431bb (tree dirty: 0), results in runtime/regress/20261208T023955Z
+[02:39:55] profile fast: a Bitcoin block every 2 s; Maker cutoff 240 s, refunds at 420 and 840 s
+[02:40:06]     node:xmr:xmr-refund-after-punish-time:TakerSellsLez (try 1) starts: LEZ finalized 231, tip 236
+[02:57:50] === node:xmr:xmr-refund-after-punish-time:TakerSellsLez (try 1): FAILED in 1063 s (+11 s before it); LEZ finalized 1002, tip 1007
+      [02:57:43] FAILED: swap 76cd502c7e9d ended in attention_required (xmr_refund_racing_punishment) while waiting for ['refunded'] (the Taker Node's own refund, past P, racing the held punishment)
+[02:57:59]     node:xmr:xmr-maker-never-funds-late-refund:TakerSellsLez (try 1) starts: LEZ finalized 1006, tip 1013
+[03:16:47] === node:xmr:xmr-maker-never-funds-late-refund:TakerSellsLez (try 1): PASSED in 1129 s (+8 s before it); LEZ finalized 1844, tip 1849
+[03:16:55]     ui:xmr:xmr-maker-never-funds:TakerSellsLez (try 1) starts: LEZ finalized 1848, tip 1855
+[03:30:51] === ui:xmr:xmr-maker-never-funds:TakerSellsLez (try 1): PASSED in 836 s (+8 s before it); LEZ finalized 2438, tip 2446
+[03:30:52] regression run: 2 of 3 passed in 50 min, 0 new chains, 0 profile switches, 0 frozen tries
+[03:30:52]   not passed: node:xmr:xmr-refund-after-punish-time:TakerSellsLez

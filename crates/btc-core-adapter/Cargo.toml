@@ -19,7 +19,7 @@ jsonrpsee-http-client = { version = "=0.26.0", default-features = false, feature
 jsonrpsee-core = { version = "=0.26.0", features = ["http-helpers"] }
 lez-btc-swap-sdk = { version = "0.1.0", path = "../btc-swap-sdk" }
 serde = { version = "=1.0.228", features = ["derive"] }
-serde_json = "=1.0.150"
+serde_json = "=1.0.157"
 thiserror = "=2.0.18"
 tokio = { version = "=1.53.3", default-features = false, features = ["time"] }
 tower = "=0.5.3"

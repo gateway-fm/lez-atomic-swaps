@@ -1,0 +1,37 @@
+{"event": "listening", "fault": "close", "listen": "127.0.0.1:35041", "time": 1796647537.014, "upstream": "127.0.0.1:51313"}
+{"path": "/getheight", "time": 1796647539.198, "upstream_status": 401}
+{"path": "/getheight", "time": 1796647539.24, "upstream_status": 200}
+{"path": "/getblocks.bin", "time": 1796647549.309, "upstream_status": 200}
+{"path": "/getblocks.bin", "time": 1796647552.294, "upstream_status": 401}
+{"path": "/getblocks.bin", "time": 1796647552.335, "upstream_status": 200}
+{"path": "/json_rpc", "time": 1796647552.383, "upstream_status": 200}
+{"path": "/json_rpc", "time": 1796647552.425, "upstream_status": 200}
+{"path": "/json_rpc", "time": 1796647552.468, "upstream_status": 200}
+{"path": "/json_rpc", "time": 1796647552.509, "upstream_status": 200}
+{"path": "/json_rpc", "time": 1796647552.552, "upstream_status": 200}
+{"path": "/json_rpc", "time": 1796647552.595, "upstream_status": 200}
+{"path": "/json_rpc", "time": 1796647552.637, "upstream_status": 200}
+{"path": "/json_rpc", "time": 1796647552.679, "upstream_status": 200}
+{"path": "/json_rpc", "time": 1796647552.721, "upstream_status": 200}
+{"path": "/get_output_distribution.bin", "time": 1796647552.763, "upstream_status": 200}
+{"path": "/get_outs.bin", "time": 1796647552.808, "upstream_status": 200}
+{"daemon_answer": {"credits": 0, "double_spend": false, "fee_too_low": false, "invalid_input": false, "invalid_output": false, "low_mixin": false, "nonzero_unlock_time": false, "not_relayed": false, "overspend": false, "reason": "", "sanity_check_failed": false, "status": "OK", "too_big": false, "too_few_outputs": false, "top_hash": "", "tx_extra_too_big": false, "untrusted": false}, "path": "/sendrawtransaction", "pool_after_daemon_answer": ["7665239c8c1d7d30d128782d5e44187d677546f7993f785e1ed7b69eee17fb89"], "request_tx_hex_bytes": 1507, "time": 1796647553.036, "upstream_status": 200, "wallet_got": "close"}
+{"path": "/getblocks.bin", "time": 1796647557.441, "upstream_status": 401}
+{"path": "/getblocks.bin", "time": 1796647557.484, "upstream_status": 200}
+{"path": "/getblocks.bin", "time": 1796647560.831, "upstream_status": 401}
+{"path": "/getblocks.bin", "time": 1796647560.873, "upstream_status": 200}
+{"path": "/json_rpc", "time": 1796647560.92, "upstream_status": 200}
+{"path": "/json_rpc", "time": 1796647560.962, "upstream_status": 200}
+{"path": "/json_rpc", "time": 1796647561.004, "upstream_status": 200}
+{"path": "/json_rpc", "time": 1796647561.046, "upstream_status": 200}
+{"path": "/json_rpc", "time": 1796647561.089, "upstream_status": 200}
+{"path": "/json_rpc", "time": 1796647561.132, "upstream_status": 200}
+{"path": "/json_rpc", "time": 1796647561.174, "upstream_status": 200}
+{"path": "/json_rpc", "time": 1796647561.216, "upstream_status": 200}
+{"path": "/json_rpc", "time": 1796647561.258, "upstream_status": 200}
+{"path": "/get_output_distribution.bin", "time": 1796647561.3, "upstream_status": 200}
+{"path": "/get_outs.bin", "time": 1796647561.346, "upstream_status": 200}
+{"daemon_answer": {"credits": 0, "double_spend": false, "fee_too_low": false, "invalid_input": false, "invalid_output": false, "low_mixin": false, "nonzero_unlock_time": false, "not_relayed": false, "overspend": false, "reason": "", "sanity_check_failed": false, "status": "OK", "too_big": false, "too_few_outputs": false, "top_hash": "", "tx_extra_too_big": false, "untrusted": false}, "path": "/sendrawtransaction", "request_tx_hex_bytes": 1507, "time": 1796647561.48, "upstream_status": 200, "wallet_got": "answer"}
+{"path": "/getblocks.bin", "time": 1796647564.579, "upstream_status": 401}
+{"path": "/getblocks.bin", "time": 1796647564.625, "upstream_status": 200}
+{"path": "/get_transaction_pool_hashes.bin", "time": 1796647564.713, "upstream_status": 200}

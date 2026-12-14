@@ -200,7 +200,7 @@ require_fixed 'ripgrep-14.1.1-x86_64-unknown-linux-musl.tar.gz' "$ripgrep_instal
 require_fixed '4cf9f2741e6c465ffdb7c26f38056a59e2a2544b51f7cc128ef28337eeae4d8e' "$ripgrep_installer"
 require_fixed 'npm audit --audit-level=moderate' "$ci_workflow"
 require_fixed 'npm run audit:licenses' "$ci_workflow"
-require_fixed 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1' "$ci_workflow"
+require_fixed 'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce' "$ci_workflow"
 require_fixed 'node-version: 24.22.3' "$ci_workflow"
 require_fixed 'gitleaks_8.30.1_linux_x64.tar.gz' "$public_workflow"
 require_fixed '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb' "$public_workflow"
@@ -225,6 +225,7 @@ require_fixed 'cargo clippy --locked --workspace --all-targets' "$ci_workflow"
 require_fixed 'cargo test --locked --workspace --all-targets' "$ci_workflow"
 require_fixed 'cargo run --locked -p lez-xmr-swap-sdk --example full-lifecycle' "$ci_workflow"
 require_fixed 'cargo run --locked -p xmr-reference-actor --example full-lifecycle' "$ci_workflow"
+require_fixed 'cargo run --locked -p xmr-reference-actor --example lifecycle-wiring' "$ci_workflow"
 require_fixed 'cargo test --locked --manifest-path compat/lez-v0.2-provisional/Cargo.toml -p lez-zec-escrow-v02 --lib' "$ci_workflow"
 # The test payer the release Taker image carries is linted and tested under
 # the release mark (#190). No workflow builds a tool that prepares a Zcash
@@ -428,7 +429,7 @@ require_fixed 'GITHUB_TOKEN="$rzup_github_token" "$rzup_bin" install "$@"' "$pro
   "$provisional_verifier" deploy/scripts/from-scratch.sh scripts/test-m6-basecamp-integration.sh "$nix_store_cache" \
   || fail "a script that receives a token traces or prints it"
 
-readonly cargo_deny_action='uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd'
+readonly cargo_deny_action='uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa'
 readonly cargo_deny_policy='advisories bans licenses sources'
 readonly expected_cargo_deny_steps=10
 cargo_deny_steps="$(rg -Fc -- "$cargo_deny_action" "$ci_workflow")"
@@ -462,6 +463,7 @@ require_fixed "git ls-files --cached --others --exclude-standard -z -- '*.sh'" "
 require_fixed './scripts/test-v0-1-1-release-media-contract.sh' "$quality_runner"
 require_fixed './scripts/check-m3-cryptographic-vectors.sh' "$quality_runner"
 require_fixed './scripts/test-bitcoin-testnet4-route-contract.sh' "$quality_runner"
+require_fixed './scripts/test-monero-stagenet-guide-contract.sh' "$quality_runner"
 require_fixed 'node ./scripts/check-m6-prototype-contract.mjs' "$quality_runner"
 require_fixed 'node ./scripts/check-m6-basecamp-package-contract.mjs' "$quality_runner"
 require_fixed './scripts/check-desk-views-generated.sh' "$quality_runner"
@@ -616,10 +618,10 @@ require_fixed 'export RISC0_DOCKER_CONTAINER_TAG="$risc0_guest_builder_tag"' "$p
 require_fixed 'risc0_build::embed_methods_with_options' "$provisional_methods_build"
 require_fixed 'r0.1.94.1@sha256:c2f63fdd720337c0727e05c5e1733083baba04c00a864a89b0e3f4f8d92617be' "$provisional_methods_build"
 require_fixed '.root_dir("../..")' "$provisional_methods_build"
-require_fixed 'expected_elf_sha256="3a016fd0059390384da2d6f86d366e6f2036b6ffdda3c8b5cd4a7d965bdc47f3"' "$provisional_verifier"
-require_fixed 'expected_image_id="ca66e0dc4118597e0a9010670fd49aec923bba9c332e9e6a26d9208dbdf6af98"' "$provisional_verifier"
-require_fixed 'elf_sha256 = "3a016fd0059390384da2d6f86d366e6f2036b6ffdda3c8b5cd4a7d965bdc47f3"' "$provisional_artifact_manifest"
-require_fixed 'image_id = "ca66e0dc4118597e0a9010670fd49aec923bba9c332e9e6a26d9208dbdf6af98"' "$provisional_artifact_manifest"
+require_fixed 'expected_elf_sha256="45edd4bbbbb760e880a0365cbc3a28349848f831e947b3c8399e04e34478b3cd"' "$provisional_verifier"
+require_fixed 'expected_image_id="c3aee02ee5cdaae31daf74623fe73c84a10cfdeb132d7e2e1d93854ad8673743"' "$provisional_verifier"
+require_fixed 'elf_sha256 = "45edd4bbbbb760e880a0365cbc3a28349848f831e947b3c8399e04e34478b3cd"' "$provisional_artifact_manifest"
+require_fixed 'image_id = "c3aee02ee5cdaae31daf74623fe73c84a10cfdeb132d7e2e1d93854ad8673743"' "$provisional_artifact_manifest"
 if rg -Fq 'risc0_build::embed_methods();' "$provisional_methods_build"; then
   fail "v0.2 methods must embed the canonical Docker-built guest"
 fi

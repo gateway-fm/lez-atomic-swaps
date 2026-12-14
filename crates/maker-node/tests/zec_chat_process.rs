@@ -797,20 +797,32 @@ async fn service_initiation_completes_real_chat_before_not_activated_response() 
     expected_active.privacy_guidance = None;
     // An activated Zcash swap's row names its Taker actor phase (REVIEW 08:59Z).
     expected_active.actor_phase = Some("offered".to_owned());
-    let active_monitor: TakerSwapViewV1 =
-        serde_json::from_value(active_monitor_response["result"].clone()).unwrap();
+    // Once activated, the Taker actor's background drive runs alongside these
+    // reads; each read below may come after it recorded its failed `status`
+    // attempt, so that one record is set aside before comparing.
+    let active_monitor = without_background_status_failure(
+        serde_json::from_value(active_monitor_response["result"].clone()).unwrap(),
+    );
     assert_eq!(active_monitor, expected_active);
     let active_list: TakerSwapListV1 =
         serde_json::from_value(active_list_response["result"].clone()).unwrap();
-    assert_eq!(active_list.swaps, vec![expected_active.clone()]);
-    let future_recovered: TakerSwapViewV1 =
-        serde_json::from_value(future_recovered_response["result"].clone()).unwrap();
+    let active_list_swaps = active_list
+        .swaps
+        .into_iter()
+        .map(without_background_status_failure)
+        .collect::<Vec<_>>();
+    assert_eq!(active_list_swaps, vec![expected_active.clone()]);
+    let future_recovered = without_background_status_failure(
+        serde_json::from_value(future_recovered_response["result"].clone()).unwrap(),
+    );
     assert_eq!(future_recovered, expected_active);
-    let active_recovered: TakerSwapViewV1 =
-        serde_json::from_value(active_recovered_response["result"].clone()).unwrap();
+    let active_recovered = without_background_status_failure(
+        serde_json::from_value(active_recovered_response["result"].clone()).unwrap(),
+    );
     assert_eq!(active_recovered, expected_active);
-    let in_progress: TakerSwapViewV1 =
-        serde_json::from_value(in_progress_monitor_response["result"].clone()).unwrap();
+    let in_progress = without_background_status_failure(
+        serde_json::from_value(in_progress_monitor_response["result"].clone()).unwrap(),
+    );
     // The admission is retained (below), but the actor offers no claim while
     // it awaits its first lock, so the row is the actor's own view: an
     // admitted action reads "in progress" only while the actor still offers
@@ -1007,6 +1019,29 @@ struct ActiveTakerLogicalState {
     accepted_revision: i64,
     active_revision: i64,
     taker_agreement_rows: i64,
+}
+
+/// The record the activated Taker actor's background drive leaves when its
+/// `status` attempt cannot replay the swap yet (`StatusReplayUnavailable`, class
+/// `actor_drive_unavailable`), possibly half-written (the class without the
+/// outcome). Only that record is cleared; any other failure class, step or
+/// outcome stays in the view and fails the comparison.
+fn without_background_status_failure(mut view: TakerSwapViewV1) -> TakerSwapViewV1 {
+    const CLASS: &str = "actor_drive_unavailable";
+    let class_is_background = view.last_failure_class.as_deref() == Some(CLASS);
+    let outcome_is_background = view.last_outcome.as_ref().is_some_and(|outcome| {
+        outcome.step == "status"
+            && outcome.outcome == "failed"
+            && outcome.operation.is_none()
+            && outcome.revision.is_none()
+            && outcome.failure_class.as_deref() == Some(CLASS)
+            && outcome.waiting_for.is_none()
+    });
+    if class_is_background && (view.last_outcome.is_none() || outcome_is_background) {
+        view.last_failure_class = None;
+        view.last_outcome = None;
+    }
+    view
 }
 
 async fn activate_service_taker_without_chain(

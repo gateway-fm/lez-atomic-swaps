@@ -306,7 +306,9 @@ impl BtcMakerLifecycle {
         {
             return Ok(());
         }
-        let escrow = sidecar.prepare_escrow(terms).await?;
+        let escrow = sidecar
+            .prepare_escrow(terms, &layout.escrow_request_id_file())
+            .await?;
         store_escrow(&layout, &escrow).map_err(|error| anyhow::anyhow!("{error}"))?;
         eprintln!(
             "maker BTC lifecycle: prepared the LEZ escrow for swap {}",
@@ -883,7 +885,11 @@ pub(super) async fn reserve(
             .map_err(|error| internal(&error))?;
             let (_, sidecar) = lifecycle.sidecar(&layout, &request.reservation_id)?;
             let prepared = sidecar
-                .prepare_claim(terms, planning_escrow_funding_placeholder(&swap_id))
+                .prepare_claim(
+                    terms,
+                    planning_escrow_funding_placeholder(&swap_id),
+                    &layout.claim_request_id_file(),
+                )
                 .await
                 .map_err(|error| internal(&error))?;
             write_private_exact(

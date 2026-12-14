@@ -1,0 +1,41 @@
+EEF.
+======================================================================
+ERROR: test_a_refund_in_flight_may_come_before_the_punishment (deploy.tests.test_node_e2e_harness.XmrPunishTakerRead.test_a_refund_in_flight_may_come_before_the_punishment)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<checkout of 28f14781>/deploy/tests/test_node_e2e_harness.py", line 1736, in test_a_refund_in_flight_may_come_before_the_punishment
+    self.assertEqual(self.run_scenario([flight, self.PUNISHED])['taker_state'], 'punished')
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<checkout of 28f14781>/deploy/tests/test_node_e2e_harness.py", line 1728, in run_scenario
+    return e2e.scenario_xmr_punish('1797120418')
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<checkout of 28f14781>/deploy/scripts/node-e2e.py", line 7462, in scenario_xmr_punish
+    raise Failure(f"the Taker, back up past the punish time, reads {view['state']} "
+node_e2e_harness.Failure: the Taker, back up past the punish time, reads refund_in_progress (refund_in_flight), not punished
+
+======================================================================
+ERROR: test_a_taker_that_finds_the_punishment_after_its_first_read_passes (deploy.tests.test_node_e2e_harness.XmrPunishTakerRead.test_a_taker_that_finds_the_punishment_after_its_first_read_passes)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<checkout of 28f14781>/deploy/tests/test_node_e2e_harness.py", line 1731, in test_a_taker_that_finds_the_punishment_after_its_first_read_passes
+    result = self.run_scenario([self.RACING, self.RACING, self.PUNISHED])
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<checkout of 28f14781>/deploy/tests/test_node_e2e_harness.py", line 1728, in run_scenario
+    return e2e.scenario_xmr_punish('1797120418')
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<checkout of 28f14781>/deploy/scripts/node-e2e.py", line 7462, in scenario_xmr_punish
+    raise Failure(f"the Taker, back up past the punish time, reads {view['state']} "
+node_e2e_harness.Failure: the Taker, back up past the punish time, reads refund_available (xmr_refund_racing_punishment), not punished
+
+======================================================================
+FAIL: test_a_taker_that_never_finds_the_punishment_fails_on_the_bound (deploy.tests.test_node_e2e_harness.XmrPunishTakerRead.test_a_taker_that_never_finds_the_punishment_fails_on_the_bound)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<checkout of 28f14781>/deploy/tests/test_node_e2e_harness.py", line 1754, in test_a_taker_that_never_finds_the_punishment_fails_on_the_bound
+    self.assertIn(f'timed out after {e2e.XMR_TAKER_PUNISHED_SECONDS} s', str(failed.exception))
+AssertionError: 'timed out after 120 s' not found in 'the Taker, back up past the punish time, reads refund_available (xmr_refund_racing_punishment), not punished'
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.007s
+
+FAILED (failures=1, errors=2)

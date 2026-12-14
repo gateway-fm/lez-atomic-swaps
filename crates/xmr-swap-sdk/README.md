@@ -99,7 +99,11 @@ Monero funding, the view-only check and the sweep by the Nodes through
 [`lez-xmr-monero-adapter`](../xmr-monero-adapter).
 
 `XmrPairSdk` and `ActiveXmrSwap` are a lifecycle facade over Delivery, Chat
-and a role actor port; the Nodes do not use it
-([`docs/sdk-lez-xmr.md`](../../docs/sdk-lez-xmr.md#the-facade-is-not-what-the-nodes-run)).
+and a role actor port. `xmr-reference-actor` implements the port
+(`XmrReferenceRoleActor`), and its
+[`examples/lifecycle-wiring.rs`](../xmr-reference-actor/examples/lifecycle-wiring.rs)
+drives a completed and a refunded swap through the facade for both roles,
+with the LEZ escrow modelled; the Nodes do not use the facade
+([`docs/sdk-lez-xmr.md`](../../docs/sdk-lez-xmr.md#the-facade-on-the-actor-layer)).
 The crate's documentation says it does not claim production cryptographic
 acceptance; the construction has had no third-party review.

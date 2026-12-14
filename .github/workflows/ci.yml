@@ -135,7 +135,12 @@ jobs:
           toolchain: 1.96.0
           components: rustfmt, clippy
       - name: Install the smart-card library the LEZ v0.2.4 wallet crate links
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libpcsclite-dev
+        # The runner image's packages.microsoft.com source is no longer signed and
+        # fails apt-get update; nothing installed here comes from it.
+        run: |
+          sudo grep -rlZ packages.microsoft.com /etc/apt/sources.list.d | sudo xargs -0r rm -f
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libpcsclite-dev
       # Third-party build output only: the prune step removes the workspace's
       # own crates before any Cargo command, so they are linted from source.
       - name: Restore the provisional job's Cargo registry and dependency builds
@@ -244,7 +249,7 @@ jobs:
           persist-credentials: false
       - name: Install checksum-pinned ripgrep
         run: ./scripts/install-ci-ripgrep.sh
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.22.3
           cache: npm
@@ -283,8 +288,9 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace --all-targets
       # The XMR pair's examples run to the end, offline. The actor layer's
-      # full-lifecycle example leaves out its Monero leg, which needs the
-      # devnet's funded Monero regtest (LEZ_XMR_EXAMPLE_MONERO=off).
+      # full-lifecycle and lifecycle-wiring examples leave out their Monero
+      # leg, which needs the devnet's funded Monero regtest
+      # (LEZ_XMR_EXAMPLE_MONERO=off).
       - name: Run the XMR SDK and actor full-lifecycle examples offline
         env:
           LEZ_XMR_EXAMPLE_MONERO: "off"
@@ -292,6 +298,7 @@ jobs:
           cargo run --locked -p lez-xmr-swap-sdk --example full-lifecycle
           cargo run --locked -p lez-xmr-swap-sdk --example dleq-spike
           cargo run --locked -p xmr-reference-actor --example full-lifecycle
+          cargo run --locked -p xmr-reference-actor --example lifecycle-wiring
       # Nine Node test files are `#![cfg(feature = "pair-zec")]`, so the default
       # workspace run above compiles them to nothing and reports zero tests.
       # M2 is the ZEC leg, so they run here; the two Maker supervisor files
@@ -414,13 +421,13 @@ jobs:
       - name: Install checksum-pinned ripgrep
         run: ./scripts/install-ci-ripgrep.sh
       - run: ./scripts/check-spin-lock-remediation.sh
-      - uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           rust-version: "1.96.0"
           command: check advisories bans licenses sources
           arguments: --all-features
       - name: Audit official LEZ v0.2 sidecar graph
-        uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           rust-version: "1.96.0"
           manifest-path: compat/lez-v0_2-sidecar/Cargo.toml
@@ -428,7 +435,7 @@ jobs:
           arguments: --all-features --config compat/lez-v0_2-sidecar/deny.toml
           command-arguments: advisories bans licenses sources
       - name: Audit LEZ v0.2 sequencer reproducers graph
-        uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           rust-version: "1.96.0"
           manifest-path: compat/lez-v0.2-sequencer-reproducers/Cargo.toml
@@ -436,7 +443,7 @@ jobs:
           arguments: --all-features --config compat/lez-v0.2-sequencer-reproducers/deny.toml
           command-arguments: advisories bans licenses sources
       - name: Audit LEZ v0.2 sequencer reproducer guest graph
-        uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           rust-version: "1.96.0"
           manifest-path: compat/lez-v0.2-sequencer-reproducers/guest/Cargo.toml
@@ -444,7 +451,7 @@ jobs:
           arguments: --all-features --config compat/lez-v0.2-sequencer-reproducers/guest/deny.toml
           command-arguments: advisories bans licenses sources
       - name: Audit provisional LEZ v0.2 compatibility graph
-        uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           rust-version: "1.96.0"
           manifest-path: compat/lez-v0.2-provisional/Cargo.toml
@@ -455,7 +462,7 @@ jobs:
       # Logos-owned exception is justified in that graph's own deny.toml and
       # paired with the verifier's feature/reachability checks.
       - name: Audit provisional LEZ v0.2 Risc0 methods graph
-        uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           rust-version: "1.96.0"
           manifest-path: compat/lez-v0.2-provisional/escrow/methods/Cargo.toml
@@ -463,7 +470,7 @@ jobs:
           arguments: --all-features --config compat/lez-v0.2-provisional/escrow/methods/deny.toml
           command-arguments: advisories bans licenses sources
       - name: Audit provisional LEZ v0.2 guest graph
-        uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           rust-version: "1.96.0"
           manifest-path: compat/lez-v0.2-provisional/escrow/methods/guest/Cargo.toml
@@ -471,7 +478,7 @@ jobs:
           arguments: --all-features --config compat/lez-v0.2-provisional/escrow/methods/guest/deny.toml
           command-arguments: advisories bans licenses sources
       - name: Audit provisional LEZ v0.2 deployer graph
-        uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           rust-version: "1.96.0"
           manifest-path: compat/lez-v0.2-provisional/escrow/deployer/Cargo.toml
@@ -479,7 +486,7 @@ jobs:
           arguments: --all-features --config compat/lez-v0.2-provisional/escrow/deployer/deny.toml
           command-arguments: advisories bans licenses sources
       - name: Audit isolated fuzz graph
-        uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           rust-version: "1.96.0"
           manifest-path: fuzz/Cargo.toml
@@ -487,7 +494,7 @@ jobs:
           arguments: --all-features --config fuzz/deny.toml
           command-arguments: advisories bans licenses sources
       - name: Audit LEZ v0.2 XMR release service graph
-        uses: EmbarkStudios/cargo-deny-action@17aeb3c839e42274e2b8adf721c8c65edfdc74dd # v2.1.3
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           rust-version: "1.96.0"
           manifest-path: compat/lez-v0_2-xmr-release-service/Cargo.toml
@@ -532,7 +539,12 @@ jobs:
           toolchain: 1.96.0
           components: clippy, rustfmt
       - name: Install the smart-card library the LEZ v0.2.4 wallet crate links
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libpcsclite-dev
+        # The runner image's packages.microsoft.com source is no longer signed and
+        # fails apt-get update; nothing installed here comes from it.
+        run: |
+          sudo grep -rlZ packages.microsoft.com /etc/apt/sources.list.d | sudo xargs -0r rm -f
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libpcsclite-dev
       # Third-party build output and the locked sources only. The advisory
       # database is not cached: cargo-deny fetches it fresh on every run.
       - name: Restore the sidecar Cargo registry and dependency builds
@@ -656,7 +668,12 @@ jobs:
           toolchain: 1.96.0
           components: clippy, rustfmt
       - name: Install the smart-card library the LEZ v0.2.4 wallet crate links
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libpcsclite-dev
+        # The runner image's packages.microsoft.com source is no longer signed and
+        # fails apt-get update; nothing installed here comes from it.
+        run: |
+          sudo grep -rlZ packages.microsoft.com /etc/apt/sources.list.d | sudo xargs -0r rm -f
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libpcsclite-dev
       # rzup, the Risc0 Rust toolchain, r0vm, cargo-risczero and the circuits,
       # as the verifier installs them. Every pin is in the verifier, so the key
       # hashes it; the verifier checks each tool's version on every run.

@@ -71,7 +71,8 @@ do not run from a bundle:
 
 - they need the devnet test hooks (`LEZ_TEST_HOOKS=1`):
   `node:xmr:xmr-taker-clock-ahead`, `node:xmr:xmr-punish-replans`,
-  `node:xmr:xmr-taker-cheats`, `node:xmr:xmr-kill-maker` (its claim kill
+  `node:xmr:xmr-refund-after-punish-time`, `node:xmr:xmr-taker-cheats`,
+  `node:xmr:xmr-kill-maker` (its claim kill
   points hold the claim in the Maker's sidecar), `node:zec:zec-kill-maker-claim`,
   `node:zec:zec-maker-cli-claim`, `node:zec:zec-maker-claim-collision`,
   `node:zec:zec-activate-after-expiry` and `node:btc:claim-send-fails`;

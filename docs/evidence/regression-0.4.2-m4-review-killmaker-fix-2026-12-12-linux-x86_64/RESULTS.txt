@@ -1,0 +1,41 @@
+Full regression of e3f2fd1a (m4-review: the kill-maker fix c76da3d0 on top of 2f27bbc0 and its
+evidence; escrow ImageID c3aee02e) on Linux x86_64 (8 cores, Docker 29.1.3),
+2026-12-12 22:51Z -> 2026-12-13 03:41Z, then five single-test reruns to 04:59Z, UTC
+
+Every test of `deploy/scripts/regress.sh full` (183: `regress.sh list full`) on images built from
+e3f2fd1a (every image, the Maker and Taker Nodes included), with the devnet test hooks
+(LEZ_TEST_HOOKS=1), Monero regtest up (LEZ_MONERO=1), three lanes at a time (LEZ_LANES=3),
+starting on a fresh LEZ chain. One operator ran both parties, Maker and Taker, on one host.
+Escrow ImageID c3aee02ee5cdaae31daf74623fe73c84a10cfdeb132d7e2e1d93854ad8673743.
+See README.md and PROVENANCE.md.
+
+Result on e3f2fd1a: 182 of 183 passed in 290 min, every one on its first try. 0 frozen tries,
+no NOT-EXERCISED try. 1 failure, on its first and only try:
+
+  node:xmr:xmr-punish:TakerSellsLez                         e3f2fd1a FAILED 1064 s
+
+The punish settled (Maker punished, the Taker's LEZ lot to the Maker, Monero left at the shared
+address); the test's one read of the Taker's view, ~6 s after the Taker Node came back, gave
+refund_available (xmr_refund_racing_punishment), not punished. Not in the changed code; not fixed
+here (README.md).
+
+The test the 2f27bbc0 run failed passed:
+
+  node:btc:kill-maker:TakerSellsForeign                     e3f2fd1a PASSED  811 s
+  node:btc:kill-maker:TakerSellsLez                         e3f2fd1a PASSED 1186 s
+
+Both ADR 0218 scenarios passed on their first try:
+
+  node:xmr:xmr-refund-after-punish-time:TakerSellsLez       e3f2fd1a PASSED 1140 s
+  node:xmr:xmr-maker-never-funds-late-refund:TakerSellsLez  e3f2fd1a PASSED 1137 s
+
+Reruns, one `regress.sh run` each on lane 1, after the full run (separate invocations):
+
+  node:btc:kill-maker:TakerSellsForeign                     e3f2fd1a PASSED  809 s
+  node:btc:kill-maker:TakerSellsForeign                     e3f2fd1a PASSED  799 s
+  node:btc:kill-maker:TakerSellsForeign                     e3f2fd1a PASSED  784 s
+  node:btc:kill-maker:TakerSellsLez                         e3f2fd1a PASSED 1167 s
+  node:xmr:xmr-punish:TakerSellsLez                         e3f2fd1a PASSED 1067 s
+
+By kind: node:btc 56, node:zec 59, node:xmr 24, ui:btc 17, ui:zec 22, ui:xmr 5. Test time summed
+over lanes: 49,271 s. Every first try is kept in results.tsv.

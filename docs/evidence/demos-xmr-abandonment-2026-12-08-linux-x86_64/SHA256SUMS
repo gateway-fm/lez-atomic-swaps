@@ -1,0 +1,7 @@
+0e76e9fee1f60f737031ba2bb82362bfc19f7fb0e4a8cf9276b7cc4605b3f70d  ./PROVENANCE.md
+893cd948ff92ce2a311dc46327e1aa80e9529e249334c7251e5a0cc2b6732dbe  ./README.md
+31c5c721e6b38c03e267dee46784bc2ed781473cd66aa1e5fcbdfd6d0e8aefe2  ./run/chain.tsv
+a169a694ab59d2892ad51726e4ad9a53c7dbb931f9fcce59fce1a09616070454  ./run/logs/ui-xmr-xmr-maker-never-funds-TakerSellsLez-1.log
+f2b7d31a8b9da8da5c30031bfbbc5033bdac7bc21a3c2c9c86640d9fc838bc97  ./run/regress.log
+ae7e1b38dd815b4ebf65fb6a085e30a9c668c45cf2adbb65850853e8243a8ccd  ./run/results.tsv
+d81f3a9865f9d6707ebe614a0a4afac2355ebfda91ae8a6c3fe7b80cac155fc6  ./videos-kept-outside-git.sha256
