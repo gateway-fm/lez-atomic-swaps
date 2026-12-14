@@ -135,7 +135,12 @@ jobs:
           toolchain: 1.96.0
           components: rustfmt, clippy
       - name: Install the smart-card library the LEZ v0.2.4 wallet crate links
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libpcsclite-dev
+        # The runner image's packages.microsoft.com source is no longer signed and
+        # fails apt-get update; nothing installed here comes from it.
+        run: |
+          sudo grep -rlZ packages.microsoft.com /etc/apt/sources.list.d | sudo xargs -0r rm -f
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libpcsclite-dev
       # Third-party build output only: the prune step removes the workspace's
       # own crates before any Cargo command, so they are linted from source.
       - name: Restore the provisional job's Cargo registry and dependency builds
@@ -539,7 +544,12 @@ jobs:
           toolchain: 1.96.0
           components: clippy, rustfmt
       - name: Install the smart-card library the LEZ v0.2.4 wallet crate links
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libpcsclite-dev
+        # The runner image's packages.microsoft.com source is no longer signed and
+        # fails apt-get update; nothing installed here comes from it.
+        run: |
+          sudo grep -rlZ packages.microsoft.com /etc/apt/sources.list.d | sudo xargs -0r rm -f
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libpcsclite-dev
       # Third-party build output and the locked sources only. The advisory
       # database is not cached: cargo-deny fetches it fresh on every run.
       - name: Restore the sidecar Cargo registry and dependency builds
@@ -663,7 +673,12 @@ jobs:
           toolchain: 1.96.0
           components: clippy, rustfmt
       - name: Install the smart-card library the LEZ v0.2.4 wallet crate links
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libpcsclite-dev
+        # The runner image's packages.microsoft.com source is no longer signed and
+        # fails apt-get update; nothing installed here comes from it.
+        run: |
+          sudo grep -rlZ packages.microsoft.com /etc/apt/sources.list.d | sudo xargs -0r rm -f
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libpcsclite-dev
       # rzup, the Risc0 Rust toolchain, r0vm, cargo-risczero and the circuits,
       # as the verifier installs them. Every pin is in the verifier, so the key
       # hashes it; the verifier checks each tool's version on every run.
