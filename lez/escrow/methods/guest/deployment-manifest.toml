@@ -18,7 +18,7 @@ risc0_guest_builder = "risczero/risc0-guest-builder:r0.1.94.1@sha256:c2f63fdd720
 binary_sha256 = "a107de574eed49c02a2ff72674732d14d4ecd23e0bf26349e85f7dbd252f028a"
 image_id = "220c6cd8cf5bbc9d33f0ababc7a7b47d15257cf00b898092b86208648fe8bac7"
 # The loader stores the user ELF in 96 KiB segments, one account each.
-user_elf_bytes = 244728
+user_elf_bytes = 244560
 segments = 3
 
 [interface]

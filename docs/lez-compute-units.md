@@ -78,7 +78,7 @@ in the market bootstrap (the deployer's own report,
 | `WriteSegment`, 96 KiB | 98,342 | 99,028 | 1,578,960 |
 | `CreateHeader`, immutable | 244,810 | 720 | 1,964,240 |
 
-The guest's user ELF is 244,728 bytes, so three segments. Deploying the
+That guest's user ELF is 244,728 bytes (`220c6cd8…8bac7`'s is 244,560), so three segments. Deploying the
 escrow cost 5,111,192 units in four transactions: the same figures as the
 first measurement, of guest `c9f70441…a27d` on a v0.4.1 sequencer run locally
 with mocked Bedrock (`sequencer_service` built with the `standalone` feature).
