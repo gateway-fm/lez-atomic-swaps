@@ -447,7 +447,7 @@ Evidence:
   ([`fuzz-0.5.0-2026-11-28`](../docs/evidence/fuzz-0.5.0-2026-11-28/README.md))
   are 20 minutes for each coordinator target and 5 minutes for each decoder,
   with 2 jobs on a loaded host.
-- A release bundle leaves 12 of the 200 tests out: 10 need the devnet test
+- A release bundle leaves 13 of the 203 tests out: 11 need the devnet test
   hooks, which no release image carries (among them `claim-send-fails`,
   `zec-maker-claim-collision` and `zec-maker-cli-claim`), and 2 compile the
   repository's test price module.

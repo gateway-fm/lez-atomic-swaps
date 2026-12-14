@@ -24,8 +24,11 @@ A devnet scenario is named by its `regress.sh` test id
 (`deploy/scripts/regress.sh list full`), run by `deploy/scripts/node-e2e.py`
 (`node:`) or `deploy/scripts/ui-e2e.sh` (`ui:`) on the Docker devnet with
 Monero regtest up (`LEZ_MONERO=1`). The full tier held 180 tests at 0.4.0 and
-holds 200 at 0.5.0: 62 `node:btc`, 70 `node:zec`, 23 `node:xmr`, 17 `ui:btc`,
-24 `ui:zec` and 4 `ui:xmr`, 27 of them Monero. Twenty joined in this version:
+183 at 0.4.3, and holds 203 at 0.5.0: 62 `node:btc`, 70 `node:zec`, 25
+`node:xmr`, 17 `ui:btc`, 24 `ui:zec` and 5 `ui:xmr`, 30 of them Monero. The
+three of 0.4.3 are `node:xmr:xmr-refund-after-punish-time`,
+`node:xmr:xmr-maker-never-funds-late-refund` and `ui:xmr:xmr-maker-never-funds`
+([M4 checklist](m4-acceptance-checklist.md)). Twenty joined in this version:
 `node:btc:claim-send-fails` in both directions,
 `node:zec:zec-maker-claim-collision:TakerSellsLez`, `zec-early-refund` in both
 directions as a Node test and as a desk journey (four tests),
@@ -41,8 +44,8 @@ directions as a Node test and as a desk journey (four tests),
 `node:zec:zec-kill-maker-refund` and `node:zec:zec-kill-taker-refund` in both
 directions. The four tests that were `zec-regenerated-catalog` and
 `zec-tampered-catalog` are now `zec-regenerated-config` and
-`zec-tampered-config`. A release bundle leaves 12 of the 200 out
-(`node-e2e.py release-unavailable`): 10 need the devnet test hooks, which no
+`zec-tampered-config`. A release bundle leaves 13 of the 203 out
+(`node-e2e.py release-unavailable`): 11 need the devnet test hooks, which no
 release image carries, and 2 compile the repository's test price module.
 `deploy/scripts/from-scratch.sh` builds the devnet on an x86_64 Linux host as
 well as on arm64 (`deploy/tests/test_from_scratch_host.py`).
