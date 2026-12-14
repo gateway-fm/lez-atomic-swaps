@@ -1,8 +1,11 @@
 use lez_swap_core::{
     Chain, ChainEventProof, ChainPosition, ChainProof, ClaimEvidence, ConfirmationPolicy, Pair,
-    Phase, RecoverySchedule, SwapCoordinator, SwapDirection, SwapId, TimelockSafety,
+    Participant, Phase, RecoverySchedule, SwapCoordinator, SwapDirection, SwapId, TimelockSafety,
 };
-use lez_swap_store::SqliteSwapStore;
+use lez_swap_store::{
+    PublicEffectChain, PublicEffectKey, PublicEffectOperation, PublicEffectState,
+    SqlitePublicEffectJournal, SqliteSwapStore,
+};
 use rusqlite::{Connection, params};
 use sha2::{Digest as _, Sha256};
 use tempfile::{TempDir, tempdir};
@@ -144,13 +147,91 @@ fn schema_v8_plaintext_claim_evidence_migrates_to_current_schema_and_is_scrubbed
     let version: i64 = connection
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .expect("schema version");
-    assert_eq!(version, 22);
+    assert_eq!(version, 23);
     connection
         .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
         .expect("checkpoint migrated plaintext pages");
     drop(connection);
     assert_sqlite_files_exclude(&path, legacy_pattern.as_bytes());
     assert_sqlite_files_exclude(&path, &preimage);
+}
+
+#[test]
+fn a_schema_22_database_of_v0_4_1_migrates_to_23_and_keeps_its_rows() {
+    // Version 0.5.0 added `maker_zec_funding_admissions` (issue #178) and
+    // `public_effect_conflicting_presence` (issue #174) to the schema that
+    // v0.4.1 wrote as 22. The fixture is a database v0.4.1's own code wrote: a
+    // Zcash swap and a prepared public effect.
+    let data = TempDir::new().expect("isolated migration directory");
+    let path = data.path().join("v0.4.1.sqlite3");
+    let connection = Connection::open(&path).expect("create the v0.4.1 database");
+    connection
+        .execute_batch(include_str!("fixtures/schema-22-v0.4.1.sql"))
+        .expect("load the v0.4.1 dump");
+    let table = |connection: &Connection, name: &str| -> bool {
+        connection
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+                [name],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    let version = |connection: &Connection| -> i64 {
+        connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap()
+    };
+    assert_eq!(version(&connection), 22);
+    assert!(!table(&connection, "maker_zec_funding_admissions"));
+    assert!(!table(&connection, "public_effect_conflicting_presence"));
+    drop(connection);
+    make_database_owner_private(&path);
+
+    let store = SqliteSwapStore::open(&path).expect("migrate schema 22 to 23");
+    let kept = store
+        .load(&SwapId::new("v041-zec-swap").unwrap())
+        .unwrap()
+        .expect("the v0.4.1 swap is kept");
+    assert_eq!(kept, swap_v041());
+    drop(store);
+    let journal = SqlitePublicEffectJournal::open(&path).expect("the journal opens on it");
+    let effect = journal
+        .current(&PublicEffectKey::new(
+            SwapId::new("v041-btc-swap").unwrap(),
+            Participant::Maker,
+            PublicEffectChain::Lez,
+            PublicEffectOperation::Claim,
+            2,
+        ))
+        .unwrap()
+        .expect("the v0.4.1 public effect is kept");
+    assert_eq!(effect.state(), PublicEffectState::Prepared);
+    drop(journal);
+
+    let connection = Connection::open(&path).expect("inspect the migrated database");
+    assert_eq!(version(&connection), 23);
+    assert!(table(&connection, "maker_zec_funding_admissions"));
+    assert!(table(&connection, "public_effect_conflicting_presence"));
+}
+
+/// The swap the v0.4.1 fixture holds, as that version's code saved it.
+fn swap_v041() -> SwapCoordinator {
+    let direction = SwapDirection::TakerSellsForeign;
+    SwapCoordinator::new_with_direction(
+        SwapId::new("v041-zec-swap").unwrap(),
+        Pair::Zcash,
+        direction,
+        ConfirmationPolicy::new(2).unwrap(),
+        RecoverySchedule::new(
+            Pair::Zcash,
+            direction,
+            ChainPosition::block_height(Chain::Lez, 100),
+            ChainPosition::block_height(Chain::Zcash, 120),
+            TimelockSafety::between(Chain::Lez, Chain::Zcash, 1_000, 1_200, 100).unwrap(),
+        )
+        .unwrap(),
+    )
 }
 
 fn create_schema_v8_claim_fixture(path: &std::path::Path, id: &SwapId, state_json: &str) {

@@ -17,11 +17,13 @@ with provenance; and no claim Logos has not made ("accepted", "audited",
 A devnet scenario is named by its `regress.sh` test id
 (`deploy/scripts/regress.sh list full`), run by `deploy/scripts/node-e2e.py`
 (`node:`) or `deploy/scripts/ui-e2e.sh` (`ui:`) on the Docker devnet with
-Monero regtest up (`LEZ_MONERO=1`). The full tier holds 183 tests, 29 of them
-Monero, among them `node:xmr:xmr-refund-after-punish-time`,
+Monero regtest up (`LEZ_MONERO=1`). The full tier held 180 tests at 0.4.0, 26
+of them Monero, and 183 at 0.4.3, 29 of them Monero, among them
+`node:xmr:xmr-refund-after-punish-time`,
 `node:xmr:xmr-maker-never-funds-late-refund` (ADR 0218) and the desk journey
-`ui:xmr:xmr-maker-never-funds` (D1's abandonment case, issue #215). The last
-full run is at `c0e7fe66`, with the escrow of ImageID `c3aee02e…`
+`ui:xmr:xmr-maker-never-funds` (D1's abandonment case, issue #215); it holds
+203 at 0.5.0, 30 of them Monero ([M5 checklist](m5-acceptance-checklist.md)).
+The last full run is at `c0e7fe66`, with the escrow of ImageID `c3aee02e…`
 ([regression-0.4.2-m4-review-2026-12-07-linux-x86_64](evidence/regression-0.4.2-m4-review-2026-12-07-linux-x86_64/)),
 on Linux x86_64, three lanes, 286 minutes: 181 of 183 passed, 180 on their
 first try, among them 27 of the 29 Monero tests and `xmr-kill-maker` with

@@ -176,10 +176,10 @@ Stated plainly; each one is open unless it says otherwise.
    (`apps/basecamp/common/lez_role_signer.h`), and imports the key again on
    every desk start. `/tmp` is not a volume, so a recreated container builds
    a new wallet from the file: the file, not the wallet, is the durable copy. Signing is raw 32-byte hash signing (patch register above).
-   On a ZEC catalog corridor (the catalog tests' devnet fixture,
-   `tests/fixtures/zec-catalog-fixture.sh`), the fixture also copies each
-   role's LEZ key into the corridor material; the corridor sidecar signs
-   through the wallet socket when it is up.
+   Up to 0.4.x a ZEC catalog corridor (the catalog tests' devnet fixture,
+   `deploy/tests/fixtures/zec-catalog-fixture.sh`) also copied each role's
+   LEZ key into the corridor material. The corridor and its fixture are
+   removed in 0.5.0: Zcash swaps are agreed at take time.
 7. **The LEZ network is an operator package that needs Compose.** Decided as
    option B3 (packaging note): the role packages declare no network module and
    reach the sequencer and indexer their configuration names; `lez_network`

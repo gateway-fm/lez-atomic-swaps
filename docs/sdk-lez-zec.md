@@ -121,11 +121,14 @@ leg with the preimage it extracts, and the Maker-funded leg refunds first.
 | Earlier refund (Maker) | LEZ, at the LEZ refund time | Zcash, at the Zcash refund height |
 | Later refund (Taker) | Zcash, at the Zcash refund height | LEZ (`RefundLez`), at the LEZ refund time |
 
-Who holds the secret: the per-swap preparation generates the preimage and
-gives it to the Taker's half only. `activate_with_claim_preimage` is accepted
+Who holds the secret: the Taker's Node generates the preimage when it takes
+the offer and keeps it in its own half; the Maker receives its SHA-256. `activate_with_claim_preimage` is accepted
 for the Taker and refused for the Maker in both directions; the Maker's store
 first holds the preimage when it commits the observed revealing claim, whose
-transition carries the extracted preimage checked against the digest. The prepared ZEC setup is single-operator: the preparation ceremony (`deploy/tests/fixtures/zec-catalog-fixture.sh`, `local_poc.rs`) signs the template agreement with both roles' keys and holds both halves, the preimage included, while it runs. It is safe only where the preparer is trusted by the Taker (a devnet, a Testnet acceptance run by one owner); it remains as the catalog tests' fixture. Swaps are set up at take time instead (`zec_reserve_v1`, [below](#this-sdk-and-the-owner-json-rpc)): the Taker's Node creates the secret and each Node uses its own Zcash key.
+transition carries the extracted preimage checked against the digest. Swaps are agreed at take time by the two Nodes
+(`zec_reserve_v1`, [below](#this-sdk-and-the-owner-json-rpc)): each Node uses
+its own Zcash key and signs with it, and nothing is prepared ahead of the
+take by anyone.
 
 The Taker's revealing claim is gated. In `TakerSellsLez`, before it stages or
 submits its Zcash claim, the Taker requires the Maker's funding output to be
@@ -161,21 +164,48 @@ re-plans is the point past which an actor reports the contention, and
 `MAX_REVEALING_CLAIM_REPLANS` (16,384) the protocol's bound, which no
 profile's LEZ refund window reaches at one re-plan per attempt.
 
-A Maker Node signs every LEZ claim with one account, so its follow-up LEZ
-claims go one at a time (a submitted claim holds the next until it is final
-or its swap's LEZ refund time passes; a failed swap's claim for one
-admission bound after the failure), the swap with the earliest LEZ refund
-time first,
-and it accepts at most `zec_taker_sells_lez_capacity(profile)` open
+A Maker Node signs every LEZ transaction with one account, and all of them
+pass one gate in its supervisor
+([ADR 0219](architecture/0219-one-gate-for-the-maker-accounts-lez-transactions.md)).
+Its follow-up LEZ claims go one at a time, the swap with the earliest LEZ
+refund time first. A submitted claim holds the next for one admission bound
+from its submission (the attempt timeout, half the margin at most, and two
+seconds; its in-flight marker records the time as `submitted_at_ms`), and no
+longer than its swap's LEZ refund time: time to be included, not to be final.
+A failed swap's claim holds for the same bound after the failure. The Node's
+LEZ locks (a ZEC swap's escrow selling ZEC, a BTC swap's prepared escrow, an
+XMR punishment) are neither planned nor sent while a claim waits, is
+admitted or is within its hold (`lez_lock_waits_for_claim`), and go one at a
+time (`lez_lock_waits_for_lock`, two minutes at most behind one lock); a
+claim never waits for a lock. The actor's status names the Maker's pending
+lock leg for this (`maker_lock`: `lez` or `zcash`, present while the Taker's
+lock is confirmed and the Maker's is next).
+
+The Maker accepts at most `zec_taker_sells_lez_capacity(profile)` open
 `TakerSellsLez` ZEC swaps (refused with `zec_taker_sells_lez_capacity_reached`):
-3 under `deterministic-local-devnet-v7`/`-v8`, where `M = 120 s` holds three
-38 s slots (a LEZ claim measured at most 6.3 s from submission to final on
-the devnet, three samples on 2026-11-18, doubled with the held-claim retry),
-and 1 under `deterministic-local-v3` and `public-testnet-v3`. On the LEZ
-testnet the escrow takes the claim if it is included before the refund
-time, but the Node holds the next claim until the previous one is final,
-which is the reason for 1 there; no LEZ testnet claim latency has been
-measured.
+`1 + ⌊(M − 2 × landing) / slot⌋`, where a claim holds the next for
+`landing = min(worst submit-to-final, the gate's hold)` and
+`slot = 2 × (landing + held-claim retry)`, and none when one claim's
+`2 × landing` exceeds `M`. That is 3 under
+`deterministic-local-devnet-v7`/`-v8` (`M = 120 s`, a LEZ claim measured at
+most 6.3 s from submission to final on the devnet, three samples on
+2026-11-18, a 38 s slot) and 1 under `deterministic-local-v3`. Under
+`public-testnet-v3` the queue bound is 10 (a 302 s hold, a 674 s slot,
+`M = 7,200 s`), and the Maker accepts 1: no LEZ testnet claim latency has
+been measured, and the swaps whose Zcash a Maker exposes to an unmeasured
+network are limited separately from the queue.
+
+An accepted swap counts against that capacity while its Taker-lock window is
+open, `(LEZ refund delay − M) / 2` from the Maker's acceptance
+(`ZecRefundProfile::taker_lock_window`: 300 s, 180 s, 45 s and 3,600 s under
+the four profiles above), or once the Node admitted its Zcash funding step,
+until it ends or its LEZ refund time passes
+([ADR 0220](architecture/0220-an-unfunded-zec-swap-gives-its-place-up.md)).
+A swap whose Taker has not locked by then gives its place up. If its lock is
+confirmed later, the Maker funds Zcash only while a place is free; otherwise
+the funding is not sent (`zec_funding_waits_for_free_place`), the swap is
+looked at again, and the Taker's settlement is its LEZ refund unless a place
+frees first.
 
 A Node refuses to start while it holds an open `TakerSellsLez` ZEC swap under
 a legacy profile and names the swaps: finish or refund them with the previous
@@ -298,20 +328,27 @@ crate. The two map like this:
 | --- | --- |
 | `maker_offer_publish` / `maker_offer_publish_v1` | offer discovery (publish) |
 | `taker_offer_list_v1` | offer discovery (discover) |
-| `taker_swap_initiate_v1` (a `prepared_zec` catalog entry, or any live Zcash offer with `zec_role_config`) | negotiation over the Maker's Chat socket (`zec_reserve_v1` for a take-time agreement, then `zec_chat_propose_v1`, `zec_chat_complete_v1`), then actor provisioning |
+| `taker_swap_initiate_v1` (any live Zcash offer; the Node's `zec_role_config`) | negotiation over the Maker's Chat socket (`zec_reserve_v1` for a take-time agreement, then `zec_chat_propose_v1`, `zec_chat_complete_v1`), then actor provisioning |
 | the Taker actor's `drive` (no desk button; driven on the Node host) | escrow creation — first lock |
 | the Maker Node's supervisor | escrow creation — second lock, then the Maker's follow-up claim |
 | `taker_swap_claim_v1` | claim (the Taker's revealing claim: Zcash in `TakerSellsLez`, LEZ in `TakerSellsForeign`) |
 | `taker_swap_refund_v1`, `maker_actor_refund_v1` | refund (the Taker's LEZ or Zcash leg; the Maker's Zcash or LEZ leg) |
 
 A ZEC take on the Nodes is composed at take time: the Maker publishes an
-offer, the Taker takes it. (The Taker still accepts a prepared catalog entry,
-looked up first, which only the devnet test fixture
-`deploy/tests/fixtures/zec-catalog-fixture.sh` makes for the catalog tests: it
-holds both parties' keys.) With a Zcash role config on both Nodes (`--zec-role-config`
-on the Maker, `initiation.zec_role_config` on the Taker: profile, Zebra
-endpoint, the Taker's Zcash key) any live Zcash offer is taken by one more
-Chat round before the existing two:
+offer, the Taker takes it. The Taker Node reads no swap from its startup
+configuration; one that still names `initiation.prepared_zec` is refused at
+load by that name. The Maker Node takes no actor template at start either: its
+flag `--zec-source-maker-config` is gone, and a command line or configuration
+that names it is refused at start as an unexpected argument. The Taker CLI's
+file lane accepts no Zcash draft (`--accept-zec-offer` is gone,
+[cli-reference.md](cli-reference.md)). With a Zcash role config on both Nodes
+(`--zec-role-config` on the Maker, `initiation.zec_role_config` on the Taker:
+profile, Zebra endpoint, the Taker's Zcash key) any live Zcash offer is taken
+in three Chat rounds, `zec_reserve_v1`, `zec_chat_propose_v1` and
+`zec_chat_complete_v1`. The Maker signs and completes only what it reserved:
+a proposal or a completion that names a reservation the Maker does not hold
+is refused (`the ZEC reservation is unknown`), and so is a draft other than
+the one the Maker answered the reservation with. The first round:
 
 **`zec_reserve_v1`** (Taker → Maker; [`reserve.rs`](../crates/zec-reference-actor/src/reserve.rs)).
 The Taker sends the reservation id (derived from its initiation request), the
@@ -340,7 +377,7 @@ Neither side sends a private key or preimage. Each side then writes only its
 own material and actor template around the draft (the Taker at once, the Maker
 at `zec_chat_complete_v1`, which refuses a body other than the reserved one,
 as `zec_chat_propose_v1` does) and starts its own sidecar; propose and
-complete sign as for a catalog swap. The Maker checks the final agreement
+complete then sign the draft, each role with its own key. The Maker checks the final agreement
 before it writes anything: it must validate now and countersign exactly the
 reserved draft, or the completion is refused with no template and no
 sidecar. A completion refused after that retires the sidecar it started.
@@ -372,7 +409,9 @@ This document describes the ZEC/LEZ pair on `main` (version 0.4.0), where a
 ZEC swap is agreed at take time. Logos accepted Milestone 2 at
 [`v0.3.6`](https://github.com/gateway-fm/lez-atomic-swaps/releases/tag/v0.3.6)
 (`f6d5866a`) on 2026-11-24 ([acceptance comment](https://github.com/logos-co/rfp/issues/122#issuecomment-7136329275)); in 0.3.x one operator
-prepares each ZEC swap (the prepared setup [above](#directions)),
+prepared each ZEC swap (a ceremony that signed the agreement with both roles'
+keys and held the preimage while it ran, safe only where the Taker trusted
+the preparer; removed since),
 and the public-testnet parts of deliverables 1 and 2 are deferred to the LEZ
 0.4 port (#107). Conditional atomicity holds as the M6 service certificates state it:
 under canonical local-chain observations, secret-gated claiming, durable

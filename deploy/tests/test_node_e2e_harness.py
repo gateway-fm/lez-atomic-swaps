@@ -11,6 +11,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -317,6 +318,89 @@ class RefundAdmission(unittest.TestCase):
             with self.assertRaises(e2e.Failure) as refused:
                 e2e.admit_refund_unobserved('ab' * 32, '1', None)
         self.assertIn('did not admit the refund', str(refused.exception))
+
+
+class EarlyZcashRefund(unittest.TestCase):
+    """Issue #182: between the Taker's lock and the Maker's, with the Maker in
+    time to fund, the row offers nothing and a refund is refused."""
+    WAITING = {'state': 'awaiting_second_lock', 'progress_generation': 2}
+    REFUSED = {'error': {'code': -32016, 'data': {'category': 'taker_action_unavailable'}}}
+
+    def ask(self, views, replies, phase='taker_lock_confirmed'):
+        views, replies, asked = iter(views), iter(replies), []
+
+        def rpc(role, method, params, timeout=300):
+            asked.append((role, method, params['request_id'], params['expected_generation']))
+            return next(replies)
+
+        with patch.object(e2e, 'taker_view', lambda swap: dict(next(views))), patch.object(e2e, 'rpc', rpc), \
+                patch.object(e2e, 'zec_actor_phase', lambda config: phase), \
+                patch.object(e2e, 'ZEC_EARLY_REFUND_WATCH_SECONDS', 0), \
+                patch.object(e2e.time, 'sleep', lambda seconds: None), patch.object(e2e, 'log', lambda line: None):
+            return e2e.zec_refund_refused_before_maker_lock('ab' * 32, '7', 'config'), asked
+
+    def test_the_refusal_and_its_replay_pass_and_nothing_is_admitted(self):
+        result, asked = self.ask([self.WAITING] * 3, [self.REFUSED] * 2)
+        self.assertEqual(result, {'refusals': 2, 'state': 'awaiting_second_lock', 'generation': 2,
+                                  'first_refusal': {'generation': 2, 'code': -32016,
+                                                    'category': 'taker_action_unavailable'}})
+        # One request id, asked twice: the second is a replay of the first.
+        self.assertEqual(asked, [('taker', 'taker_swap_refund_v1', 'e2e-early-refund-7', 2)] * 2)
+
+    def test_a_row_that_offers_refund_fails_before_anything_is_asked(self):
+        offered = {'state': 'refund_available', 'available_action': 'refund', 'progress_generation': 2}
+        with self.assertRaises(e2e.Failure) as failure:
+            self.ask([offered], [])
+        self.assertIn('refund_available offering refund', str(failure.exception))
+
+    def test_a_row_still_on_its_snapshot_from_before_the_lock_is_waited_for(self):
+        stale = {'state': 'awaiting_first_lock', 'progress_generation': 1}
+        result, asked = self.ask([stale, self.WAITING, self.WAITING, self.WAITING], [self.REFUSED] * 2)
+        self.assertEqual((result['refusals'], len(asked)), (2, 2))
+
+    def test_an_admitted_refund_fails(self):
+        admitted = {'result': {'schema_version': 1, 'action': 'refund', 'was_replay': False}}
+        with self.assertRaises(e2e.Failure) as failure:
+            self.ask([self.WAITING], [admitted])
+        self.assertIn('admitted a refund while the Maker was still in time to fund', str(failure.exception))
+
+    def test_a_refusal_for_another_reason_fails(self):
+        other = {'error': {'code': -32014, 'data': {'category': 'swap_not_found'}}}
+        with self.assertRaises(e2e.Failure) as failure:
+            self.ask([self.WAITING], [other])
+        self.assertIn('not refused as taker_action_unavailable', str(failure.exception))
+
+    def test_a_busy_actor_is_asked_again(self):
+        busy = {'error': {'code': -32010, 'data': {'category': 'taker_action_execution_unavailable'}}}
+        result, asked = self.ask([self.WAITING] * 4, [busy, self.REFUSED, self.REFUSED])
+        self.assertEqual((result['refusals'], len(asked)), (2, 3))
+
+    def test_a_row_offering_refund_after_the_refusals_fails(self):
+        offered = {'state': 'refund_available', 'available_action': 'refund', 'progress_generation': 2}
+        with self.assertRaises(e2e.Failure) as failure:
+            self.ask([self.WAITING, self.WAITING, offered], [self.REFUSED] * 2)
+        self.assertIn('after the refused refund', str(failure.exception))
+
+    def test_a_maker_lock_during_the_watch_fails(self):
+        with self.assertRaises(e2e.Failure) as failure:
+            self.ask([self.WAITING], [self.REFUSED], phase='both_legs_locked')
+        self.assertIn('left taker_lock_confirmed', str(failure.exception))
+
+    def test_the_scenario_and_the_desk_steps_are_registered(self):
+        self.assertIs(e2e.ZEC_SCENARIOS['zec-early-refund'], e2e.scenario_zec_early_refund)
+        # It cuts a forward inside the Maker's container: not for native Nodes.
+        self.assertIn('zec-early-refund', e2e.NATIVE_REFUSED)
+        for step in ('maker-lock-withheld', 'maker-lock-released'):
+            self.assertIn(step, e2e.ZEC_STEPS)
+
+    def test_the_maker_lock_is_released_without_reading_the_corridor(self):
+        calls = []
+        with patch.object(e2e, 'zec_restore_routes', lambda role, *names: calls.append((role, names))), \
+                patch.object(e2e, 'wait_lez_view', lambda role, restored: calls.append((role, restored))), \
+                patch.object(e2e, 'zec_provision', lambda **kwargs: self.fail('the corridor was read')), \
+                patch.object(e2e, 'log', lambda line: None):
+            self.assertTrue(e2e.zec_step_tool('ab' * 32, 'maker-lock-released', 60))
+        self.assertEqual(calls, [('maker', ('indexer', 'sequencer')), ('maker', True)])
 
 
 class LateClaimSettlement(unittest.TestCase):
@@ -634,6 +718,31 @@ class ZecSlowFunding(unittest.TestCase):
                 e2e.scenario_zec_slow_funding('1700000000')
 
 
+class ZecMakerClaimCollision(unittest.TestCase):
+    """zec-maker-claim-collision (issue #176): what can be checked without a stack."""
+
+    def test_it_is_registered_refused_natively_and_takes_more_nonces_than_the_old_replan_limit(self):
+        self.assertIs(e2e.ZEC_SCENARIOS['zec-maker-claim-collision'], e2e.scenario_zec_maker_claim_collision)
+        self.assertIn('zec-maker-claim-collision', e2e.NATIVE_REFUSED)
+        self.assertEqual(e2e.ZEC_CLAIM_NONCE_THEFT_HOOK, 'claim-nonce-thefts')
+        runtime = (REPO / 'compat/lez-v0_2-sidecar/src/bridge_runtime.rs').read_text()
+        self.assertIn(f'crate::test_hooks::take("{e2e.ZEC_CLAIM_NONCE_THEFT_HOOK}")', runtime)
+        claim = (REPO / 'crates/zec-swap-sdk/src/claim.rs').read_text()
+        attention = int(re.search(r'REVEALING_CLAIM_REPLAN_ATTENTION: u32 = (\d+);', claim).group(1))
+        self.assertGreater(e2e.ZEC_CLAIM_NONCE_THEFTS, attention)
+        # the lines the scenario reads in the Maker's log are the actor's
+        actor = (REPO / 'crates/zec-reference-actor/src/command.rs').read_text()
+        self.assertIn('ClaimStepV1::FollowupLez => "follow-up LEZ claim"', actor)
+        self.assertIn('{} superseded (planned nonce', actor)
+        self.assertIn('needs attention (lez_claim_nonce_contention)', actor)
+
+    def test_selling_zec_is_refused_before_anything_runs(self):
+        with patch.object(e2e, 'zec_taker_sells_lez', lambda: False), \
+                patch.object(e2e, 'require_sidecar_test_hooks', lambda *_: self.fail('nothing may be checked')):
+            with self.assertRaisesRegex(e2e.Failure, 'selling-LEZ'):
+                e2e.scenario_zec_maker_claim_collision('1700000000')
+
+
 class ZecKillMakerClaim(unittest.TestCase):
     """zec-kill-maker-claim (issue #187): what can be checked without a stack."""
 
@@ -670,9 +779,90 @@ class ZecKillMakerClaim(unittest.TestCase):
         self.assertEqual(e2e.ZEC_MAKER_STATE, '/var/lib/lez/maker')
         entrypoint = (REPO / 'modules/lez-role-node/node-entrypoint.sh').read_text()
         self.assertIn('export LEZ_TEST_HOOKS_DIR="$state/test-hooks"', entrypoint)
-        # before the ZEC sidecars start, which read it
+        # before the Node starts: it spawns each swap's sidecar, which reads it
         self.assertLess(entrypoint.index('export LEZ_TEST_HOOKS_DIR'),
-                        entrypoint.index('node_helper "$bin/lez-v02-bridge-poc"'))
+                        entrypoint.index('exec "$bin/lez-maker-node" "${args[@]}"'))
+        self.assertNotIn('node_helper "$bin/lez-v02-bridge-poc"', entrypoint)
+
+
+class ClaimSendFails(unittest.TestCase):
+    """claim-send-fails (issue #174): what can be checked without a stack."""
+
+    def test_it_is_registered_refused_natively_and_its_hook_is_in_the_sidecar(self):
+        self.assertIs(e2e.SCENARIOS['claim-send-fails'], e2e.scenario_claim_send_fails)
+        self.assertIn('claim-send-fails', e2e.NATIVE_REFUSED)
+        self.assertEqual(e2e.release_unavailable('node:btc:claim-send-fails:TakerSellsLez'), e2e.RELEASE_HOOKS)
+        self.assertEqual(e2e.release_unavailable('node:btc:claim-send-fails:TakerSellsForeign'), e2e.RELEASE_HOOKS)
+        runtime = (REPO / 'compat/lez-v0_2-sidecar/src/bridge_runtime.rs').read_text()
+        self.assertIn(f'crate::test_hooks::take("{e2e.CLAIM_SEND_FAILURE_HOOK}")', runtime)
+        self.assertGreaterEqual(e2e.CLAIM_SEND_FAILURES, 2)
+
+    def test_the_hook_goes_to_the_role_whose_actor_sends_the_lez_claim(self):
+        with patch.object(e2e, 'REVERSE', False):
+            self.assertEqual(e2e.lez_claim_owner(), 'taker')
+        with patch.object(e2e, 'REVERSE', True):
+            self.assertEqual(e2e.lez_claim_owner(), 'maker')
+        ran = []
+
+        def fake_run(command, **_):
+            ran.append(command)
+            return subprocess.CompletedProcess(command, 0, b'', b'')
+
+        with patch.object(e2e, 'NATIVE_RUN_ROOT', ''), patch.object(e2e.subprocess, 'run', fake_run), \
+                patch.object(e2e, 'log', lambda *_: None):
+            e2e.role_sidecar_test_hook('taker', e2e.CLAIM_SEND_FAILURE_HOOK, '2')
+            e2e.role_sidecar_test_hook('maker', e2e.CLAIM_SEND_FAILURE_HOOK, None)
+        self.assertEqual(ran[0][-4:], ['hook', '/var/lib/lez/taker/test-hooks', 'fail-claim-submissions', '2'])
+        self.assertEqual(ran[1][-4:], ['hook', '/var/lib/lez/maker/test-hooks', 'fail-claim-submissions', ''])
+
+    def test_a_sidecar_without_the_hooks_fails_at_once_before_any_swap(self):
+        with patch.object(e2e, 'NATIVE_RUN_ROOT', ''), patch.object(e2e, 'REVERSE', True), \
+                patch.object(e2e.subprocess, 'run', lambda *a, **k: subprocess.CompletedProcess(a, 1, b'', b'')), \
+                patch.object(e2e, 'publish_offer', lambda *_: self.fail('no swap may start')):
+            with self.assertRaisesRegex(e2e.Failure, "the maker's lez-v02-bridge-poc has no devnet test hooks.*LEZ_TEST_HOOKS=1"):
+                e2e.scenario_claim_send_fails('1700000000')
+
+    def test_the_takers_claim_may_answer_the_execution_refusal_and_nothing_else(self):
+        view = {'state': 'claim_available', 'progress_generation': 4}
+        refused = {'error': {'code': -32010, 'data': {'category': 'taker_action_execution_unavailable'}}}
+        for reply, expected in (({'result': {'was_replay': False}}, 'committed'),
+                                (refused, 'taker_action_execution_unavailable')):
+            with patch.multiple(e2e, wait_taker=lambda *a, **k: view, rpc=lambda *a, **k: reply, log=lambda *_: None):
+                self.assertEqual(e2e.claim_admitted_or_refused_in_execution('ab' * 32, '1700000000'), expected)
+        with patch.multiple(e2e, wait_taker=lambda *a, **k: view, log=lambda *_: None,
+                            rpc=lambda *a, **k: {'error': {'code': -32011, 'data': {'category': 'taker_action_conflict'}}}):
+            with self.assertRaisesRegex(e2e.Failure, 'taker_swap_claim_v1 failed'):
+                e2e.claim_admitted_or_refused_in_execution('ab' * 32, '1700000000')
+
+    def test_the_swap_must_complete_after_exactly_the_refusals(self):
+        calls = []
+        hook = {'value': None}
+
+        def set_hook(role, name, value):
+            calls.append(('hook', role, value))
+            hook['value'] = value
+
+        def read_hook(role, name):
+            # the sidecar takes one from the count at each refused submission
+            if hook['value'] not in (None, '0'):
+                hook['value'] = str(int(hook['value']) - 1)
+            return hook['value']
+
+        with patch.object(e2e, 'REVERSE', True), patch.object(e2e.time, 'sleep', lambda s: None), \
+                patch.multiple(e2e, require_role_sidecar_test_hooks=lambda *a: calls.append(('require', *a)),
+                               role_sidecar_test_hook=set_hook, role_sidecar_test_hook_value=read_hook,
+                               publish_offer=lambda stamp: 'offer', take=lambda offer, stamp: ('cd' * 32, {}),
+                               lock=lambda swap: 'txid', wait_taker=lambda *a, **k: {'state': 'claim_available'},
+                               claim=lambda swap, stamp: calls.append('claim') or {},
+                               taker_view=lambda swap: {'state': 'claim_evidence_available'},
+                               maker_phase=lambda swap: 'both_legs_locked', lez_chain_reading=lambda: {},
+                               wait_completed=lambda swap: calls.append('completed'),
+                               assert_cooperative_claim_is_key_path=lambda swap: 'claimtx', log=lambda *_: None):
+            result = e2e.scenario_claim_send_fails('1700000000')
+        self.assertEqual(calls, [('require', 'maker', 'fail-claim-submissions'), ('hook', 'maker', None),
+                                 ('hook', 'maker', '2'), 'claim', ('hook', 'maker', None), 'completed'])
+        self.assertEqual(result['lez_claim_owner'], 'maker')
+        self.assertEqual(result['refused_sends'], 2)
 
 
 class ZecActivateAfterExpiry(unittest.TestCase):
@@ -824,6 +1014,231 @@ class ZecClaimAtOneConfirmation(unittest.TestCase):
                     self.assertEqual(mined, [], (depth, view))
 
 
+class TakeTimeSecretCustody(unittest.TestCase):
+    """zec-dynamic-happy's check after the take (ADR 0216): the Taker's
+    reservation request carried the digest alone, the Maker holds no preimage."""
+
+    def read(self, record, preimage):
+        with tempfile.TemporaryDirectory() as root:
+            swap = pathlib.Path(root)
+            (swap / 'zec').mkdir()
+            (swap / 'zec' / 'claim-preimage.key').write_bytes(preimage)
+            (swap / 'zec-taker-reserve.json').write_text(json.dumps(record))
+            ran = subprocess.run([sys.executable, '-c', e2e.ZEC_RESERVE_REQUEST_READER, root], capture_output=True,
+                                 text=True, check=True)
+        self.assertNotIn(preimage.hex(), ran.stdout)
+        return json.loads(ran.stdout)
+
+    def record(self, preimage, **request):
+        import hashlib
+        return {'schema_version': 1, 'tip_before': 110, 'response': {'unsigned_draft_wire': [1, 2, 3]},
+                'request': {'schema_version': 1, 'reservation_id': 'r', 'offer_id': 'o', 'foreign_units': 1,
+                            'signed_offer_envelope': [9] * 40, 'taker_zcash_public_key': [2] * 33,
+                            'taker_lez_account': [7] * 32, 'taker_funding': None,
+                            'taker_secret_digest': list(hashlib.sha256(preimage).digest()), **request}}
+
+    def test_the_reader_reports_the_digest_and_never_the_preimage(self):
+        import hashlib
+        preimage = bytes(range(1, 33))
+        seen = self.read(self.record(preimage), preimage)
+        self.assertEqual(seen['request_digest'], hashlib.sha256(preimage).hexdigest())
+        self.assertEqual(seen['preimage_sha256'], seen['request_digest'])
+        self.assertEqual(seen['preimage_bytes'], 32)
+        self.assertFalse(seen['record_carries_preimage'])
+        self.assertIn('taker_secret_digest', seen['request_fields'])
+
+    def test_the_reader_finds_a_preimage_in_any_form(self):
+        preimage = bytes(range(1, 33))
+        for leaked in ({'taker_secret': list(preimage)}, {'note': preimage.hex()},
+                       {'signed_offer_envelope': [0, 0] + list(preimage) + [0]}):
+            self.assertTrue(self.read(self.record(preimage, **leaked), preimage)['record_carries_preimage'], leaked)
+
+    def custody(self, taker, maker_files):
+        def fake_run(command, **_):
+            if command[2] == 'lez-taker-node' and command[3] == 'sh':
+                return unittest.mock.Mock(returncode=0, stderr='',
+                                          stdout='/var/lib/lez/taker/btc/swaps/abcd/zec-taker-prepared.json\n')
+            if command[2] == 'lez-taker-node':
+                self.assertEqual(command[-1], '/var/lib/lez/taker/btc/swaps/abcd')
+                return unittest.mock.Mock(returncode=0, stdout=json.dumps(taker) + '\n', stderr='')
+            self.assertEqual(command[-1], '/var/lib/lez/maker/btc/swaps/abcd')
+            return unittest.mock.Mock(returncode=0, stdout=json.dumps(maker_files) + '\n', stderr='')
+
+        with patch.object(e2e, 'NATIVE_RUN_ROOT', ''), patch.object(e2e.subprocess, 'run', fake_run), \
+                patch.object(e2e, 'log', lambda *_: None):
+            return e2e.zec_take_time_secret_custody('zec-swap-1')
+
+    TAKER = {'request_fields': ['taker_secret_digest'], 'preimage_bytes': 32, 'preimage_sha256': 'ab' * 32,
+             'request_digest': 'ab' * 32, 'record_carries_preimage': False}
+
+    def test_it_passes_on_a_digest_only_request_and_a_maker_without_the_preimage(self):
+        seen = self.custody(self.TAKER, ['actor-config.json', 'draft.borsh'])
+        self.assertEqual(seen['secret_digest'], 'ab' * 32)
+        self.assertFalse(seen['maker_holds_preimage'])
+
+    def test_it_fails_on_a_maker_that_holds_the_preimage_file(self):
+        with self.assertRaisesRegex(e2e.Failure, 'claim-preimage.key'):
+            self.custody(self.TAKER, ['actor-config.json', 'claim-preimage.key'])
+
+    def test_it_fails_when_the_request_carried_the_preimage_or_another_digest(self):
+        with self.assertRaisesRegex(e2e.Failure, 'carries the preimage'):
+            self.custody({**self.TAKER, 'record_carries_preimage': True}, ['actor-config.json'])
+        with self.assertRaisesRegex(e2e.Failure, 'SHA-256 of its own preimage'):
+            self.custody({**self.TAKER, 'request_digest': 'cd' * 32}, ['actor-config.json'])
+        with self.assertRaisesRegex(e2e.Failure, 'SHA-256 of its own preimage'):
+            self.custody({**self.TAKER, 'request_digest': None}, ['actor-config.json'])
+
+    def test_it_fails_when_the_makers_layout_has_moved(self):
+        for files in (None, ['zec-reservation.json']):
+            with self.assertRaisesRegex(e2e.Failure, 'layout has moved'):
+                self.custody(self.TAKER, files)
+
+    def test_the_happy_scenario_runs_it_after_the_take(self):
+        source = inspect.getsource(e2e.scenario_zec_dynamic_happy)
+        self.assertLess(source.index('zec_take_or_resume('), source.index('zec_take_time_secret_custody(swap_id)'))
+        self.assertLess(source.index('zec_take_time_secret_custody(swap_id)'), source.index('zec_happy_after_take('))
+
+
+class TakeTimeOffers(unittest.TestCase):
+    """zec_provision: every Zcash scenario takes an offer the Maker's CLI
+    published; no swap is prepared ahead and there is no other way to set one up."""
+
+    def test_it_publishes_offers_and_nothing_else(self):
+        seen = []
+        with patch.dict(os.environ, {}, clear=False), patch.object(e2e, 'ZEC_DYNAMIC_PROFILE', 'deterministic-local-devnet-v5'), \
+                patch.dict(e2e.ROUTE, {'direction': 'TakerSellsLez'}), \
+                patch.object(e2e, 'zec_take_time_offers', lambda swaps, add: seen.append((swaps, add)) or {'offer_id': 'o'}):
+            os.environ.pop('LEZ_ZEC_REUSE_CORRIDOR', None)
+            self.assertEqual(e2e.zec_provision(), {'offer_id': 'o'})
+            e2e.zec_provision(swaps=2)
+            e2e.zec_provision(add=True)
+            e2e.zec_provision(profile='deterministic-local-devnet-v7')
+        self.assertEqual(seen, [(1, False), (2, False), (1, True), (1, False)])
+        source = inspect.getsource(e2e.zec_provision)
+        for gone in ('subprocess', 'fixture', 'prepared.json', 'LEZ_ZEC_AGREEMENT'):
+            self.assertNotIn(gone, source)
+        self.assertFalse(hasattr(e2e, 'ZEC_AGREEMENT'))
+
+    def test_a_scenario_that_needs_another_profile_says_how_the_nodes_are_started(self):
+        with patch.object(e2e, 'ZEC_DYNAMIC_PROFILE', 'deterministic-local-devnet-v5'), \
+                patch.object(e2e, 'zec_take_time_offers', lambda *_: self.fail('nothing may be published')):
+            os.environ.pop('LEZ_ZEC_REUSE_CORRIDOR', None)
+            with patch.dict(e2e.ROUTE, {'direction': 'TakerSellsLez'}):
+                with self.assertRaisesRegex(e2e.Failure, 'LEZ_ZEC_PROFILE=deterministic-local-devnet-v6'):
+                    e2e.zec_provision(profile='deterministic-local-devnet-v8')
+            with patch.dict(e2e.ROUTE, {'direction': 'TakerSellsForeign'}):
+                with self.assertRaisesRegex(e2e.Failure, 'LEZ_ZEC_PROFILE=deterministic-local-devnet-v6'):
+                    e2e.zec_provision(profile='deterministic-local-devnet-v6')
+
+    def test_reuse_reads_the_taken_swap_and_publishes_nothing(self):
+        with patch.dict(os.environ, {'LEZ_ZEC_REUSE_CORRIDOR': '1'}), \
+                patch.object(e2e, 'zec_take_time_offers', lambda *_: self.fail('nothing may be published')), \
+                patch.object(e2e, 'zec_dynamic_corridor', lambda swap_id, offer_id: {'swap_id': swap_id}):
+            self.assertEqual(e2e.zec_provision(swap_id='zec-swap-1'), {'swap_id': 'zec-swap-1'})
+            with self.assertRaisesRegex(e2e.Failure, 'needs its swap id'):
+                e2e.zec_provision()
+
+    def test_the_desk_journeys_wait_for_the_lez_refund_time_of_the_swap_itself(self):
+        self.assertIn('lez-refund-time', e2e.ZEC_STEPS)
+        waited = []
+        taken = {'run_id': 'take-time-1700000000', 'lez_refund_delay_seconds': 240}
+        with patch.object(e2e, 'zec_dynamic_corridor', lambda swap_id, offer_id: taken), \
+                patch.object(e2e, 'wait_until', lambda when, why: waited.append(when)), \
+                patch.object(e2e, 'log', lambda *_: None):
+            for direction in ('TakerSellsLez', 'TakerSellsForeign'):
+                with patch.dict(e2e.ROUTE, {'direction': direction}):
+                    self.assertTrue(e2e.zec_step_tool('zec-swap-1', 'lez-refund-time', 60))
+        self.assertEqual(waited, [1700000000 + 240 + 15] * 2)
+        desk = (REPO / 'deploy/scripts/ui-e2e.sh').read_text()
+        self.assertIn('zec_step "$swap" lez-refund-time', desk)
+        self.assertNotIn('zec/current', desk)
+
+
+class PublicLaneTakesAtTakeTime(unittest.TestCase):
+    """The public Zcash Testnet lane (LEZ_ZEC_PUBLIC_TESTNET=1) sets a swap up
+    as the devnet does: the Maker's CLI publishes, the Nodes agree at the take.
+    It mines nothing and pays no key from another."""
+
+    def test_its_offers_are_published_and_the_taker_is_never_paid(self):
+        published = []
+        with patch.object(e2e, 'ZEC_PUBLIC', True), patch.object(e2e, 'ZEC_DYNAMIC_PROFILE', 'public-testnet-v2'), \
+                patch.dict(e2e.ROUTE, {'direction': 'TakerSellsForeign'}), \
+                patch.object(e2e, 'zec_public_taker_funds', lambda: published.append('funds checked')), \
+                patch.object(e2e, 'zec_dynamic_publish', lambda stamp, offers: published.append(len(offers))), \
+                patch.object(e2e.subprocess, 'run', lambda *a, **k: self.fail('nothing runs in a container')), \
+                patch.object(e2e, 'zebra', lambda *a, **k: self.fail('the public lane mines nothing')):
+            os.environ.pop('LEZ_ZEC_REUSE_CORRIDOR', None)
+            corridor = e2e.zec_provision()
+        self.assertEqual(published, ['funds checked', 1])
+        self.assertEqual(corridor['profile'], 'public-testnet-v2')
+        self.assertEqual(corridor['receipt_output'], f"take-time:{corridor['offer_id']}")
+
+    def test_selling_lez_it_is_agreed_under_the_taker_reveals_first_twin(self):
+        with patch.object(e2e, 'ZEC_DYNAMIC_PROFILE', 'public-testnet-v2'):
+            with patch.dict(e2e.ROUTE, {'direction': 'TakerSellsLez'}):
+                self.assertEqual(e2e.zec_dynamic_profile(), 'public-testnet-v3')
+                self.assertEqual(e2e.zec_dynamic_profile_facts()['lez_refund_delay_seconds'], 14400)
+            with patch.dict(e2e.ROUTE, {'direction': 'TakerSellsForeign'}):
+                self.assertEqual(e2e.zec_dynamic_profile(), 'public-testnet-v2')
+        # the refund windows are the SDK's and the lane profile's
+        self.assertEqual(e2e.ZEC_PROFILE_REFUND_BLOCKS['public-testnet-v3'], 95)
+        self.assertEqual(e2e.ZEC_PROFILE_REFUND_BLOCKS['public-testnet-v2'], 3_700)
+        lane = (REPO / 'deploy/zec-public-testnet.env').read_text()
+        self.assertIn('LEZ_ZEC_SWAP_PROFILE_REFUND_BLOCKS=95\n', lane)
+        self.assertIn('LEZ_ZEC_SWAP_PROFILE_FOREIGN_REFUND_BLOCKS=3700\n', lane)
+
+    def test_a_taker_key_that_cannot_fund_the_lot_stops_the_lane_with_its_address(self):
+        need = e2e.ZEC_FOREIGN_UNITS + e2e.ZEC_FUNDING_OVERHEAD_ZATOSHIS
+        output = {'value_zatoshis': need, 'mature': True, 'committed': False}
+
+        def funds(outputs):
+            view = {'zcash': {'state': 'available', 'address': 'tmTakerAddress', 'outputs': outputs}}
+            with patch.object(e2e, 'call', lambda role, method, params: (
+                    self.assertEqual((role, method, params),
+                                     ('taker', 'taker_wallet_balances_v1', {'schema_version': 1, 'zcash': True})),
+                    view)[1]), patch.object(e2e, 'log', lambda *_: None):
+                return e2e.zec_public_taker_funds()
+
+        self.assertEqual(funds([output])['address'], 'tmTakerAddress')
+        for outputs in ([], [{**output, 'value_zatoshis': need - 1}], [{**output, 'mature': False}],
+                        [{**output, 'committed': True}]):
+            with self.assertRaisesRegex(e2e.Failure, 'tmTakerAddress.*pays no key from another'):
+                funds(outputs)
+
+    def test_the_lane_script_names_no_tool_that_holds_both_keys(self):
+        lane = (REPO / 'deploy/scripts/public-zec-testnet.sh').read_text()
+        for gone in ('zec-catalog-fixture', 'dealer', 'zec-provision', 'LEZ_ZEC_TESTNET_KEY_DIR'):
+            self.assertNotIn(gone, lane, gone)
+        self.assertIn('LEZ_ZEC_PUBLIC_TESTNET=1', lane)
+        self.assertIn('zec_reserve_v1', lane)
+
+
+class TakeTimeConfigScenarios(unittest.TestCase):
+    """zec-regenerated-config and zec-tampered-config: the Zcash twins of the
+    Bitcoin regenerated-config and tampered-config, on swaps agreed at take time."""
+
+    def test_they_are_registered_under_the_bitcoin_names(self):
+        self.assertIs(e2e.ZEC_SCENARIOS['zec-regenerated-config'], e2e.scenario_zec_regenerated_config)
+        self.assertIs(e2e.ZEC_SCENARIOS['zec-tampered-config'], e2e.scenario_zec_tampered_config)
+        self.assertFalse([name for name in e2e.ZEC_SCENARIOS if 'catalog' in name])
+        for name in ('regenerated-config', 'tampered-config'):
+            self.assertIn(name, e2e.SCENARIOS)
+
+    def test_the_regenerated_one_rerenders_restarts_and_finishes_the_swap(self):
+        source = inspect.getsource(e2e.scenario_zec_regenerated_config)
+        order = [source.index(step) for step in ('zec_provision()', 'zec_take_or_resume(', 'regenerate_runtime_config()',
+                                                 'node_restart("taker")', 'zec_finish(')]
+        self.assertEqual(order, sorted(order))
+
+    def test_the_tampered_one_alters_one_swap_and_finishes_the_other(self):
+        source = inspect.getsource(e2e.scenario_zec_tampered_config)
+        order = [source.index(step) for step in ('zec_provision(swaps=2)', "printf '\\n' >> {config}",
+                                                 'node_restart("taker")', '"taker_swap_claim_v1"',
+                                                 'zec_finish(other_id, other_config, other_corridor')]
+        self.assertEqual(order, sorted(order))
+        self.assertIn('attention_required', source)
+
+
 class MakerEarlyClaim(unittest.TestCase):
     """zec-maker-early-claim (TM-0030): what can be checked without a stack."""
 
@@ -908,11 +1323,46 @@ class MakerEarlyClaim(unittest.TestCase):
     def test_the_claim_is_the_makers_through_its_own_sequencer_route(self):
         evidence, ran = self.probe(probe_evidence())
         self.assertTrue(evidence['escrow_kept_custody'])
-        command = ran[0]
+        # the Maker's own LEZ key, as an owner-private copy that is removed again
+        self.assertEqual(ran[0], ['docker', 'exec', 'lez-maker-node', 'install', '-m', '0600',
+                                  '/run-lez-identity/maker/lez-signer.key', '/tmp/zec-probe-lez-signer.key'])
+        command = ran[1]
         self.assertEqual(command[:4], ['docker', 'exec', 'lez-maker-node', f'/usr/local/bin/{PROBE}'])
-        self.assertEqual(command[command.index('--private-key-file') + 1],
-                         '/var/lib/lez/zec/corridor/maker/lez-signer.key')
+        self.assertEqual(command[command.index('--private-key-file') + 1], '/tmp/zec-probe-lez-signer.key')
         self.assertEqual(command[command.index('--sequencer-url') + 1], 'http://127.0.0.1:3040/')
+        self.assertEqual(ran[2], ['docker', 'exec', 'lez-maker-node', 'rm', '-f', '/tmp/zec-probe-lez-signer.key'])
+
+    def test_it_reads_the_take_time_layout_of_both_nodes(self):
+        source = inspect.getsource(e2e.scenario_zec_maker_early_claim)
+        for helper in ('zec_taker_claim_preimage(swap_id)', 'zec_maker_escrow_program_id(swap_id)',
+                       "zec_swap_directory(role, swap_id)", '/zec/actor-config.json', '/zec/claim-preimage.key'):
+            self.assertIn(helper, source)
+        self.assertNotIn('corridor/', inspect.getsource(e2e.zec_taker_claim_preimage))
+        self.assertEqual(e2e.ZEC_SWAPS_ROOT, {'maker': '/var/lib/lez/maker/btc/swaps',
+                                              'taker': '/var/lib/lez/taker/btc/swaps'})
+        # the file names the Nodes write (zec_dynamic.rs, zec_reserve_process.rs)
+        taker = (REPO / 'crates/taker-node/src/taker_service/zec_dynamic.rs').read_text()
+        self.assertIn('const PREPARED_FILE: &str = "zec-taker-prepared.json";', taker)
+        self.assertIn('const RESERVE_FILE: &str = "zec-taker-reserve.json";', taker)
+        self.assertIn('const ROLE_DIRECTORY: &str = "zec";', taker)
+        agreed = (REPO / 'crates/maker-node/tests/zec_reserve_process.rs').read_text()
+        self.assertIn('assert!(!maker_swap.join("zec/claim-preimage.key").exists());', agreed)
+        self.assertIn('assert!(taker_swap.join("zec/claim-preimage.key").is_file());', agreed)
+
+    def test_a_swap_directory_is_the_one_the_taker_names_the_swap_in(self):
+        def fake_run(command, **_):
+            self.assertEqual(command[:3], ['docker', 'exec', 'lez-taker-node'])
+            self.assertIn('zec-taker-prepared.json', command[-1])
+            return unittest.mock.Mock(returncode=0, stderr='',
+                                      stdout='/var/lib/lez/taker/btc/swaps/0123abcd/zec-taker-prepared.json\n')
+
+        with patch.object(e2e, 'NATIVE_RUN_ROOT', ''), patch.object(e2e.subprocess, 'run', fake_run):
+            self.assertEqual(e2e.zec_swap_directory('taker', 'zec-swap-1'), '/var/lib/lez/taker/btc/swaps/0123abcd')
+            self.assertEqual(e2e.zec_swap_directory('maker', 'zec-swap-1'), '/var/lib/lez/maker/btc/swaps/0123abcd')
+        none = lambda command, **_: unittest.mock.Mock(returncode=1, stdout='', stderr='no such file')
+        with patch.object(e2e, 'NATIVE_RUN_ROOT', ''), patch.object(e2e.subprocess, 'run', none):
+            with self.assertRaisesRegex(e2e.Failure, 'not one'):
+                e2e.zec_swap_directory('maker', 'zec-swap-1')
 
     def test_a_claim_the_escrow_paid_fails_the_scenario(self):
         paid = probe_evidence(escrow_kept_custody=False, included=True, included_in_block=11,
@@ -1621,17 +2071,6 @@ class RuntimePaths(unittest.TestCase):
         for name in ['', '.', '..', '../x', '../../etc/passwd', '/abs', 'a/b', 'a\\b', 'a\0b', 'x/..']:
             with self.assertRaises(e2e.Failure, msg=repr(name)):
                 e2e.runtime_child(root, name)
-
-    def test_the_current_run_id_is_one_plain_name(self):
-        with tempfile.TemporaryDirectory() as directory:
-            lane = pathlib.Path(directory)
-            (lane / 'zec').mkdir()
-            with patch.object(e2e, 'LANE_RUNTIME', lane):
-                (lane / 'zec' / 'current').write_text('run-0001\n')
-                self.assertEqual(e2e.zec_current_run_id(), 'run-0001')
-                (lane / 'zec' / 'current').write_text('../../outside\n')
-                with self.assertRaises(e2e.Failure):
-                    e2e.zec_current_run_id()
 
     def test_a_configured_credential_file_must_not_walk_the_tree(self):
         with patch.dict(os.environ, {'LEZ_ZEBRA_API_KEY_FILE': '/run/secrets/zebra.key'}):

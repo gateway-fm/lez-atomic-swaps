@@ -11,6 +11,7 @@ its CLI, curl, socat, setpriv and uname are fakes; nothing here needs a chain.
 import json
 import os
 import pathlib
+import re
 import shutil
 import socket
 import stat
@@ -20,7 +21,8 @@ import tempfile
 import time
 import unittest
 
-LAUNCHER = pathlib.Path(__file__).resolve().parents[2] / 'modules/lez-role-node/node-entrypoint.sh'
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+LAUNCHER = ROOT / 'modules/lez-role-node/node-entrypoint.sh'
 PROGRAM = 'c' * 64
 GENESIS = 'd' * 64
 CHANNEL = 'e' * 64
@@ -84,7 +86,11 @@ class Launcher(unittest.TestCase):
                 (self.tools / tool).symlink_to(real)
         self.fakes = self.tmp / 'fakes'
         self.fakes.mkdir()
+        # The launcher hands curl its login on stdin (`curl -K -`): the fake
+        # reads it to the end, as curl does, so the writer never meets a
+        # closed pipe however the two are scheduled.
         executable(self.fakes / 'curl', '#!/bin/sh\n'
+                   'case " $* " in *" -K - "*) cat >/dev/null ;; esac\n'
                    'for a in "$@"; do case "$a" in\n'
                    '  *getblockhash*) echo \'{"result":"0f9188f13cb7b2c71f2a335e3a4fc328bf5beb436012afca590b1a11466e2206"}\'; exit 0;;\n'
                    '  *getnewaddress*) echo \'{"result":"bcrt1pclaim"}\'; exit 0;;\n'
@@ -154,10 +160,53 @@ class Launcher(unittest.TestCase):
         self.assertEqual(self.flag(node, '--delivery-directory'), str(root / 'delivery'))
         role = json.loads((root / 'state/btc/btc-role.json').read_text())
         self.assertEqual(role['bitcoin']['endpoint'], 'http://127.0.0.1:18443/')
-        self.assertEqual(role['lez']['sequencer_url'], 'http://sequencer:3040')
-        self.assertEqual(role['lez']['indexer_url'], 'http://indexer:8779')
+        # The forwards listen on loopback and the Node refuses a service name
+        # under the local route, so the URLs are the loopback ports (#175).
+        self.assertEqual(role['lez']['sequencer_url'], 'http://127.0.0.1:3040')
+        self.assertEqual(role['lez']['indexer_url'], 'http://127.0.0.1:8779')
+        self.assertNotIn('sequencer_route', role['lez'])
         self.assertEqual(role['actor']['program'], str(self.payload / 'lez-btc-maker-actor'))
         self.assertEqual((root / 'delivery/maker-delivery-identity.pub').read_text(), MAKER_KEY + '\n')
+
+    def test_the_official_public_route_names_the_official_origin_and_forwards_no_sequencer(self):
+        self.host('Linux', setpriv=False)
+        root = self.tmp / 'linux'
+        self.inputs(root / 'identity', root / 'manifest.env', root / 'cookie')
+        self.run_launcher(
+            shutil.which('bash'), 'maker',
+            LEZ_NODE_STATE_DIR=str(root / 'state'), LEZ_NODE_RUN_ROOT=str(root / 'run'),
+            LEZ_ZEC_STATE_DIR=str(root / 'zec'), LEZ_NODE_IDENTITY_DIR=str(root / 'identity'),
+            LEZ_MARKET_MANIFEST=str(root / 'manifest.env'), LEZ_BTC_RPC_COOKIE_FILE=str(root / 'cookie'),
+            LEZ_DELIVERY_DIR=str(root / 'delivery'), LEZ_LEZ_SEQUENCER_ROUTE='official_public')
+        role = json.loads((root / 'state/btc/btc-role.json').read_text())
+        self.assertEqual(role['lez']['sequencer_route'], 'official_public')
+        self.assertEqual(role['lez']['sequencer_url'], 'https://testnet.lez.logos.co/')
+        self.assertEqual(role['lez']['indexer_url'], 'http://127.0.0.1:8779')
+        calls = self.logged(3)
+        self.assertIn('socat TCP-LISTEN:8779,bind=127.0.0.1,fork,reuseaddr TCP:indexer:8779', calls)
+        self.assertNotIn('TCP-LISTEN:3040', calls)
+
+    def test_the_devnet_and_the_systemd_examples_name_loopback_endpoints_the_node_accepts(self):
+        # What the Node's configuration load accepts under the local route
+        # (crates/btc-role-lifecycle/src/lez_endpoint.rs): literal-loopback
+        # HTTP with a port; under official_public only the official origin.
+        loopback = re.compile(r'http://127\.0\.0\.1:\d+/?')
+        compose = (ROOT / 'deploy/compose.yaml').read_text()
+        # The two role Basecamps, each hosting its Node (the explorer's
+        # LEZ_INDEXER_URL is its own and is no Node's).
+        nodes = re.findall(r'^\s+LEZ_SEQUENCER_URL: (\S+)\n\s+LEZ_INDEXER_URL: (\S+)$', compose, re.M)
+        self.assertEqual(len(nodes), 2, nodes)
+        for url in (url for node in nodes for url in node):
+            self.assertTrue(loopback.fullmatch(url), url)
+        for role in ('maker', 'taker'):
+            example = (ROOT / f'packaging/systemd/lez-{role}-node.env.example').read_text()
+            urls = re.findall(r'^LEZ_(?:SEQUENCER|INDEXER)_URL=(\S+)$', example, re.M)
+            self.assertEqual(len(urls), 2, example)
+            for url in urls:
+                self.assertTrue(loopback.fullmatch(url), url)
+        testnet = (ROOT / 'deploy/compose.testnet.yaml').read_text()
+        self.assertIn('LEZ_LEZ_SEQUENCER_ROUTE: official_public', testnet)
+        self.assertEqual(re.findall(r'^\s+LEZ_SEQUENCER_URL: (\S+)$', testnet, re.M), ['https://testnet.lez.logos.co/'])
 
     def test_the_zebra_cookie_reaches_the_zcash_role_and_its_route_health(self):
         # The devnet's Zebra (zebrad_module) requires its cookie: the launcher
@@ -187,6 +236,295 @@ class Launcher(unittest.TestCase):
                 self.assertNotIn('zebra_route', zec)
                 for args in zcash:
                     self.assertEqual(args, ['tcp', '127.0.0.1:18232', 'getblockchaininfo', '[]'])
+
+    def test_a_testnet_zebra_route_reaches_the_zcash_role(self):
+        # The Zcash role on Zcash Testnet: the operator's own Zebra on
+        # loopback with its cookie, or the one provider origin the actors
+        # accept with an API key file. The launcher names the credential's
+        # file, never its contents, and refuses a route it does not know.
+        self.host('Linux', setpriv=True)
+        root = self.tmp / 'testnet'
+        self.inputs(root / 'identity', root / 'manifest.env', root / 'cookie')
+        base = dict(LEZ_NODE_RUN_ROOT=str(root / 'run'), LEZ_ZEC_STATE_DIR=str(root / 'zec'),
+                    LEZ_NODE_IDENTITY_DIR=str(root / 'identity'), LEZ_MARKET_MANIFEST=str(root / 'manifest.env'),
+                    LEZ_BTC_RPC_COOKIE_FILE=str(root / 'cookie'), LEZ_DELIVERY_DIR=str(root / 'delivery'),
+                    LEZ_ZEC_PROFILE='public-testnet-v2')
+
+        def zcash(name, **env):
+            self.record.unlink(missing_ok=True)
+            self.run_launcher(shutil.which('bash'), 'maker', LEZ_NODE_STATE_DIR=str(root / name), **base, **env)
+            health = json.loads((root / name / 'route-health.json').read_text())
+            return (json.loads((root / 'zec/zec-role.json').read_text()),
+                    [c['args'] for c in health['commands'] if c['route']['pair'] == 'Zcash'])
+
+        role, probes = zcash('own', LEZ_ZEC_ZEBRA_ROUTE='self_hosted_cookie',
+                             LEZ_ZEBRA_COOKIE_FILE='/var/lib/zebra/testnet/.cookie', LEZ_ZEC_FUNDING_SCAN_BLOCKS='2000')
+        self.assertEqual(role, {'schema_version': 1, 'profile': 'public-testnet-v2',
+                                'zebra_endpoint': 'http://127.0.0.1:18232', 'funding_scan_blocks': 2000,
+                                'zebra_route': {'kind': 'self_hosted_cookie',
+                                                'cookie_file': '/var/lib/zebra/testnet/.cookie'}})
+        self.assertEqual(probes, [['tcp', '127.0.0.1:18232', 'getblockchaininfo', '[]', '--cookie-file',
+                                   '/var/lib/zebra/testnet/.cookie']] * 2)
+
+        role, probes = zcash('provider', LEZ_ZEC_ZEBRA_ROUTE='tatum_testnet_x_api_key',
+                             LEZ_ZEBRA_API_KEY_FILE='/etc/lez/maker/tatum.key')
+        self.assertEqual(role, {'schema_version': 1, 'profile': 'public-testnet-v2',
+                                'zebra_endpoint': 'https://zcash-testnet-zebrad.gateway.tatum.io',
+                                'zebra_route': {'kind': 'tatum_testnet_x_api_key',
+                                                'api_key_file': '/etc/lez/maker/tatum.key'}})
+        self.assertEqual(probes, [], 'the loopback health check has nothing to ask a provider')
+        adapter = (ROOT / 'crates/zebra-node-adapter/src/rpc.rs').read_text()
+        self.assertIn('const TATUM_TESTNET_ZEBRA_ENDPOINT: &str = "https://zcash-testnet-zebrad.gateway.tatum.io";',
+                      adapter)
+
+        for env, said in (
+                (dict(LEZ_ZEC_ZEBRA_ROUTE='self_hosted_cookie'), 'needs LEZ_ZEBRA_COOKIE_FILE'),
+                (dict(LEZ_ZEC_ZEBRA_ROUTE='tatum_testnet_x_api_key', LEZ_ZEBRA_API_KEY_FILE='relative.key'),
+                 'needs LEZ_ZEBRA_API_KEY_FILE'),
+                (dict(LEZ_ZEC_ZEBRA_ROUTE='lightwalletd'), 'LEZ_ZEC_ZEBRA_ROUTE must be'),
+                (dict(LEZ_ZEC_FUNDING_SCAN_BLOCKS='0'), 'LEZ_ZEC_FUNDING_SCAN_BLOCKS must be')):
+            self.record.unlink(missing_ok=True)
+            refused = subprocess.run(
+                [shutil.which('bash'), str(self.payload / 'node-entrypoint.sh'), 'maker'],
+                env={'PATH': f'{self.fakes}:{self.tools}', 'HOME': str(self.tmp / 'home'), 'CALLS': str(self.calls),
+                     'RECORD': str(self.record), 'LEZ_SIDECAR_PORT_BASE': '19000', 'LEZ_V02_CHANNEL_ID': CHANNEL,
+                     'LEZ_NODE_STATE_DIR': str(root / 'refused'), **base, **env},
+                capture_output=True, text=True, timeout=60)
+            self.assertEqual(refused.returncode, 2, refused.stderr)
+            self.assertIn(said, refused.stderr)
+            self.assertFalse(self.record.exists(), 'the Node must not start')
+
+    def linux_role(self, role, root, **env):
+        """One role started as its container starts it, each role with its own
+        state and Zcash directory, both with one run root and Delivery directory."""
+        return self.run_launcher(
+            shutil.which('bash'), role,
+            LEZ_NODE_STATE_DIR=str(root / f'state-{role}'), LEZ_NODE_RUN_ROOT=str(root / 'run'),
+            LEZ_ZEC_STATE_DIR=str(root / f'zec-{role}'), LEZ_NODE_IDENTITY_DIR=str(root / f'identity-{role}'),
+            LEZ_MARKET_MANIFEST=str(root / 'market/market-bootstrap.env'),
+            LEZ_BTC_RPC_COOKIE_FILE=str(root / 'config/btc-rpc-cookie'), LEZ_DELIVERY_DIR=str(root / 'delivery'), **env)
+
+    def test_nothing_prepared_ahead_of_a_take_reaches_either_node(self):
+        # A Zcash swap is agreed by the two Nodes at take time. Files a dealer
+        # once left in a role's Zcash directory (a corridor's actor templates,
+        # a Taker's prepared.json) are not read: the Maker gets no actor
+        # template, the Taker's configuration names no prepared swap.
+        self.host('Linux', setpriv=True)
+        root = self.tmp / 'linux'
+        self.inputs(root / 'identity-maker', root / 'market/market-bootstrap.env', root / 'config/btc-rpc-cookie')
+        self.inputs(root / 'identity-taker', root / 'market/market-bootstrap.env', root / 'config/btc-rpc-cookie',
+                    role='taker')
+        (root / 'identity-taker/taker').mkdir()
+        (root / 'identity-taker/taker/zcash.key').write_text('44' * 32)
+        for role in ('maker', 'taker'):
+            corridor = root / f'zec-{role}/corridor/{role}'
+            corridor.mkdir(parents=True)
+            (corridor / 'actor-config.json').write_text(json.dumps({
+                'run_id': 'left-over', 'bridge': {'endpoint': 'http://127.0.0.1:19999/', 'runtime': {
+                    'channel_id': CHANNEL, 'genesis_block_hash': GENESIS, 'escrow_program_id': PROGRAM}}}))
+            (root / f'zec-{role}/prepared.json').write_text(json.dumps([{'offer_id': 'left-over'}]))
+        maker = self.linux_role('maker', root)
+        self.assertNotIn('--zec-source-maker-config', maker['args'])
+        self.assertEqual(self.flag(maker, '--zec-role-config'), str(root / 'zec-maker/zec-role.json'))
+        self.assertEqual(self.flag(maker, '--zec-maker-actor-root'), str(root / 'zec-maker/actors'))
+        self.assertFalse((root / 'zec-maker/sidecar').exists(), 'no sidecar is started for a left-over corridor')
+        self.linux_role('taker', root)
+        config = json.loads((root / 'state-taker/role.json').read_text())
+        self.assertEqual(sorted(config['initiation']),
+                         ['btc_role_config', 'execute_prepared', 'registry_database', 'zec_role_config'])
+        self.assertEqual(config['initiation']['zec_role_config'], str(root / 'zec-taker/zec-role.json'))
+        text = LAUNCHER.read_text()
+        for gone in ('prepared_zec', 'prepared.json', '--zec-source-maker-config', 'zec-catalog-fixture'):
+            self.assertNotIn(gone, text, gone)
+
+    def test_the_packaged_maker_configuration_names_what_the_launcher_gives_a_maker(self):
+        # packaging/systemd/lez-maker-node.json.example is the Maker Node's
+        # argument list for a start without the launcher. It names only flags
+        # the Node declares, the take-time Zcash role and no actor template,
+        # and each of its flags is one the launcher gives a Maker too, with
+        # the same claim key id (a different id would not open the Maker's
+        # Zcash recovery store again).
+        example = json.loads((ROOT / 'packaging/systemd/lez-maker-node.json.example').read_text())
+        self.assertEqual(sorted(example), ['arguments', 'schema_version'])
+        named = [argument for argument in example['arguments'] if argument.startswith('--')]
+        self.assertEqual(len(named), len(set(named)), 'a flag named twice')
+        source = (ROOT / 'crates/maker-node/src/bin/lez-maker-node.rs').read_text()
+        declared = {'--' + field.replace('_', '-') for field in re.findall(
+            r'#\[arg\(\s*long\b(?:(?!#\[arg\().)*?\)\]\s*([a-z_0-9]+):', source, re.S)}
+        self.assertIn('--zec-role-config', declared)
+        self.assertNotIn('--zec-source-maker-config', declared)
+        self.assertEqual(sorted(set(named) - declared), [], 'flags the Maker Node does not declare')
+        self.assertIn('--zec-role-config', named)
+        self.host('Linux', setpriv=True)
+        root = self.tmp / 'linux'
+        self.inputs(root / 'identity-maker', root / 'market/market-bootstrap.env', root / 'config/btc-rpc-cookie')
+        maker = self.linux_role('maker', root)
+        self.assertEqual(sorted(set(named) - set(maker['args'])), [], 'flags the launcher does not give a Maker')
+        claim_key_id = example['arguments'][example['arguments'].index('--maker-claim-key-id') + 1]
+        self.assertEqual(claim_key_id, self.flag(maker, '--maker-claim-key-id'))
+
+    # Each Node creates its own Zcash key (issue #162): the Taker's is a file
+    # of its own, the Maker's is its Delivery signing key.
+    def start(self, role, root, **env):
+        """The launcher's exit code and output for one start of `role`, each
+        role with its own state, Zcash directory and identity."""
+        self.record.unlink(missing_ok=True)
+        return subprocess.run(
+            [shutil.which('bash'), str(self.payload / 'node-entrypoint.sh'), role],
+            env={'PATH': f'{self.fakes}:{self.tools}', 'HOME': str(self.tmp / 'home'), 'CALLS': str(self.calls),
+                 'RECORD': str(self.record), 'LEZ_SIDECAR_PORT_BASE': '19000', 'LEZ_V02_CHANNEL_ID': CHANNEL,
+                 'LEZ_NODE_STATE_DIR': str(root / f'state-{role}'), 'LEZ_NODE_RUN_ROOT': str(root / 'run'),
+                 'LEZ_ZEC_STATE_DIR': str(root / f'zec-{role}'), 'LEZ_NODE_IDENTITY_DIR': str(root / f'identity-{role}'),
+                 'LEZ_MARKET_MANIFEST': str(root / 'market/market-bootstrap.env'),
+                 'LEZ_BTC_RPC_COOKIE_FILE': str(root / 'config/btc-rpc-cookie'),
+                 'LEZ_DELIVERY_DIR': str(root / 'delivery'), **env},
+            capture_output=True, text=True, timeout=60)
+
+    def taker_inputs(self, root):
+        self.host('Linux', setpriv=True)
+        self.inputs(root / 'identity-taker', root / 'market/market-bootstrap.env', root / 'config/btc-rpc-cookie',
+                    role='taker')
+        (root / 'delivery').mkdir()
+        (root / 'delivery/maker-delivery-identity.pub').write_text(MAKER_KEY + '\n')
+
+    def test_the_taker_creates_its_own_zcash_key_once_and_keeps_it(self):
+        root = self.tmp / 'own'
+        self.taker_inputs(root)
+        key, mark = root / 'zec-taker/zcash.key', root / 'zec-taker/zcash.key.created-here'
+        first = self.start('taker', root)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertIn(f'taker: created its own Zcash key ({key}). It holds no coins until its address is paid',
+                      first.stdout)
+        created = key.read_bytes()
+        self.assertEqual(len(created), 32)
+        self.assertNotEqual(created, bytes(32))
+        self.assertEqual(stat.S_IMODE(key.stat().st_mode), 0o600)
+        self.assertTrue(mark.exists())
+        self.assertFalse((root / 'zec-taker/.zcash.key.new').exists())
+        # The Zcash role names it, and the Taker takes Zcash at take time with it.
+        self.assertEqual(json.loads((root / 'zec-taker/zec-role.json').read_text())['zcash_key_file'], str(key))
+        config = json.loads((root / 'state-taker/role.json').read_text())
+        self.assertEqual(config['initiation']['zec_role_config'], str(root / 'zec-taker/zec-role.json'))
+        # Started again, it keeps the key it has and creates nothing.
+        inode = key.stat().st_ino
+        again = self.start('taker', root)
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertNotIn('created its own Zcash key', again.stdout)
+        self.assertEqual(key.read_bytes(), created)
+        self.assertEqual(key.stat().st_ino, inode, 'open swaps bind the key file by inode')
+        # Two Takers do not share a key.
+        other = self.tmp / 'other'
+        self.taker_inputs(other)
+        self.assertEqual(self.start('taker', other).returncode, 0)
+        self.assertNotEqual((other / 'zec-taker/zcash.key').read_bytes(), created)
+
+    def test_a_zcash_key_the_operator_supplies_is_used_and_none_is_created(self):
+        root = self.tmp / 'supplied'
+        self.taker_inputs(root)
+        (root / 'identity-taker/taker').mkdir()
+        supplied = root / 'identity-taker/taker/zcash.key'
+        supplied.write_text('44' * 32 + '\n')
+        key = root / 'zec-taker/zcash.key'
+        started = self.start('taker', root)
+        self.assertEqual(started.returncode, 0, started.stderr)
+        self.assertNotIn('created its own Zcash key', started.stdout)
+        self.assertEqual(key.read_bytes(), b'\x44' * 32)
+        self.assertFalse((root / 'zec-taker/zcash.key.created-here').exists())
+        # The same key in the other spelling leaves the file alone; another key replaces it.
+        inode = key.stat().st_ino
+        supplied.write_bytes(b'\x44' * 32)
+        self.assertEqual(self.start('taker', root).returncode, 0)
+        self.assertEqual(key.stat().st_ino, inode)
+        supplied.write_text('55' * 32)
+        self.assertEqual(self.start('taker', root).returncode, 0)
+        self.assertEqual(key.read_bytes(), b'\x55' * 32)
+        # A credential named by LEZ_ZCASH_KEY_SOURCE (a systemd deployment) works the same way.
+        credential = root / 'credential.key'
+        credential.write_bytes(b'\x66' * 32)
+        self.assertEqual(self.start('taker', root, LEZ_ZCASH_KEY_SOURCE=str(credential)).returncode, 0)
+        self.assertEqual(key.read_bytes(), b'\x66' * 32)
+
+    def test_a_key_the_node_created_is_never_replaced_by_a_supplied_one(self):
+        root = self.tmp / 'kept'
+        self.taker_inputs(root)
+        self.assertEqual(self.start('taker', root).returncode, 0)
+        key = root / 'zec-taker/zcash.key'
+        created = key.read_bytes()
+        (root / 'identity-taker/taker').mkdir()
+        (root / 'identity-taker/taker/zcash.key').write_text('44' * 32)
+        refused = self.start('taker', root)
+        self.assertEqual(refused.returncode, 1, refused.stderr)
+        self.assertIn(f'this Node created its own Zcash key ({key})', refused.stderr)
+        self.assertIn("Nothing was replaced: the Node's key may hold coins", refused.stderr)
+        self.assertEqual(key.read_bytes(), created)
+        self.assertFalse((root / 'zec-taker/.zcash.key.new').exists())
+        self.assertFalse(self.record.exists(), 'the Node must not start')
+        # Supplying the Node's own key back (a backup restored) changes nothing.
+        (root / 'identity-taker/taker/zcash.key').write_bytes(created)
+        self.assertEqual(self.start('taker', root).returncode, 0)
+        self.assertEqual(key.read_bytes(), created)
+
+    def test_a_named_key_source_that_is_absent_creates_nothing(self):
+        # An operator who names a credential means to supply it: the Node
+        # takes no Zcash swap rather than making a key beside it.
+        root = self.tmp / 'named'
+        self.taker_inputs(root)
+        started = self.start('taker', root, LEZ_ZCASH_KEY_SOURCE=str(root / 'missing.key'))
+        self.assertEqual(started.returncode, 0, started.stderr)
+        self.assertIn('no key is created beside a named source', started.stdout)
+        self.assertFalse((root / 'zec-taker/zcash.key').exists())
+        config = json.loads((root / 'state-taker/role.json').read_text())
+        self.assertNotIn('zec_role_config', config['initiation'])
+        self.assertNotIn('zcash_key_file', json.loads((root / 'zec-taker/zec-role.json').read_text()))
+
+    def test_the_maker_creates_its_own_delivery_key_which_is_its_zcash_key(self):
+        self.host('Linux', setpriv=True)
+        root = self.tmp / 'maker-own'
+        self.inputs(root / 'identity-maker', root / 'market/market-bootstrap.env', root / 'config/btc-rpc-cookie')
+        (root / 'identity-maker/zcash.key').unlink()
+        key = root / 'state-maker/delivery-signing.key'
+        first = self.start('maker', root)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertIn(f'maker: created its own Delivery signing key ({key}), which is also its Zcash key. '
+                      'It holds no coins until its address is paid', first.stdout)
+        created = key.read_text()
+        self.assertRegex(created, r'^[0-9a-f]{64}$')
+        self.assertEqual(stat.S_IMODE(key.stat().st_mode), 0o600)
+        node = dict(zip(*[iter(self.record.read_text().splitlines()[2:])] * 2))
+        self.assertEqual(node['--delivery-signing-key-file'], str(key))
+        # The Maker's Zcash role names no other key: the Delivery key is it.
+        self.assertNotIn('zcash_key_file', json.loads((root / 'zec-maker/zec-role.json').read_text()))
+        again = self.start('maker', root)
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertNotIn('created its own Delivery signing key', again.stdout)
+        self.assertEqual(key.read_text(), created)
+        self.assertTrue((root / 'state-maker/delivery-signing.key.created-here').exists())
+        # A key supplied later does not replace the one the Node created: it
+        # is also the key the Maker funds Zcash from.
+        (root / 'identity-maker/zcash.key').write_text('22' * 32)
+        refused = self.start('maker', root)
+        self.assertEqual(refused.returncode, 1, refused.stderr)
+        self.assertIn("Nothing was replaced: the Node's key may hold coins", refused.stderr)
+        self.assertEqual(key.read_text(), created)
+        self.assertFalse(self.record.exists(), 'the Node must not start')
+
+    def test_a_delivery_key_the_makers_operator_supplies_is_used_and_none_is_created(self):
+        # The devnet's: gen-config.sh mints it before the Node first starts,
+        # because Zebra mines to its address.
+        self.host('Linux', setpriv=True)
+        root = self.tmp / 'maker-supplied'
+        self.inputs(root / 'identity-maker', root / 'market/market-bootstrap.env', root / 'config/btc-rpc-cookie')
+        key = root / 'state-maker/delivery-signing.key'
+        started = self.start('maker', root)
+        self.assertEqual(started.returncode, 0, started.stderr)
+        self.assertNotIn('created its own Delivery signing key', started.stdout)
+        self.assertEqual(key.read_text(), '22' * 32)
+        self.assertEqual(stat.S_IMODE(key.stat().st_mode), 0o600)
+        self.assertFalse((root / 'state-maker/delivery-signing.key.created-here').exists())
+        # Another supplied key replaces a supplied one, as before.
+        (root / 'identity-maker/zcash.key').write_text('33' * 32)
+        self.assertEqual(self.start('maker', root).returncode, 0)
+        self.assertEqual(key.read_text(), '33' * 32)
 
     def test_no_rpc_login_reaches_a_command_line(self):
         # A recording curl: each call's arguments and the config it reads on
@@ -245,7 +583,7 @@ class Launcher(unittest.TestCase):
         text = LAUNCHER.read_text()
         linux = text[text.index('\nelse\n  default_state='):text.index('\nfi\n', text.index('\nelse\n  default_state='))]
         for line in ('default_state="/var/lib/lez/$role"', 'default_run_root=/run/lez',
-                     'default_zec_state=/var/lib/lez/zec', 'default_zec_sidecar=\n', 'default_identity=/run-lez-identity',
+                     'default_zec_state=/var/lib/lez/zec', 'default_identity=/run-lez-identity',
                      'default_manifest=/run-market/market-bootstrap.env',
                      'default_cookie=/run-config/btc-rpc-cookie', 'default_delivery=/delivery',
                      'default_chain_host=\n'):

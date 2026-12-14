@@ -168,7 +168,7 @@ enum Command {
         #[arg(long)]
         id: String,
     },
-    /// Queues one replay-safe Zcash Maker claim action.
+    /// Queues one replay-safe Maker claim action.
     Claim {
         #[arg(long)]
         id: String,
