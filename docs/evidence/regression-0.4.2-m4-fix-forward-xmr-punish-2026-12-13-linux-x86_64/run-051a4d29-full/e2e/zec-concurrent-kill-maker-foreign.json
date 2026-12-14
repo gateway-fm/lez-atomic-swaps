@@ -1,0 +1,67 @@
+{
+  "scenario": "zec-concurrent-kill-maker",
+  "pair": "Zcash",
+  "direction": "TakerSellsForeign",
+  "stamp": "1797127188",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swaps": [
+    {
+      "swap_id": "zec-3dea9742cbc460de65640d02e1c33a52037cfc0f16fe8e1d6544a8388e38a9b2",
+      "offer_id": "offer-e2e-zectt-1797127189",
+      "entry": 0,
+      "zcash_funding": {
+        "transaction_id": "f53963aa57b14c43dff7ceb3b2b7f2b22a15ecbad0d23ddfce4c0538e916ae1d",
+        "height": 958
+      },
+      "zcash_claim": {
+        "transaction_id": "b7060c6fcb2ef87f8de29cbda82a70e7fda5ba6162196f32c51370ee5872f35c",
+        "height": 961
+      },
+      "taker_lez_replans": []
+    },
+    {
+      "swap_id": "zec-84242e64ce8f6fbccdf7bbc39dc4eee90407cf6779bbdf599c4e067bed1251a6",
+      "offer_id": "offer-e2e-zectt-1797127189-1",
+      "entry": 1,
+      "zcash_funding": {
+        "transaction_id": "25213e66886418d5dcb637a9b301b8e5a82a20aa70753388eb7ff59e39bd8ddd",
+        "height": 959
+      },
+      "zcash_claim": {
+        "transaction_id": "008d13f20d91c6f4720019f441b646facb3ad28f3b404318f48061bc3708d38d",
+        "height": 961
+      },
+      "taker_lez_replans": []
+    }
+  ],
+  "corridor": "take-time-1797127196",
+  "profile": "deterministic-local-devnet-v5",
+  "killed": {
+    "container": "m4fix-maker-node",
+    "exit_code": 137,
+    "oom_killed": false,
+    "finished_at": "2026-12-13T02:00:50.723426569Z"
+  },
+  "result": "passed",
+  "seconds": 103
+}

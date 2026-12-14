@@ -1,0 +1,123 @@
+{
+  "scenario": "zec-maker-early-claim",
+  "pair": "Zcash",
+  "direction": "TakerSellsLez",
+  "stamp": "1797165548",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swap_id": "zec-devnet-swap-1797165548",
+  "corridor": "zec-devnet-1797165548",
+  "profile": "deterministic-local-devnet-v8",
+  "onchain_swap_id": "8bb53f4aeab27a4937d44d92045389be89df16e5309830f4e1deca47c9b415f1",
+  "escrow_program_id": "c3aee02ee5cdaae31daf74623fe73c84a10cfdeb132d7e2e1d93854ad8673743",
+  "secret_digest": "0b9ba612b4a8f5bb9353963f28c8fb8820dd999ff7108bf6c0d6dc4c11793ab5",
+  "maker_search": {
+    "roots": [
+      "/var/lib/lez/maker",
+      "/var/lib/lez/zec",
+      "/run/lez/maker"
+    ],
+    "files": 823,
+    "bytes": 89541692,
+    "preimage_files": [],
+    "digest_files": [
+      "/var/lib/lez/maker/maker.sqlite3-wal",
+      "/var/lib/lez/zec/actors/9bda2165c9960d2ccb107a40d8c4a660c8281c17d6bc183aaa5d41f56a86630f/maker/state/actor.sqlite3",
+      "/var/lib/lez/zec/actors/9bda2165c9960d2ccb107a40d8c4a660c8281c17d6bc183aaa5d41f56a86630f/shared/agreement-v2.borsh",
+      "/var/lib/lez/zec/corridor/shared/agreement-v2.borsh"
+    ]
+  },
+  "taker_control_preimage_files": [
+    "/var/lib/lez/zec/corridor/taker/claim-preimage.key"
+  ],
+  "claim_probes": {
+    "a zero preimage": {
+      "transaction_id": "c96d12d7203f1702e07061a137c362c4084d69362a940c534af4d4f6b27df6ef",
+      "submission": {
+        "decision": "accepted",
+        "error_code": null,
+        "error_message": null
+      },
+      "included": false,
+      "included_in_block": null,
+      "before": {
+        "sequencer_tip": 5619,
+        "tip_timestamp_ms": 1797165613375,
+        "status": "Funded",
+        "custody_balance": 50000,
+        "claimant_balance": 2445000,
+        "claimant_nonce": 15
+      },
+      "after": {
+        "sequencer_tip": 5639,
+        "tip_timestamp_ms": 1797165642960,
+        "status": "Funded",
+        "custody_balance": 50000,
+        "claimant_balance": 2445000,
+        "claimant_nonce": 15
+      },
+      "escrow_kept_custody": true,
+      "submitted_before_refund_at": true
+    },
+    "the digest as the preimage": {
+      "transaction_id": "c23ce1f62d1480d5ba55cf22e3e0a3fec6efa9b57b7c221ebcbd5e20d0a1276a",
+      "submission": {
+        "decision": "accepted",
+        "error_code": null,
+        "error_message": null
+      },
+      "included": false,
+      "included_in_block": null,
+      "before": {
+        "sequencer_tip": 5639,
+        "tip_timestamp_ms": 1797165642960,
+        "status": "Funded",
+        "custody_balance": 50000,
+        "claimant_balance": 2445000,
+        "claimant_nonce": 15
+      },
+      "after": {
+        "sequencer_tip": 5660,
+        "tip_timestamp_ms": 1797165674256,
+        "status": "Funded",
+        "custody_balance": 50000,
+        "claimant_balance": 2445000,
+        "claimant_nonce": 15
+      },
+      "escrow_kept_custody": true,
+      "submitted_before_refund_at": true
+    }
+  },
+  "taker_terminal_state": "refunded",
+  "maker_terminal_phase": "refunded",
+  "zcash_funding_outpoint_unspent": true,
+  "lez_balances_before": {
+    "maker": 2445000,
+    "taker": 1555000
+  },
+  "lez_balances_after": {
+    "maker": 2445000,
+    "taker": 1555000
+  },
+  "result": "passed",
+  "seconds": 541
+}
