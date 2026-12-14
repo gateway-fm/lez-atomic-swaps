@@ -638,7 +638,7 @@ fn the_pinned_image_id_is_the_deployment_manifests() {
     assert!(manifest.contains(&format!("\nimage_id = \"{}\"\n", hex::encode(&bytes))));
     assert_eq!(
         hex::encode(bytes),
-        "d0cebc709adc3b78dde805913247cbdccc9e3b55022903e8b8ab965f100fcc8d"
+        "220c6cd8cf5bbc9d33f0ababc7a7b47d15257cf00b898092b86208648fe8bac7"
     );
 }
 

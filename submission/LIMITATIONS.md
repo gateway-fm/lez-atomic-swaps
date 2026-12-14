@@ -97,7 +97,7 @@ The tree targets LEZ tag `v0.4.1`
 to [ADR 0226](../docs/architecture/0226-the-wallet-signs-a-transaction-message.md)).
 The milestone runs recorded above ran on LEZ v0.2.4. On v0.4.1 the full
 devnet regression has run twice: on the escrow guest the deployment manifest
-pins (`d0cebc70…fcc8d`,
+pinned before ADR 0218's refund window (`d0cebc70…fcc8d`,
 [regression-0.5.0-lez-0.4.1-2026-12-04-linux-x86_64](../docs/evidence/regression-0.5.0-lez-0.4.1-2026-12-04-linux-x86_64/)),
 and before that, in three invocations, on the guest it replaced
 (`c9f70441…a27d`,
@@ -227,7 +227,7 @@ The escrow:
 - The program is identified by its address, the account of its loader
   header, and is deployed per chain by its deployer. A counterparty accepts
   an address only if its header carries the pinned image id
-  (`lez/escrow/methods/guest/deployment-manifest.toml`, `d0cebc70…fcc8d`) and
+  (`lez/escrow/methods/guest/deployment-manifest.toml`, `220c6cd8…8bac7`) and
   is immutable. No deployment exists outside a devnet.
 - Every signature is bound to the chain's zone (the hash of its channel id
   and genesis block hash), so a signature made for one chain authorises

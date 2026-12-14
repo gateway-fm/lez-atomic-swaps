@@ -2,9 +2,14 @@
 
 Measured against **LEZ v0.4.1** (`logos-blockchain/logos-execution-zone`, tag
 `v0.4.1`, commit `34782113`) on the escrow guest that
-`lez/escrow/methods/guest/deployment-manifest.toml` pins (image id
+`lez/escrow/methods/guest/deployment-manifest.toml` pinned then (image id
 `d0cebc70…fcc8d`, binary SHA-256 `483498f6…0042`), on 2026-12-04, x86_64
 Linux, at commit `3ea85b20`.
+
+The manifest now pins `220c6cd8…8bac7` (binary SHA-256 `a107de57…028a`):
+[ADR 0218](architecture/0218-xmr-refund-stays-valid-until-the-punishment-lands.md)
+opened the window of `RefundNativeXmr` (tag 16) from R with no end, the one
+change to the handler. The figures below are those of `d0cebc70…fcc8d`.
 
 The guest measured first, on 2026-12-01, was `c9f70441…a27d`. `e03fde7f`
 re-pinned it after `905d096f` moved `pin-project-lite` to 0.2.19 in the
@@ -60,7 +65,7 @@ the SPEL framework; the v0.4.1 handler decodes one state.
 
 ## Deployment
 
-The deployment of the pinned guest (`d0cebc70…fcc8d`) on a new chain of the
+The deployment of the guest pinned then (`d0cebc70…fcc8d`) on a new chain of the
 Docker devnet (v0.4.1 sequencer with Bedrock), at commit `3ea85b20` on
 2026-12-04, base fees at their minimum of 8, by `lez-escrow-deployer deploy`
 in the market bootstrap (the deployer's own report,
