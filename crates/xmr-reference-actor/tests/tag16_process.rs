@@ -7,7 +7,10 @@ use std::{
     os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _},
     path::{Path, PathBuf},
     process::{Command, Output},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 
 use command_fds::{CommandFdExt as _, FdMapping};
@@ -134,6 +137,11 @@ struct WalletFixture {
     amount_piconero: u64,
     pool_transfer: Option<PoolTransferFixture>,
     calls: Arc<Mutex<Vec<String>>>,
+    /// The next sweeps answered with an error after the call: the outcome
+    /// is not known to the caller.
+    failing_sweeps: Arc<AtomicUsize>,
+    /// The wallet file of each `generate_from_keys`.
+    wallet_files: Arc<Mutex<Vec<String>>>,
 }
 
 #[derive(Clone)]
@@ -146,6 +154,7 @@ struct PoolTransferFixture {
 struct MockWallet {
     endpoint: String,
     calls: Arc<Mutex<Vec<String>>>,
+    wallet_files: Arc<Mutex<Vec<String>>>,
     _handle: jsonrpsee::server::ServerHandle,
 }
 
@@ -198,12 +207,44 @@ async fn spawn_wallet_with_pool(
     amount_piconero: u64,
     pool_transfer: Option<PoolTransferFixture>,
 ) -> MockWallet {
+    spawn_wallet_with(address, restored_address, amount_piconero, pool_transfer, 0).await
+}
+
+/// A shared wallet whose first `failing_sweeps` sweeps lose their answer.
+async fn spawn_wallet_losing_sweeps(
+    restored_address: String,
+    amount_piconero: u64,
+    failing_sweeps: usize,
+) -> MockWallet {
+    spawn_wallet_with(
+        standard_monero_address(5),
+        restored_address,
+        amount_piconero,
+        None,
+        failing_sweeps,
+    )
+    .await
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "one exact typed wallet-RPC fixture keeps the recorded call contract together"
+)]
+async fn spawn_wallet_with(
+    address: String,
+    restored_address: String,
+    amount_piconero: u64,
+    pool_transfer: Option<PoolTransferFixture>,
+    failing_sweeps: usize,
+) -> MockWallet {
     let fixture = WalletFixture {
         address,
         restored_address,
         amount_piconero,
         pool_transfer,
         calls: Arc::default(),
+        failing_sweeps: Arc::new(AtomicUsize::new(failing_sweeps)),
+        wallet_files: Arc::default(),
     };
     let server = jsonrpsee::server::ServerBuilder::default()
         .build("127.0.0.1:0")
@@ -270,12 +311,21 @@ async fn spawn_wallet_with_pool(
         })
         .expect("register close_wallet");
     module
-        .register_method("generate_from_keys", |_params, fixture, _| {
+        .register_method("generate_from_keys", |params, fixture, _| {
             fixture
                 .calls
                 .lock()
                 .expect("wallet calls")
                 .push("generate_from_keys".to_owned());
+            if let Ok(Value::Object(arguments)) = params.parse::<Value>() {
+                fixture.wallet_files.lock().expect("wallet files").push(
+                    arguments
+                        .get("filename")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned(),
+                );
+            }
             json_value(serde_json::json!({
                 "address": fixture.restored_address,
                 "info": "restored"
@@ -323,6 +373,19 @@ async fn spawn_wallet_with_pool(
                 .lock()
                 .expect("wallet calls")
                 .push("sweep_single".to_owned());
+            if fixture
+                .failing_sweeps
+                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                    left.checked_sub(1)
+                })
+                .is_ok()
+            {
+                return Err(jsonrpsee::types::ErrorObjectOwned::owned(
+                    -32_000,
+                    "the daemon's answer to the transfer was lost",
+                    None::<Value>,
+                ));
+            }
             json_value(serde_json::json!({
                 "tx_hash": "77".repeat(32),
                 "amount": fixture.amount_piconero - 2_000_000_000,
@@ -330,11 +393,109 @@ async fn spawn_wallet_with_pool(
             }))
         })
         .expect("register sweep_single");
+    module
+        .register_method("get_transfers", |_params, fixture, _| {
+            fixture
+                .calls
+                .lock()
+                .expect("wallet calls")
+                .push("get_transfers".to_owned());
+            json_value(serde_json::json!({ "out": [{
+                "txid": "78".repeat(32),
+                "amount": fixture.amount_piconero - 2_000_000_000,
+                "fee": 2_000_000_000_u64,
+                "height": 120
+            }]}))
+        })
+        .expect("register get_transfers");
     let handle = server.start(module);
     MockWallet {
         endpoint: format!("http://{address}"),
         calls: fixture.calls,
+        wallet_files: fixture.wallet_files,
         _handle: handle,
+    }
+}
+
+/// A monerod double for `/is_key_image_spent`: every key image asked is
+/// in the state `status` holds (0 unspent, 1 in a block, 2 in the pool).
+struct MockKeyImageDaemon {
+    endpoint: String,
+    asks: Arc<AtomicUsize>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for MockKeyImageDaemon {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+async fn spawn_key_image_daemon(status: u64) -> MockKeyImageDaemon {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind key-image daemon");
+    let address = listener.local_addr().expect("key-image daemon address");
+    let asks = Arc::new(AtomicUsize::new(0));
+    let answer_asks = Arc::clone(&asks);
+    let task = tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                return;
+            };
+            let asks = Arc::clone(&answer_asks);
+            tokio::spawn(async move {
+                let mut request = Vec::new();
+                let mut buffer = [0_u8; 4096];
+                loop {
+                    let Ok(read) = stream.read(&mut buffer).await else {
+                        return;
+                    };
+                    if read == 0 {
+                        return;
+                    }
+                    request.extend_from_slice(&buffer[..read]);
+                    let text = String::from_utf8_lossy(&request);
+                    if let Some(end) = text.find("\r\n\r\n") {
+                        let length = text[..end]
+                            .lines()
+                            .find_map(|line| {
+                                let (name, value) = line.split_once(':')?;
+                                name.eq_ignore_ascii_case("content-length")
+                                    .then(|| value.trim().parse::<usize>().ok())?
+                            })
+                            .unwrap_or(0);
+                        if request.len() >= end + 4 + length {
+                            break;
+                        }
+                    }
+                }
+                let text = String::from_utf8_lossy(&request);
+                let body = if text.starts_with("POST /is_key_image_spent") {
+                    asks.fetch_add(1, Ordering::SeqCst);
+                    serde_json::json!({
+                        "status": "OK",
+                        "spent_status": [status],
+                        "untrusted": false
+                    })
+                } else {
+                    serde_json::json!({ "status": "unexpected" })
+                }
+                .to_string();
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(reply.as_bytes()).await;
+            });
+        }
+    });
+    MockKeyImageDaemon {
+        endpoint: format!("http://{address}"),
+        asks,
+        task,
     }
 }
 
@@ -1432,7 +1593,8 @@ async fn sealed_maker_refund_reconstructs_and_submits_once_without_mining_or_fin
     assert_eq!(report["transaction_id"], "77".repeat(32));
     assert_eq!(report["restore_height"], RESTORE_HEIGHT_FOR_ASSERTION);
     assert_eq!(report["finality_observer_required"], true);
-    assert_eq!(report["automatic_submission_retry"], false);
+    // A sweep reconciled as unspent is sent again, bounded.
+    assert_eq!(report["automatic_submission_retry"], true);
 }
 
 /// The Maker sweeps its Monero back after the Taker's refund without its
@@ -1492,6 +1654,189 @@ async fn sealed_maker_refund_sweeps_with_its_adaptor_journal_lost() {
         assert_eq!(report["transaction_id"], "77".repeat(32));
         assert_eq!(journal.exists(), corrupt, "the worker made no journal");
     }
+}
+
+/// One run of the Maker's refund worker on a shared wallet that loses the
+/// answers of its first `failing_sweeps` sweeps and a monerod that reports
+/// the shared output's key image as `key_image_status`; `attempts`, when
+/// given, is what earlier runs recorded.
+struct RefundRun {
+    _inputs: Inputs,
+    output: Output,
+    shared: MockWallet,
+    daemon: MockKeyImageDaemon,
+    evidence: PathBuf,
+    attempts: PathBuf,
+}
+
+async fn run_refund_worker(
+    failing_sweeps: usize,
+    key_image_status: u64,
+    attempts: Option<Value>,
+) -> RefundRun {
+    let stage = build_stage_b();
+    let inputs = Inputs::new(&stage);
+    let shared_address = stage.agreement.shared_address().address_string();
+    let amount = stage.agreement.body().monero().amount_piconero();
+    let daemon = spawn_key_image_daemon(key_image_status).await;
+    let shared = spawn_wallet_losing_sweeps(shared_address, amount, failing_sweeps).await;
+    let maker_destination = standard_monero_address(7);
+    let role = spawn_wallet(maker_destination.clone(), maker_destination, amount).await;
+    let (mut command, evidence) = maker_refund_effect_child_command(
+        &stage,
+        &inputs,
+        &daemon.endpoint,
+        &shared.endpoint,
+        &role.endpoint,
+    );
+    let attempts_path = evidence.with_file_name("monero-refund-sweep-attempts.json");
+    if let Some(attempts) = attempts {
+        write_private(&attempts_path, attempts.to_string().as_bytes());
+    }
+    let output = tokio::task::spawn_blocking(move || command.output())
+        .await
+        .expect("join the worker")
+        .expect("spawn sealed Maker refund worker");
+    RefundRun {
+        _inputs: inputs,
+        output,
+        shared,
+        daemon,
+        evidence,
+        attempts: attempts_path,
+    }
+}
+
+impl RefundRun {
+    fn sweeps(&self) -> usize {
+        self.shared
+            .calls
+            .lock()
+            .expect("shared wallet calls")
+            .iter()
+            .filter(|call| *call == "sweep_single")
+            .count()
+    }
+
+    fn report(&self) -> Value {
+        assert!(
+            self.output.status.success(),
+            "Maker refund worker failed: {}",
+            String::from_utf8_lossy(&self.output.stderr)
+        );
+        serde_json::from_slice(&fs::read(&self.evidence).expect("refund evidence"))
+            .expect("refund evidence JSON")
+    }
+
+    fn attempts(&self) -> Value {
+        serde_json::from_slice(&fs::read(&self.attempts).expect("sweep attempts"))
+            .expect("sweep attempts JSON")
+    }
+}
+
+/// The sweep went out and its answer was lost: the worker restores the
+/// attempt's wallet, finds the output's key image spent in a block, and
+/// writes that spend as its evidence. It sends nothing again.
+#[tokio::test(flavor = "multi_thread")]
+async fn sealed_maker_refund_records_a_sweep_whose_answer_was_lost() {
+    let run = run_refund_worker(1, 1, None).await;
+    let report = run.report();
+    assert_eq!(run.sweeps(), 1);
+    assert_eq!(run.daemon.asks.load(Ordering::SeqCst), 1);
+    // The spend the shared wallet reports, not the lost answer's.
+    assert_eq!(report["transaction_id"], "78".repeat(32));
+    assert_eq!(report["automatic_submission_retry"], true);
+    let files = run
+        .shared
+        .wallet_files
+        .lock()
+        .expect("wallet files")
+        .clone();
+    assert_eq!(files.len(), 2);
+    assert_eq!(
+        files[0], files[1],
+        "reconciled with the attempt's own wallet"
+    );
+    assert_eq!(
+        run.attempts(),
+        serde_json::json!({ "attempts": 1, "resends": 0, "in_doubt": true })
+    );
+}
+
+/// The sweep did not land (its key image unspent, nothing in the pool): it
+/// is sent again at once, from a fresh wallet file.
+#[tokio::test(flavor = "multi_thread")]
+async fn sealed_maker_refund_sends_again_a_sweep_that_did_not_land() {
+    let run = run_refund_worker(1, 0, None).await;
+    let report = run.report();
+    assert_eq!(run.sweeps(), 2);
+    assert_eq!(report["transaction_id"], "77".repeat(32));
+    let files = run
+        .shared
+        .wallet_files
+        .lock()
+        .expect("wallet files")
+        .clone();
+    assert_eq!(files.len(), 3);
+    assert_eq!(files[0], files[1]);
+    assert_eq!(files[2], format!("{}_2", files[0]));
+    assert_eq!(
+        run.attempts(),
+        serde_json::json!({ "attempts": 2, "resends": 1, "in_doubt": true })
+    );
+}
+
+/// No sweep ever lands: the worker sends it again at most
+/// `MAX_SHARED_SWEEP_RESENDS` (5) times, then stops and says so. The bound
+/// holds across runs: a run after it reconciles and sends nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn sealed_maker_refund_stops_at_the_resend_limit() {
+    let run = run_refund_worker(usize::MAX, 0, None).await;
+    assert!(!run.output.status.success());
+    let stderr = String::from_utf8_lossy(&run.output.stderr);
+    assert!(stderr.contains("sent again 5 times"), "{stderr}");
+    assert!(stderr.contains("Recovering the Monero"), "{stderr}");
+    assert_eq!(run.sweeps(), 6);
+    assert_eq!(
+        run.attempts(),
+        serde_json::json!({ "attempts": 6, "resends": 5, "in_doubt": true })
+    );
+    assert_eq!(
+        fs::metadata(&run.evidence)
+            .expect("reserved evidence")
+            .len(),
+        0
+    );
+
+    let again = run_refund_worker(
+        0,
+        0,
+        Some(serde_json::json!({ "attempts": 6, "resends": 5, "in_doubt": true })),
+    )
+    .await;
+    assert!(!again.output.status.success());
+    assert!(String::from_utf8_lossy(&again.output.stderr).contains("sent again 5 times"));
+    assert_eq!(again.sweeps(), 0);
+    assert_eq!(again.daemon.asks.load(Ordering::SeqCst), 1);
+}
+
+/// A run stopped after its send (a crash; the Node removed the reserved,
+/// empty evidence and drives the worker again): the next run reconciles
+/// first, records a sweep that landed and sends nothing; a spend still in
+/// the pool is not sent again either.
+#[tokio::test(flavor = "multi_thread")]
+async fn sealed_maker_refund_driven_again_reconciles_before_it_sends() {
+    let in_doubt = serde_json::json!({ "attempts": 1, "resends": 0, "in_doubt": true });
+    let landed = run_refund_worker(0, 1, Some(in_doubt.clone())).await;
+    let report = landed.report();
+    assert_eq!(landed.sweeps(), 0);
+    assert_eq!(report["transaction_id"], "78".repeat(32));
+
+    let pending = run_refund_worker(0, 2, Some(in_doubt)).await;
+    assert!(!pending.output.status.success());
+    assert!(String::from_utf8_lossy(&pending.output.stderr).contains("in the pool"));
+    assert_eq!(pending.sweeps(), 0);
+    assert_eq!(pending.daemon.asks.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]
