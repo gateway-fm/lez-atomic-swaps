@@ -122,8 +122,17 @@ fn main() -> Result<()> {
 }
 
 async fn run() -> Result<()> {
+    // LEZ_XMR_EXAMPLE_KEEP=1 keeps the role roots and the sidecars' state and
+    // logs after the run.
     let workdir = tempfile::TempDir::new()?;
-    let root = fs::canonicalize(workdir.path())?;
+    let (root, _workdir) = if env::var("LEZ_XMR_EXAMPLE_KEEP").as_deref() == Ok("1") {
+        let kept = workdir.keep();
+        println!("work directory kept: {}", kept.display());
+        (kept, None)
+    } else {
+        (workdir.path().to_path_buf(), Some(workdir))
+    };
+    let root = fs::canonicalize(&root)?;
     // Owner-only whatever the umask: the sidecars refuse a state directory
     // with a group- or other-writable ancestor.
     fs::set_permissions(&root, fs::Permissions::from_mode(0o700))?;

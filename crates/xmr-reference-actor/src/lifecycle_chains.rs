@@ -151,6 +151,12 @@ struct SwapRecordV1 {
     /// transaction of the signer took is made again under the next one.
     #[serde(default)]
     generations: BTreeMap<String, u32>,
+    /// The role's own effects as it prepared them last, by effect: the
+    /// Taker's sidecar finds its own effects (the funding, tag 14, tag 16)
+    /// only by their exact transaction, and discovers by the terms only the
+    /// Maker's.
+    #[serde(default)]
+    transactions: BTreeMap<String, PreparedTransaction>,
 }
 
 /// The production [`XmrLifecycleChainsV1`] of one role: LEZ through one
@@ -203,6 +209,25 @@ enum EffectKey {
 }
 
 impl EffectKey {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Fund => "fund",
+            Self::AuthorizeClaim => "authorize-claim",
+            Self::Claim => "claim",
+            Self::Refund => "refund",
+            Self::Punish => "punish",
+        }
+    }
+
+    /// Whether the role's sidecar discovers the effect by the terms; else it
+    /// classifies only the exact transaction the role made.
+    const fn discoverable_by(self, role: XmrRoleV1) -> bool {
+        match role {
+            XmrRoleV1::Maker => true,
+            XmrRoleV1::Taker => matches!(self, Self::Claim | Self::Punish),
+        }
+    }
+
     const fn effect(self) -> XmrNativeEffectV3 {
         match self {
             Self::Fund => XmrNativeEffectV3::Fund,
@@ -309,6 +334,7 @@ impl XmrNodeChainsV1 {
                 lez_scan_from: height,
                 monero_restore_height,
                 generations: BTreeMap::new(),
+                transactions: BTreeMap::new(),
             },
         )
     }
@@ -403,6 +429,24 @@ impl XmrNodeChainsV1 {
         record.generations.insert(label.to_owned(), next);
         self.write_record(swap_id, &record)?;
         Ok(next)
+    }
+
+    /// Records the exact transaction of one of the role's own effects before
+    /// it is sent, so the effect is found final by its bytes.
+    fn remember(
+        &self,
+        swap_id: [u8; 32],
+        key: EffectKey,
+        transaction: &PreparedTransaction,
+    ) -> Result<()> {
+        let mut record = self.record(swap_id)?;
+        if record.transactions.get(key.name()) != Some(transaction) {
+            record
+                .transactions
+                .insert(key.name().to_owned(), transaction.clone());
+            self.write_record(swap_id, &record)?;
+        }
+        Ok(())
     }
 
     /// The swap's sidecar: the running one, or one started on its state.
@@ -620,7 +664,8 @@ impl XmrNodeChainsV1 {
         swap: &OpenSwap,
     ) -> Result<HashMap<EffectKey, FinalizedNativeXmrEffectFactsV3>> {
         let mut scan = swap.scan.lock().await;
-        let from = self.record(swap.swap_id)?.lez_scan_from;
+        let record = self.record(swap.swap_id)?;
+        let from = record.lez_scan_from;
         let client = self.client(&swap.sidecar)?;
         let tip = self.finalized_clock(&swap.sidecar).await?.height;
         for key in [
@@ -637,6 +682,14 @@ impl XmrNodeChainsV1 {
             if key != EffectKey::Fund && !scan.found.contains_key(&EffectKey::Fund) {
                 break;
             }
+            let target = if key.discoverable_by(self.role) {
+                FinalizedNativeXmrTransactionTargetV3::DiscoverByTerms {}
+            } else if let Some(transaction) = record.transactions.get(key.name()) {
+                FinalizedNativeXmrTransactionTargetV3::exact(transaction.clone())
+            } else {
+                // The role has not made it: it is not there.
+                continue;
+            };
             let mut cursor = scan.cursor.get(&key).copied().unwrap_or(from);
             while cursor <= tip {
                 let blocks = u32::try_from(
@@ -649,7 +702,7 @@ impl XmrNodeChainsV1 {
                             self.lez.runtime.clone(),
                             swap.terms,
                             key.effect(),
-                            FinalizedNativeXmrTransactionTargetV3::DiscoverByTerms {},
+                            target.clone(),
                             DiscoveryWindow::new(cursor, blocks)?,
                         ),
                     )
@@ -763,6 +816,7 @@ impl XmrNodeChainsV1 {
                 ),
             )
             .await?;
+            self.remember(swap.swap_id, key, &transaction)?;
             if self.submit(&swap, &transaction).await? {
                 break;
             }
@@ -966,6 +1020,7 @@ impl XmrLifecycleChainsV1 for XmrNodeChainsV1 {
                 ))
                 .await
                 .context("prepare the LEZ escrow (tag 13)")?;
+            self.remember(swap.swap_id, EffectKey::Fund, &prepared.funding)?;
             // The initialization, unless the escrow already holds it.
             if self.tip_state(&swap).await?.is_none()
                 && !self.submit(&swap, &prepared.initialization).await?
@@ -1033,6 +1088,7 @@ impl XmrLifecycleChainsV1 for XmrNodeChainsV1 {
                 .await
                 .context("prepare the LEZ claim authorization (tag 14)")?
                 .authorization;
+            self.remember(swap.swap_id, EffectKey::AuthorizeClaim, &prepared)?;
             // Tag 14 has its own submission route.
             let submitted = XmrReleaseClient::connect(self.config(&swap.sidecar)?)
                 .context("connect the swap's LEZ sidecar")?
@@ -1573,6 +1629,7 @@ mod tests {
                     lez_scan_from: 40,
                     monero_restore_height: 7,
                     generations: BTreeMap::new(),
+                    transactions: BTreeMap::new(),
                 },
             )
             .unwrap();
