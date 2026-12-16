@@ -87,6 +87,7 @@ use xmr_reference_actor::{
     XmrLezSidecarConfigV1, XmrLifecycleChainsV1, XmrMoneroChainView, XmrMoneroFundingV1,
     XmrMoneroRoleV1, XmrNodeChainsV1, XmrProcessStageAPlanner, XmrReferenceActorError,
     XmrReferenceRoleActor, XmrReservationTerms, XmrRoleConfigV1, XmrStageAPlanner,
+    XmrSweepReconciliationV1,
 };
 use zeroize::Zeroizing;
 
@@ -274,10 +275,41 @@ impl XmrLifecycleChainsV1 for WiringChains {
         funding: &XmrMoneroFundingV1,
         key: ReconstructedMoneroSpendKey,
         view: MoneroPrivateViewKey,
+        attempt: u32,
     ) -> Result<String> {
         match self {
-            Self::Model(chains) => chains.sweep_monero(agreement, funding, key, view).await,
-            Self::Node(chains) => chains.sweep_monero(agreement, funding, key, view).await,
+            Self::Model(chains) => {
+                chains
+                    .sweep_monero(agreement, funding, key, view, attempt)
+                    .await
+            }
+            Self::Node(chains) => {
+                chains
+                    .sweep_monero(agreement, funding, key, view, attempt)
+                    .await
+            }
+        }
+    }
+
+    async fn reconcile_monero_sweep(
+        &self,
+        agreement: &XmrAgreementV1,
+        funding: &XmrMoneroFundingV1,
+        key: ReconstructedMoneroSpendKey,
+        view: MoneroPrivateViewKey,
+        attempt: u32,
+    ) -> Result<XmrSweepReconciliationV1> {
+        match self {
+            Self::Model(chains) => {
+                chains
+                    .reconcile_monero_sweep(agreement, funding, key, view, attempt)
+                    .await
+            }
+            Self::Node(chains) => {
+                chains
+                    .reconcile_monero_sweep(agreement, funding, key, view, attempt)
+                    .await
+            }
         }
     }
 }

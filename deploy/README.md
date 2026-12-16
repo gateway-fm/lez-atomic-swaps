@@ -78,9 +78,9 @@ bundle:
 - they need the Zcash dealer test fixture: `node:zec:zec-regenerated-catalog`
   and `node:zec:zec-tampered-catalog` in both directions, and
   `node:zec:zec-maker-early-claim`;
-- it compiles the repository's TEST price module: `node:btc:maker-price-module`.
-- it builds the `lifecycle-wiring` example from the repository's sources:
-  `node:xmr:sdk-wiring-claim` and `node:xmr:sdk-wiring-refund`.
+- it compiles the repository's TEST price module: `node:btc:maker-price-module`;
+- they build the `lifecycle-wiring` example from the repository's sources:
+  `node:xmr:sdk-wiring-*` (`sdk-wiring-claim` and `sdk-wiring-refund`).
 
 The Zcash tests selling ZEC run from a bundle: the harness pays the Taker's
 Zcash key from the Maker's with `zec-local-poc-transfer`, the one test-only

@@ -124,10 +124,12 @@ impl SubmittedMoneroSweep {
 }
 
 /// What the chain says of the swap's shared output, read with the rebuilt
-/// spend key ([`MoneroRegtestWalletEffects::reconcile_shared_sweep`]).
-#[derive(Debug, Eq, PartialEq)]
+/// spend key ([`MoneroRegtestWalletEffects::reconcile_shared_sweep`]). `S`
+/// is how a caller names the sweep that spent it: the adapter's
+/// [`SubmittedMoneroSweep`], or the caller's own record of it.
+#[derive(Clone, Debug, Eq, PartialEq)]
 #[must_use]
-pub enum SharedSweepReconciliation {
+pub enum SweepReconciliation<S> {
     /// The wallet holds no confirmed output of the swap's amount: there is
     /// nothing to sweep, or the wallet has not seen it yet.
     OutputNotFound,
@@ -138,7 +140,69 @@ pub enum SharedSweepReconciliation {
     /// pending and must not be sent again.
     SpendPending,
     /// The output is spent in a block, by the sweep the wallet reports.
-    Spent(SubmittedMoneroSweep),
+    Spent(S),
+}
+
+/// The adapter's own reconciliation of the shared output.
+pub type SharedSweepReconciliation = SweepReconciliation<SubmittedMoneroSweep>;
+
+/// How often a sweep whose outcome was not known is sent again after the
+/// chain proved the shared output unspent with nothing in the pool. Past it
+/// the sweep stays in doubt for its owner, who recovers by hand
+/// (`docs/sdk-lez-xmr.md`, "Recovering the Monero").
+pub const MAX_SHARED_SWEEP_RESENDS: u32 = 5;
+
+/// What to do with a sweep in doubt (started and not recorded: a crash, or
+/// an answer lost after the wallet-rpc had it) once it is reconciled
+/// ([`SweepReconciliation::decide`]). The Taker Node's claim sweep, the
+/// Maker's refund worker and the SDK facade's actor all act on it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[must_use]
+pub enum InDoubtSweepDecision<S> {
+    /// Spent in a block: that spend is the sweep (only the sweeping role
+    /// holds the key by then). Record it; send nothing.
+    Record(S),
+    /// A spend is in the pool: send nothing, wait (mine on Regtest) and
+    /// reconcile again.
+    Wait,
+    /// Nothing is pending: send again from a fresh wallet file, and count
+    /// one resend. Two sweeps of the one output cannot both confirm, and each
+    /// pays the role's wallet.
+    Resend,
+    /// Nothing is pending, and it was sent again
+    /// [`MAX_SHARED_SWEEP_RESENDS`] times: send nothing more; the owner
+    /// recovers by hand. Reconciling again still records a sweep that lands.
+    ResendLimitReached,
+    /// The wallet sees no confirmed output of the swap's amount (a daemon
+    /// behind, or a restore height above the funding): send nothing and
+    /// reconcile again later.
+    OutputNotFound,
+}
+
+impl<S> SweepReconciliation<S> {
+    /// The same reconciliation, with the spending sweep named by `name`.
+    pub fn map_spent<T>(self, name: impl FnOnce(S) -> T) -> SweepReconciliation<T> {
+        match self {
+            Self::OutputNotFound => SweepReconciliation::OutputNotFound,
+            Self::Unspent => SweepReconciliation::Unspent,
+            Self::SpendPending => SweepReconciliation::SpendPending,
+            Self::Spent(sweep) => SweepReconciliation::Spent(name(sweep)),
+        }
+    }
+
+    /// What a sweep in doubt does next, given that it was already sent
+    /// again `resends_made` times after an unspent reconciliation.
+    pub fn decide(self, resends_made: u32) -> InDoubtSweepDecision<S> {
+        match self {
+            Self::Spent(sweep) => InDoubtSweepDecision::Record(sweep),
+            Self::SpendPending => InDoubtSweepDecision::Wait,
+            Self::Unspent if resends_made < MAX_SHARED_SWEEP_RESENDS => {
+                InDoubtSweepDecision::Resend
+            }
+            Self::Unspent => InDoubtSweepDecision::ResendLimitReached,
+            Self::OutputNotFound => InDoubtSweepDecision::OutputNotFound,
+        }
+    }
 }
 
 impl ConfirmedMoneroSweep {
@@ -2178,6 +2242,43 @@ mod tests {
             .await;
         let daemon_requests = daemon.requests.lock().expect("requests").clone();
         (reconciled, wallet.methods(), daemon_requests)
+    }
+
+    /// The one decision the Taker Node, the Maker's refund worker and the
+    /// SDK facade take on a reconciled sweep in doubt: record a spend in a
+    /// block, wait on one in the pool, send again an unspent output at most
+    /// `MAX_SHARED_SWEEP_RESENDS` times.
+    #[test]
+    fn a_reconciled_sweep_in_doubt_is_recorded_waited_for_or_sent_again_bounded() {
+        let spent: SweepReconciliation<&str> = SweepReconciliation::Spent("tx");
+        assert_eq!(spent.decide(0), InDoubtSweepDecision::Record("tx"));
+        assert_eq!(
+            SweepReconciliation::<&str>::Spent("tx").decide(MAX_SHARED_SWEEP_RESENDS),
+            InDoubtSweepDecision::Record("tx"),
+            "a spend is recorded past the limit too"
+        );
+        assert_eq!(
+            SweepReconciliation::<()>::SpendPending.decide(0),
+            InDoubtSweepDecision::Wait
+        );
+        for resends in 0..MAX_SHARED_SWEEP_RESENDS {
+            assert_eq!(
+                SweepReconciliation::<()>::Unspent.decide(resends),
+                InDoubtSweepDecision::Resend
+            );
+        }
+        assert_eq!(
+            SweepReconciliation::<()>::Unspent.decide(MAX_SHARED_SWEEP_RESENDS),
+            InDoubtSweepDecision::ResendLimitReached
+        );
+        assert_eq!(
+            SweepReconciliation::<()>::OutputNotFound.decide(0),
+            InDoubtSweepDecision::OutputNotFound
+        );
+        assert_eq!(
+            SweepReconciliation::Spent(7_u8).map_spent(u32::from),
+            SweepReconciliation::Spent(7_u32)
+        );
     }
 
     /// A sweep in doubt is reconciled by the swap's output's key image,

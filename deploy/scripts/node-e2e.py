@@ -9242,7 +9242,7 @@ def scenario_sdk_wiring(branch: str) -> "callable":
                           f"{result.stderr.strip().splitlines()[-1:] or ''}")
         expected = "Completed for both roles" if branch == "claim" else "Refunded for both roles"
         outcome = next((line for line in result.stdout.splitlines() if expected in line), None)
-        if outcome is None or "confirmed at height" not in outcome:
+        if outcome is None or "confirmed" not in outcome:
             raise Failure(f"lifecycle-wiring ({branch}) printed no {expected!r} with a confirmed Monero sweep")
         if "private_key_bytes_printed=false" not in result.stdout:
             raise Failure("lifecycle-wiring did not end with its no-secrets line")

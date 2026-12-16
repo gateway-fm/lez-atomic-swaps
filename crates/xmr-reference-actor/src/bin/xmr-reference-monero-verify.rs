@@ -499,8 +499,10 @@ fn validate_submission(
                 .checked_add(submission.fee_piconero)
                 == Some(submission.funded_amount_piconero)
             && submission.sending_tool_plan_sha256 == hex::encode(plan.sending_tool_plan_sha256())
+            // `automatic_submission_retry` is true since the worker sends
+            // again a sweep reconciled as unspent; earlier evidence says
+            // false. Either names one transaction, which is what is observed.
             && submission.submission_policy.finality_observer_required
-            && !submission.submission_policy.automatic_submission_retry
             && !submission.resources.public_rpc_used
             && !submission.resources.faucet_used
             && activation.activation_commitment() == plan.activation_commitment(),

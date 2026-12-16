@@ -18,8 +18,19 @@
 //!
 //! What it delegates, to an [`XmrLifecycleChainsV1`]: reading the LEZ escrow
 //! and its finalized time, sending tags 13 to 17, and the Monero funding,
-//! check and sweep. The chains decide nothing: every protocol check is made
-//! here, on what they return.
+//! check, sweep and the reconciliation of a sweep in doubt. The chains decide
+//! nothing: every protocol check is made here, on what they return.
+//!
+//! A sweep whose outcome is not known (a crash, or an answer lost) is
+//! reconciled as the Taker Node's is, with the adapter's
+//! [`SweepReconciliation::decide`]: spent in a block, it is recorded; in the
+//! pool, the actor waits; unspent, it is sent again from a fresh wallet file,
+//! at most [`MAX_SHARED_SWEEP_RESENDS`] times.
+//!
+//! From R the Taker's refund (tag 16) is valid until a punishment lands, also
+//! after an authorised claim the Maker did not complete (ADR 0218); from P the
+//! Maker's punishment (tag 17) races it. Whichever lands first ends the swap,
+//! and each role's actor gives way to it.
 
 use std::{
     fs::{self, OpenOptions},
@@ -34,6 +45,7 @@ use async_trait::async_trait;
 use lez_adaptor_signature::{
     adapt_presignature, aggregate_adaptor_presignature, verify_final_signature,
 };
+use lez_xmr_monero_adapter::{InDoubtSweepDecision, MAX_SHARED_SWEEP_RESENDS, SweepReconciliation};
 use lez_xmr_swap_sdk::{
     CrossCurveScalar, MAX_XMR_ACTIVATION_WIRE_BYTES, MAX_XMR_AGREEMENT_WIRE_BYTES,
     MoneroPrivateViewKey, ReconstructedMoneroSpendKey, XmrActivatedAgreementV1, XmrAgreementV1,
@@ -98,11 +110,17 @@ pub struct XmrMoneroFundingV1 {
     pub restore_height: u64,
 }
 
+/// What [`XmrLifecycleChainsV1::reconcile_monero_sweep`] found: the
+/// adapter's reconciliation, the spending sweep named as a receipt.
+pub type XmrSweepReconciliationV1 = SweepReconciliation<String>;
+
 /// The chain effects of one role, for [`XmrReferenceRoleActor`]. Every call
 /// may be made again after a crash: a submission whose effect is already
 /// final must not fail the swap (the actor reads the escrow before it sends
-/// again), and the Monero effects are made at most once per intent the actor
-/// records.
+/// again). The Monero funding is made at most once per intent the actor
+/// records; a sweep is sent again only after
+/// [`Self::reconcile_monero_sweep`] proved the shared output unspent with
+/// nothing in the pool.
 #[async_trait]
 pub trait XmrLifecycleChainsV1: Send + Sync {
     /// Names the swap the actor drives next, with its validated stages, before
@@ -146,14 +164,33 @@ pub trait XmrLifecycleChainsV1: Send + Sync {
         view: MoneroPrivateViewKey,
     ) -> Result<Option<XmrMoneroFundingV1>>;
     /// Sweeps the shared output with the rebuilt key to the role's wallet;
-    /// returns a receipt.
+    /// returns a receipt. `attempt` (1, then one more per send again) names
+    /// the shared wallet file the send restores: each send uses a fresh one,
+    /// so that no file holding a failed transaction is reused. Any error is
+    /// taken as an outcome not known: the actor reconciles before it sends
+    /// again.
     async fn sweep_monero(
         &self,
         agreement: &XmrAgreementV1,
         funding: &XmrMoneroFundingV1,
         key: ReconstructedMoneroSpendKey,
         view: MoneroPrivateViewKey,
+        attempt: u32,
     ) -> Result<String>;
+    /// Reconciles the sweep of `attempt` whose outcome is not known, sending
+    /// nothing: restores that attempt's wallet file from the rebuilt key, or
+    /// reopens it, and reads the shared output's key image at monerod
+    /// (`MoneroRegtestWalletEffects::reconcile_shared_sweep`). A spend in a
+    /// block is named as [`Self::sweep_monero`]'s receipt names a sweep. On
+    /// Regtest an implementation may mine a spend it finds in the pool.
+    async fn reconcile_monero_sweep(
+        &self,
+        agreement: &XmrAgreementV1,
+        funding: &XmrMoneroFundingV1,
+        key: ReconstructedMoneroSpendKey,
+        view: MoneroPrivateViewKey,
+        attempt: u32,
+    ) -> Result<XmrSweepReconciliationV1>;
 }
 
 /// One role's actor over its swaps' role roots under `swaps_root`.
@@ -227,6 +264,14 @@ pub struct XmrLifecycleRecordV1 {
     pub intents: Vec<String>,
     pub monero_funding: Option<XmrMoneroFundingV1>,
     pub monero_sweep: Option<String>,
+    /// The sweeps sent, each from its own wallet file (`attempt` of
+    /// [`XmrLifecycleChainsV1::sweep_monero`]).
+    #[serde(default)]
+    pub monero_sweep_attempts: u32,
+    /// Of those, the sends again after a reconciliation proved the output
+    /// unspent: at most [`MAX_SHARED_SWEEP_RESENDS`].
+    #[serde(default)]
+    pub monero_sweep_resends: u32,
 }
 
 impl XmrLifecycleRecordV1 {
@@ -404,6 +449,8 @@ impl<C: XmrLifecycleChainsV1> XmrReferenceRoleActor<C> {
             intents: Vec::new(),
             monero_funding: None,
             monero_sweep: None,
+            monero_sweep_attempts: 0,
+            monero_sweep_resends: 0,
         };
         write_record(&root, &record)?;
         swap.snapshot(&record)
@@ -476,21 +523,14 @@ impl<C: XmrLifecycleChainsV1> XmrReferenceRoleActor<C> {
                 (escrow.state != XmrEscrowStateV1::Absent).then_some(XmrLifecyclePhaseV1::LezLocked)
             }
             XmrLifecyclePhaseV1::LezLocked | XmrLifecyclePhaseV1::BothLocked
-                if escrow.state == XmrEscrowStateV1::Refunded || now >= windows.refund_at_ms() =>
+                if matches!(
+                    escrow.state,
+                    XmrEscrowStateV1::Refunded | XmrEscrowStateV1::Punished
+                ) || (now >= windows.refund_at_ms()
+                    && escrow.state != XmrEscrowStateV1::Claimed) =>
             {
                 // From R the refund is the Taker's way out, in either phase.
-                if escrow.state != XmrEscrowStateV1::Refunded {
-                    ensure!(
-                        escrow.state == XmrEscrowStateV1::Funded,
-                        "the escrow is {:?}: no refund",
-                        escrow.state
-                    );
-                    Self::intend(swap, record, "tag16")?;
-                    chains
-                        .submit_refund(&swap.agreement, swap.taker_refund_signature()?)
-                        .await?;
-                }
-                Some(XmrLifecyclePhaseV1::RefundAuthorized)
+                self.taker_refund(swap, record, &escrow).await?
             }
             XmrLifecyclePhaseV1::LezLocked => {
                 match chains
@@ -506,7 +546,8 @@ impl<C: XmrLifecycleChainsV1> XmrReferenceRoleActor<C> {
             }
             XmrLifecyclePhaseV1::BothLocked => {
                 if command == XmrLifecycleCommandV1::Refund {
-                    // Before R there is no refund yet.
+                    // Before R there is no refund yet; a claim that landed
+                    // leaves none.
                     return Ok(None);
                 }
                 if escrow.state == XmrEscrowStateV1::Funded {
@@ -530,51 +571,102 @@ impl<C: XmrLifecycleChainsV1> XmrReferenceRoleActor<C> {
                 )
                 .then_some(XmrLifecyclePhaseV1::ClaimAuthorized)
             }
-            XmrLifecyclePhaseV1::ClaimAuthorized => {
-                if escrow.state != XmrEscrowStateV1::Claimed {
+            XmrLifecyclePhaseV1::ClaimAuthorized => match escrow.state {
+                // A claim command never moves to the refund branch.
+                XmrEscrowStateV1::Claimed if command == XmrLifecycleCommandV1::Refund => None,
+                XmrEscrowStateV1::Claimed => {
+                    let partial = escrow
+                        .published_claim_partial
+                        .context("the escrow shows no published claim partial")?;
+                    let signature = escrow
+                        .claim_signature
+                        .context("the escrow shows no claim signature")?;
+                    // No journal: Stage B, the published partial, tag 15 and
+                    // the Taker's share.
+                    let key = || {
+                        Ok(swap.activation.recover_claim_spend_key(
+                            &swap.agreement,
+                            swap.share()?,
+                            partial,
+                            signature,
+                        )?)
+                    };
+                    self.sweep(swap, record, key)
+                        .await?
+                        .then_some(XmrLifecyclePhaseV1::Completed)
+                }
+                XmrEscrowStateV1::Funded | XmrEscrowStateV1::ClaimAuthorized
+                    if now < windows.refund_at_ms() =>
+                {
+                    // The Maker's claim may still land before R.
+                    None
+                }
+                _ => {
+                    // The Maker did not claim before R, or the swap ended
+                    // otherwise: from R tag 16 is valid until a punishment
+                    // lands (ADR 0218).
                     ensure!(
-                        now < windows.refund_at_ms(),
-                        "the Maker did not claim before R; the SDK's lifecycle has no refund \
-                         after an authorised claim, and the escrow is {:?}",
+                        command != XmrLifecycleCommandV1::Claim,
+                        "the Maker did not claim before R and the escrow is {:?}: the claim \
+                         is over; refund (tag 16 is valid from R until a punishment lands)",
                         escrow.state
                     );
-                    return Ok(None);
+                    self.taker_refund(swap, record, &escrow).await?
                 }
-                let partial = escrow
-                    .published_claim_partial
-                    .context("the escrow shows no published claim partial")?;
-                let signature = escrow
-                    .claim_signature
-                    .context("the escrow shows no claim signature")?;
-                // No journal: Stage B, the published partial, tag 15 and the
-                // Taker's share.
-                let key = swap.activation.recover_claim_spend_key(
-                    &swap.agreement,
-                    swap.share()?,
-                    partial,
-                    signature,
-                )?;
-                self.sweep(swap, record, key).await?;
-                Some(XmrLifecyclePhaseV1::Completed)
-            }
-            XmrLifecyclePhaseV1::RefundAuthorized => {
-                if escrow.state == XmrEscrowStateV1::Refunded {
-                    Some(XmrLifecyclePhaseV1::Refunded)
-                } else {
-                    if escrow.state == XmrEscrowStateV1::Funded && now < windows.punish_at_ms() {
-                        chains
-                            .submit_refund(&swap.agreement, swap.taker_refund_signature()?)
-                            .await?;
+            },
+            XmrLifecyclePhaseV1::RefundAuthorized => match escrow.state {
+                XmrEscrowStateV1::Refunded => Some(XmrLifecyclePhaseV1::Refunded),
+                // The punishment landed first: tag 16 is refused for good.
+                XmrEscrowStateV1::Punished => Some(XmrLifecyclePhaseV1::PunishAuthorized),
+                XmrEscrowStateV1::Funded | XmrEscrowStateV1::ClaimAuthorized => {
+                    // Valid until a punishment lands: sent again until one
+                    // of the two is final.
+                    chains
+                        .submit_refund(&swap.agreement, swap.taker_refund_signature()?)
+                        .await?;
+                    match chains.observe_escrow(&swap.agreement).await?.state {
+                        XmrEscrowStateV1::Refunded => Some(XmrLifecyclePhaseV1::Refunded),
+                        XmrEscrowStateV1::Punished => Some(XmrLifecyclePhaseV1::PunishAuthorized),
+                        _ => None,
                     }
-                    (chains.observe_escrow(&swap.agreement).await?.state
-                        == XmrEscrowStateV1::Refunded)
-                        .then_some(XmrLifecyclePhaseV1::Refunded)
                 }
-            }
-            XmrLifecyclePhaseV1::PunishAuthorized
-            | XmrLifecyclePhaseV1::Completed
+                XmrEscrowStateV1::Absent | XmrEscrowStateV1::Claimed => {
+                    bail!("the escrow is {:?}: no refund", escrow.state)
+                }
+            },
+            // The Taker's PunishAuthorized only records a punishment that
+            // landed.
+            XmrLifecyclePhaseV1::PunishAuthorized => (escrow.state == XmrEscrowStateV1::Punished)
+                .then_some(XmrLifecyclePhaseV1::Punished),
+            XmrLifecyclePhaseV1::Completed
             | XmrLifecyclePhaseV1::Refunded
             | XmrLifecyclePhaseV1::Punished => None,
+        })
+    }
+
+    /// The Taker's refund from R (ADR 0218): tag 16 is sent from `Funded` or
+    /// `XmrClaimAuthorized`, the states it is valid in until a punishment
+    /// lands; a refund already final moves on; a punishment final first
+    /// refuses it, and the swap ends punished.
+    async fn taker_refund(
+        &self,
+        swap: &RoleSwap,
+        record: &mut XmrLifecycleRecordV1,
+        escrow: &XmrEscrowObservationV1,
+    ) -> Result<Option<XmrLifecyclePhaseV1>> {
+        Ok(match escrow.state {
+            XmrEscrowStateV1::Refunded => Some(XmrLifecyclePhaseV1::RefundAuthorized),
+            XmrEscrowStateV1::Punished => Some(XmrLifecyclePhaseV1::PunishAuthorized),
+            XmrEscrowStateV1::Funded | XmrEscrowStateV1::ClaimAuthorized => {
+                Self::intend(swap, record, "tag16")?;
+                self.chains
+                    .submit_refund(&swap.agreement, swap.taker_refund_signature()?)
+                    .await?;
+                Some(XmrLifecyclePhaseV1::RefundAuthorized)
+            }
+            XmrEscrowStateV1::Absent | XmrEscrowStateV1::Claimed => {
+                bail!("the escrow is {:?}: no refund", escrow.state)
+            }
         })
     }
 
@@ -641,12 +733,30 @@ impl<C: XmrLifecycleChainsV1> XmrReferenceRoleActor<C> {
                 XmrEscrowStateV1::Punished => Some(XmrLifecyclePhaseV1::PunishAuthorized),
                 _ => None,
             },
-            XmrLifecyclePhaseV1::ClaimAuthorized => {
-                if escrow.state == XmrEscrowStateV1::ClaimAuthorized {
-                    ensure!(
-                        now < windows.refund_at_ms(),
-                        "R has passed: the claim (tag 15) can no longer land"
+            XmrLifecyclePhaseV1::ClaimAuthorized => match escrow.state {
+                XmrEscrowStateV1::ClaimAuthorized if now < windows.refund_at_ms() => {
+                    if command == XmrLifecycleCommandV1::Refund {
+                        // Before R the claim is the Maker's only way on.
+                        return Ok(None);
+                    }
+                    // Tag 15 is sent only while it still lands before R, as
+                    // the Maker Node does: a later one may be refused after
+                    // its signature, the Maker's share, is out, and the
+                    // Taker then refunds and sweeps too.
+                    let deadline = windows.refund_at_ms().saturating_sub(
+                        windows
+                            .refund_at_ms()
+                            .saturating_sub(windows.maker_xmr_funding_cutoff_ms())
+                            / 2,
                     );
+                    if now >= deadline {
+                        ensure!(
+                            command != XmrLifecycleCommandV1::Claim,
+                            "past the claim deadline, half the claim window before R: tag 15 \
+                             is not sent; the Taker refunds from R"
+                        );
+                        return Ok(None);
+                    }
                     let partial = escrow
                         .published_claim_partial
                         .context("the escrow shows no published claim partial")?;
@@ -654,10 +764,31 @@ impl<C: XmrLifecycleChainsV1> XmrReferenceRoleActor<C> {
                     Self::intend(swap, record, "tag15")?;
                     chains.submit_claim(&swap.agreement, signature).await?;
                     escrow = chains.observe_escrow(&swap.agreement).await?;
+                    (escrow.state == XmrEscrowStateV1::Claimed)
+                        .then_some(XmrLifecyclePhaseV1::Completed)
                 }
-                (escrow.state == XmrEscrowStateV1::Claimed)
-                    .then_some(XmrLifecyclePhaseV1::Completed)
-            }
+                XmrEscrowStateV1::Claimed if command == XmrLifecycleCommandV1::Refund => None,
+                XmrEscrowStateV1::Claimed => Some(XmrLifecyclePhaseV1::Completed),
+                _ if command == XmrLifecycleCommandV1::Claim => bail!(
+                    "R has passed and the escrow is {:?}: the claim (tag 15) can no longer land",
+                    escrow.state
+                ),
+                // The Taker refunded from R: its signature reveals its share,
+                // and the Maker sweeps its Monero back.
+                XmrEscrowStateV1::Refunded => Some(XmrLifecyclePhaseV1::RefundAuthorized),
+                XmrEscrowStateV1::Punished => Some(XmrLifecyclePhaseV1::PunishAuthorized),
+                XmrEscrowStateV1::Funded | XmrEscrowStateV1::ClaimAuthorized
+                    if now >= windows.punish_at_ms() =>
+                {
+                    // From P the punishment races the Taker's refund.
+                    Self::intend(swap, record, "tag17")?;
+                    chains.submit_punish(&swap.agreement).await?;
+                    Some(XmrLifecyclePhaseV1::PunishAuthorized)
+                }
+                // Between R and P: tag 15 can no longer land; the Taker's
+                // refund may, and the punishment is not valid yet.
+                _ => None,
+            },
             XmrLifecyclePhaseV1::RefundAuthorized => {
                 ensure!(
                     escrow.state == XmrEscrowStateV1::Refunded,
@@ -670,50 +801,113 @@ impl<C: XmrLifecycleChainsV1> XmrReferenceRoleActor<C> {
                         .context("the escrow shows no refund signature")?;
                     // No journal: Stage B's refund presignature, tag 16 and
                     // the Maker's share.
-                    let key = swap.activation.recover_refund_spend_key(
-                        &swap.agreement,
-                        swap.share()?,
-                        signature,
-                    )?;
-                    self.sweep(swap, record, key).await?;
+                    let key = || {
+                        Ok(swap.activation.recover_refund_spend_key(
+                            &swap.agreement,
+                            swap.share()?,
+                            signature,
+                        )?)
+                    };
+                    if !self.sweep(swap, record, key).await? {
+                        return Ok(None);
+                    }
                 }
                 Some(XmrLifecyclePhaseV1::Refunded)
             }
-            XmrLifecyclePhaseV1::PunishAuthorized => (escrow.state == XmrEscrowStateV1::Punished)
-                .then_some(XmrLifecyclePhaseV1::Punished),
+            XmrLifecyclePhaseV1::PunishAuthorized => match escrow.state {
+                XmrEscrowStateV1::Punished => Some(XmrLifecyclePhaseV1::Punished),
+                // The Taker's refund landed first: tag 17 is refused for
+                // good, and the Maker sweeps its Monero back.
+                XmrEscrowStateV1::Refunded => Some(XmrLifecyclePhaseV1::RefundAuthorized),
+                XmrEscrowStateV1::Funded | XmrEscrowStateV1::ClaimAuthorized => {
+                    // Sent again until it or the refund is final.
+                    chains.submit_punish(&swap.agreement).await?;
+                    match chains.observe_escrow(&swap.agreement).await?.state {
+                        XmrEscrowStateV1::Punished => Some(XmrLifecyclePhaseV1::Punished),
+                        XmrEscrowStateV1::Refunded => Some(XmrLifecyclePhaseV1::RefundAuthorized),
+                        _ => None,
+                    }
+                }
+                XmrEscrowStateV1::Absent | XmrEscrowStateV1::Claimed => {
+                    bail!("the escrow is {:?}: no punishment", escrow.state)
+                }
+            },
             XmrLifecyclePhaseV1::Completed
             | XmrLifecyclePhaseV1::Refunded
             | XmrLifecyclePhaseV1::Punished => None,
         })
     }
 
-    /// Sweeps the shared output once: the intent is recorded first, and a
-    /// sweep started and not recorded is never sent again by the actor.
+    /// Sweeps the shared output; whether the sweep is recorded. A sweep
+    /// started and not recorded is in doubt: it is reconciled on the chain
+    /// first (see the module's documentation) and sent again only once the
+    /// output is proven unspent with nothing in the pool, at most
+    /// [`MAX_SHARED_SWEEP_RESENDS`] times. `key` rebuilds the spend key for
+    /// each wallet call.
     async fn sweep(
         &self,
         swap: &RoleSwap,
         record: &mut XmrLifecycleRecordV1,
-        key: ReconstructedMoneroSpendKey,
-    ) -> Result<()> {
+        key: impl Fn() -> Result<ReconstructedMoneroSpendKey>,
+    ) -> Result<bool> {
         if record.monero_sweep.is_some() {
-            return Ok(());
+            return Ok(true);
         }
-        ensure!(
-            !record.started("monero-sweep"),
-            "a sweep of the shared output was started and not recorded: reconcile it \
-             before sweeping again"
-        );
         let funding = record
             .monero_funding
             .clone()
             .context("no Monero funding is recorded")?;
-        Self::intend(swap, record, "monero-sweep")?;
+        // A record from before the attempts were counted names its one send
+        // attempt 1.
+        let sent = record
+            .monero_sweep_attempts
+            .max(u32::from(record.started("monero-sweep")));
+        if sent > 0 {
+            let reconciled = self
+                .chains
+                .reconcile_monero_sweep(&swap.agreement, &funding, key()?, swap.view_key()?, sent)
+                .await
+                .context("reconcile the sweep in doubt; nothing was sent")?;
+            match reconciled.decide(record.monero_sweep_resends) {
+                InDoubtSweepDecision::Record(receipt) => {
+                    record.monero_sweep = Some(receipt);
+                    record.monero_sweep_attempts = sent;
+                    write_record(&swap.root, record)?;
+                    return Ok(true);
+                }
+                InDoubtSweepDecision::Wait => return Ok(false),
+                InDoubtSweepDecision::OutputNotFound => bail!(
+                    "the sweep in doubt: the shared wallet holds no confirmed output of the \
+                     swap's amount (a daemon behind, or a restore height above the funding); \
+                     nothing was sent"
+                ),
+                InDoubtSweepDecision::ResendLimitReached => bail!(
+                    "the sweep in doubt was sent again {MAX_SHARED_SWEEP_RESENDS} times and the \
+                     shared output is still unspent: the actor sends nothing more; recover the \
+                     Monero by hand (docs/sdk-lez-xmr.md, \"Recovering the Monero\")"
+                ),
+                InDoubtSweepDecision::Resend => record.monero_sweep_resends += 1,
+            }
+        }
+        // Recorded before the send, with the attempt's wallet file.
+        record.monero_sweep_attempts = sent + 1;
+        if !record.started("monero-sweep") {
+            record.intents.push("monero-sweep".to_owned());
+        }
+        write_record(&swap.root, record)?;
         let receipt = self
             .chains
-            .sweep_monero(&swap.agreement, &funding, key, swap.view_key()?)
+            .sweep_monero(
+                &swap.agreement,
+                &funding,
+                key()?,
+                swap.view_key()?,
+                record.monero_sweep_attempts,
+            )
             .await?;
         record.monero_sweep = Some(receipt);
-        write_record(&swap.root, record)
+        write_record(&swap.root, record)?;
+        Ok(true)
     }
 }
 

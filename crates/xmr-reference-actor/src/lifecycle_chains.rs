@@ -67,7 +67,7 @@ use lez_bridge_protocol::{
 };
 use lez_xmr_monero_adapter::{
     ExpectedMoneroOutput, MoneroAddress, MoneroChainIdentityAttestor, MoneroOutputVerifier,
-    MoneroRegtestMining, MoneroRegtestWalletEffects, MoneroWalletRpcLock,
+    MoneroRegtestMining, MoneroRegtestWalletEffects, MoneroWalletRpcLock, SweepReconciliation,
 };
 use lez_xmr_swap_sdk::{
     MoneroPrivateViewKey, ReconstructedMoneroSpendKey, XmrActivatedAgreementV1, XmrAgreementV1,
@@ -79,7 +79,7 @@ use zeroize::Zeroizing;
 
 use crate::{
     XmrEscrowObservationV1, XmrEscrowStateV1, XmrLifecycleChainsV1, XmrMoneroFundingV1,
-    XmrRoleConfigV1, agreement_monero_identity, agreement_monero_network,
+    XmrRoleConfigV1, XmrSweepReconciliationV1, agreement_monero_identity, agreement_monero_network,
 };
 
 /// The per-swap record of the chains, in `<state root>/<swap id hex>/`.
@@ -1263,6 +1263,7 @@ impl XmrLifecycleChainsV1 for XmrNodeChainsV1 {
         funding: &XmrMoneroFundingV1,
         key: ReconstructedMoneroSpendKey,
         view: MoneroPrivateViewKey,
+        attempt: u32,
     ) -> Result<String> {
         let view_bytes = view.into_monero_little_endian();
         self.with_wallet(move || async move {
@@ -1270,7 +1271,9 @@ impl XmrLifecycleChainsV1 for XmrNodeChainsV1 {
             let role = self.role_wallet()?;
             role.open_role_wallet().await?;
             let destination = role.primary_standard_address().await?;
-            let name = self.wallet_name(agreement, "sweep");
+            // A fresh wallet file per attempt: a file holding a failed
+            // transaction is never reused.
+            let name = self.wallet_name(agreement, &format!("sweep-{attempt}"));
             let password = wallet_password(&view_bytes);
             let amount = agreement.body().monero().amount_piconero();
             let swept = match &mining {
@@ -1320,6 +1323,51 @@ impl XmrLifecycleChainsV1 for XmrNodeChainsV1 {
             };
             let _ = role.open_role_wallet().await;
             Ok(swept?)
+        })
+        .await
+    }
+
+    async fn reconcile_monero_sweep(
+        &self,
+        agreement: &XmrAgreementV1,
+        funding: &XmrMoneroFundingV1,
+        key: ReconstructedMoneroSpendKey,
+        view: MoneroPrivateViewKey,
+        attempt: u32,
+    ) -> Result<XmrSweepReconciliationV1> {
+        let view_bytes = view.into_monero_little_endian();
+        self.with_wallet(move || async move {
+            let mining = self.daemon(agreement).await?;
+            let role = self.role_wallet()?;
+            let reconciled = role
+                .reconcile_shared_sweep(
+                    agreement.shared_address(),
+                    key,
+                    view_key(&view_bytes)?,
+                    self.wallet_name(agreement, &format!("sweep-{attempt}")),
+                    wallet_password(&view_bytes).to_string(),
+                    funding.restore_height,
+                    agreement.body().monero().amount_piconero(),
+                )
+                .await;
+            let reopened = role.open_role_wallet().await;
+            let reconciled = reconciled?;
+            reopened?;
+            // On Regtest the role mines a spend in the pool; elsewhere the
+            // network's miners do.
+            if let (SweepReconciliation::SpendPending, Some(mining)) = (&reconciled, &mining) {
+                role.mine_confirmations(mining, role.primary_standard_address().await?)
+                    .await?;
+            }
+            Ok(reconciled.map_spent(|sweep| {
+                format!(
+                    "tx {} received {} piconero (fee {}), confirmed: found spent on the chain \
+                     by its key image",
+                    hex::encode(AsRef::<[u8]>::as_ref(&sweep.transaction_id())),
+                    sweep.received_amount_piconero(),
+                    sweep.fee_piconero()
+                )
+            }))
         })
         .await
     }
