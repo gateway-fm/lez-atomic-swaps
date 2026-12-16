@@ -596,9 +596,10 @@ file `xmr-<swap id>-claim-<attempt>` (one a crash kept from being made is
 restored), and asks `monerod` for the shared output's key image; a spend in a
 block is recorded as the sweep, one in the pool is waited for, and only an
 output proven unspent is swept again, at most five times. `status_detail`
-says which. The files to keep and the steps by hand
-(`xmr-reference-actor recover-monero`) are in the
-[SDK guide](../sdk-lez-xmr.md#recovering-the-monero).
+says which. The files to keep and the steps by hand for each role and each
+loss (`xmr-reference-actor recover-monero`, which reads the LEZ signatures
+from the Node's files or from LEZ itself) are in the
+[recovery runbook](../runbooks/xmr-recovery.md).
 `xmr_maker_did_not_claim` carries the `status_detail` "the claim was
 authorised on LEZ (tag 14) and the Maker did not claim before the refund time,
 so it no longer can: refund (tag 16) before the punish time; from it the Maker
