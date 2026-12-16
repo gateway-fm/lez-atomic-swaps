@@ -4382,7 +4382,8 @@ def lez_other_transactions(account_id: str, after_block: int) -> list:
 
 
 def lez_theft_transfers(payer: str, recipient: str, after_block: int, count: int) -> int:
-    """A test hook's nonce thefts (zec-maker-claim-collision, xmr-punish-replans):
+    """A test hook's nonce thefts (zec-maker-claim-collision, xmr-punish-replans,
+    xmr-refund-after-punish-time):
     exactly `count` native transfers from `payer` to `recipient` after
     `after_block`, and no other transaction of `payer` outside the escrow.
     Returns the LEZ fees they cost `payer`."""
@@ -8920,10 +8921,12 @@ def scenario_xmr_refund_after_punish_time(stamp: str) -> dict:
     Taker each), so it cannot land. The Taker Node, started past P, refunds by
     itself; the hook is then cleared. Asserted: the Taker refunded past P by
     itself; the Maker's punishment gave way and the Maker swept its
-    Monero back (refunded); LEZ back to the Taker, plus the stolen units."""
+    Monero back (refunded); LEZ back to the Taker, plus the stolen units, less
+    the LEZ fees the Maker paid for them."""
     xmr_require_test_hooks("maker")
     maker_owner = lez_owner_account("maker")
     before = xmr_before()
+    before_block = _lez_spent["through"]
     slots_before = xmr_punish_supersessions()
     nonce = lez_account_nonce(maker_owner)
     offer_id = f"offer-e2e-xmr-{stamp}"
@@ -8956,10 +8959,18 @@ def scenario_xmr_refund_after_punish_time(stamp: str) -> dict:
     swept = xmr_assert_swept("maker", before, "the Maker's sweep back")
     thefts = lez_account_nonce(maker_owner) - nonce
     log(f"  the Maker's owner signed {thefts} transactions while its punishment was held back")
+    # Each theft is a native transfer of one unit to the Taker whose fee the
+    # Maker paid (LEZ v0.4.1), as in xmr-punish-replans: exactly `thefts` of
+    # them, final first, nothing else beside the escrow.
+    tip = lez_rpc_number(STACK_SEQUENCER_URL, "getLastBlockId")
+    if isinstance(tip, int):
+        wait_lez_final_through(tip, timing_profile(), "the thefts")
+    theft_fees = lez_theft_transfers(maker_owner, lez_owner_account("taker"), before_block, thefts)
     lez = assert_lez_settled(before["lez"], "refunded", phase,
-                             surplus={role: (thefts if role == "taker" else -thefts) for role in before["lez"]})
+                             surplus={role: (thefts if role == "taker" else -thefts - theft_fees)
+                                      for role in before["lez"]})
     return {"swap_id": swap_id, "offer_id": offer_id, "windows": windows, **lez, "maker_terminal_phase": phase,
-            "maker_monero_refund_sweep": swept, "punish_nonce_thefts": thefts}
+            "maker_monero_refund_sweep": swept, "punish_nonce_thefts": thefts, "punish_nonce_theft_fees": theft_fees}
 
 
 def scenario_xmr_maker_never_funds_late_refund(stamp: str) -> dict:
