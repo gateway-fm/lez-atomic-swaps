@@ -152,6 +152,7 @@ use lez_xmr_swap_sdk::{
 pub use lifecycle_port::{
     XMR_LIFECYCLE_RECORD_FILE, XmrEscrowObservationV1, XmrEscrowStateV1, XmrLifecycleChainsV1,
     XmrLifecycleRecordV1, XmrMoneroFundingV1, XmrReferenceActorError, XmrReferenceRoleActor,
+    XmrSweepReconciliationV1,
 };
 #[cfg(feature = "sessions")]
 pub use maker_refund_activation::{

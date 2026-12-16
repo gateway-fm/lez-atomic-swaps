@@ -56,9 +56,10 @@ use lez_btc_role_lifecycle::{
 use lez_swap_core::{Phase, SwapId};
 use lez_swap_store::TakerFacadeActionV1;
 use lez_xmr_monero_adapter::{
-    ExpectedMoneroOutput, LoopbackRpcEndpoint, MoneroAddress, MoneroChainIdentityAttestor,
-    MoneroOutputVerifier, MoneroRegtestMining, MoneroRegtestWalletEffects, MoneroTransactionId,
-    MoneroWalletEffectError, MoneroWalletRpcLock, SharedSweepReconciliation,
+    ExpectedMoneroOutput, InDoubtSweepDecision, LoopbackRpcEndpoint, MAX_SHARED_SWEEP_RESENDS,
+    MoneroAddress, MoneroChainIdentityAttestor, MoneroOutputVerifier, MoneroRegtestMining,
+    MoneroRegtestWalletEffects, MoneroTransactionId, MoneroWalletEffectError, MoneroWalletRpcLock,
+    SweepReconciliation,
 };
 use lez_xmr_swap_sdk::{
     CrossCurveScalar, MoneroPrivateViewKey, ReconstructedMoneroSpendKey, XmrActivatedAgreementV1,
@@ -87,7 +88,8 @@ const SWEEP_RETRY_MAX_MS: u64 = 15 * 60_000;
 /// How often a sweep in doubt is sent again after the chain proved the
 /// shared output unspent with nothing in the pool; past it the swap stays in
 /// doubt for its owner (`docs/sdk-lez-xmr.md`, "Recovering the Monero").
-const MAX_SWEEP_RESENDS: u32 = 5;
+/// The adapter's, shared with the Maker's refund worker and the SDK facade.
+const MAX_SWEEP_RESENDS: u32 = MAX_SHARED_SWEEP_RESENDS;
 /// Bounded finalized-history scans per effect and tick.
 const SCANS_PER_TICK: usize = 8;
 /// How long a Monero step waits for the role's wallet-rpc lock, and how long
@@ -1950,19 +1952,9 @@ pub(super) trait XmrClaimChains: Sync {
     async fn sweep_confirmed(&self, sweep: &XmrClaimSweepV1) -> Result<bool>;
 }
 
-/// What a sweep in doubt turned out to be on the Monero chain.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) enum SweepReconciled {
-    /// The output is unspent in blocks and in the pool: nothing went out,
-    /// or it was dropped. It may be sent again.
-    Unspent,
-    /// A spend of it is in the pool: wait for it.
-    Pending,
-    /// Spent in a block, by this sweep.
-    Spent(XmrClaimSweepV1),
-    /// The wallet holds no confirmed output of the swap's amount.
-    OutputNotFound,
-}
+/// What a sweep in doubt turned out to be on the Monero chain, the spend
+/// named as the progress record keeps it.
+pub(super) type SweepReconciled = SweepReconciliation<XmrClaimSweepV1>;
 
 /// One step of the claim. Each effect is journaled in the progress record
 /// before or as it happens, so a crash anywhere resumes without repeating
@@ -2248,8 +2240,9 @@ async fn reconcile_sweep_step<C: XmrClaimChains>(
     let wait_from_now = |files: &XmrSwapFiles, wait: u64| {
         files.update(|record| record.claim_sweep_retry_at_ms = Some(now_ms.saturating_add(wait)))
     };
-    match chains.reconcile_sweep(signature, partial, attempt).await {
-        Ok(SweepReconciled::Spent(sweep)) => {
+    let reconciled = chains.reconcile_sweep(signature, partial, attempt).await;
+    match reconciled.map(|reconciled| reconciled.decide(progress.claim_sweep_resends)) {
+        Ok(InDoubtSweepDecision::Record(sweep)) => {
             files.update(|record| {
                 record.claim_sweep = Some(sweep);
                 record.claim_sweep_in_doubt = false;
@@ -2257,11 +2250,11 @@ async fn reconcile_sweep_step<C: XmrClaimChains>(
             })?;
             Ok(())
         }
-        Ok(SweepReconciled::Pending) => {
+        Ok(InDoubtSweepDecision::Wait) => {
             wait_from_now(files, SWEEP_RETRY_FIRST_MS)?;
             chains.mine().await
         }
-        Ok(SweepReconciled::Unspent) if progress.claim_sweep_resends < MAX_SWEEP_RESENDS => {
+        Ok(InDoubtSweepDecision::Resend) => {
             let progress = files.update(|record| {
                 record.claim_sweep_in_doubt = false;
                 record.claim_sweep_resends += 1;
@@ -2269,11 +2262,11 @@ async fn reconcile_sweep_step<C: XmrClaimChains>(
             })?;
             send_sweep(chains, files, &progress, signature, partial, now_ms).await
         }
-        Ok(SweepReconciled::Unspent) => {
+        Ok(InDoubtSweepDecision::ResendLimitReached) => {
             wait_from_now(files, SWEEP_RETRY_MAX_MS)?;
             Ok(())
         }
-        Ok(SweepReconciled::OutputNotFound) => {
+        Ok(InDoubtSweepDecision::OutputNotFound) => {
             wait_from_now(files, sweep_back_off(attempt))?;
             anyhow::bail!(
                 "the sweep in doubt: the shared wallet holds no confirmed output of the swap's amount"
@@ -2625,18 +2618,11 @@ impl XmrClaimChains for LiveClaim {
                 // The role wallet is what every other user of this wallet-rpc
                 // expects.
                 let _ = role.open_role_wallet().await;
-                Ok(match reconciled? {
-                    SharedSweepReconciliation::Unspent => SweepReconciled::Unspent,
-                    SharedSweepReconciliation::SpendPending => SweepReconciled::Pending,
-                    SharedSweepReconciliation::OutputNotFound => SweepReconciled::OutputNotFound,
-                    SharedSweepReconciliation::Spent(sweep) => {
-                        SweepReconciled::Spent(XmrClaimSweepV1 {
-                            transaction: hex::encode(sweep.transaction_id().0),
-                            received_piconero: sweep.received_amount_piconero(),
-                            mined: false,
-                        })
-                    }
-                })
+                Ok(reconciled?.map_spent(|sweep| XmrClaimSweepV1 {
+                    transaction: hex::encode(sweep.transaction_id().0),
+                    received_piconero: sweep.received_amount_piconero(),
+                    mined: false,
+                }))
             },
         )
         .await
@@ -4233,11 +4219,10 @@ mod tests {
         // the back-off.
         let (_directory, files) = swap(&in_doubt());
         let chains = StubChains::default();
-        chains
-            .reconciled
-            .lock()
-            .unwrap()
-            .extend([SweepReconciled::Pending, SweepReconciled::Spent(sweep())]);
+        chains.reconciled.lock().unwrap().extend([
+            SweepReconciled::SpendPending,
+            SweepReconciled::Spent(sweep()),
+        ]);
         step(&chains, &files, 140_000, false).await.unwrap();
         assert_eq!(
             (
