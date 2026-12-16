@@ -132,7 +132,9 @@ async fn run() -> Result<()> {
         "devnet" => Some(Devnet::from_env(&root)?),
         other => bail!("LEZ_XMR_EXAMPLE_CHAINS is `model` or `devnet`, not `{other}`"),
     };
-    let monero = Monero::from_env().await?;
+    let monero =
+        Monero::from_env_with_logins(devnet.as_ref().map(|devnet| devnet.monero_logins.clone()))
+            .await?;
     match (&monero, &devnet) {
         (Monero::Off, None) => println!(
             "Monero leg: OFF (LEZ_XMR_EXAMPLE_MONERO=off); no funding, check or sweep is sent"
@@ -329,6 +331,8 @@ struct Devnet {
     maker_key: PathBuf,
     taker_key: PathBuf,
     monero: take::MoneroRoute,
+    /// The lane's `monero/` logins directory.
+    monero_logins: PathBuf,
     windows: (u64, u64, u64),
 }
 
@@ -449,6 +453,7 @@ impl Devnet {
                 wallet_password_file: env::var_os("LEZ_XMR_FUNDING_WALLET_PASSWORD_FILE")
                     .map(PathBuf::from),
             },
+            monero_logins: logins.clone(),
             windows: (
                 window("LEZ_XMR_MAKER_FUNDING_CUTOFF_SECONDS", take::WINDOWS_S.0)?,
                 window("LEZ_XMR_REFUND_SECONDS", take::WINDOWS_S.1)?,
