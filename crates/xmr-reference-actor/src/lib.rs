@@ -96,8 +96,8 @@ pub use monero_scope::{
 };
 #[cfg(feature = "sessions")]
 pub use recover::{
-    RecoverMoneroMode, RecoverMoneroRequest, RecoverMoneroRpc, recover_monero,
-    recover_monero_report, xmr_taker_claim_wallet_password,
+    RecoverLezSidecar, RecoverMoneroMode, RecoverMoneroRequest, RecoverMoneroRpc,
+    SpawnedLezSidecar, recover_monero, recover_monero_report, xmr_taker_claim_wallet_password,
 };
 #[cfg(feature = "sessions")]
 pub use reserve::{
@@ -121,10 +121,12 @@ use anyhow::{Context as _, Result, anyhow, ensure};
 use clap::{Parser, Subcommand, ValueEnum};
 #[cfg(feature = "sessions")]
 use lez_adaptor_role_runner::{
-    Role as RunnerRole, ValidatedSession, accept_published_peer_partial_and_adapt,
-    read_final_signature_packet, verify_extracted_adaptor_secret,
+    Role as RunnerRole, ValidatedSession, read_final_signature_packet,
+    verify_extracted_adaptor_secret, write_final_signature_packet_for_presignature,
     write_observed_final_signature_packet,
 };
+#[cfg(feature = "sessions")]
+use lez_adaptor_signature::{adapt_presignature, aggregate_adaptor_presignature};
 #[cfg(feature = "sessions")]
 use lez_bridge_adapter::XmrLezBridgeBindingV3;
 #[cfg(feature = "sessions")]
@@ -255,6 +257,10 @@ pub enum ActorRole {
 
 /// One bounded role-process action.
 #[derive(Clone, Debug, Subcommand)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "parsed once per process; `recover-monero` carries the most flags"
+)]
 pub enum Action {
     /// Generate fresh private role material and one canonical public packet.
     Provision {
@@ -494,9 +500,11 @@ pub enum Action {
         /// Canonical countersigned Stage-B activation wire.
         #[arg(long, value_name = "STAGE_B")]
         activation_stage_b: PathBuf,
-        /// Existing owner-private Maker journal containing the claim session.
+        /// The Maker's adaptor journal. Not read: Stage B carries the claim
+        /// nonces and the Maker's partial; accepted so that existing
+        /// invocations keep working.
         #[arg(long, value_name = "PRIVATE_SQLITE")]
-        journal: PathBuf,
+        journal: Option<PathBuf>,
         /// Run identity echoed by the role-local finalized classifier.
         #[arg(long)]
         run_id: String,
@@ -558,9 +566,10 @@ pub enum Action {
         /// Canonical countersigned Stage-B activation wire.
         #[arg(long, value_name = "STAGE_B")]
         activation_stage_b: PathBuf,
-        /// Existing owner-private Maker journal containing the refund presignature.
+        /// The Maker's adaptor journal. Not read: Stage B carries the refund
+        /// pre-signature; accepted so that existing invocations keep working.
         #[arg(long, value_name = "PRIVATE_SQLITE")]
-        journal: PathBuf,
+        journal: Option<PathBuf>,
         /// Run identity echoed by the role-local finalized classifier.
         #[arg(long)]
         run_id: String,
@@ -783,7 +792,7 @@ pub enum Action {
         #[arg(
             long,
             value_name = "HEX64",
-            required_unless_present = "lez_signature_packet"
+            required_unless_present_any = ["lez_signature_packet", "lez_sidecar_url", "lez_sidecar_record", "lez_node_config"]
         )]
         lez_signature: Option<String>,
         /// The same signature as the Node keeps it, a final-signature packet
@@ -793,6 +802,46 @@ pub enum Action {
         /// Taker only: the claim partial tag 14 published, 32 bytes of hex.
         #[arg(long, value_name = "HEX32")]
         published_claim_partial: Option<String>,
+        /// A LEZ sidecar of the role's Node (literal loopback) to read what
+        /// the command line does not give from the swap's finalized tags 14,
+        /// 15 and 16 on LEZ.
+        #[arg(
+            long,
+            value_name = "URL",
+            requires_all = ["lez_sidecar_capability_file", "lez_run_id"],
+            conflicts_with_all = ["lez_sidecar_record", "lez_node_config"]
+        )]
+        lez_sidecar_url: Option<String>,
+        /// That sidecar's capability file.
+        #[arg(long, value_name = "FILE", requires = "lez_sidecar_url")]
+        lez_sidecar_capability_file: Option<PathBuf>,
+        /// That sidecar's bridge run id.
+        #[arg(long, value_name = "RUN_ID", requires = "lez_sidecar_url")]
+        lez_run_id: Option<String>,
+        /// The runtime descriptor that sidecar runs under [default: derived
+        /// from Stage A and the role's LEZ account].
+        #[arg(long, value_name = "FILE", requires = "lez_sidecar_url")]
+        lez_runtime_file: Option<PathBuf>,
+        /// Instead of the four flags above: a Node's sidecar record,
+        /// `<swaps root>/<any swap>/sidecar.json`, of this role's Node.
+        #[arg(long, value_name = "FILE", conflicts_with = "lez_node_config")]
+        lez_sidecar_record: Option<PathBuf>,
+        /// Or the Node's role configuration (`<state>/btc/btc-role.json`):
+        /// the tool starts a sidecar of the role from it for this run alone
+        /// (the Node's sidecar program, LEZ endpoints and signer; it reads
+        /// and sends nothing) and stops it at the end.
+        #[arg(long, value_name = "FILE")]
+        lez_node_config: Option<PathBuf>,
+        /// Where that sidecar's own directory is made [default: the
+        /// system's temporary directory].
+        #[arg(long, value_name = "DIR", requires = "lez_node_config")]
+        lez_work_dir: Option<PathBuf>,
+        /// The first finalized LEZ height to scan.
+        #[arg(long, value_name = "HEIGHT", default_value_t = 1)]
+        lez_scan_from: u64,
+        /// Finalized LEZ blocks one classification request scans.
+        #[arg(long, value_name = "BLOCKS", default_value_t = recover::DEFAULT_LEZ_SCAN_WINDOW_BLOCKS)]
+        lez_scan_window: u32,
         /// `key`: rebuild and check the key, no RPC; `status`: reconcile the
         /// shared output, send nothing; `sweep`: reconcile, and sweep only an
         /// output proven unspent with nothing in the pool.
@@ -1409,7 +1458,7 @@ pub fn execute(cli: Cli) -> Result<()> {
             peer_public_packet,
             agreement_stage_a,
             activation_stage_b,
-            journal,
+            journal: _,
             run_id,
             finalized_authorization,
             output_final_signature,
@@ -1419,7 +1468,6 @@ pub fn execute(cli: Cli) -> Result<()> {
             &peer_public_packet,
             &agreement_stage_a,
             &activation_stage_b,
-            &journal,
             &run_id,
             &finalized_authorization,
             &output_final_signature,
@@ -1453,7 +1501,7 @@ pub fn execute(cli: Cli) -> Result<()> {
             peer_public_packet,
             agreement_stage_a,
             activation_stage_b,
-            journal,
+            journal: _,
             run_id,
             finalized_refund,
             output_final_signature,
@@ -1463,7 +1511,6 @@ pub fn execute(cli: Cli) -> Result<()> {
             &peer_public_packet,
             &agreement_stage_a,
             &activation_stage_b,
-            &journal,
             &run_id,
             &finalized_refund,
             &output_final_signature,
@@ -1613,6 +1660,15 @@ pub fn execute(cli: Cli) -> Result<()> {
             lez_signature,
             lez_signature_packet,
             published_claim_partial,
+            lez_sidecar_url,
+            lez_sidecar_capability_file,
+            lez_run_id,
+            lez_runtime_file,
+            lez_sidecar_record,
+            lez_node_config,
+            lez_work_dir,
+            lez_scan_from,
+            lez_scan_window,
             mode,
             monerod_url,
             monerod_login_file,
@@ -1654,7 +1710,28 @@ pub fn execute(cli: Cli) -> Result<()> {
                 }),
                 _ => None,
             };
-            recover_monero(&RecoverMoneroRequest {
+            let lez_sidecar = match (
+                lez_sidecar_record,
+                lez_sidecar_url,
+                lez_sidecar_capability_file,
+                lez_run_id,
+            ) {
+                (Some(record), ..) => Some(RecoverLezSidecar::from_record(
+                    &record,
+                    lez_scan_from,
+                    lez_scan_window,
+                )?),
+                (None, Some(url), Some(capability_file), Some(run_id)) => Some(RecoverLezSidecar {
+                    url,
+                    capability_file,
+                    run_id,
+                    runtime_file: lez_runtime_file,
+                    scan_from: lez_scan_from,
+                    window_blocks: lez_scan_window,
+                }),
+                _ => None,
+            };
+            let mut request = RecoverMoneroRequest {
                 role,
                 private_root,
                 agreement_stage_a,
@@ -1662,9 +1739,27 @@ pub fn execute(cli: Cli) -> Result<()> {
                 lez_signature,
                 lez_signature_packet,
                 published_claim_partial,
+                lez_sidecar,
                 mode,
                 rpc,
-            })
+            };
+            // Kept until the run ends: dropped, the sidecar stops.
+            let _started = match lez_node_config {
+                Some(node_config) => {
+                    let started = SpawnedLezSidecar::start(
+                        role,
+                        &request,
+                        &node_config,
+                        &lez_work_dir.unwrap_or_else(std::env::temp_dir),
+                        lez_scan_from,
+                        lez_scan_window,
+                    )?;
+                    request.lez_sidecar = Some(started.sidecar().clone());
+                    Some(started)
+                }
+                None => None,
+            };
+            recover_monero(&request)
         }
     }
 }
@@ -1686,7 +1781,6 @@ fn complete_claim_from_finalized_authorization(
     peer_public_packet: &Path,
     agreement_stage_a: &Path,
     activation_stage_b: &Path,
-    journal: &Path,
     run_id: &str,
     finalized_authorization: &Path,
     output_final_signature: &Path,
@@ -1712,13 +1806,31 @@ fn complete_claim_from_finalized_authorization(
         .activation
         .verify_published_taker_claim_partial(&lifecycle.agreement, *partial.as_bytes())
         .context("finalized tag-14 partial differs from Stage B")?;
-    let adaptor_secret = lifecycle.material.share.adaptor_scalar_big_endian();
-    accept_published_peer_partial_and_adapt(
-        journal,
-        &lifecycle.session,
-        RunnerRole::Maker,
+    // The claim presignature is aggregated from Stage B's nonces and the
+    // Maker's partial with the partial tag 14 published, then completed with
+    // the Maker's share. Stage B holds everything the Maker's adaptor journal
+    // would add, so a Maker whose journal is lost still claims.
+    let context = lifecycle.session.context();
+    let body = lifecycle.activation.body();
+    let transcript = body.claim_transcript();
+    let presignature = aggregate_adaptor_presignature(
+        context,
+        transcript.maker_public_nonce(),
+        transcript.taker_public_nonce(),
+        body.maker_claim_partial(),
         *partial.as_bytes(),
-        adaptor_secret,
+    )
+    .map_err(|_| anyhow!("aggregate the claim presignature from Stage B and tag 14"))?;
+    let signature = adapt_presignature(
+        context,
+        presignature,
+        lifecycle.material.share.adaptor_scalar_big_endian(),
+    )
+    .map_err(|_| anyhow!("complete the claim presignature with the Maker's share"))?;
+    write_final_signature_packet_for_presignature(
+        &lifecycle.session,
+        presignature,
+        signature,
         output_final_signature,
     )
     .context("complete Maker claim from finalized tag 14")?;
@@ -1743,7 +1855,6 @@ pub fn complete_maker_claim_signature(
         sources.peer_public_packet(),
         sources.stage_a(),
         sources.stage_b(),
-        sources.role_journal(),
         sources.run_id(),
         finalized_authorization,
         output_final_signature,
@@ -1768,7 +1879,6 @@ pub fn ingest_maker_refund_signature(
         sources.peer_public_packet(),
         sources.stage_a(),
         sources.stage_b(),
-        sources.role_journal(),
         sources.run_id(),
         finalized_refund,
         output_final_signature,
@@ -1831,7 +1941,6 @@ fn ingest_finalized_refund_signature(
     peer_public_packet: &Path,
     agreement_stage_a: &Path,
     activation_stage_b: &Path,
-    journal: &Path,
     run_id: &str,
     finalized_refund: &Path,
     output_final_signature: &Path,
@@ -1860,14 +1969,15 @@ fn ingest_finalized_refund_signature(
     let signature = facts
         .aggregate_signature
         .ok_or_else(|| anyhow!("finalized tag-16 facts omit the aggregate signature"))?;
-    write_observed_final_signature_packet(
-        journal,
+    // The refund pre-signature is Stage B's own: the Maker's adaptor journal
+    // holds the same one, and a Maker whose journal is lost still ingests.
+    write_final_signature_packet_for_presignature(
         &lifecycle.session,
-        RunnerRole::Maker,
+        lifecycle.activation.body().refund_presignature(),
         *signature.as_bytes(),
         output_final_signature,
     )
-    .context("ingest finalized tag-16 signature into the Maker refund session")?;
+    .context("ingest finalized tag-16 signature against Stage B's refund pre-signature")?;
     destination.revalidate()
 }
 
