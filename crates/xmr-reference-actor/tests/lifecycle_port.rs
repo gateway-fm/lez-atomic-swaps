@@ -197,11 +197,24 @@ impl Swap {
     /// R1 to R6 between new role roots; the negotiation envelope both roles
     /// receive.
     fn taken(index: u8) -> Self {
+        Self::taken_on(
+            &[index],
+            [7; 32],
+            Monero::Off,
+            XmrMoneroChainView {
+                genesis: [0x4d; 32],
+                tip_height: 0,
+            },
+        )
+    }
+
+    /// The take on `monero`'s chain, with keys from `seed`.
+    fn taken_on(label: &[u8], seed: [u8; 32], monero: Monero, chain: XmrMoneroChainView) -> Self {
         let directory = tempfile::TempDir::new().unwrap();
         let root = fs::canonicalize(directory.path()).unwrap();
         let config = take::role_config(&root.join("config")).unwrap();
         let swap_id: [u8; 32] =
-            Sha256::digest([b"lifecycle-port-test\0".as_slice(), &[index]].concat()).into();
+            Sha256::digest([b"lifecycle-port-test\0".as_slice(), label].concat()).into();
         let name = hex::encode(swap_id);
         let taken = take::take(
             &config,
@@ -210,11 +223,8 @@ impl Swap {
                 amount_piconero: 100_000_000_000,
                 lez_amount: 250,
             },
-            &Zeroizing::new([7; 32]),
-            XmrMoneroChainView {
-                genesis: [0x4d; 32],
-                tip_height: 0,
-            },
+            &Zeroizing::new(seed),
+            chain,
             ANCHOR_S,
             &take::private_dir(&root.join("maker")).unwrap().join(&name),
             &take::private_dir(&root.join("taker")).unwrap().join(&name),
@@ -229,7 +239,7 @@ impl Swap {
         Self {
             _directory: directory,
             root,
-            ledger: Ledger::new(at_ms(0), Monero::Off),
+            ledger: Ledger::new(at_ms(0), monero),
             faults: Arc::default(),
             candidate,
         }
@@ -867,4 +877,86 @@ async fn the_punishment_is_refused_once_the_refund_landed() {
     assert_eq!(phase(maker.advance().await), XmrLifecyclePhaseV1::Refunded);
     assert_eq!(swap.escrow(), Some(model_escrow::EscrowState::Refunded));
     assert!(swap.record(XmrRoleV1::Maker).monero_sweep.is_some());
+}
+
+/// The sweep-in-doubt paths on a live Monero regtest (the devnet's lane, as
+/// `lifecycle-wiring` reaches it: `LEZ_XMR_MONEROD_URL`,
+/// `LEZ_XMR_FUNDING_WALLET_URL`, `LEZ_XMR_MONERO_LOGINS`,
+/// `LEZ_XMR_FUNDING_WALLET`): the Taker's sweep goes out and its answer is
+/// lost, and the actor finds it by the output's key image at monerod; the
+/// Maker's sweep back is refused before it is sent, and the actor finds the
+/// output unspent and sweeps it again from a fresh wallet file. The LEZ
+/// escrow is the model.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a Monero regtest: cargo test --test lifecycle_port -- --ignored"]
+async fn live_monero_sweeps_in_doubt_are_reconciled_on_regtest() {
+    let run: [u8; 8] = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos()
+        .to_le_bytes()[..8]
+        .try_into()
+        .unwrap();
+    let live = |label: u8| async move {
+        let monero = Monero::from_env().await.unwrap();
+        monero.ensure_funds(300_000_000_000).await.unwrap();
+        let chain = XmrMoneroChainView {
+            genesis: monero.genesis(),
+            tip_height: monero.tip_height().await.unwrap(),
+        };
+        let seed: [u8; 32] = Sha256::digest([run.as_slice(), &[label]].concat()).into();
+        Swap::taken_on(&[run.as_slice(), &[label]].concat(), seed, monero, chain)
+    };
+
+    // The Taker's claim sweep: sent, its answer lost.
+    let swap = live(1).await;
+    let mut taker = claimed(&swap).await;
+    swap.faults
+        .sweeps
+        .lock()
+        .unwrap()
+        .push_back(SweepFault::AnswerLost);
+    assert!(error_text(taker.advance().await).contains("answer to the sweep was lost"));
+    let mut taker = resumed_fresh(&swap, XmrRoleV1::Taker).await;
+    assert_eq!(phase(taker.advance().await), XmrLifecyclePhaseV1::Completed);
+    let record = swap.record(XmrRoleV1::Taker);
+    let receipt = record.monero_sweep.unwrap();
+    println!("taker: {receipt}");
+    assert!(receipt.contains("found on the chain"), "{receipt}");
+    assert_eq!(
+        (record.monero_sweep_attempts, record.monero_sweep_resends),
+        (1, 0)
+    );
+    assert_eq!(swap.faults.sent(), [1]);
+    swap.ledger.monero().finish().await.unwrap();
+
+    // The Maker's sweep back: refused before it was sent.
+    let swap = live(2).await;
+    let (mut taker, mut maker) = swap.locked().await;
+    swap.ledger.set_time_ms(at_ms(750));
+    assert_eq!(
+        phase(taker.refund().await),
+        XmrLifecyclePhaseV1::RefundAuthorized
+    );
+    assert_eq!(
+        phase(maker.advance().await),
+        XmrLifecyclePhaseV1::RefundAuthorized
+    );
+    swap.faults
+        .sweeps
+        .lock()
+        .unwrap()
+        .push_back(SweepFault::NotSent);
+    assert!(error_text(maker.advance().await).contains("refused the sweep"));
+    assert_eq!(phase(maker.advance().await), XmrLifecyclePhaseV1::Refunded);
+    let record = swap.record(XmrRoleV1::Maker);
+    let receipt = record.monero_sweep.unwrap();
+    println!("maker: {receipt}");
+    assert!(receipt.contains("mined to height"), "{receipt}");
+    assert_eq!(
+        (record.monero_sweep_attempts, record.monero_sweep_resends),
+        (2, 1)
+    );
+    assert_eq!(swap.faults.sent(), [2]);
+    swap.ledger.monero().finish().await.unwrap();
 }
