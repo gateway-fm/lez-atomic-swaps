@@ -123,6 +123,18 @@ pub type XmrSweepReconciliationV1 = SweepReconciliation<String>;
 /// nothing in the pool.
 #[async_trait]
 pub trait XmrLifecycleChainsV1: Send + Sync {
+    /// Names the swap the actor drives next, with its validated stages, before
+    /// any other call for it in that step: the chains derive the escrow's
+    /// terms from Stage B. Called on every step, so a restarted process's
+    /// chains learn the swap again.
+    async fn open_swap(
+        &self,
+        agreement: &XmrAgreementV1,
+        activation: &XmrActivatedAgreementV1,
+    ) -> Result<()> {
+        let _ = (agreement, activation);
+        Ok(())
+    }
     /// The finalized LEZ consensus time, ms.
     async fn lez_time_ms(&self) -> Result<u64>;
     /// The swap's escrow, finalized.
@@ -455,6 +467,9 @@ impl<C: XmrLifecycleChainsV1> XmrReferenceRoleActor<C> {
         let mut record = read_record(&root)?.context("the swap was never activated")?;
         check_record(&swap, &record)?;
         let committed = swap.snapshot(&record)?;
+        self.chains
+            .open_swap(&swap.agreement, &swap.activation)
+            .await?;
         ensure!(
             committed == *current,
             "the caller's snapshot is not the committed one (revision {} here)",
