@@ -2066,13 +2066,7 @@ pub(super) async fn claim_step<C: XmrClaimChains>(
         .claim_scan_from
         .unwrap_or_else(|| progress.funded.as_ref().map_or(1, |funded| funded.block_id));
     match chains.find_authorization(&authorization, cursor).await? {
-        Ok(finalized) => {
-            let block = finalized.block_id;
-            files.update(|record| {
-                record.claim_scan_from = Some(block);
-                record.claim_authorized = Some(finalized);
-            })?;
-        }
+        Ok(finalized) => record_claim_authorized(files, finalized)?,
         Err(cursor) => {
             files.update(|record| record.claim_scan_from = Some(cursor))?;
             let funded = progress.funded.as_ref().map_or(1, |funded| funded.block_id);
@@ -2329,6 +2323,23 @@ async fn claim_partial<C: XmrClaimChains>(
     };
     files.update(|record| record.published_claim_partial = Some(hex::encode(partial)))?;
     Ok(partial)
+}
+
+/// Records tag 14 as final and, in the same write, the claim partial it
+/// published, read from the adaptor journal that prepared it: from here on a
+/// lost journal costs the Taker nothing. The partial is public now; the
+/// recorded copy saves reading tag 14 back from LEZ, which the Taker's own
+/// sidecar classifies only by its exact bytes.
+fn record_claim_authorized(files: &XmrSwapFiles, finalized: FinalizedLezEffectV1) -> Result<()> {
+    let partial = journal_claim_partial(files);
+    files.update(|record| {
+        record.claim_scan_from = Some(finalized.block_id);
+        record.claim_authorized = Some(finalized);
+        if record.published_claim_partial.is_none() {
+            record.published_claim_partial = partial.map(hex::encode);
+        }
+    })?;
+    Ok(())
 }
 
 /// The Taker's own claim partial from its adaptor journal, if the journal
@@ -4215,6 +4226,14 @@ mod tests {
         // Stage B: nothing reads or makes the journal again.
         let journal = taker_root.join(xmr_reference_actor::XMR_ADAPTOR_JOURNAL_FILE);
         assert_eq!(journal_claim_partial(&files), Some(*partial));
+        // Tag 14 final: the partial is recorded with it, from the journal.
+        record_claim_authorized(&files, effect(110_000).unwrap()).unwrap();
+        let recorded = files.progress().unwrap();
+        assert_eq!(
+            recorded.published_claim_partial,
+            Some(hex::encode(*partial))
+        );
+        assert_eq!(recorded.claim_scan_from, Some(7));
         std::fs::remove_file(&journal).unwrap();
         assert_eq!(journal_claim_partial(&files), None);
         assert!(!journal.exists());
