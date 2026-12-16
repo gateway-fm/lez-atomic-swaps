@@ -563,7 +563,11 @@ reconciliation and resend, the Maker refund worker's
 and monerod origins), the facade actor's (`tests/lifecycle_port.rs`, with
 faults injected into the model chains) and `recover-monero` (reading tags
 14, 15 and 16 through a fake sidecar, and the sidecar it starts) are tested
-against fakes and in-process role roots.
+against fakes and in-process role roots. On the devnet, both Nodes: the
+journals deleted mid-swap on the claim path and the Maker's on the refund
+path, the Taker Node stopped in its sweep before and after the send, and
+`recover-monero` from the role root alone reading LEZ
+([evidence](evidence/xmr-recovery-devnet-2026-12-16/)).
 
 ## Scope
 

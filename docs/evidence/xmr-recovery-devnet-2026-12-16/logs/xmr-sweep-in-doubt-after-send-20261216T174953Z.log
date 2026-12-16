@@ -1,0 +1,32 @@
+[reset 17:49:53] holding both Nodes down inside their Basecamps (their per-swap sidecars stop with them)
+[reset 17:49:54] Taker: swap directories and registry rows
+  registry: swaps, authorities and requests cleared
+[reset 17:49:54] Maker: swap directories, actor registrations, negotiations, consumed offers
+  maker_xmr_negotiations: 1 rows removed
+  maker_offers (reserved/consumed): 1 rows removed
+  swaps (+ actor registrations, progress, events, projections): 1 rows removed
+[reset 17:49:54] Bitcoin wallets: release coins reserved by plans that never broadcast
+[reset 17:49:55] exported evidence: back to the certified sample
+[reset 17:49:55] releasing both Nodes
+[reset 17:49:58] done: Taker lists 0 swaps, Maker lists 0
+[17:49:58] === xmr-sweep-in-doubt-after-send (stamp 1797443398)
+[17:49:58] preflight: indexer historical reads
+[17:49:59]   indexer serves historical reads at the tip (1384)
+[17:49:59] preflight: the finality heartbeat saw finality move 0 s ago (finalized 1376)
+[17:50:06]   the Maker's Monero wallet holds 7.992 XMR unlocked
+[17:50:18]   Maker CLI published offer-e2e-xmr-1797443398 on its running Node
+[17:50:36]   Taker took offer-e2e-xmr-1797443398: swap 966e9c4508ec (not_activated)
+[17:50:36]   windows: the Maker funds by +320 s, the Taker refunds from +720 s, the Maker punishes from +1000 s
+[17:50:36]   [0 s] waiting for the Taker's 966e9c4508ec to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_first_lock (actor lez_locking, gen 0) | maker leased | LEZ finalized 1405, tip 1409 (4 unfinalized) [heartbeat]
+[17:50:43]   [6 s] waiting for the Taker's 966e9c4508ec to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_first_lock (actor lez_locking, gen 0) | maker offered | LEZ finalized 1405, tip 1409 (4 unfinalized) [heartbeat]
+[17:51:05]   [28 s] waiting for the Taker's 966e9c4508ec to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker claim_available (actor both_legs_locked, gen 3) | maker taker_lock_confirmed | LEZ finalized 1419, tip 1423 (4 unfinalized) [heartbeat]
+[17:51:05]   taker test hook crash-sweep-after-send: 1
+[17:51:05]   Taker claimed Monero (replay=False); its sweep stops the Node once (crash-sweep-after-send)
+[17:51:05]   [0 s] waiting for the Taker Node to stop in its sweep (crash-sweep-after-send): hook armed | LEZ finalized 1419, tip 1423 (4 unfinalized) [heartbeat]
+[17:52:06]   [60 s] waiting for the Taker Node to stop in its sweep (crash-sweep-after-send): hook armed | LEZ finalized 1464, tip 1467 (3 unfinalized) [heartbeat]
+[17:52:10]   [65 s] waiting for the Taker Node to stop in its sweep (crash-sweep-after-send): hook armed | LEZ finalized 1464, tip 1467 (3 unfinalized) [heartbeat]
+[17:52:10]   taker test hook crash-sweep-after-send: cleared
+[17:52:10]   the Taker Node stopped in its sweep; restarting it
+[17:52:25]   [8 s] waiting for the Taker's 966e9c4508ec to reach completed (the sweep in doubt reconciled by its key image): taker attention_required (actor sweeping, gen 11, xmr_claim_sweep_in_doubt) | maker completed | LEZ finalized 1477, tip 1482 (5 unfinalized) [heartbeat]
+[17:52:25] FAILED: swap 966e9c4508ec ended in attention_required (xmr_claim_sweep_in_doubt) while waiting for ['completed'] (the sweep in doubt reconciled by its key image)
+[17:52:25] === xmr-sweep-in-doubt-after-send: failed in 147s
