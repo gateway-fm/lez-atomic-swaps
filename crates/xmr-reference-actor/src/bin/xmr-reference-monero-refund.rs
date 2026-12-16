@@ -1,4 +1,15 @@
 //! Sealed no-argument role-correct Monero settlement-sweep worker.
+//!
+//! A sweep whose outcome is not known (a crash, or the wallet-rpc's answer
+//! lost) is reconciled before anything is sent again, as the Taker Node's
+//! claim sweep is: the shared wallet of the last attempt is restored or
+//! reopened with the rebuilt key, and monerod says whether the shared
+//! output's key image is spent in a block (that spend is the sweep: its
+//! evidence is written and nothing is sent), in the pool (mined on Regtest,
+//! else waited for by the next run) or not at all (sent again from a fresh
+//! wallet file, at most `MAX_SHARED_SWEEP_RESENDS` times). The attempts are
+//! kept in `monero-<route>-sweep-attempts.json` in the evidence root, so the
+//! bound holds across the runs the Node drives again.
 
 #![forbid(unsafe_code)]
 
@@ -20,8 +31,9 @@ use lez_bridge_adapter::XmrLezBridgeBindingV3;
 use lez_bridge_protocol::{MessageContext, Participant, RequestId, RunId, RuntimeDescriptor};
 use lez_swap_store::{AdaptorSessionPhase, SqliteAdaptorSessionJournal, XmrWorkflowStep};
 use lez_xmr_monero_adapter::{
-    LoopbackRpcEndpoint, MoneroChainIdentityAttestor, MoneroRegtestMining,
-    MoneroRegtestWalletEffects, MoneroWalletRpcLock,
+    InDoubtSweepDecision, LoopbackRpcEndpoint, MAX_SHARED_SWEEP_RESENDS, MoneroAddress,
+    MoneroChainIdentityAttestor, MoneroRegtestMining, MoneroRegtestWalletEffects,
+    MoneroWalletRpcLock, SubmittedMoneroSweep,
 };
 use lez_xmr_swap_sdk::{
     CrossCurveScalar, MAX_XMR_ACTIVATION_WIRE_BYTES, MAX_XMR_AGREEMENT_WIRE_BYTES,
@@ -29,7 +41,7 @@ use lez_xmr_swap_sdk::{
 };
 #[cfg(target_os = "linux")]
 use rustix::fs::{SealFlags, fcntl_get_seals};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use xmr_reference_actor::{
     ActorRole, XMR_EFFECT_DAEMON_PASSWORD_FD, XMR_EFFECT_DAEMON_USERNAME_FD,
@@ -47,19 +59,79 @@ const REFUND_ABI: &str = "lez_xmr_monero_refund_sweep_v3";
 const MAX_RUNTIME_BYTES: usize = 16 * 1024;
 const MAX_SECRET_BYTES: usize = 256;
 const MAX_FINAL_SIGNATURE_PACKET_BYTES: usize = 4 * 1024;
+const MAX_ATTEMPTS_BYTES: u64 = 1024;
+/// How often one run reconciles a spend it found in the pool after mining
+/// its confirmations on Regtest.
+const MAX_POOL_RECONCILIATIONS: u32 = 3;
 
 struct ValidatedInputs {
     route: SettlementRoute,
     plan: XmrEffectChildPlanV1,
     agreement: XmrAgreementV1,
-    view_key: MoneroPrivateViewKey,
-    reconstructed: ReconstructedMoneroSpendKey,
+    view_key_bytes: Zeroizing<Vec<u8>>,
+    spend_key: SpendKeySource,
     reconstructed_public_spend_key: [u8; 32],
     daemon: LoopbackRpcEndpoint,
     shared_wallet: LoopbackRpcEndpoint,
     role_wallet: LoopbackRpcEndpoint,
     wallet_password: Zeroizing<String>,
     evidence_path: PathBuf,
+}
+
+/// What rebuilds the shared spend key, once per wallet call: the key is
+/// consumed by each, and a sweep in doubt needs it for the reconciliation
+/// and again for a send.
+enum SpendKeySource {
+    /// Stage B's refund pre-signature, the tag-16 signature and the share:
+    /// no adaptor journal.
+    Refund {
+        activation: Box<XmrActivatedAgreementV1>,
+        share: Zeroizing<[u8; 32]>,
+        signature: [u8; 64],
+    },
+    /// The claim presignature in the role's adaptor journal.
+    Claim {
+        session: Box<ValidatedSession>,
+        share: Zeroizing<[u8; 32]>,
+        signature: [u8; 64],
+    },
+}
+
+impl ValidatedInputs {
+    fn view_key(&self) -> Result<MoneroPrivateViewKey> {
+        parse_view_key(&self.view_key_bytes)
+    }
+
+    fn spend_key(&self) -> Result<ReconstructedMoneroSpendKey> {
+        match &self.spend_key {
+            // The refund pre-signature is Stage B's own: the Taker's tag-16
+            // signature completes it and reveals the Taker's share with no
+            // adaptor journal, so a Maker whose journal is lost or unreadable
+            // still sweeps its Monero back.
+            SpendKeySource::Refund {
+                activation,
+                share,
+                signature,
+            } => activation
+                .recover_refund_spend_key(
+                    &self.agreement,
+                    CrossCurveScalar::from_monero_little_endian(**share)?,
+                    *signature,
+                )
+                .context("reconstruct role settlement spend key from Stage B and the refund"),
+            SpendKeySource::Claim {
+                session,
+                share,
+                signature,
+            } => claim_key_from_journal(
+                &self.plan,
+                &self.agreement,
+                session,
+                CrossCurveScalar::from_monero_little_endian(**share)?,
+                *signature,
+            ),
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -154,6 +226,63 @@ impl SettlementRoute {
             Self::Refund => "refund",
         }
     }
+
+    const fn attempts_file(self) -> &'static str {
+        match self {
+            Self::Claim => "monero-claim-sweep-attempts.json",
+            Self::Refund => "monero-refund-sweep-attempts.json",
+        }
+    }
+}
+
+/// The sweeps this route started for the run, across its runs: how many
+/// were sent (each from its own wallet file), how many of those were sends
+/// again after an unspent reconciliation, and whether the last one's
+/// outcome is unknown. Written before each send.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SweepAttempts {
+    attempts: u32,
+    resends: u32,
+    in_doubt: bool,
+}
+
+impl SweepAttempts {
+    fn load(path: &Path) -> Result<Self> {
+        let bytes = match fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(Self::default());
+            }
+            Err(error) => return Err(error).context("read the sweep attempts"),
+        };
+        ensure!(
+            bytes.len() as u64 <= MAX_ATTEMPTS_BYTES,
+            "the sweep attempts record is oversized"
+        );
+        serde_json::from_slice(&bytes).context("the sweep attempts record is invalid")
+    }
+
+    /// Replaced atomically: a private file, synced, renamed, the directory
+    /// synced.
+    fn store(self, path: &Path) -> Result<()> {
+        let staging = path.with_extension("json.new");
+        let _ = fs::remove_file(&staging);
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&staging)
+            .context("stage the sweep attempts")?;
+        file.write_all(&serde_json::to_vec(&self)?)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&staging, path).context("replace the sweep attempts")?;
+        if let Some(directory) = path.parent() {
+            File::open(directory)?.sync_all()?;
+        }
+        Ok(())
+    }
 }
 
 #[tokio::main]
@@ -210,22 +339,16 @@ async fn execute() -> Result<()> {
         &MoneroChainIdentityAttestor::new(identity.network(), &inputs.daemon)?,
     )
     .await?;
-    let wallet_filename = wallet_filename(inputs.plan.run_id());
     let sweeper = MoneroRegtestWalletEffects::new(&inputs.daemon, &inputs.shared_wallet)
         .context("shared-wallet effect boundary is invalid")?;
-    let sweep = sweeper
-        .restore_shared_and_sweep_once(
-            inputs.agreement.shared_address(),
-            inputs.reconstructed,
-            inputs.view_key,
-            wallet_filename,
-            inputs.wallet_password.to_string(),
-            restore_height,
-            inputs.agreement.body().monero().amount_piconero(),
-            destination,
-        )
-        .await
-        .context("official reconstructed-wallet settlement sweep failed")?;
+    let sweep = sweep_reconciled(
+        &inputs,
+        &sweeper,
+        mining.as_ref(),
+        restore_height,
+        destination,
+    )
+    .await?;
     let evidence = SubmissionEvidence {
         schema: inputs.route.schema(),
         role: inputs.route.role_name(),
@@ -245,7 +368,7 @@ async fn execute() -> Result<()> {
         sending_tool_plan_sha256: hex::encode(inputs.plan.sending_tool_plan_sha256()),
         submission_policy: SubmissionPolicy {
             finality_observer_required: true,
-            automatic_submission_retry: false,
+            automatic_submission_retry: true,
         },
         resources: ResourceUse {
             public_rpc_used: false,
@@ -263,6 +386,105 @@ async fn execute() -> Result<()> {
         destination_effects.open_role_wallet().await?;
     }
     Ok(())
+}
+
+/// The run's sweep: one that an earlier send's unknown outcome left in
+/// doubt is reconciled first (see the module's documentation); a sweep is
+/// sent only once the shared output is proven unspent with nothing in the
+/// pool, at most `MAX_SHARED_SWEEP_RESENDS` times again.
+async fn sweep_reconciled(
+    inputs: &ValidatedInputs,
+    sweeper: &MoneroRegtestWalletEffects,
+    mining: Option<&MoneroRegtestMining>,
+    restore_height: u64,
+    destination: MoneroAddress,
+) -> Result<SubmittedMoneroSweep> {
+    let attempts_path = inputs
+        .plan
+        .evidence_root()
+        .join(inputs.route.attempts_file());
+    let mut attempts = SweepAttempts::load(&attempts_path)?;
+    let run_id = inputs.plan.run_id();
+    let amount = inputs.agreement.body().monero().amount_piconero();
+    let mut pool_reconciliations = 0;
+    loop {
+        if attempts.in_doubt {
+            let reconciled = sweeper
+                .reconcile_shared_sweep(
+                    inputs.agreement.shared_address(),
+                    inputs.spend_key()?,
+                    inputs.view_key()?,
+                    wallet_filename(run_id, attempts.attempts.max(1)),
+                    inputs.wallet_password.to_string(),
+                    restore_height,
+                    amount,
+                )
+                .await
+                .context("reconcile the sweep in doubt; nothing was sent")?;
+            match reconciled.decide(attempts.resends) {
+                InDoubtSweepDecision::Record(sweep) => return Ok(sweep),
+                InDoubtSweepDecision::Wait => {
+                    let Some(mining) =
+                        mining.filter(|_| pool_reconciliations < MAX_POOL_RECONCILIATIONS)
+                    else {
+                        bail!(
+                            "a sweep of the shared output is in the pool: nothing is sent; \
+                             the next run records it once it is mined"
+                        );
+                    };
+                    pool_reconciliations += 1;
+                    sweeper
+                        .mine_confirmations(mining, destination)
+                        .await
+                        .context("mine the pending sweep")?;
+                    continue;
+                }
+                InDoubtSweepDecision::OutputNotFound => bail!(
+                    "the sweep in doubt: the shared wallet holds no confirmed output of the \
+                     swap's amount (a daemon behind, or a restore height above the funding); \
+                     nothing was sent"
+                ),
+                InDoubtSweepDecision::ResendLimitReached => bail!(
+                    "the sweep in doubt was sent again {MAX_SHARED_SWEEP_RESENDS} times and the \
+                     shared output is still unspent: nothing more is sent; recover the Monero by \
+                     hand (docs/sdk-lez-xmr.md, \"Recovering the Monero\")"
+                ),
+                InDoubtSweepDecision::Resend => attempts.resends += 1,
+            }
+        }
+        // Recorded before the send: a send that may have gone out is
+        // reconciled, never repeated blind. Each send restores a fresh
+        // wallet file, so none with a failed transaction is reused.
+        attempts.attempts += 1;
+        attempts.in_doubt = true;
+        attempts.store(&attempts_path)?;
+        match sweeper
+            .restore_shared_and_sweep_once(
+                inputs.agreement.shared_address(),
+                inputs.spend_key()?,
+                inputs.view_key()?,
+                wallet_filename(run_id, attempts.attempts),
+                inputs.wallet_password.to_string(),
+                restore_height,
+                amount,
+                destination,
+            )
+            .await
+        {
+            Ok(sweep) => return Ok(sweep),
+            Err(error) if error.sweep_not_sent() => {
+                attempts.in_doubt = false;
+                attempts.store(&attempts_path)?;
+                return Err(anyhow::Error::new(error)
+                    .context("official reconstructed-wallet settlement sweep sent nothing"));
+            }
+            // It may have gone out: reconciled at once.
+            Err(error) => eprintln!(
+                "the settlement sweep's outcome is unknown ({error}); reconciling it by the \
+                 shared output's key image"
+            ),
+        }
+    }
 }
 
 #[allow(clippy::too_many_lines)]
@@ -328,29 +550,31 @@ fn validate_inputs() -> Result<ValidatedInputs> {
     )?;
     let final_signature = read_final_signature_packet_bytes(&final_signature_packet, &session)
         .context("finalized settlement signature packet is invalid")?;
-    let retained_share = CrossCurveScalar::from_monero_little_endian(
-        read_sealed_fd(
-            XMR_EFFECT_PRIVATE_XMR_SHARE_FD,
-            32,
-            "role private XMR share",
-        )?
-        .try_into()
-        .map_err(|_| anyhow::anyhow!("role private XMR share has the wrong length"))?,
-    )
-    .context("role private XMR share is invalid")?;
-    let reconstructed = match route {
-        // The refund pre-signature is Stage B's own: the Taker's tag-16
-        // signature completes it and reveals the Taker's share with no
-        // adaptor journal, so a Maker whose journal is lost or unreadable
-        // still sweeps its Monero back.
-        SettlementRoute::Refund => activation
-            .recover_refund_spend_key(&agreement, retained_share, final_signature)
-            .context("reconstruct role settlement spend key from Stage B and the refund")?,
-        SettlementRoute::Claim => {
-            claim_key_from_journal(&plan, &agreement, &session, retained_share, final_signature)?
-        }
+    let share_bytes = Zeroizing::new(read_sealed_fd(
+        XMR_EFFECT_PRIVATE_XMR_SHARE_FD,
+        32,
+        "role private XMR share",
+    )?);
+    let share: Zeroizing<[u8; 32]> = Zeroizing::new(
+        share_bytes
+            .as_slice()
+            .try_into()
+            .map_err(|_| anyhow::anyhow!("role private XMR share has the wrong length"))?,
+    );
+    CrossCurveScalar::from_monero_little_endian(*share)
+        .context("role private XMR share is invalid")?;
+    let spend_key = match route {
+        SettlementRoute::Refund => SpendKeySource::Refund {
+            activation: Box::new(activation),
+            share,
+            signature: final_signature,
+        },
+        SettlementRoute::Claim => SpendKeySource::Claim {
+            session: Box::new(session),
+            share,
+            signature: final_signature,
+        },
     };
-    let reconstructed_public_spend_key = reconstructed.public_key();
 
     let daemon = endpoint_from_fds(
         plan.monero_daemon_url().as_str(),
@@ -375,19 +599,23 @@ fn validate_inputs() -> Result<ValidatedInputs> {
         "shared-wallet file password",
     )?;
     let evidence_path = plan.evidence_root().join(route.evidence_file());
-    Ok(ValidatedInputs {
+    let mut inputs = ValidatedInputs {
         route,
         plan,
         agreement,
-        view_key,
-        reconstructed,
-        reconstructed_public_spend_key,
+        view_key_bytes,
+        spend_key,
+        reconstructed_public_spend_key: [0; 32],
         daemon,
         shared_wallet,
         role_wallet,
         wallet_password,
         evidence_path,
-    })
+    };
+    // Rebuilt once here, so that a share, signature or journal that does not
+    // open the shared address fails before any RPC.
+    inputs.reconstructed_public_spend_key = inputs.spend_key()?.public_key();
+    Ok(inputs)
 }
 
 /// The claim route's key from the role's adaptor journal, which holds the
@@ -568,7 +796,14 @@ fn write_evidence(file: &mut File, evidence: &SubmissionEvidence) -> Result<()> 
     file.sync_all().context("sync refund submission evidence")
 }
 
-fn wallet_filename(run_id: &str) -> String {
+/// The shared wallet file of the run's `attempt`th send: the first keeps the
+/// name earlier versions used.
+fn wallet_filename(run_id: &str, attempt: u32) -> String {
     let digest = Sha256::digest(run_id.as_bytes());
-    format!("m7_refund_{}", hex::encode(&digest[..12]))
+    let name = format!("m7_refund_{}", hex::encode(&digest[..12]));
+    if attempt <= 1 {
+        name
+    } else {
+        format!("{name}_{attempt}")
+    }
 }

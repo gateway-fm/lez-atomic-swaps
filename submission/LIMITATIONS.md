@@ -206,9 +206,12 @@ The Maker Node:
   the Taker's tip; one that funds fast at that height can have the Taker's
   view-only wallet miss the output, and the swap falls back to the refund
   (griefing at the Maker's own cost, as on regtest).
-- The id of its Monero refund sweep is written after the sweep is submitted;
-  a crash between the two loses it, and the re-run finds no unspent output to
-  sweep. Recovery is by hand.
+- Its Monero refund sweep, when the worker stops or loses the answer after
+  sending it, is reconciled by the shared output's key image before anything
+  is sent again, as the Taker's claim sweep is: a spend in a block is written
+  as the sweep's evidence, and a send again happens only once the output is
+  proven unspent with nothing in the pool, at most five times across runs
+  ([SDK guide](../docs/sdk-lez-xmr.md#what-the-nodes-do-by-themselves)).
 - A manual refund (`maker_actor_refund_v1`) is queued without a check that
   it applies. Queued on a Monero swap whose actor is still watching for the
   Taker's authorisation or refund (`observe_claim_or_refund`), it becomes a
