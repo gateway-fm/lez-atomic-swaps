@@ -261,11 +261,7 @@ impl XmrNodeChainsV1 {
         monero: XmrMoneroRoleV1,
     ) -> Result<Self> {
         let state_root = state_root.into();
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&state_root)
-            .with_context(|| format!("make {}", state_root.display()))?;
+        private_dir(&state_root)?;
         let expected = match role {
             XmrRoleV1::Maker => lez_bridge_protocol::Participant::Maker,
             XmrRoleV1::Taker => lez_bridge_protocol::Participant::Taker,
@@ -1396,12 +1392,16 @@ fn fresh_request(label: &str) -> Result<RequestId> {
     )))?)
 }
 
+/// An owner-only directory, made if missing: the sidecar refuses a state
+/// directory under a group- or other-writable ancestor (one not sticky).
 fn private_dir(path: &Path) -> Result<()> {
     fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
         .create(path)
-        .with_context(|| format!("make {}", path.display()))
+        .with_context(|| format!("make {}", path.display()))?;
+    fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o700))
+        .with_context(|| format!("make {} owner-only", path.display()))
 }
 
 fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {

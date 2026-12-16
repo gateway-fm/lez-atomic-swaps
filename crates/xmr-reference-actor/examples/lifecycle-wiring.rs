@@ -124,6 +124,9 @@ fn main() -> Result<()> {
 async fn run() -> Result<()> {
     let workdir = tempfile::TempDir::new()?;
     let root = fs::canonicalize(workdir.path())?;
+    // Owner-only whatever the umask: the sidecars refuse a state directory
+    // with a group- or other-writable ancestor.
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o700))?;
     let devnet = match env::var("LEZ_XMR_EXAMPLE_CHAINS")
         .unwrap_or_else(|_| "model".into())
         .as_str()
