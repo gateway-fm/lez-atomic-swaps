@@ -15,7 +15,7 @@ use thiserror::Error;
 
 use crate::{
     BtcAgreementBodyV1, BtcChainPolicyV1, BtcParticipantIdentityV1, BtcParticipantsV1,
-    MAX_BITCOIN_REQUIRED_CONFIRMATIONS,
+    LEZ_NATIVE_TOKEN_PROGRAM_ID, MAX_BITCOIN_REQUIRED_CONFIRMATIONS,
 };
 
 /// Domain separator for the offer/reservation pre-session binding.
@@ -96,8 +96,10 @@ pub struct BtcLezChainIdentityV1 {
 }
 
 impl BtcLezChainIdentityV1 {
-    /// Creates one untrusted LEZ identity. Contribution validation rejects zero
-    /// or aliased deployment identities before a role may sign it.
+    /// Creates one untrusted LEZ identity. Contribution validation rejects a
+    /// zero genesis, channel or escrow program, and an asset program other
+    /// than the native token program (32 zero bytes), before a role may sign
+    /// it.
     #[must_use]
     pub const fn new(
         genesis_block_hash: [u8; 32],
@@ -125,13 +127,13 @@ impl BtcLezChainIdentityV1 {
         &self.channel_id
     }
 
-    /// Exact escrow program identity.
+    /// The escrow program's account id.
     #[must_use]
     pub const fn escrow_program_id(&self) -> &[u8; 32] {
         &self.escrow_program_id
     }
 
-    /// Exact authenticated-transfer program identity.
+    /// The asset program's account id: the native token program.
     #[must_use]
     pub const fn authenticated_transfer_program_id(&self) -> &[u8; 32] {
         &self.authenticated_transfer_program_id
@@ -691,8 +693,7 @@ fn validate_body(body: &BtcRoleContributionBodyV1) -> Result<(), BtcRoleContribu
     if lez.genesis_block_hash == [0; 32]
         || lez.channel_id == [0; 32]
         || lez.escrow_program_id == [0; 32]
-        || lez.authenticated_transfer_program_id == [0; 32]
-        || lez.escrow_program_id == lez.authenticated_transfer_program_id
+        || lez.authenticated_transfer_program_id != LEZ_NATIVE_TOKEN_PROGRAM_ID
     {
         return Err(BtcRoleContributionV1Error::InvalidLezIdentity);
     }

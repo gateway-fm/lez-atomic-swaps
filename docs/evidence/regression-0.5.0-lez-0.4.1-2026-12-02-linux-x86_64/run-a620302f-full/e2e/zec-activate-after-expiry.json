@@ -1,0 +1,60 @@
+{
+  "scenario": "zec-activate-after-expiry",
+  "pair": "Zcash",
+  "direction": "TakerSellsLez",
+  "stamp": "1796254407",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swap_id": "zec-d6a4e26ef4683d8d0d93ee81d458010a99eb2a04839659923ea0c55686026343",
+  "offer_id": "offer-e2e-zecexp-1796254407",
+  "offer_ttl_seconds": 60,
+  "published_at": 1796254409,
+  "taken_at": 1796254412,
+  "maker_stopped_at": 1796254426,
+  "offer_expired_at": 1796254469,
+  "maker_restarted_at": 1796254490,
+  "maker_activated_at": 1796254501,
+  "lez_balances_before": {
+    "maker": 999957150594,
+    "taker": 999745458262
+  },
+  "corridor": "take-time-1796254409",
+  "profile": "deterministic-local-devnet-v7",
+  "maker_restart_after_completion": "completed",
+  "maker_funding_attempt_count": 2,
+  "maker_taker_lock_projections": 1,
+  "taker_lez_replans": [],
+  "zcash_funding": {
+    "transaction_id": "477b50fbab9951931f439dd3fdb208f0131cadbb2e898f7847de601603d475dc",
+    "height": 1022
+  },
+  "zcash_claim": {
+    "transaction_id": "0176a75147ac8538a67c9a8b6f55f0a8fc4935c0ad6784f278cafb93ee86132e",
+    "height": 1024
+  },
+  "maker_claim_operations": [
+    "lez_followup_claim"
+  ],
+  "zcash_refund_height": 1038,
+  "result": "passed",
+  "seconds": 132
+}

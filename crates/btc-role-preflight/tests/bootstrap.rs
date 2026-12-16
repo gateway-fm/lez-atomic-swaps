@@ -61,7 +61,7 @@ fn role_spec_for_direction(role: &str, owner: u8, direction: &str) -> serde_json
             "genesis_block_hash": hex::encode([0x22; 32]),
             "channel_id": hex::encode([0x23; 32]),
             "escrow_program_id": hex::encode([0x24; 32]),
-            "authenticated_transfer_program_id": hex::encode([0x25; 32])
+            "authenticated_transfer_program_id": hex::encode([0; 32])
         },
         "lez_owner_account": hex::encode([owner; 32]),
         "expires_at_unix_seconds": 2_000_000_000_u64
@@ -86,7 +86,7 @@ fn draft_spec(direction: &str) -> serde_json::Value {
         "lez": {
             "aggregate_authority_account": hex::encode([0x63; 32]),
             "metadata_account": hex::encode([0x64; 32]),
-            "custody_account": hex::encode([0x65; 32]),
+            "custody_account": hex::encode([0x64; 32]),
             "amount": 5_000,
             "refund_at_ms": lez_refund_at_ms,
             "prepared_claim_message_hash": hex::encode([0x66; 32])
@@ -191,8 +191,9 @@ fn countersigned_agreement(maker_root: &Path, taker_root: &Path) -> Vec<u8> {
             *lez_chain.escrow_program_id(),
             *lez_chain.authenticated_transfer_program_id(),
             [0x63; 32],
+            // One escrow account: the custody is the metadata account.
             [0x64; 32],
-            [0x65; 32],
+            [0x64; 32],
             *participants
                 .for_participant(Participant::Maker)
                 .lez_owner_account(),

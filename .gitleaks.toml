@@ -13,10 +13,12 @@ condition = "AND"
 regexTarget = "line"
 paths = [
   '''^crates/btc-swap-sdk/tests/vectors/lez-btc-adaptor-v1\.json$''',
+  # Retained for the full-history scan after these checkers were removed
+  # (the LEZ v0.2 local stack's, and the deferred Monero release's).
   '''^scripts/check-lez-v02-docker-isolation\.sh$''',
-  # Retained for the full-history scan after this deferred release checker was removed.
   '''^scripts/check-monero-isolation\.sh$''',
   '''^scripts/run-bitcoin-core-e2e\.sh$''',
+  # Retained for the full-history scan after the LEZ v0.2 local stack was removed.
   '''^scripts/run-lez-v02-stack\.sh$''',
   '''^scripts/run-m3-actor-local-poc\.sh$''',
   '''^scripts/run-m3-lez-bootstrap\.sh$''',
@@ -44,6 +46,18 @@ regexes = [
   '''public key: libsecp256k1 on the big-endian scalar''',
   '''public_view_key":"[0-9a-f]{64}"''',
 ]
+
+# deploy/assets/lez-source/bedrock/node-config.yaml is upstream's file, byte for
+# byte (logos-execution-zone v0.4.1, bedrock/node-config.yaml, as published
+# with the tag): its swarm node_key is the public sample identity of LEZ's own
+# local Bedrock node, not a key of this project. gen-config.sh checks that the
+# file still has upstream's allowed_hosts line before it renders from it.
+[[rules.allowlists]]
+description = "Upstream LEZ v0.4.1's published local Bedrock node key"
+condition = "AND"
+regexTarget = "line"
+paths = ['''^deploy/assets/lez-source/bedrock/node-config\.yaml$''']
+regexes = ['''^\s*node_key: [0-9a-f]{64}$''']
 
 # The devnet scenario zec-maker-early-claim prints the swap's SHA-256 hash-lock
 # digest, which both parties and both chains see: it is public by design. The

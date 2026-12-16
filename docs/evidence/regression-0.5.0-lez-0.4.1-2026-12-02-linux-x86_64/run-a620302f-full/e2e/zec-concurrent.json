@@ -1,0 +1,80 @@
+{
+  "scenario": "zec-concurrent",
+  "pair": "Zcash",
+  "direction": "TakerSellsLez",
+  "stamp": "1796255726",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swaps": [
+    {
+      "swap_id": "zec-b0426c97cc8ac122a15d09adb32ee47988c445ce92ed1e86dc43385397f88435",
+      "offer_id": "offer-e2e-zectt-1796255727",
+      "entry": 0,
+      "zcash_funding": {
+        "transaction_id": "e738cf5b5f5646446c8d6282a9e3579c09c803321abe809f4130da7d9db65028",
+        "height": 1354
+      },
+      "zcash_claim": {
+        "transaction_id": "d65f39cfe104aed6493de5c0f6326c4b78aaa8deee2d8042d7a4704057049aec",
+        "height": 1356
+      },
+      "taker_lez_replans": [
+        {
+          "replan_index": 1,
+          "step": "lez_fund",
+          "superseded_nonce": 85,
+          "replanned_nonce": 86,
+          "superseded_transaction_id": "e37eb0fdc02199f2281582b96dddd302246a89ab5fb9d3e25544e1274f73a1c5",
+          "replanned_transaction_id": "e0a297729bb1085fe26fd768934dc2886f0efe402ac57f821a0e75666b48e31b"
+        }
+      ]
+    },
+    {
+      "swap_id": "zec-35a6be288f04f57af8ca72cebc860e509c766f5cdf7d878e7de3ef48c8211129",
+      "offer_id": "offer-e2e-zectt-1796255727-1",
+      "entry": 1,
+      "zcash_funding": {
+        "transaction_id": "28e748f03183ad636ff509fdedc52ac3332b18020985053d27ffd146ea8e13f2",
+        "height": 1355
+      },
+      "zcash_claim": {
+        "transaction_id": "5befa9e3ed92fec71eded41469ff5ce2b73db5eef9994d26ede14ebd93f2804a",
+        "height": 1357
+      },
+      "taker_lez_replans": [
+        {
+          "replan_index": 1,
+          "step": "lez_fund",
+          "superseded_nonce": 86,
+          "replanned_nonce": 87,
+          "superseded_transaction_id": "34b2e21fb36a2a74f7332e8e1ff48b400f873e66c448f07d70732ee4c7ee6920",
+          "replanned_transaction_id": "20e2514be1840637db6128faa6ee3cdbb922339f575a09c80043df8606588f18"
+        }
+      ]
+    }
+  ],
+  "corridor": "take-time-1796255728",
+  "profile": "deterministic-local-devnet-v7",
+  "killed": null,
+  "result": "passed",
+  "seconds": 102
+}

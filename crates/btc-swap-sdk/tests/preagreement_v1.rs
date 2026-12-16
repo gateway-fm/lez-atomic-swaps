@@ -75,7 +75,7 @@ fn body(
         role,
         direction,
         BtcChainPolicyV1::new([21; 32], 6),
-        BtcLezChainIdentityV1::new([22; 32], [23; 32], [24; 32], [25; 32]),
+        BtcLezChainIdentityV1::new([22; 32], [23; 32], [24; 32], [0; 32]),
         identity,
         x_only(&funding),
         (role == Participant::Taker).then(|| public_key(&adaptor)),
@@ -222,6 +222,45 @@ fn contribution_pair_rejects_cross_wired_sessions_directions_and_roles() {
         ),
         Err(BtcRoleContributionV1Error::PairRoleMismatch)
     );
+}
+
+#[test]
+fn a_contribution_names_the_native_token_program_as_the_asset_program() {
+    let pre_session = derive_btc_pre_session_id_v1(
+        &OFFER_COMMITMENT,
+        RESERVATION,
+        SwapDirection::TakerSellsForeign,
+    )
+    .unwrap();
+    let (valid, _) = body(
+        Participant::Maker,
+        SwapDirection::TakerSellsForeign,
+        pre_session,
+        41,
+    );
+    assert_eq!(
+        valid
+            .lez_chain_identity()
+            .authenticated_transfer_program_id(),
+        &[0; 32]
+    );
+    for (escrow_program, asset_program) in [([24; 32], [25; 32]), ([0; 32], [0; 32])] {
+        assert_eq!(
+            BtcRoleContributionBodyV1::new(
+                pre_session,
+                Participant::Maker,
+                SwapDirection::TakerSellsForeign,
+                *valid.bitcoin_chain_policy(),
+                BtcLezChainIdentityV1::new([22; 32], [23; 32], escrow_program, asset_program),
+                valid.participant_identity().clone(),
+                *valid.bitcoin_funding_key(),
+                None,
+                [41; 32],
+                EXPIRES_AT,
+            ),
+            Err(BtcRoleContributionV1Error::InvalidLezIdentity)
+        );
+    }
 }
 
 #[test]

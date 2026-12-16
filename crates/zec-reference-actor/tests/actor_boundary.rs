@@ -1345,7 +1345,7 @@ fn config_json(root: &Path, role: &str, funder: bool) -> Value {
             "capability_file": root.join(format!("{role}-capability")),
             "runtime": {
                 "sidecar_role": role,
-                "compatibility": "nssa_v0_1_2",
+                "compatibility": "lee_v0_4_1",
                 "chain_id": "11".repeat(32),
                 "channel_id": "22".repeat(32),
                 "genesis_block_hash": "33".repeat(32),

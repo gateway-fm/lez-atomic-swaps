@@ -13,7 +13,7 @@
 //! `lez-taker-node`), on the finalized LEZ clock, and never calls this crate.
 //! The Nodes link it only through `lez-xmr-reference-actor`'s `sessions`
 //! feature, for the schema-v2 Taker tag-14 tool, and the
-//! `lez-v0-2-xmr-release-service` binaries that use it are in no deploy
+//! `lez-xmr-release-service` binaries that use it are in no deploy
 //! profile. The preconditions below hold for those uses.
 //!
 //! # `PoC` trust and rollback preconditions

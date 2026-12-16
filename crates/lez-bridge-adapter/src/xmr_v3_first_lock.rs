@@ -49,9 +49,8 @@ impl XmrLezBridgeBindingV3 {
         let plan = activation
             .lez_initialize_plan(agreement)
             .map_err(XmrLezBridgeBindingV3Error::StageB)?;
-        let escrow_program_id = program_id_bytes(plan.escrow_program_id());
-        let authenticated_transfer_program_id =
-            program_id_bytes(plan.authenticated_transfer_program_id());
+        let escrow_program_id = plan.escrow_program_id();
+        let authenticated_transfer_program_id = plan.authenticated_transfer_program_id();
         let terms = XmrNativeEscrowTermsV3::new(XmrNativeEscrowTermsV3Input {
             swap_id: Hex32::from_bytes(plan.swap_id()),
             activation_commitment: Hex32::from_bytes(plan.activation_commitment()),
@@ -210,6 +209,10 @@ pub enum FinalizedXmrLezInitializationError {
     /// A complete stable finalized scan proved the initialization absent.
     #[error("XMR LEZ initialization is finalized absent")]
     Absent,
+    /// The exact initialization is finalized, included and reverted: its
+    /// bytes are spent and the escrow is not initialized by them.
+    #[error("XMR LEZ initialization is finalized and reverted")]
+    Reverted,
     /// A stable scan could not exclude pending or unknown initialization.
     #[error("XMR LEZ initialization remains uncertain")]
     Uncertain,
@@ -333,6 +336,10 @@ pub enum FinalizedXmrLezFirstLockError {
     /// A complete stable finalized scan proved the funding effect absent.
     #[error("XMR LEZ first-lock funding effect is finalized absent")]
     Absent,
+    /// The exact funding is finalized, included and reverted: it moved
+    /// nothing and its bytes are spent.
+    #[error("XMR LEZ first-lock funding is finalized and reverted")]
+    Reverted,
     /// A stable scan could not exclude pending or unknown funding presence.
     #[error("XMR LEZ first-lock funding effect remains uncertain")]
     Uncertain,
@@ -539,6 +546,9 @@ fn mint_initialization_evidence(
         FinalizedNativeXmrScanOutcomeV3::Absent { .. } => {
             Err(FinalizedXmrLezInitializationError::Absent)
         }
+        FinalizedNativeXmrScanOutcomeV3::Reverted { .. } => {
+            Err(FinalizedXmrLezInitializationError::Reverted)
+        }
         FinalizedNativeXmrScanOutcomeV3::Uncertain { .. } => {
             Err(FinalizedXmrLezInitializationError::Uncertain)
         }
@@ -627,6 +637,9 @@ fn mint_first_lock_evidence(
         FinalizedNativeXmrScanOutcomeV3::Absent { .. } => {
             Err(FinalizedXmrLezFirstLockError::Absent)
         }
+        FinalizedNativeXmrScanOutcomeV3::Reverted { .. } => {
+            Err(FinalizedXmrLezFirstLockError::Reverted)
+        }
         FinalizedNativeXmrScanOutcomeV3::Uncertain { .. } => {
             Err(FinalizedXmrLezFirstLockError::Uncertain)
         }
@@ -641,14 +654,6 @@ const fn bridge_participant(participant: Participant) -> BridgeParticipant {
         Participant::Maker => BridgeParticipant::Maker,
         Participant::Taker => BridgeParticipant::Taker,
     }
-}
-
-fn program_id_bytes(words: [u32; 8]) -> [u8; 32] {
-    let mut bytes = [0_u8; 32];
-    for (index, word) in words.into_iter().enumerate() {
-        bytes[index * 4..index * 4 + 4].copy_from_slice(&word.to_le_bytes());
-    }
-    bytes
 }
 
 #[cfg(test)]
@@ -673,9 +678,9 @@ mod tests {
             swap_id: h(1),
             activation_commitment: h(2),
             escrow_program_id: h(3),
-            authenticated_transfer_program_id: h(4),
+            authenticated_transfer_program_id: Hex32::from_bytes([0; 32]),
             metadata_account_id: h(5),
-            custody_account_id: h(6),
+            custody_account_id: h(5),
             depositor: BridgeParticipant::Taker,
             depositor_account_id: h(7),
             claimant: BridgeParticipant::Maker,
@@ -713,7 +718,7 @@ mod tests {
     fn runtime(role: BridgeParticipant) -> RuntimeDescriptor {
         RuntimeDescriptor::new(
             role,
-            RuntimeCompatibility::LeeV0_2_0,
+            RuntimeCompatibility::LeeV0_4_1,
             h(40),
             h(41),
             h(42),
@@ -782,11 +787,12 @@ mod tests {
                 ChainPosition::new(h(70), 100, 2),
                 AccountIds::new(vec![h(7)]).expect("signers"),
                 true,
+                true,
             ),
             XmrNativeInstructionFactsV3::new(
                 XmrNativeEffectV3::Fund,
                 h(3),
-                AccountIds::new(vec![h(5), h(6), h(7)]).expect("accounts"),
+                AccountIds::new(vec![h(5), h(5), h(7)]).expect("accounts"),
                 h(1),
                 h(61),
                 None,
@@ -795,7 +801,7 @@ mod tests {
             None,
             FinalizedBlockIdentity::new(100, h(70), 25_000),
             XmrNativeEscrowMetadataFactsV3::from_terms(terms(42), XmrNativeEscrowStateV3::Funded),
-            NativeCustodyFacts::new(h(6), h(4), 42),
+            NativeCustodyFacts::new(h(5), Hex32::from_bytes([0; 32]), 42),
         )
     }
 
@@ -808,11 +814,12 @@ mod tests {
                 ChainPosition::new(h(69), 99, 1),
                 AccountIds::new(vec![h(7)]).expect("signers"),
                 true,
+                true,
             ),
             XmrNativeInstructionFactsV3::new(
                 XmrNativeEffectV3::Initialize,
                 h(3),
-                AccountIds::new(vec![h(5), h(6), h(7), h(8), h(10), h(12)]).expect("accounts"),
+                AccountIds::new(vec![h(5), h(5), h(7), h(8), h(10), h(12)]).expect("accounts"),
                 h(1),
                 h(60),
                 None,
@@ -821,7 +828,7 @@ mod tests {
             None,
             FinalizedBlockIdentity::new(99, h(69), 24_000),
             XmrNativeEscrowMetadataFactsV3::from_terms(terms(42), XmrNativeEscrowStateV3::Empty),
-            NativeCustodyFacts::new(h(6), h(4), 0),
+            NativeCustodyFacts::new(h(5), Hex32::from_bytes([0; 32]), 0),
         )
     }
 
@@ -921,6 +928,15 @@ mod tests {
                 ),
                 "unavailable",
             ),
+            (
+                FinalizedNativeXmrScanOutcomeV3::reverted(
+                    finalized_clock(),
+                    window(),
+                    exact_funding().transaction_id,
+                    ChainPosition::new(h(70), 100, 2),
+                ),
+                "reverted",
+            ),
         ];
         for (outcome, expected) in cases {
             let request = request();
@@ -929,6 +945,7 @@ mod tests {
             match (expected, error) {
                 ("absent", FinalizedXmrLezFirstLockError::Absent)
                 | ("uncertain", FinalizedXmrLezFirstLockError::Uncertain)
+                | ("reverted", FinalizedXmrLezFirstLockError::Reverted)
                 | (
                     "unavailable",
                     FinalizedXmrLezFirstLockError::Unavailable(
@@ -1000,6 +1017,24 @@ mod tests {
         assert!(matches!(
             error,
             FinalizedXmrLezFirstLockError::WrongObserver
+        ));
+    }
+
+    #[test]
+    fn a_reverted_initialization_is_terminal_and_mints_nothing() {
+        let request = initialization_request();
+        let response = response_with(
+            &request,
+            FinalizedNativeXmrScanOutcomeV3::reverted(
+                finalized_clock(),
+                window(),
+                exact_initialization().transaction_id,
+                ChainPosition::new(h(69), 99, 1),
+            ),
+        );
+        assert!(matches!(
+            mint_initialization_evidence(request, response),
+            Err(FinalizedXmrLezInitializationError::Reverted)
         ));
     }
 

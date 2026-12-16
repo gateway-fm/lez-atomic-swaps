@@ -1,0 +1,14 @@
+[18:48:16] === restart-taker (stamp 179623729602)
+[18:48:16] preflight: indexer historical reads
+[18:48:17]   indexer serves historical reads at the tip (9147)
+[18:48:17] preflight: LEZ finality check waived by request
+[18:48:17]   Maker published offer-e2e-179623729602
+[18:48:20]   Taker took offer-e2e-179623729602: swap 473553d2a661 (not_activated)
+[18:48:21]   Taker locked lez: 9f004b2fbd6d (replay=False)
+[18:48:21]   restarting lez04-l2-taker-node
+[18:48:38]   [0 s] waiting for the Taker's 473553d2a661 to reach claim_available (Maker funding): taker claim_available (gen 2) | maker taker_lock_confirmed | LEZ finalized 9163, tip 9168 (5 unfinalized) [heartbeat]
+[18:48:39]   Taker claimed Bitcoin (replay=False)
+[18:48:39]   [0 s] waiting for the Taker's 473553d2a661 to reach completed (Maker follow-up claim): taker claim_in_progress (gen 2) | maker taker_lock_confirmed | LEZ finalized 9163, tip 9168 (5 unfinalized) [heartbeat]
+[18:48:56]   [16 s] waiting for the Taker's 473553d2a661 to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 9163, tip 9168 (5 unfinalized) [heartbeat]
+[18:48:56]   both Nodes report 473553d2a661 completed
+[18:48:56] === restart-taker: passed in 40s

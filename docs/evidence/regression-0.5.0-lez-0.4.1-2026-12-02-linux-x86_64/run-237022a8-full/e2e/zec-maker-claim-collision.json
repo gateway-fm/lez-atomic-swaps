@@ -1,0 +1,55 @@
+{
+  "scenario": "zec-maker-claim-collision",
+  "pair": "Zcash",
+  "direction": "TakerSellsLez",
+  "stamp": "179621318802",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swap_id": "zec-6224a3e0389d2cfe4d2b2b1827f31fcea423c2fd3f190a4e70e9d7dd2400d9a2",
+  "corridor": "take-time-1796213189",
+  "profile": "deterministic-local-devnet-v7",
+  "claim_nonce_thefts": 6,
+  "maker_account_nonce_moved": 7,
+  "claim_supersessions": [
+    "actor claim: follow-up LEZ claim superseded (planned nonce 15, live 16); re-plan 1 at nonce 16: 639a98ba6d794cb781c51c6fb3546901b05c2ddd373870ac861438f4ee719a8e -> d89cd3e43435a99587d5ad906639b3d54f85a55abfdde99faf55440fd35cef59; 676 s left before the LEZ refund time",
+    "actor claim: follow-up LEZ claim superseded (planned nonce 16, live 17); re-plan 2 at nonce 17: d89cd3e43435a99587d5ad906639b3d54f85a55abfdde99faf55440fd35cef59 -> f415ce475b368d57a05925252ab6019eaede5f8d34e5834c93e148fe533d35eb; 671 s left before the LEZ refund time",
+    "actor claim: follow-up LEZ claim superseded (planned nonce 17, live 18); re-plan 3 at nonce 18: f415ce475b368d57a05925252ab6019eaede5f8d34e5834c93e148fe533d35eb -> d029f032d14a42ffc309148aa49e18d1483a81546426a9119484d15ac098508a; 668 s left before the LEZ refund time",
+    "actor claim: follow-up LEZ claim superseded (planned nonce 18, live 19); re-plan 4 at nonce 19: d029f032d14a42ffc309148aa49e18d1483a81546426a9119484d15ac098508a -> ef4132a62371804a7b69cca32c66d884d29cc20522677177ea792ad948484665; 664 s left before the LEZ refund time",
+    "actor claim: follow-up LEZ claim superseded (planned nonce 19, live 20); re-plan 5 at nonce 20: ef4132a62371804a7b69cca32c66d884d29cc20522677177ea792ad948484665 -> 5c810552051e852c243bde00b0da5389b94a3b0926145fde5493fb7a1cb9e134; 660 s left before the LEZ refund time",
+    "actor claim: follow-up LEZ claim superseded (planned nonce 20, live 21); re-plan 6 at nonce 21: 5c810552051e852c243bde00b0da5389b94a3b0926145fde5493fb7a1cb9e134 -> 1a437de93818dd32ce766aa52219e52d8c05926c955e683854afaeefc3eb0c4a; 653 s left before the LEZ refund time"
+  ],
+  "claim_nonce_contention": "actor claim: the LEZ claim was re-planned 6 times: the account's nonce keeps being taken; it is re-planned until the LEZ refund time; needs attention (lez_claim_nonce_contention)",
+  "maker_claim_operations": [
+    "lez_followup_claim"
+  ],
+  "lez_before": {
+    "maker": 999991842570,
+    "taker": 999831061334
+  },
+  "lez_deltas": {
+    "maker": 23402,
+    "taker": -49994
+  },
+  "outcome": "completed",
+  "result": "passed",
+  "seconds": 93
+}

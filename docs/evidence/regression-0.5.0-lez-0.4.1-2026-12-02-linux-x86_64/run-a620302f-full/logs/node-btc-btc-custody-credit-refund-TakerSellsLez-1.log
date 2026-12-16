@@ -1,0 +1,33 @@
+[01:52:13] === btc-custody-credit-refund (stamp 179626273302)
+[01:52:13] preflight: indexer historical reads
+[01:52:14]   indexer serves historical reads at the tip (14518)
+[01:52:14] preflight: LEZ finality check waived by request
+[01:52:14]   custody credit: waiting for the taker's escrow to be funded, then 1 unit(s) from heartbeat-echo-02: /usr/local/bin/lez-custody-credit-probe --sequencer-url http://127.0.0.1:3040/ --escrow-program-id 5e968884224861e08ee48139d8d3532244814fbd2200cace6f566e76e0f55e47 --depositor 22MgQXWf8uBUZp1S955DLkABRTiD674KXMqyrVF61nFt --private-key-file /tmp/custody-credit-probe.key --amount 1 --wait-funded-seconds 3600 --observe-seconds 60
+[01:52:15]   Maker published offer-e2e-179626273302
+[01:52:17]   Taker took offer-e2e-179626273302: swap 83d2f27b426d (not_activated)
+[01:52:17]   stopping the Maker Node so it never locks Bitcoin
+[01:52:32]   Taker locked lez: ce8f670e4c67 (replay=False)
+[01:52:32]   mined 124 blocks past the lock; the Maker cutoff is 100s after the take, the Taker's refund opens 245s after it
+[01:52:32]   [0 s] waiting for the Taker's refund of 83d2f27b426d to land: taker awaiting_first_lock (refund admitted) | maker unreachable | LEZ finalized 14535, tip 14539 (4 unfinalized) [heartbeat]
+[01:52:32]   refund not yet accepted (attempt 1: taker_action_unavailable); taker awaiting_first_lock | maker: unreachable
+[01:52:37]   custody credit: 1 unit(s) to 6d25a520f964… in block 14543; custody 1000 → 1001 (lot 1000), escrow Funded
+[01:52:43]   [10 s] waiting for the Taker's refund of 83d2f27b426d to land: taker awaiting_second_lock (refund taker_action_unavailable) | maker unreachable | LEZ finalized 14535, tip 14539 (4 unfinalized) [heartbeat]
+[01:53:25]   refund not yet accepted (attempt 6: taker_action_unavailable); taker awaiting_second_lock | maker: unreachable
+[01:53:46]   [73 s] waiting for the Taker's refund of 83d2f27b426d to land: taker awaiting_second_lock (refund taker_action_unavailable) | maker unreachable | LEZ finalized 14590, tip 14594 (4 unfinalized) [heartbeat]
+[01:53:56]   refund request admitted (attempt 9, state awaiting_second_lock)
+[01:54:07]   [95 s] waiting for the Taker's refund of 83d2f27b426d to land: taker refund_in_progress (refund admitted) | maker unreachable | LEZ finalized 14599, tip 14611 (12 unfinalized) [heartbeat]
+[01:54:19]   refund request replayed (attempt 11, state refund_in_progress)
+[01:55:13]   [161 s] waiting for the Taker's refund of 83d2f27b426d to land: taker refund_in_progress (refund admitted) | maker unreachable | LEZ finalized 14652, tip 14657 (5 unfinalized) [heartbeat]
+[01:55:15]   refund request replayed (attempt 16, state refund_in_progress)
+[01:56:09]   refund request replayed (attempt 21, state refund_in_progress)
+[01:56:19]   [227 s] waiting for the Taker's refund of 83d2f27b426d to land: taker refund_in_progress (refund admitted) | maker unreachable | LEZ finalized 14702, tip 14710 (8 unfinalized) [heartbeat]
+[01:56:48]   Taker refunded; Taker Node balances {'btc_trusted_sat': 525003628900, 'lez_units': 999649700454} → {'btc_trusted_sat': 525003628900, 'lez_units': 999642500238}
+[01:56:58]   [0 s] waiting for the Maker to reconcile the refunded swap to a terminal state: maker offered (schedule backoff) | LEZ finalized 14743, tip 14746 (3 unfinalized) [heartbeat]
+[01:57:03]   [5 s] waiting for the Maker to reconcile the refunded swap to a terminal state: maker offered (schedule leased) | LEZ finalized 14743, tip 14746 (3 unfinalized) [heartbeat]
+[01:57:14]   Maker reconciled to refunded
+[01:57:14]   [0 s] waiting for LEZ finality to reach block 14770 (the swap's last LEZ transaction): LEZ finalized 14755, tip 14764 (9 unfinalized) [heartbeat] | LEZ finalized 14755, tip 14764 (9 unfinalized) [heartbeat]
+[01:57:30]   LEZ is final through block 14770 after 16s
+[01:57:33]   settled refunded: LEZ moved {'maker': 0, 'taker': 0} as both Nodes say
+[01:57:33]   [0 s] waiting for LEZ finality to reach block 14785 (the swap's ending): LEZ finalized 14776, tip 14781 (5 unfinalized) [heartbeat] | LEZ finalized 14776, tip 14781 (5 unfinalized) [heartbeat]
+[01:57:51]   the escrow account 8M4jVBWhqjvo… still holds the stranger's 1 unit(s) after the ending
+[01:57:51] === btc-custody-credit-refund: passed in 338s

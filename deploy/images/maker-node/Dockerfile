@@ -8,10 +8,10 @@
 # CLI, its actors, the LEZ sidecar and the launcher; this image installs it,
 # and compose.yaml configures it. Only the Maker's executables are here
 # (deploy/role-symmetry.json). Two test-only tools are not part of the package:
-# lez-v02-escrow-claim-probe, which the devnet scenario zec-maker-early-claim
+# lez-escrow-claim-probe, which the devnet scenario zec-maker-early-claim
 # (scripts/node-e2e.py) runs here with the Maker's claimant key to show the
 # LEZ escrow refuses a claim made with what the Maker holds (ADR 0216), and
-# lez-v02-custody-credit-probe, which the *-custody-credit scenarios run here
+# lez-custody-credit-probe, which the *-custody-credit scenarios run here
 # with a third account's key to credit a funded escrow's custody (TM-0032).
 #
 # The staged probes are debug builds; strip them so the image ships only what runs.
@@ -19,8 +19,8 @@ FROM debian:bookworm-slim AS strip
 # hadolint ignore=DL3008
 RUN apt-get update && apt-get install -y --no-install-recommends binutils \
     && rm -rf /var/lib/apt/lists/*
-COPY lez-v02-escrow-claim-probe /payload/
-COPY lez-v02-custody-credit-probe /payload/
+COPY lez-escrow-claim-probe /payload/
+COPY lez-custody-credit-probe /payload/
 RUN strip /payload/*
 
 # "basecamp" is a build context (compose.yaml: service:basecamp-ui), not a registry image.
@@ -46,9 +46,9 @@ RUN groupadd -r -g 4713 lez && useradd -r -u 4713 -g lez -d /var/lib/lez -s /usr
 # The package, installed where Basecamp installs a user's modules (<user
 # dir>/modules, which Basecamp scans beside its own): the package's variant
 # for this image's architecture (a catalog package carries darwin-arm64 and
-# the Linux variants side by side), its manifest and the variant's name, as Basecamp's package
-# manager lays a module out (the manifest's dependencies as bare names, the
-# form Basecamp 0.2.0 reads: scripts/stage-basecamp-package.sh). The tools the
+# the Linux variants side by side), its assets, its manifest as the package carries it and the variant's name,
+# as Basecamp 0.4.0's package manager lays a module out and verifies it
+# (scripts/stage-basecamp-package.sh). The tools the
 # stack calls by their usual names (the health check, the CLI,
 # scripts/record-evidence.py, ...) link to the installed files.
 COPY --chmod=0444 lez_maker_node.lgx /tmp/lez_maker_node.lgx
@@ -59,8 +59,8 @@ RUN set -eu; module=/var/lez/basecamp-maker-user/modules/lez_maker_node; unpacke
     jq -e --arg v "$variant" '.main[$v] | strings' "$unpacked/manifest.json" >/dev/null \
       || { echo "lez_maker_node.lgx has no $variant variant" >&2; exit 1; }; \
     mkdir -p "$module"; cp -R "$unpacked/variants/$variant/." "$module/"; \
-    jq 'if .dependencies then .dependencies |= map(if type == "object" then .name else . end) else . end' \
-      "$unpacked/manifest.json" > "$module/manifest.json"; printf '%s\n' "$variant" > "$module/variant"; \
+    if [ -d "$unpacked/assets" ]; then mkdir -p "$module/assets"; cp -R "$unpacked/assets/." "$module/assets/"; fi; \
+    cp "$unpacked/manifest.json" "$module/manifest.json"; printf '%s\n' "$variant" > "$module/variant"; \
     rm -rf "$unpacked" /tmp/lez_maker_node.lgx; \
     test -x "$module/bin/node-entrypoint.sh"; test -x "$module/bin/lez-maker-node"; \
     for tool in "$module"/bin/*; do \

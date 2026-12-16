@@ -2,7 +2,7 @@ name: zcash-public-testnet
 
 # The public Zcash Testnet acceptance lane (docs/zcash-testnet-setup.md,
 # deploy/scripts/public-zec-testnet.sh): ZEC<->LEZ corridors against Zcash
-# Testnet and the official LEZ v0.2 testnet, with an evidence bundle of public
+# Testnet and the official LEZ testnet, with an evidence bundle of public
 # data kept as an artifact. It is manual and weekly, never a pull-request
 # gate: faucets, providers and public peers are outside this repository.
 #

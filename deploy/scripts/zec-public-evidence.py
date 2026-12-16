@@ -234,7 +234,7 @@ def lez_tip(env: dict[str, str], opener=urllib.request.urlopen) -> dict:
     request = urllib.request.Request(env["LEZ_LEZ_SEQUENCER_URL"], data=body, headers={"content-type": "application/json"})
     with opener(request, timeout=60) as response:
         reply = json.loads(response.read())
-    return {"sequencer": origin(env["LEZ_LEZ_SEQUENCER_URL"]), "channel_id": env["LEZ_V02_CHANNEL_ID"],
+    return {"sequencer": origin(env["LEZ_LEZ_SEQUENCER_URL"]), "channel_id": env["LEZ_CHANNEL_ID"],
             "last_block_id": reply.get("result"), "observed_at": utc_now()}
 
 

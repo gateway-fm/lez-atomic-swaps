@@ -1,0 +1,27 @@
+[18:03:36] === concurrent-kill-maker (stamp 179640741603)
+[18:03:36] preflight: indexer historical reads
+[18:03:37]   indexer serves historical reads at the tip (10031)
+[18:03:37] preflight: LEZ finality check waived by request
+[18:03:37]   Maker published offer-e2e-179640741603-a
+[18:03:40]   Taker took offer-e2e-179640741603-a: swap 790632a1e131 (not_activated)
+[18:03:41]   Maker published offer-e2e-179640741603-b
+[18:03:46]   Taker took offer-e2e-179640741603-b: swap 4626ff1bde23 (not_activated)
+[18:03:47]   Taker locked lez: eb587f3ae005 (replay=False)
+[18:03:52]   Taker locked lez: f5f0d1250f2d (replay=False)
+[18:03:52]   [0 s] waiting for the Taker's 790632a1e131 to reach claim_available (both legs locked): taker awaiting_first_lock (gen 0) | maker offered | LEZ finalized 10033, tip 10038 (5 unfinalized) [heartbeat]
+[18:04:00]   [7 s] waiting for the Taker's 790632a1e131 to reach claim_available (both legs locked): taker awaiting_second_lock (gen 1) | maker taker_lock_confirmed | LEZ finalized 10033, tip 10038 (5 unfinalized) [heartbeat]
+[18:04:13]   [21 s] waiting for the Taker's 790632a1e131 to reach claim_available (both legs locked): taker claim_available (gen 2) | maker taker_lock_confirmed | LEZ finalized 10049, tip 10056 (7 unfinalized) [heartbeat]
+[18:04:14]   [0 s] waiting for the Taker's 4626ff1bde23 to reach claim_available (both legs locked): taker claim_available (gen 2) | maker taker_lock_confirmed | LEZ finalized 10049, tip 10056 (7 unfinalized) [heartbeat]
+[18:04:14]   both swaps have both legs locked (Maker ['taker_lock_confirmed', 'taker_lock_confirmed'])
+[18:04:14]   killing lez04-l3-maker-node with SIGKILL
+[18:04:15]   lez04-l3-maker-node exited by SIGKILL (exit code 137, not OOM-killed); starting it again
+[18:04:24]   [0 s] waiting for the Taker's 790632a1e131 to reach claim_available (Maker funding): taker claim_available (gen 2) | maker taker_lock_confirmed | LEZ finalized 10049, tip 10056 (7 unfinalized) [heartbeat]
+[18:04:25]   Taker claimed Bitcoin (replay=False)
+[18:04:25]   [0 s] waiting for the Taker's 4626ff1bde23 to reach claim_available (Maker funding): taker claim_available (gen 2) | maker taker_lock_confirmed | LEZ finalized 10049, tip 10056 (7 unfinalized) [heartbeat]
+[18:04:25]   Taker claimed Bitcoin (replay=False)
+[18:04:26]   [0 s] waiting for the Taker's 790632a1e131 to reach completed (Maker follow-up claim): taker claim_in_progress (gen 2) | maker taker_lock_confirmed | LEZ finalized 10049, tip 10056 (7 unfinalized) [heartbeat]
+[18:05:00]   [34 s] waiting for the Taker's 790632a1e131 to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 10082, tip 10086 (4 unfinalized) [heartbeat]
+[18:05:00]   both Nodes report 790632a1e131 completed
+[18:05:01]   [0 s] waiting for the Taker's 4626ff1bde23 to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 10082, tip 10086 (4 unfinalized) [heartbeat]
+[18:05:01]   both Nodes report 4626ff1bde23 completed
+[18:05:01] === concurrent-kill-maker: passed in 85s

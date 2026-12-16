@@ -80,12 +80,25 @@ class SeedingTests(unittest.TestCase):
             seed.seed(lambda *args: (_ for _ in ()).throw(subprocess.CalledProcessError(1, args)))
 
 
+# gen-config.sh makes a new chain's Bedrock genesis with upstream's genesis
+# ceremony; this stands in for it (test_lez_chain_services.py covers its use).
+GENESIS_TOOL = "#!/bin/sh\nprintf 'eras:\\ngenesis_block:\\n'\n"
+
+
+def genesis_tool(root):
+    tool = root/'genesis-tool'
+    tool.write_text(GENESIS_TOOL)
+    tool.chmod(0o755)
+    return str(tool)
+
+
 class ConfigTests(unittest.TestCase):
     def test_evidence_volume_namespace_survives_config_regeneration(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             (root/'market').mkdir()
-            env = dict(os.environ, LEZ_MARKET_ROOT=str(root/'market'), LEZ_VOLUME_PREFIX='lez-evidence-test')
+            env = dict(os.environ, LEZ_MARKET_ROOT=str(root/'market'), LEZ_VOLUME_PREFIX='lez-evidence-test',
+                       LEZ_BEDROCK_GENESIS_TOOL=genesis_tool(root))
             command = ['bash', str(SCRIPTS/'gen-config.sh'), str(root/'runtime')]
             subprocess.run(command, env=env, check=True, capture_output=True)
             first = (root/'runtime/runtime.env').read_text()
@@ -116,7 +129,8 @@ class ConfigTests(unittest.TestCase):
             root = pathlib.Path(tmp)
             (root/'market').mkdir()
             env = dict({k: v for k, v in os.environ.items() if not k.startswith('LEZ_')},
-                       LEZ_MARKET_ROOT=str(root/'market'), LEZ_STACK_PREFIX='lezb', LEZ_STACK_PORT_OFFSET='1000')
+                       LEZ_MARKET_ROOT=str(root/'market'), LEZ_STACK_PREFIX='lezb', LEZ_STACK_PORT_OFFSET='1000',
+                       LEZ_BEDROCK_GENESIS_TOOL=genesis_tool(root))
             command = ['bash', str(SCRIPTS/'gen-config.sh'), str(root/'runtime')]
             subprocess.run(command, env=env, check=True, capture_output=True)
             recorded = (root/'runtime/runtime.env').read_text()
@@ -142,7 +156,8 @@ class ConfigTests(unittest.TestCase):
             (root/'market/bootstrap').mkdir(parents=True)
             (root/'market/bootstrap/deployment.json').write_text('{}')
             env = dict({k: v for k, v in os.environ.items() if not k.startswith('LEZ_')},
-                       LEZ_MARKET_ROOT=str(root/'market'), LEZ_STACK_PREFIX='lezb')
+                       LEZ_MARKET_ROOT=str(root/'market'), LEZ_STACK_PREFIX='lezb',
+                       LEZ_BEDROCK_GENESIS_TOOL=genesis_tool(root))
             run = subprocess.run(['bash', str(SCRIPTS/'gen-config.sh'), str(root/'runtime')],
                                  env=env, capture_output=True, text=True)
             self.assertNotEqual(run.returncode, 0)

@@ -109,7 +109,7 @@ pub enum ZecProfileId {
     /// for the refund journeys, which never claim: long enough that the
     /// Maker's funding falls inside the claim window, short of V7's 12 min.
     DeterministicLocalDevnetV8,
-    /// Zcash Testnet NU7 and the LEZ v0.2 testnet, Taker reveals first: in
+    /// Zcash Testnet NU7 and the LEZ testnet, Taker reveals first: in
     /// `TakerSellsLez` the Maker's Zcash refund (95 blocks) is reached by
     /// 2 h after the anchor at [`PUBLIC_TESTNET_SLOWEST_BLOCK_MILLIS`], the
     /// Taker's LEZ refund is 4 h after it, and the 2 h between give the Maker

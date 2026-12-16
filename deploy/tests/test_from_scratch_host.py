@@ -39,6 +39,12 @@ class FromScratchHost(unittest.TestCase):
     def test_the_guest_build_asks_for_emulation_only_off_x86_64(self):
         self.assertIn('"$(uname -m)" != x86_64 && ! -e /proc/sys/fs/binfmt_misc/qemu-x86_64', SCRIPT)
 
+    def test_the_desks_run_on_basecamp_0_4_0(self):
+        # Basecamp 0.4.0 (protocol 0.9.0) calls lez_core 0.8.0 and
+        # blockchain_module 0.4.0; 0.2.0 cannot (ADR 0227).
+        self.assertIn('readonly BASECAMP_TAG=0.4.0\n', SCRIPT)
+        self.assertIn('readonly BASECAMP_COMMIT=4ae39f36da61b9b0dda3d0ac3aecaf1eba73f40c\n', SCRIPT)
+
     def test_zebrad_module_is_pinned_for_both_architectures(self):
         pins = dict(re.findall(r'^readonly ZEBRAD_MODULE_SHA256_(\w+)=([0-9a-f]{64})$', SCRIPT, re.M))
         self.assertEqual(set(pins), {'AARCH64', 'X86_64'})
@@ -50,8 +56,8 @@ class FromScratchHost(unittest.TestCase):
         self.assertNotIn('docker exec "lez-$role-node"', SCRIPT)
 
     def test_the_escrow_step_reads_the_guest_digest_as_the_host_user_and_keeps_its_log(self):
-        step = SCRIPT[SCRIPT.index('build_escrow() {'):SCRIPT.index('# the LEZ v0.2 sidecar, the vault-claim tool')]
-        built, checked = step.rindex('own_provision'), step.rindex('escrow guest ELF digest mismatch')
+        step = SCRIPT[SCRIPT.index('build_escrow() {'):SCRIPT.index('escrow_tree_stamp() {')]
+        built, checked = step.rindex('own_provision'), step.rindex('escrow guest binary digest mismatch')
         self.assertLess(built, checked)
         self.assertIn('>/provision/escrow-artifact.log 2>&1', step)
         self.assertIn('tail -120 /provision/escrow-artifact.log; exit 1', step)

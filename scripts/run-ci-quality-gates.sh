@@ -133,11 +133,6 @@ for compose_file in "${compose_files[@]}"; do
   # daemon and wallet-rpcs of deploy/compose.stagenet.yaml): required for real
   # use, never defaulted, so the merged file is still checked here.
   RUN_ID=ci-quality \
-  LEZ_V02_IMAGE=lez-atomic-swaps-lez-v02:ci-quality \
-  LEZ_V02_SOURCE_DIR=/tmp/lez-v02-ci-quality-source \
-  LEZ_V02_RUN_DIR=/tmp/lez-v02-ci-quality-run \
-  LEZ_V02_UID=65532 \
-  LEZ_V02_GID=65532 \
   BITCOIN_CORE_IMAGE=lez-atomic-swaps-bitcoin-core:ci-quality \
   BITCOIN_CORE_CONFIG=/tmp/lez-bitcoin-core-ci-quality.conf \
   BITCOIN_CORE_NETWORK=lez-atomic-swaps-bitcoin-core-ci-quality-network \

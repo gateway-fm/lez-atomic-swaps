@@ -5,6 +5,18 @@ It replaces the Bitcoin and LEZ sections of the root draft
 `WALLET_REMOTE_SIGNING_RESEARCH.md`; claims were checked against the working
 tree (2026-09-09); corrections are marked ✎.
 
+Since the port to LEZ v0.4.1 the LEZ parts below describe LEZ v0.2. On
+v0.4.1 a public account's key is derived from its secret per nonce and
+rotates with every transaction, and the signed value is the message's hash
+keyed with the chain's zone and the key the account rotates to. A LEZ
+signer therefore takes the transaction message and the account secret, not a
+32-byte prehash: the role's wallet (`lez_core` 0.8.0-sign.1) signs a
+transaction message whose only signer is the role account
+([ADR 0226](../architecture/0226-the-wallet-signs-a-transaction-message.md)),
+and the BTC claim's adaptor signature is over the zone-keyed value of the
+claim message the aggregate account alone signs at nonce 0
+([ADR 0223](../architecture/0223-aggregate-signed-escrow-transactions-pay-their-own-fee.md)).
+
 ## 1. Where keys are used today
 
 | # | Leg / role | Code | Key | What is signed | Interactive / time-bound |
@@ -15,7 +27,7 @@ tree (2026-09-09); corrections are marked ✎.
 | B4 | BTC funding, funder | `btc-role-lifecycle/src/funding.rs:204` `walletcreatefundedpsbt` → `walletprocesspsbt` → `finalizepsbt` | Bitcoin Core wallet `LEZ_BTC_WALLET` | Funding inputs; ✎ the funding key never enters Rust | No; pre-lock |
 | B5 | Agreement, both | Maker `maker-node/src/btc_chat.rs:391`; Taker `btc_dynamic.rs:692`; contribution `btc-role-preflight/src/lib.rs:471` | same `agreement.key` | BIP-340 over the 32-byte agreement/contribution commitment (TM-0004) | One Chat round-trip; offer TTL |
 | B6 | Delivery, Maker | `node-common/src/run_local_delivery.rs:760` `signed_offer_envelope`, `:367` `sign_logos_offer_announcement` | `delivery-signing.key`, plaintext, loaded once (`bin/lez-maker-node.rs:1282`) | ✎ secp256k1 **ECDSA** (low-S) over domain-tagged digests, not Schnorr | Announcement re-signed every 10 s (TTL 30 s) |
-| L1 | LEZ escrow, depositor; revealing claim, claimant | `compat/lez-v0_2-sidecar/src/native_prepare.rs:5077` `prepare_message` ← `plan_witnessed_pair` (InitializeNativeWitnessed + FundNative), `plan_pair`, `prepare_revealing_claim` | `lez-signer.key`, provisioned by the example binary `lez-v02-local-actor-identity` (`actor_identity.rs:84`), passed as `--private-key-file` on the sidecar argv (`btc-role-lifecycle/src/sidecar.rs:166`) | k256 BIP-340 over the borsh `Message::hash()` via upstream `WitnessSet::for_message`, OsRng aux | No, but nonce-pair reservation is order-sensitive; bounded by the escrow `refund_at` |
+| L1 | LEZ escrow, depositor; revealing claim, claimant | `compat/lez-v0_2-sidecar/src/native_prepare.rs:5077` (now `lez/sidecar/src/native_prepare.rs`) `prepare_message` ← `plan_witnessed_pair` (InitializeNativeWitnessed + FundNative), `plan_pair`, `prepare_revealing_claim` | `lez-signer.key`, provisioned by the example binary `lez-v02-local-actor-identity` (`actor_identity.rs:84`), passed as `--private-key-file` on the sidecar argv (`btc-role-lifecycle/src/sidecar.rs:166`) | k256 BIP-340 over the borsh `Message::hash()` via upstream `WitnessSet::for_message`, OsRng aux | No, but nonce-pair reservation is order-sensitive; bounded by the escrow `refund_at` |
 | L2 | LEZ witnessed claim | `native_prepare.rs:1973` `complete_witnessed_claim` | none: verifies the aggregate signature from B3 under the untweaked MuSig2 key and installs it | — | — |
 | L3 | LEZ refund | `native_prepare.rs:1766` `prepare_native_refund` | none: unsigned `WitnessSet` (permissionless ABI) | — | — |
 

@@ -1,0 +1,71 @@
+{
+  "scenario": "zec-maker-cli-refund",
+  "pair": "Zcash",
+  "direction": "TakerSellsForeign",
+  "stamp": "1796411238",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swap_id": "zec-acbab295fd4bba7e12b7319ce1d1c8b4c40bf3661f33fd4e59bd0fa405799b0f",
+  "corridor": "take-time-1796411244",
+  "profile": "deterministic-local-devnet-v6",
+  "zcash_funding": {
+    "transaction_id": "0a34df05e950dfab12ab6a1f651979d3463e1892564211e5fbee7292ba88f7e8",
+    "height": 541
+  },
+  "zcash_refund": {
+    "transaction_id": "f43a591832c3b1f377689418a646c4fe2064baa0c3adce88bfc393aea48d471c",
+    "height": 550
+  },
+  "zcash_refund_height": 549,
+  "maker_terminal_phase": "refunded",
+  "taker_terminal_state": "refunded",
+  "maker_cli": {
+    "phase": "refunded",
+    "manual_action": {
+      "action": "refund",
+      "lease_generation": null,
+      "request_id": "e2e-zec-maker-refund-1796411238",
+      "requested_after_generation": 64,
+      "state": "completed"
+    },
+    "history": {
+      "direction": "TakerSellsForeign",
+      "highest_alert_severity": null,
+      "id": "zec-acbab295fd4bba7e12b7319ce1d1c8b4c40bf3661f33fd4e59bd0fa405799b0f",
+      "pair": "Zcash",
+      "pending_alerts": 0,
+      "phase": "Refunded",
+      "requires_attention": false
+    }
+  },
+  "lez_before": {
+    "maker": 999878100300,
+    "taker": 999651705060
+  },
+  "lez_deltas": {
+    "maker": 0,
+    "taker": 0
+  },
+  "outcome": "refunded",
+  "result": "passed",
+  "seconds": 308
+}

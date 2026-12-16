@@ -1,0 +1,25 @@
+[19:47:07] === maker-refund (stamp 179641362703)
+[19:47:07] preflight: indexer historical reads
+[19:47:07]   indexer serves historical reads at the tip (692)
+[19:47:07] preflight: LEZ finality check waived by request
+[19:47:08]   Maker published offer-e2e-179641362703
+[19:47:12]   Taker took offer-e2e-179641362703: swap 3c606eddc868 (not_activated)
+[19:47:13]   Taker locked lez: ea30047defc9 (replay=False)
+[19:47:14]   [0 s] waiting for the Taker's 3c606eddc868 to reach claim_available (Maker funding): taker awaiting_first_lock (gen 0) | maker leased | LEZ finalized 692, tip 698 (6 unfinalized) [heartbeat]
+[19:47:27]   [13 s] waiting for the Taker's 3c606eddc868 to reach claim_available (Maker funding): taker awaiting_second_lock (gen 1) | maker taker_lock_confirmed | LEZ finalized 692, tip 698 (6 unfinalized) [heartbeat]
+[19:47:30]   [16 s] waiting for the Taker's 3c606eddc868 to reach claim_available (Maker funding): taker claim_available (gen 2) | maker taker_lock_confirmed | LEZ finalized 711, tip 718 (7 unfinalized) [heartbeat]
+[19:47:30]   Maker locked; the Taker never claims. Waiting for the Maker's refund deadline (115s after the take)
+[19:47:30]   waiting 122s for the Maker's refund deadline
+[19:47:30]   [0 s] waiting for for the Maker's refund deadline: sleeping | LEZ finalized 711, tip 718 (7 unfinalized) [heartbeat]
+[19:48:30]   [60 s] waiting for for the Maker's refund deadline: sleeping | LEZ finalized 753, tip 757 (4 unfinalized) [heartbeat]
+[19:49:30]   [120 s] waiting for for the Maker's refund deadline: sleeping | LEZ finalized 810, tip 816 (6 unfinalized) [heartbeat]
+[19:49:33]   Maker refund queued: {"schema_version": 1, "swap_id": "3c606eddc868bf6b05fb0daf5b609499e99aa4ed2d3170eea5a5fc5f22b1e6f7", "action": "refund", "requested_after_generation": 67, "was_
+[19:49:33]   waiting 129s for the Taker's LEZ refund time
+[19:49:33]   [0 s] waiting for for the Taker's LEZ refund time: sleeping | LEZ finalized 829, tip 834 (5 unfinalized) [heartbeat]
+[19:50:33]   [60 s] waiting for for the Taker's LEZ refund time: sleeping | LEZ finalized 865, tip 874 (9 unfinalized) [heartbeat]
+[19:51:33]   [120 s] waiting for for the Taker's LEZ refund time: sleeping | LEZ finalized 926, tip 934 (8 unfinalized) [heartbeat]
+[19:51:43]   [0 s] waiting for the Taker's refund of 3c606eddc868 to land: taker refund_available (refund admitted) | maker maker_leg_refunded | LEZ finalized 945, tip 952 (7 unfinalized) [heartbeat]
+[19:51:44]   refund request admitted (attempt 1, state refund_available)
+[19:51:58]   both legs refunded
+[19:51:58]   the Bitcoin refund 26995857f7bd is a script-path spend: three witness items
+[19:51:58] === maker-refund: passed in 291s

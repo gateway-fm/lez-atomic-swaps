@@ -1,0 +1,26 @@
+[20:20:36] === taker-refund (stamp 1796242836)
+[20:20:36] preflight: indexer historical reads
+[20:20:36]   indexer serves historical reads at the tip (13813)
+[20:20:36] preflight: LEZ finality check waived by request
+[20:20:37]   Maker published offer-e2e-1796242836
+[20:20:39]   Taker took offer-e2e-1796242836: swap 59e38be0d531 (not_activated)
+[20:20:39]   stopping the Maker Node so it never locks Bitcoin
+[20:20:50]   Taker locked lez: de42fb3322d3 (replay=False)
+[20:20:51]   mined 124 blocks past the lock; the Maker cutoff is 100s after the take, the Taker's refund opens 245s after it
+[20:20:51]   [0 s] waiting for the Taker's refund of 59e38be0d531 to land: taker awaiting_first_lock (refund admitted) | maker unreachable | LEZ finalized 13811, tip 13820 (9 unfinalized) [heartbeat]
+[20:20:51]   refund not yet accepted (attempt 1: taker_action_unavailable); taker awaiting_first_lock | maker: unreachable
+[20:21:02]   [11 s] waiting for the Taker's refund of 59e38be0d531 to land: taker awaiting_second_lock (refund taker_action_unavailable) | maker unreachable | LEZ finalized 13832, tip 13837 (5 unfinalized) [heartbeat]
+[20:21:44]   refund not yet accepted (attempt 6: taker_action_unavailable); taker awaiting_second_lock | maker: unreachable
+[20:22:04]   [73 s] waiting for the Taker's refund of 59e38be0d531 to land: taker awaiting_second_lock (refund taker_action_unavailable) | maker unreachable | LEZ finalized 13883, tip 13888 (5 unfinalized) [heartbeat]
+[20:22:26]   refund request admitted (attempt 10, state awaiting_second_lock)
+[20:22:36]   [105 s] waiting for the Taker's refund of 59e38be0d531 to land: taker refund_in_progress (refund admitted) | maker unreachable | LEZ finalized 13899, tip 13902 (3 unfinalized) [heartbeat]
+[20:22:37]   refund request replayed (attempt 11, state refund_in_progress)
+[20:23:35]   refund request replayed (attempt 16, state refund_in_progress)
+[20:23:45]   [174 s] waiting for the Taker's refund of 59e38be0d531 to land: taker refund_in_progress (refund admitted) | maker unreachable | LEZ finalized 13967, tip 13972 (5 unfinalized) [heartbeat]
+[20:24:36]   refund request replayed (attempt 21, state refund_in_progress)
+[20:24:47]   [236 s] waiting for the Taker's refund of 59e38be0d531 to land: taker refund_in_progress (refund admitted) | maker unreachable | LEZ finalized 14017, tip 14026 (9 unfinalized) [heartbeat]
+[20:25:16]   Taker refunded; Taker Node balances {'btc_trusted_sat': 524992859400, 'lez_units': 999637029902} → {'btc_trusted_sat': 524992859400, 'lez_units': 999629829686}
+[20:25:29]   [0 s] waiting for the Maker to reconcile the refunded swap to a terminal state: maker offered (schedule backoff) | LEZ finalized 14045, tip 14061 (16 unfinalized) [heartbeat]
+[20:25:35]   [5 s] waiting for the Maker to reconcile the refunded swap to a terminal state: maker offered (schedule leased) | LEZ finalized 14045, tip 14061 (16 unfinalized) [heartbeat]
+[20:25:46]   Maker reconciled to refunded
+[20:25:46] === taker-refund: passed in 310s

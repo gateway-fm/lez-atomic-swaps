@@ -201,7 +201,8 @@ item whose scenario found them (8 and 14).
 v0.2.6..HEAD -- crates/swap-core/src` adds only guards) and
 `crates/swap-store/src/btc_recovery.rs`, which compares the stored
 `initial_snapshot_digest` and raises `AgreementConflict`, is unchanged; the
-escrow program id pinned in `scripts/verify-lez-v02-provisional.sh` is the
+escrow program id pinned in `scripts/verify-lez-v02-provisional.sh` (removed
+with the port to LEZ v0.4.1) is the
 same (`c22d61fc…`), and the Nodes keep the same state volumes
 (`maker_state`, `taker_state`). The store changes are additive: new
 `CREATE TABLE IF NOT EXISTS` tables, a separate `taker_actor_schedule` file,

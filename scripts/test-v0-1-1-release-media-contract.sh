@@ -72,11 +72,15 @@ for claim in \
   rg -Fq -- "$claim" "$deck" || fail "published deck claim is missing: ${claim}"
 done
 
+# The deck is a published v0.1.1 asset: it shows the escrow's witnessed claim
+# and its refund as the instructions claim_native_witnessed and refund_native
+# of the LEZ v0.2 program. In the LEZ v0.4.1 program they are the messages
+# ClaimNativeWitnessed and RefundNative.
 for source_contract in \
   'crates/btc-swap-sdk/src/p2tr.rs:verify_taproot_commitment' \
   'crates/btc-swap-sdk/src/sdk.rs:verify_adaptor_presignature' \
-  'compat/lez-v0.2-provisional/escrow/src/lib.rs:claim_native_witnessed' \
-  'compat/lez-v0.2-provisional/escrow/src/lib.rs:refund_native' \
+  'lez/escrow/program/src/lib.rs:Message::ClaimNativeWitnessed { swap_id } =>' \
+  'lez/escrow/program/src/lib.rs:Message::RefundNative { swap_id } =>' \
   'crates/node-common/src/run_local_delivery.rs:/lez-atomic-swaps/1/offers/json'; do
   path="${source_contract%%:*}"
   term="${source_contract#*:}"

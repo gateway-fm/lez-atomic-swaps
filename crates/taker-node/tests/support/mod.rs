@@ -56,7 +56,6 @@ pub fn take_time_initiation(home: &Path, registry: &Path, zcash_key: &Path) -> V
                 "channel_id": hex::encode([0x23_u8; 32]),
                 "genesis_block_hash": hex::encode([0x22_u8; 32]),
                 "escrow_program_id": hex::encode([0x24_u8; 32]),
-                "authenticated_transfer_program_id": hex::encode([0x25_u8; 32]),
                 // Never answers: the swaps here stop before their sidecar is used.
                 "sidecar_program": "/usr/bin/true",
                 "sequencer_url": "http://127.0.0.1:3040",

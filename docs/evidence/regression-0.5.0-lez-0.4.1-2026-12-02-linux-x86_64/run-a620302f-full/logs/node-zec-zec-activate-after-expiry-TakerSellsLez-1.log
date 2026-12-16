@@ -1,0 +1,38 @@
+[23:33:27] === zec-activate-after-expiry (stamp 1796254407)
+[23:33:27] preflight: indexer historical reads
+[23:33:27]   indexer serves historical reads at the tip (7997)
+[23:33:27] preflight: LEZ finality check waived by request
+[23:33:28]   maker test hook hold-zec-activations: 1
+[23:33:29]   Maker CLI published offer-e2e-zecexp-1796254407 on its running Node
+[23:33:32]   Taker took offer-e2e-zecexp-1796254407: swap zec-d6a4e26e (not_activated)
+[23:33:32]   took offer-e2e-zecexp-1796254407 3 s after it was published (offer TTL 60 s)
+[23:33:32]   take-time agreement: Maker funds f9f02b416a559fba…:0, Zcash anchor 1022, refund height 1038
+[23:33:32]   [0 s] waiting for the Maker's hook to hold the activation of zec-d6a4e26e: maker leased, last {} | LEZ finalized 7991, tip 7995 (4 unfinalized) [heartbeat]
+[23:33:35]   the Maker's activation of zec-d6a4e26e is held (test_hook_activation_held); taker awaiting_first_lock; stopping the Maker Node
+[23:33:46]   [0 s] waiting for the offer offer-e2e-zecexp-1796254407 to expire while the Maker is down: 53 s to the expiry and a margin | LEZ finalized 8007, tip 8011 (4 unfinalized) [heartbeat]
+[23:34:41]   the offer expired at 1796254469; starting the Maker Node again (the hold still set)
+[23:34:50]   the restarted Maker still holds the activation, 21 s after the expiry; clearing the hold
+[23:34:50]   maker test hook hold-zec-activations: cleared
+[23:34:51]   [0 s] waiting for the Maker to activate zec-d6a4e26e after the offer expired: maker backoff, last {'at_unix_seconds': 1796254487, 'step': 'activate', 'outcome': 'failed', 'failure_class': 'test_hook_activation_held'} | LEZ finalized 8055, tip 8060 (5 unfinalized) [heartbeat]
+[23:35:01]   the Maker activated zec-d6a4e26e 32 s after the offer expired
+[23:35:01]   receipt: swap zec-d6a4e26ef4683d8d0d93ee81d458010a99eb2a04839659923ea0c55686026343, actor config /var/lib/lez/taker/btc/swaps/386795718c791ee4413116a798b756a8125909428a7abb87965862a06f8e93b6/zec-actor/taker/actor-config.json
+[23:35:02]   [0 s] waiting for the Taker's zec-d6a4e26e to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker awaiting_second_lock (gen 1) | actor at taker_lock_confirmed | maker taker_lock_confirmed | zebra 1021 | LEZ finalized 8070, tip 8077 (7 unfinalized) [heartbeat]
+[23:35:02]   zebra at 1021: not mining, the Maker's Zcash funding is not out yet
+[23:35:05]   zebra: mined 1 block(s) → height 1022 (mempool had ['477b50fbab99'])
+[23:35:09]   [7 s] waiting for the Taker's zec-d6a4e26e to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker claim_available (gen 2) | actor at both_legs_locked | maker taker_lock_confirmed | zebra 1022 | LEZ finalized 8070, tip 8077 (7 unfinalized) [heartbeat]
+[23:35:09]   zebra: mined 1 block(s) → height 1023 (Maker's funding has 1 confirmation(s); the pre-reveal gate wants 2)
+[23:35:09]   Maker's Zcash funding 477b50fbab9951931f439dd3fdb208f0131cadbb2e898f7847de601603d475dc is in zebra block 1022
+[23:35:09]   Taker claimed Zcash (replay=False)
+[23:35:10]   [0 s] waiting for the Taker's zec-d6a4e26e to reach completed (claim inclusion): taker claim_in_progress (gen 2) | actor at both_legs_locked | maker taker_lock_confirmed | zebra 1023 | LEZ finalized 8070, tip 8077 (7 unfinalized) [heartbeat]
+[23:35:10]   zebra: mined 1 block(s) → height 1024 (mempool had ['0176a75147ac'])
+[23:35:13]   [4 s] waiting for the Taker's zec-d6a4e26e to reach completed (claim inclusion): taker claim_in_progress (gen 3) | actor at claim_evidence_available | maker claim_evidence_available | zebra 1024 | LEZ finalized 8070, tip 8077 (7 unfinalized) [heartbeat]
+[23:35:18]   [8 s] waiting for the Taker's zec-d6a4e26e to reach completed (claim inclusion): taker completed (gen 4) | actor at claim_evidence_available | maker claim_evidence_available | zebra 1024 | LEZ finalized 8088, tip 8093 (5 unfinalized) [heartbeat]
+[23:35:18]   Taker's Zcash claim 0176a75147ac8538a67c9a8b6f55f0a8fc4935c0ad6784f278cafb93ee86132e is in zebra block 1024
+[23:35:18]   the Maker's actor submitted ['lez_followup_claim']
+[23:35:18]   [0 s] waiting for the Taker's zec-d6a4e26e to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 8088, tip 8093 (5 unfinalized) [heartbeat]
+[23:35:18]   both Nodes report zec-d6a4e26e completed
+[23:35:18]   restarting the Maker Node after the completed swap (claim-journal revalidation)
+[23:35:39]   Maker restarted and still reports the swap completed
+[23:35:39]   zec-d6a4e26e: the Taker re-planned its LEZ lock 0 times
+[23:35:39]   Maker lock attempt count 2 (projected the Taker's lock 1 time(s); 10 supervisor attempts over the swap); Taker LEZ re-plan count 0
+[23:35:39] === zec-activate-after-expiry: passed in 132s

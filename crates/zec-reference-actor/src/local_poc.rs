@@ -19,7 +19,7 @@ use lez_zec_swap_sdk::{
     ZcashTransparentDestinationV1, ZecAgreementBodyV1, ZecAgreementV1, ZecLezTermsV1,
     ZecParticipantIdentityV1, ZecParticipantsV1, ZecProfileId, ZecProfileRecordV1, ZecRefundPlanV1,
     ZecRefundProfile, ZecSwapBinding, ZecSwapBindingRecordV1, ZecTransactionPolicyV1,
-    derive_lez_metadata_account_v1, derive_lez_native_custody_account_v1, derive_lez_swap_id_v1,
+    derive_lez_escrow_account, derive_lez_swap_id_v1,
 };
 use secp256k1::{PublicKey, Secp256k1, SecretKey};
 use serde::{Deserialize, Serialize};
@@ -1031,13 +1031,12 @@ pub(crate) fn compose_agreement_body(facts: &AgreementFacts) -> Result<(ZecAgree
     let binding = ZecSwapBinding::new(facts.profile, expected_output)?;
     let funding_inputs = ZcashFundingInputSetV1::new(vec![facts.funding_input.clone()])?;
 
-    let escrow_program = program_id_words(facts.lez.escrow_program_id);
-    let authenticated_transfer_program = program_id_words(Hex32::from_bytes(
-        facts.lez.authenticated_transfer_program_id,
-    ));
+    let escrow_program = *facts.lez.escrow_program_id.as_bytes();
+    let authenticated_transfer_program = facts.lez.authenticated_transfer_program_id;
     let onchain_swap_id = derive_lez_swap_id_v1(facts.swap_id.as_str().as_bytes());
-    let metadata_account = derive_lez_metadata_account_v1(&escrow_program, &onchain_swap_id);
-    let custody_account = derive_lez_native_custody_account_v1(&escrow_program, &onchain_swap_id);
+    // One escrow account carries the escrow state and the native balance.
+    let metadata_account = derive_lez_escrow_account(&escrow_program, &onchain_swap_id);
+    let custody_account = metadata_account;
     let body = ZecAgreementBodyV1::new(
         facts.swap_id.as_str(),
         facts.direction,
@@ -1056,10 +1055,10 @@ pub(crate) fn compose_agreement_body(facts: &AgreementFacts) -> Result<(ZecAgree
         ZecLezTermsV1::new(
             LezChainIdentityV1::new(
                 match profile.zcash_network() {
-                    NetworkType::Regtest => LezEnvironmentV1::DeterministicLocalV0_2,
+                    NetworkType::Regtest => LezEnvironmentV1::DeterministicLocalV0_4,
                     // A public profile pairs Zcash Testnet with the official
-                    // LEZ v0.2 testnet (zec-swap-sdk agreement_v1.rs).
-                    NetworkType::Test | NetworkType::Main => LezEnvironmentV1::PublicTestnetV0_2,
+                    // LEZ v0.4 testnet (zec-swap-sdk agreement_v1.rs).
+                    NetworkType::Test | NetworkType::Main => LezEnvironmentV1::PublicTestnetV0_4,
                 },
                 facts.lez.channel_id,
                 facts.lez.genesis_block_hash,
@@ -1210,14 +1209,6 @@ fn sign_agreement(commitment: [u8; 32], key: &SecretKey) -> [u8; 64] {
     Secp256k1::signing_only()
         .sign_ecdsa(&Message::from_digest(commitment), key)
         .serialize_compact()
-}
-
-fn program_id_words(value: Hex32) -> [u32; 8] {
-    let mut words = [0_u32; 8];
-    for (word, chunk) in words.iter_mut().zip(value.as_bytes().chunks_exact(4)) {
-        *word = u32::from_le_bytes(chunk.try_into().expect("four-byte program word"));
-    }
-    words
 }
 
 pub(crate) fn txid_display_hex(transaction_id: TxId) -> Hex32 {

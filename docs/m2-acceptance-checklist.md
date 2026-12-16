@@ -68,7 +68,9 @@ stack and are kept as the record of that submission shape.
   same consensus branch (deliverable 2).
 - **Public testnet (deliverable 1's public half, and any public corridor).**
   Not applicable to this release. The public LEZ testnet has moved to LEZ 0.3, which this LEZ v0.2.4 stack cannot talk to.
-  Public-network evidence is postponed to the release that ports to LEZ 0.4 (#107). The devnet evidence stands for
+  Public-network evidence is postponed to the release that ports to LEZ 0.4 (#107). (M2 ran on LEZ v0.2.4. The
+  tree has since been ported to LEZ v0.4.1, and no public LEZ v0.4 network has been used:
+  [LIMITATIONS](../submission/LIMITATIONS.md#lez-v041).) The devnet evidence stands for
   the escrow: deployed, funded, claimed and refunded in both directions on
   every recreated chain. (A legacy v0.2 endpoint still answers; exploratory
   work against it is on a follow-up branch and is not part of this

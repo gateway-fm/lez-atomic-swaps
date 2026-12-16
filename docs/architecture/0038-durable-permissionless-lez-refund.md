@@ -130,7 +130,9 @@ remain the next M3 gates.
 
 ## Evidence
 
-`compat/lez-v0_2-sidecar/tests/native_refund_prepare.rs` covers the exact
+`lez/sidecar/tests/native_refund_prepare.rs` (at the time
+`compat/lez-v0_2-sidecar/`; since the port to LEZ v0.4.1 the refund is a
+fee-paying transaction of the refunding account, ADR 0221) covers the exact
 official ABI, zero nonce/witness behavior, strict hashlock compatibility,
 witnessed authority binding, transaction and identity mutations, byte-identical
 restart recovery, distinct-request exclusion, owned-submission admission, and

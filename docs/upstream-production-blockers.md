@@ -8,6 +8,43 @@ explicitly classified and do not inherit that Logos exception. None substitutes
 for repository-controlled milestone work. The final production-readiness
 milestone must close or explicitly accept every open item.
 
+## Since the port to LEZ v0.4.1
+
+The register below was written against LEZ v0.2.0/v0.2.4, SPEL and LEZ
+v0.1.2. The port to LEZ tag `v0.4.1` (ADR 0221 to ADR 0226, 2026-12-01)
+changes it as follows; the rows themselves are kept as the record.
+
+- **No longer applicable**, because the input is gone from the tree:
+  LOGOS-001 and LOGOS-005 (SPEL; the escrow's messages are hand-written,
+  ADR 0222); LOGOS-006, LOGOS-007, LOGOS-009 and LOGOS-010 (the LEZ v0.1.2
+  lane, removed); LOGOS-003 and LOGOS-015 (the LEZ v0.2 public endpoint; no
+  public LEZ v0.4 network has been used).
+- **Changed:** LOGOS-002 and LOGOS-012: the sidecar and the escrow crates no
+  longer link LEZ's node, wallet or `common` crates, so their graphs hold no
+  Hickory, libp2p or rapidsnark (`lez/sidecar/check-dependency-policy.sh`).
+  LOGOS-014, LOGOS-016 and LOGOS-017: LEZ v0.4.1 has transaction receipts
+  (`getTransactionReceipt` on the sequencer and the indexer) and includes a
+  transaction whose action fails, charged its whole gas limit; account reads
+  at a block are still unauthenticated.
+- **Closed:** TOOLCHAIN-002. LEZ v0.4.1 pins RISC Zero 3.1.0, whose
+  `risc0-circuit-recursion` 4.1.0 takes the recursion circuits from the
+  `risc0-circuit-recursion-zkrs` crate and has no build script that downloads
+  them, and LEZ v0.4.1's flake fetches no archive. The build-inputs-1 copy and
+  its pins are removed from `from-scratch.sh`, `build-darwin-packages.sh` and
+  the CI hardening policy, which still fails any build that fetches from
+  RISC Zero's bucket.
+- **Carried over unchanged in kind:** LOGOS-004 (no independently verifiable
+  finality proof), LOGOS-008 and LOGOS-018 (upstream key types and wallet
+  storage), TOOLCHAIN-001 (the guest builder image is the same
+  `r0.1.94.1`).
+
+| ID | Upstream owner and immutable input | Production impact | Current compensating control | Exit evidence |
+|---|---|---|---|---|
+| LOGOS-019 | `lez_core` 0.8.0, the Logos module release that targets LEZ v0.4.1 | It has no call that signs a public transaction message it did not build, so the role's wallet cannot sign the sidecar's planned transactions | Gateway carries two patches and ships the build as `lez_core` 0.8.0-sign.1: the wallet decodes the message, requires the held account as its only signer and computes the signed value itself (ADR 0226); any same-user process can still have it sign a transaction of the account (#197, TM-0037) | An upstream `lez_core` release with a call that takes a transaction message and returns the witness entry; the patches removed |
+| LOGOS-020 | Logos indexer module | No indexer module has a release for LEZ 0.4.x | The devnet runs upstream's `indexer_service` of LEZ v0.4.1 as a plain service | A released indexer module for LEZ v0.4.x, or the plain service accepted for production |
+| LOGOS-021 | LEZ tag `v0.4.1` programs | The tag has no token, associated-token, vault or faucet program, so no LEZ token can be escrowed and a public network's funds enter only by a bridge deposit | The escrow holds native LEZ only (ADR 0225); devnet accounts are funded at genesis (ADR 0224) | A token program on the target network and escrow messages for it |
+| LOGOS-022 | The LEZ v0.4.1 crate graph (`lee`, `lee_core`, `risc0-zkvm` 3.1.0) | It forces `tracing-subscriber` 0.2.25 (RUSTSEC-2025-0055), `rsa` 0.9.10 through `rzup` 0.5.2 (RUSTSEC-2023-0071) and `crypto-bigint` 0.5.5 through `k256` 0.13 (RUSTSEC-2026-0387) | Each graph's `deny.toml` names the exemption and why the affected code is not reached; `scripts/verify-lez-escrow.sh` and `lez/sidecar/check-dependency-policy.sh` fail when a feature that would reach it appears | A LEZ and RISC Zero pin whose graph no longer carries them |
+
 | ID | Upstream owner and immutable input | Production impact | Current compensating control | Exit evidence |
 |---|---|---|---|---|
 | LOGOS-001 | logos-co/spel PR #238, pinned head df17acd98436be4f09c55877dae1fe2e73cbcdca | Official SPEL release does not yet carry the LEZ v0.2 compatibility path; the PR is open and awaiting review | Compile and test only the exact head; record it in every evidence packet; never float to the contributor branch | Maintainer review plus merge and an immutable supported SPEL release, or explicit release-owner acceptance of the audited commit |

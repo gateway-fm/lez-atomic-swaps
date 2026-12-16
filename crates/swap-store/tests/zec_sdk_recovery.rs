@@ -48,8 +48,7 @@ use lez_zec_swap_sdk::{
     ZcashUnspentOutputSnapshotV1, ZecAgreementBodyV1, ZecAgreementDraftV1, ZecLezTermsV1,
     ZecPairSdk, ZecParticipantIdentityV1, ZecParticipantsV1, ZecProfileId, ZecProfileRecordV1,
     ZecRefundPlanV1, ZecSdkError, ZecSwapBinding, ZecSwapBindingRecordV1, ZecTransactionPolicyV1,
-    build_funding_transaction, derive_lez_metadata_account_v1,
-    derive_lez_native_custody_account_v1, derive_lez_swap_id_v1,
+    build_funding_transaction, derive_lez_escrow_account, derive_lez_swap_id_v1,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use secp256k1::{Message, PublicKey, Secp256k1, SecretKey};
@@ -5578,13 +5577,6 @@ fn canonical_lez_taker_lock(
     canonical_lez_taker_lock_at(agreement, LezInclusionStatusV1::Pending, [0x42; 32], 102)
 }
 
-const fn metadata_version_for_environment(environment: LezEnvironmentV1) -> u8 {
-    match environment {
-        LezEnvironmentV1::DeterministicLocalV0_1_2Compatibility => 1,
-        LezEnvironmentV1::DeterministicLocalV0_2 | LezEnvironmentV1::PublicTestnetV0_2 => 2,
-    }
-}
-
 fn canonical_lez_claim_snapshot(
     agreement: &lez_zec_swap_sdk::ZecAgreementV1,
     preimage: [u8; 32],
@@ -5592,14 +5584,11 @@ fn canonical_lez_claim_snapshot(
     let terms = agreement.lez_terms();
     let LezAssetV1::Native {
         authenticated_transfer_program_id,
-    } = terms.asset()
-    else {
-        panic!("SQLite fixture uses native LEZ")
-    };
+    } = terms.asset();
     let depositor = *agreement.lez_account(agreement.lez_depositor());
     let claimant = *agreement.lez_account(agreement.lez_claimant());
     let metadata = LezEscrowMetadataSnapshotV1::new(
-        metadata_version_for_environment(terms.chain().environment()),
+        lez_zec_swap_sdk::LEZ_ESCROW_STATE_VERSION,
         *agreement.onchain_swap_id(),
         *agreement.agreement_commitment(),
         *agreement.secret_digest(),
@@ -5681,14 +5670,11 @@ fn canonical_lez_taker_lock_with_inclusion(
     let terms = agreement.lez_terms();
     let LezAssetV1::Native {
         authenticated_transfer_program_id,
-    } = terms.asset()
-    else {
-        panic!("SQLite fixture uses native LEZ")
-    };
+    } = terms.asset();
     let depositor = *agreement.lez_account(agreement.lez_depositor());
     let claimant = *agreement.lez_account(agreement.lez_claimant());
     let metadata = LezEscrowMetadataSnapshotV1::new(
-        metadata_version_for_environment(terms.chain().environment()),
+        lez_zec_swap_sdk::LEZ_ESCROW_STATE_VERSION,
         *agreement.onchain_swap_id(),
         *agreement.agreement_commitment(),
         *agreement.secret_digest(),
@@ -6861,10 +6847,10 @@ fn negotiation_artifacts(
     };
     let refund_hash = pubkey_hash(&refund_key);
     let claimant_hash = pubkey_hash(&claimant_key);
-    let escrow_program = [1; 8];
+    let escrow_program = [1; 32];
     let onchain_swap_id = derive_lez_swap_id_v1(id.as_bytes());
-    let metadata_account = derive_lez_metadata_account_v1(&escrow_program, &onchain_swap_id);
-    let custody_account = derive_lez_native_custody_account_v1(&escrow_program, &onchain_swap_id);
+    let metadata_account = derive_lez_escrow_account(&escrow_program, &onchain_swap_id);
+    let custody_account = derive_lez_escrow_account(&escrow_program, &onchain_swap_id);
     // TakerSellsLez needs a Taker-reveals-first profile (deterministic-local-v3):
     // LEZ deadline 100 s + 120 s, Zcash refund 116 + 8, and the Maker's earlier
     // Zcash refund declared to open by the LEZ deadline minus the 30 s margin.
@@ -6902,10 +6888,10 @@ fn negotiation_artifacts(
         ),
         digest,
         ZecLezTermsV1::new(
-            LezChainIdentityV1::new(LezEnvironmentV1::DeterministicLocalV0_2, [8; 32], [7; 32]),
+            LezChainIdentityV1::new(LezEnvironmentV1::DeterministicLocalV0_4, [8; 32], [7; 32]),
             escrow_program,
             LezAssetV1::Native {
-                authenticated_transfer_program_id: [2; 8],
+                authenticated_transfer_program_id: [0; 32],
             },
             lez_amount,
             metadata_account,

@@ -1,10 +1,9 @@
 #!/bin/bash
-# Healthy when the LEZ network node's HTTP API accepts a connection on
-# ${1:-18080} and the indexer module's JSON-RPC on ${2:-8779} answers
-# getLastFinalizedBlockId with a result (null until the zone has a block).
+# Healthy when the Bedrock node's HTTP API on ${1:-18080} answers
+# GET /cryptarchia/info with 200: the node has no health route, and its
+# consensus state answering is the sign that it runs (LEZ's own Bedrock
+# container is probed the same way). The Host header is the name the stack
+# calls the node by; the node refuses any other (gen-config.sh, allowed_hosts).
 exec 3<>"/dev/tcp/127.0.0.1/${1:-18080}" || exit 1
-exec 3>&-
-exec 4<>"/dev/tcp/127.0.0.1/${2:-8779}" || exit 1
-body='{"jsonrpc":"2.0","id":1,"method":"getLastFinalizedBlockId","params":[]}'
-printf 'POST / HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s' "${#body}" "$body" >&4
-timeout 4 cat <&4 | grep -q '"result"'
+printf 'GET /cryptarchia/info HTTP/1.1\r\nHost: bedrock\r\nConnection: close\r\n\r\n' >&3
+timeout 4 head -n 1 <&3 | grep -q '^HTTP/1\.[01] 200'

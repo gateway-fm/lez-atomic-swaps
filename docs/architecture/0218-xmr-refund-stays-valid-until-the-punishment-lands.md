@@ -161,6 +161,11 @@ Maker may start to race its refund, not the end of the refund.
   deployment manifests, the deployer, the provisional verifier, the sidecar's
   M4 facts and `market-bootstrap.sh`. Escrows created under `ca66e0dc…`
   keep the `[R, P)` window.
+- On LEZ v0.4.1 the escrow handler (`lez/escrow/program/src/lib.rs`,
+  `Message::RefundNativeXmr`) takes the same rule: the refund's window is
+  open from R with no end, and the sidecar's finalized observation accepts a
+  tag 16 from R. The v0.4.1 guest changes with it, and
+  `lez/escrow/methods/guest/deployment-manifest.toml` pins the new guest.
 - ADR 0217's flow keeps its four facts and its exception to the common flow;
   its sentence that the Taker's refund is "open only in `[R, P)`" is
   replaced by this ADR, and so are the departure from F5 it recorded (the

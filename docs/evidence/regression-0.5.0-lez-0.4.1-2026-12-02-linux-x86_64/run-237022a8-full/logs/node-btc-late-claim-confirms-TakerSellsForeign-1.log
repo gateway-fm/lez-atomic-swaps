@@ -1,0 +1,19 @@
+[19:07:40] === late-claim-confirms (stamp 179623846002)
+[19:07:40] preflight: indexer historical reads
+[19:07:40]   indexer serves historical reads at the tip (10092)
+[19:07:40] preflight: LEZ finality check waived by request
+[19:07:42]   Maker published offer-e2e-179623846002
+[19:07:45]   Taker took offer-e2e-179623846002: swap fefda6fdef30 (not_activated)
+[19:07:45]   Taker locked bitcoin: 50dbaff1132c (replay=False)
+[19:07:46]   [0 s] waiting for the Taker's fefda6fdef30 to reach claim_available (Maker funding): taker awaiting_first_lock (gen 0) | maker leased | LEZ finalized 10091, tip 10094 (3 unfinalized) [heartbeat]
+[19:07:52]   [6 s] waiting for the Taker's fefda6fdef30 to reach claim_available (Maker funding): taker awaiting_second_lock (gen 1) | maker taker_lock_confirmed | LEZ finalized 10091, tip 10094 (3 unfinalized) [heartbeat]
+[19:08:16]   [30 s] waiting for the Taker's fefda6fdef30 to reach claim_available (Maker funding): taker claim_available (gen 2) | maker taker_lock_confirmed | LEZ finalized 10104, tip 10107 (3 unfinalized) [heartbeat]
+[19:08:23]   stopping the Taker Node
+[19:08:34]   [0 s] waiting for LEZ finality to reach block 10127 (the Taker's claim): LEZ finalized 10117, tip 10122 (5 unfinalized) [heartbeat] | LEZ finalized 10117, tip 10122 (5 unfinalized) [heartbeat]
+[19:08:42]   the claim 7a5a9fd9bbbd is final in LEZ block 10127 with the Taker Node down
+[19:08:42]   the Maker completed alone from the claim on chain
+[19:08:49]   [0 s] waiting for the Taker's fefda6fdef30 to reach completed (Maker follow-up claim): taker claim_in_progress (gen 2) | maker completed | LEZ finalized 10138, tip 10143 (5 unfinalized) [heartbeat]
+[19:08:56]   [6 s] waiting for the Taker's fefda6fdef30 to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 10138, tip 10143 (5 unfinalized) [heartbeat]
+[19:08:56]   both Nodes report fefda6fdef30 completed
+[19:08:58]   balances after the late claim: maker BTC +999000 sat, LEZ -1000; taker BTC -1003100 sat, LEZ +1000
+[19:08:58] === late-claim-confirms: passed in 78s

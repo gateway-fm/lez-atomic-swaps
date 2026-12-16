@@ -197,10 +197,10 @@ fn fixture() -> Fixture {
             [17; 32],
             LEZ_GENESIS,
             [15; 32],
-            [16; 32],
+            [0; 32],
             [12; 32],
             [13; 32],
-            [14; 32],
+            [13; 32],
             *participants
                 .for_participant(Participant::Maker)
                 .lez_owner_account(),
@@ -392,7 +392,7 @@ fn lez_second_lock() -> BtcFirstLockEvidenceV1 {
             LEZ_FUNDING_ID,
             vec![4, 5, 6],
             [13; 32],
-            [14; 32],
+            [13; 32],
             LEZ_AMOUNT,
             true,
         )

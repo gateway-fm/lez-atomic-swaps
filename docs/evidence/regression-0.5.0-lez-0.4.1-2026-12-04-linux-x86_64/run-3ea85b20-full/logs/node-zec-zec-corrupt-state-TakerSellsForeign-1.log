@@ -1,0 +1,43 @@
+[18:12:06] === zec-corrupt-state (stamp 179640792603)
+[18:12:06] preflight: indexer historical reads
+[18:12:06]   indexer serves historical reads at the tip (10412)
+[18:12:06] preflight: LEZ finality check waived by request
+[18:12:07]   the Maker's key paid the Taker's: 944bb7515503a69d…
+[18:12:07]   zebra: mined 1 block(s) → height 871 (the payment to the Taker's key)
+[18:12:08]   zebra: mined 100 block(s) → height 971 (the Taker's payment matures into a funder output)
+[18:12:09]   the Maker's key paid the Taker's: 2256437d8bbb1701…
+[18:12:09]   zebra: mined 1 block(s) → height 972 (the payment to the Taker's key)
+[18:12:09]   zebra: mined 100 block(s) → height 1072 (the Taker's payment matures into a funder output)
+[18:12:10]   Maker CLI published offer-e2e-zectt-179640792603 on its running Node
+[18:12:10]   Maker CLI published offer-e2e-zectt-179640792603-1 on its running Node
+[18:12:17]   Taker took offer-e2e-zectt-179640792603: swap zec-36560f5d (not_activated)
+[18:12:27]   Taker took offer-e2e-zectt-179640792603-1: swap zec-8746e832 (not_activated)
+[18:12:27]   take-time agreement: Taker funds 944bb7515503a69d…:0, Zcash anchor 1073, refund height 1081
+[18:12:27]   receipt: swap zec-36560f5d22467a512094cc7b196902799ce3c3ccf44052e613a5c6743199aafc, actor config /var/lib/lez/taker/btc/swaps/250f3b89345c3448a17108b04b308417c2957c374f288830fbd753121d79ec48/zec-actor/taker/actor-config.json
+[18:12:27]   take-time agreement: Taker funds 2256437d8bbb1701…:0, Zcash anchor 1073, refund height 1081
+[18:12:28]   receipt: swap zec-8746e832716fba96468fbb9b56eeb776c9221a4d3179fc546d442a3277ff2b5d, actor config /var/lib/lez/taker/btc/swaps/fddde89ba1b9973ee3baba134711a4b4b2927d9be175f8a1203da91182d9ad7d/zec-actor/taker/actor-config.json
+[18:12:28]   taker zec-36560f5d22467a512094cc7b196902799ce3c3ccf44052e613a5c6743199aafc: awaiting_first_lock (gen 0) | actor at offered | maker: offered | zebra 1072
+[18:12:28]   zebra: mined 1 block(s) → height 1073 (mempool had ['23cfb3f9c95d'])
+[18:12:29]   taker zec-8746e832716fba96468fbb9b56eeb776c9221a4d3179fc546d442a3277ff2b5d: awaiting_first_lock (gen 0) | actor at offered | maker: leased | zebra 1073
+[18:12:29]   [0 s] waiting for 2 swaps to reach claim_available (two swaps: (Taker Zcash funding → Maker LEZ lock → the Taker's revealing LEZ claim offered)): zec-36560f5d awaiting_first_lock (actor at offered); zec-8746e832 awaiting_first_lock (actor at offered) | LEZ finalized 10420, tip 10425 (5 unfinalized) [heartbeat]
+[18:12:39]   taker zec-36560f5d22467a512094cc7b196902799ce3c3ccf44052e613a5c6743199aafc: awaiting_second_lock (gen 1) | actor at taker_lock_confirmed | maker: taker_lock_confirmed | zebra 1073
+[18:12:39]   zebra: mined 1 block(s) → height 1074 (mempool had ['0f0aa8da4c84'])
+[18:12:39]   [11 s] waiting for 2 swaps to reach claim_available (two swaps: (Taker Zcash funding → Maker LEZ lock → the Taker's revealing LEZ claim offered)): zec-36560f5d awaiting_second_lock (actor at taker_lock_confirmed); zec-8746e832 awaiting_first_lock (actor at offered) | LEZ finalized 10435, tip 10440 (5 unfinalized) [heartbeat]
+[18:12:50]   taker zec-36560f5d22467a512094cc7b196902799ce3c3ccf44052e613a5c6743199aafc: claim_available (gen 2) | actor at both_legs_locked | maker: both_legs_locked | zebra 1074
+[18:12:50]   taker zec-8746e832716fba96468fbb9b56eeb776c9221a4d3179fc546d442a3277ff2b5d: awaiting_second_lock (gen 1) | actor at taker_lock_confirmed | maker: taker_lock_confirmed | zebra 1074
+[18:12:50]   zebra: mined 1 block(s) → height 1075 (Taker's funding has 1 confirmation(s); the pre-reveal gate wants 2)
+[18:12:50]   [22 s] waiting for 2 swaps to reach claim_available (two swaps: (Taker Zcash funding → Maker LEZ lock → the Taker's revealing LEZ claim offered)): zec-36560f5d claim_available (actor at both_legs_locked); zec-8746e832 awaiting_second_lock (actor at taker_lock_confirmed) | LEZ finalized 10435, tip 10440 (5 unfinalized) [heartbeat]
+[18:13:01]   taker zec-8746e832716fba96468fbb9b56eeb776c9221a4d3179fc546d442a3277ff2b5d: claim_available (gen 2) | actor at both_legs_locked | maker: both_legs_locked | zebra 1075
+[18:13:01]   stopping the Taker Node
+[18:13:12]   zec-36560f5d's Zcash role state /var/lib/lez/taker/btc/swaps/250f3b89345c3448a17108b04b308417c2957c374f288830fbd753121d79ec48/zec-actor/taker/state/actor.sqlite3 replaced by 32 bytes that are not SQLite
+[18:13:22]   zec-36560f5d: monitor -32010 taker_monitor_unavailable, the file untouched; the swap list shows it attention_required (taker_monitor_unavailable) and zec-8746e832 claim_available
+[18:13:22]   [0 s] waiting for the Taker's zec-8746e832 to reach claim_available (Taker Zcash funding → Maker LEZ lock → the Taker's revealing LEZ claim offered): taker claim_available (gen 2) | actor at both_legs_locked | maker both_legs_locked | zebra 1075 | LEZ finalized 10453, tip 10457 (4 unfinalized) [heartbeat]
+[18:13:27]   Taker claimed LEZ on zec-8746e832 (replay=False)
+[18:13:28]   [0 s] waiting for the Taker's zec-8746e832 to reach completed (claim inclusion): taker claim_in_progress (gen 2) | actor at both_legs_locked | maker both_legs_locked | zebra 1075 | LEZ finalized 10472, tip 10475 (3 unfinalized) [heartbeat]
+[18:13:34]   [7 s] waiting for the Taker's zec-8746e832 to reach completed (claim inclusion): taker claim_in_progress (gen 3) | actor at claim_evidence_available | maker both_legs_locked | zebra 1075 | LEZ finalized 10472, tip 10475 (3 unfinalized) [heartbeat]
+[18:13:41]   zebra: mined 1 block(s) → height 1076 (mempool had ['2da9aa9a933d'])
+[18:13:45]   [17 s] waiting for the Taker's zec-8746e832 to reach completed (claim inclusion): taker completed (gen 4) | actor at completed | maker completed | zebra 1076 | LEZ finalized 10472, tip 10475 (3 unfinalized) [heartbeat]
+[18:13:45]   [0 s] waiting for the Taker's zec-8746e832 to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 10472, tip 10475 (3 unfinalized) [heartbeat]
+[18:13:46]   both Nodes report zec-8746e832 completed
+[18:13:46]   the other swap zec-8746e832 completed on both Nodes; zec-36560f5d still fails closed
+[18:13:46] === zec-corrupt-state: passed in 100s

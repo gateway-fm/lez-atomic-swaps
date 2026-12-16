@@ -59,27 +59,50 @@ inline QVariantMap settings(QString* why)
     return document.object().toVariantMap();
 }
 
+// A call that returns a LogosResult and that Basecamp refused (its token not
+// yet registered) can answer success = false with the client's message
+// instead of setting its CallError: "call to '<module>' rejected: token not
+// recognized (re-exchange failed)" (a lane's Zebra stayed unstarted so).
+inline bool refusedResult(const QString& error)
+{
+    return error.contains(QLatin1String("token not recognized"));
+}
+
+// `refused` (when given) is set when Basecamp refused a call, which the
+// caller tries again (a module backend's first calls can be refused while
+// Basecamp registers it).
 template <typename Zebra>
-QString configureAndStart(Zebra& zebra, const QString& net)
+QString configureAndStart(Zebra& zebra, const QString& net, bool* refused = nullptr)
 {
     QString why;
     const QVariantMap config = settings(&why);
     if (!why.isEmpty()) return QStringLiteral("not started: ") + why;
-    const auto configured = zebra.configure(net, config);
+    logos::CallError configureError;
+    const auto configured = zebra.configure(net, config, &configureError);
+    if (!configureError.ok()
+        || (!configured.success && refusedResult(configured.template getError<QString>()))) {
+        if (refused) *refused = true;
+        return QStringLiteral("not configured: the call was refused");
+    }
     if (!configured.success)
         return QStringLiteral("not configured: ") + configured.template getError<QString>();
-    const auto started = zebra.start(net);
+    logos::CallError startError;
+    const auto started = zebra.start(net, &startError);
+    if (!startError.ok() || (!started.success && refusedResult(started.template getError<QString>()))) {
+        if (refused) *refused = true;
+        return QStringLiteral("not started: the call was refused");
+    }
     return started.success ? QStringLiteral("started on ") + net
                            : QStringLiteral("not started: ") + started.template getError<QString>();
 }
 
 template <typename Zebra>
-QString start(Zebra& zebra)
+QString start(Zebra& zebra, bool* refused = nullptr)
 {
     QJsonObject status;
     const QString net = network();
     status.insert(QStringLiteral("zcash_node"),
-                  net.isEmpty() ? QStringLiteral("nothing configured") : configureAndStart(zebra, net));
+                  net.isEmpty() ? QStringLiteral("nothing configured") : configureAndStart(zebra, net, refused));
     return report(status);
 }
 

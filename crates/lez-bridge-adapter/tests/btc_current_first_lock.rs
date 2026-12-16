@@ -36,9 +36,11 @@ use lez_swap_core::{Participant, SwapDirection};
 const LEZ_CHANNEL: [u8; 32] = [17; 32];
 const LEZ_GENESIS: [u8; 32] = [18; 32];
 const ESCROW_PROGRAM: [u8; 32] = [15; 32];
-const TRANSFER_PROGRAM: [u8; 32] = [16; 32];
+/// The native token program: 32 zero bytes.
+const TRANSFER_PROGRAM: [u8; 32] = [0; 32];
 const METADATA_ACCOUNT: [u8; 32] = [13; 32];
-const CUSTODY_ACCOUNT: [u8; 32] = [14; 32];
+/// One escrow account: the custody is the metadata account.
+const CUSTODY_ACCOUNT: [u8; 32] = METADATA_ACCOUNT;
 const MAKER_ACCOUNT: [u8; 32] = [10; 32];
 const TAKER_ACCOUNT: [u8; 32] = [11; 32];
 const LEZ_AMOUNT: u128 = 5_000;
@@ -328,7 +330,7 @@ fn runtime(role: Participant) -> RuntimeDescriptor {
             Participant::Maker => BridgeParticipant::Maker,
             Participant::Taker => BridgeParticipant::Taker,
         },
-        RuntimeCompatibility::LeeV0_2_0,
+        RuntimeCompatibility::LeeV0_4_1,
         Hex32::from_bytes([9; 32]),
         Hex32::from_bytes(LEZ_CHANNEL),
         Hex32::from_bytes(LEZ_GENESIS),
@@ -454,14 +456,6 @@ async fn forward_direction_is_not_misrepresented_as_a_lez_first_lock() {
 async fn generic_funded_escrow_rejects_runtime_and_role_account_drift_before_transport() {
     let agreement = agreement(SwapDirection::TakerSellsForeign);
     for (label, selected_runtime, expected) in [
-        (
-            "compatibility",
-            RuntimeDescriptor {
-                compatibility: RuntimeCompatibility::NssaV0_1_2,
-                ..runtime(Participant::Maker)
-            },
-            "incompatible",
-        ),
         (
             "channel",
             RuntimeDescriptor {
@@ -654,6 +648,7 @@ fn proof_transaction(
         ChainPosition::new(Hex32::from_bytes(block_hash), height, transaction_index),
         AccountIds::new(vec![Hex32::from_bytes(TAKER_ACCOUNT)]).expect("one signer"),
         true,
+        true,
     )
 }
 
@@ -842,9 +837,9 @@ impl LezBridgeBtcFirstLockProofTransport for BtcFirstLockProofTransport {
         let mut current_instruction = proof_funding_instruction(&finalized_shape);
         if matches!(self.mutation, ProofMutation::CurrentAccounts) {
             current_instruction.ordered_account_ids = AccountIds::new(vec![
-                Hex32::from_bytes(CUSTODY_ACCOUNT),
-                Hex32::from_bytes(METADATA_ACCOUNT),
                 finalized_shape.terms.depositor_account_id(),
+                Hex32::from_bytes(METADATA_ACCOUNT),
+                Hex32::from_bytes(CUSTODY_ACCOUNT),
             ])
             .expect("wrong account order");
         }

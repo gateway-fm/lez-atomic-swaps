@@ -1,0 +1,62 @@
+
+[22:16:39] === xmr-punish (TakerSellsLez)
+   [22:16:47]   the Maker's Monero wallet holds 9166.432 XMR unlocked
+
+[22:16:47] Maker desk publishes TakerSellsLez Monero offers from its form until two are pending
+  [32m✓[0m maker: the Maker's Basecamp shows its desk with a live Node
+  [32m✓[0m maker: real Node health
+  [32m✓[0m maker: Node-indexed BTC offer inventory
+3 passed, 0 failed
+
+[22:16:53] Taker desk takes an offer (the Taker Node reserves, plans, signs and activates)
+  [32m✓[0m taker: the Taker's Basecamp shows its desk with a live Node
+  [32m✓[0m taker: wallet-indexed BTC order book is ready
+  [32m✓[0m taker: real Node health
+  [32m✓[0m taker: taking one offer prepares the real Taker BTC action
+4 passed, 0 failed
+   1819d3be141c3d894b0e0c3eb60ef3a01cf2752d97c9eb089ceb178351337b4b awaiting_first_lock 0 -
+
+[22:17:13] The Taker Node locks its LEZ on its own and the Maker Node funds Monero; the Taker will neither claim nor refund
+
+[22:17:13] Taker desk shows 1819d3be141c claimable (not pressed)
+
+[22:17:13] Maker desk shows 1819d3be141c funded
+  [32m✓[0m taker: the Taker's Basecamp shows its desk with a live Node
+  label: Your Monero claim is ready
+  [32m✓[0m taker: swap reaches claim_ready
+2 passed, 0 failed
+  [32m✓[0m maker: the Maker's Basecamp shows its desk with a live Node
+  [32m✓[0m maker: real Node health
+  [32m✓[0m maker: Node-indexed BTC offer inventory
+  Node-owned swap: Maker reached awaiting_taker_claim|claiming_lez|completed (awaiting_taker_claim|claiming_lez|completed)
+  [32m✓[0m maker: wait awaiting_taker_claim|claiming_lez|completed reached by the Node
+4 passed, 0 failed
+
+[22:17:59] stopping the Taker's Basecamp (desk, signer and Node): it neither claims nor refunds through the refund window
+
+[22:18:10] waiting 833s (the Taker's Basecamp down through the refund time, 720 s after the take, up to shortly before the punish time, 1000 s)
+
+[22:32:04] The Taker's Node has been down since the Monero was funded: it never claimed and sent no refund in its refund window (from 720 s after the take). From the punish time (1000 s) the Maker Node takes the Taker's LEZ on its own; its Monero stays at the shared address
+
+[22:32:04] Maker desk shows 1819d3be141c punished
+  [32m✓[0m maker: the Maker's Basecamp shows its desk with a live Node
+  [32m✓[0m maker: real Node health
+  [32m✓[0m maker: Node-indexed BTC offer inventory
+  label: Punished
+  Node-owned swap: Maker reached punished (punished)
+  [32m✓[0m maker: wait punished reached by the Node
+4 passed, 0 failed
+
+[22:34:32] starting the Taker's Basecamp again, past the punish time
+
+[22:34:38] The Taker's Basecamp is back past the punish time: its refund window is closed and the Maker has taken its LEZ
+
+[22:34:38] Taker desk shows 1819d3be141c punished
+  [32m✓[0m taker: the Taker's Basecamp shows its desk with a live Node
+  label: Punished
+  [32m✓[0m taker: swap reaches punished
+2 passed, 0 failed
+
+[22:34:39] evidence export skipped: a Monero swap's record is node-e2e.py's (node:xmr tests)
+
+[22:34:39] === xmr-punish (TakerSellsLez): passed in 1080s

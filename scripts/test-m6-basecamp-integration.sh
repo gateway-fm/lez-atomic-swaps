@@ -53,7 +53,10 @@ for root_drv in "$maker_drv" "$taker_drv"; do
 done
 
 "${nix[@]}" build --no-update-lock-file --no-link "$maker" "$taker"
-echo "Maker and Taker Basecamp integration tests passed"
+# (the builder Basecamp 0.4.0 builds with, c1572d8f, has no headless UI test
+# package: the desks' tests/*.mjs run against a Basecamp with
+# `nix run path:apps/basecamp#maker-ui-tests` and `#taker-ui-tests`)
+echo "Maker and Taker desk packages built"
 
 # The catalog publishes the per-role flakes' release packages (`lgx-portable`,
 # what logosctl installs); prove the archive each one produces carries the

@@ -1,0 +1,21 @@
+[00:23:25] === early-lock (stamp 1796257405)
+[00:23:25] preflight: indexer historical reads
+[00:23:25]   indexer serves historical reads at the tip (10345)
+[00:23:25] preflight: LEZ finality check waived by request
+[00:23:26]   Maker published offer-e2e-1796257405
+[00:23:30]   Taker took offer-e2e-1796257405: swap d7c11fe022d9 (not_activated)
+[00:23:31]   stopping the miner so the Taker's lock stays unconfirmed
+[00:23:41]   Taker locked bitcoin: 53801897a1af (replay=False)
+[00:23:42]   the Taker's lock 53801897a1af is in the mempool with 0 of 1 required confirmations; watching the Maker for 90s
+[00:25:14]   [0 s] waiting for LEZ finality to reach block 10423 (everything submitted during the hold): LEZ finalized 10416, tip 10423 (7 unfinalized) [heartbeat] | LEZ finalized 10416, tip 10423 (7 unfinalized) [heartbeat]
+[00:25:30]   the Maker stayed at offered for 90s with the lock unconfirmed; its LEZ account still holds 999909470770 | LEZ finalized 10429, tip 10440 (11 unfinalized) [heartbeat]
+[00:25:30]   the Taker's lock is confirmed; the Maker may now lock
+[00:25:30]   [0 s] waiting for the Maker's own lock record for d7c11fe022d9: maker offered, no maker_lock effect | LEZ finalized 10429, tip 10440 (11 unfinalized) [heartbeat]
+[00:25:34]   [3 s] waiting for the Maker's own lock record for d7c11fe022d9: maker taker_lock_confirmed, no maker_lock effect | LEZ finalized 10429, tip 10440 (11 unfinalized) [heartbeat]
+[00:26:01]   [0 s] waiting for the Taker's d7c11fe022d9 to reach claim_available (Maker funding): taker claim_available (gen 2) | maker both_legs_locked | LEZ finalized 10453, tip 10457 (4 unfinalized) [heartbeat]
+[00:26:02]   Taker claimed LEZ (replay=False)
+[00:26:03]   [0 s] waiting for the Taker's d7c11fe022d9 to reach completed (Maker follow-up claim): taker claim_in_progress (gen 2) | maker both_legs_locked | LEZ finalized 10453, tip 10457 (4 unfinalized) [heartbeat]
+[00:26:19]   [16 s] waiting for the Taker's d7c11fe022d9 to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 10468, tip 10473 (5 unfinalized) [heartbeat]
+[00:26:20]   both Nodes report d7c11fe022d9 completed
+[00:26:20]   the Bitcoin claim 6e8bf147886b is a Taproot key-path spend: one 64-byte signature, no script
+[00:26:20] === early-lock: passed in 175s

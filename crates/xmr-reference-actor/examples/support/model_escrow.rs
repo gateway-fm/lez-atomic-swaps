@@ -5,7 +5,7 @@
 //! `Punished`, the claim-partial commitment check of tag 14, the BIP340 check
 //! of the claim and refund signatures under the per-swap aggregate keys, tags
 //! 13 to 15 before R, tag 16 from R with no end, tag 17 from P (ADR 0218)
-//! (`compat/lez-v0.2-provisional/escrow/src/lib.rs`).
+//! (`lez/escrow/program/src/lib.rs`).
 
 use anyhow::{Context as _, Result, ensure};
 use lez_xmr_swap_sdk::XmrLezInitializePlanV1;
@@ -13,7 +13,7 @@ use secp256k1::{Message, Secp256k1, XOnlyPublicKey, schnorr};
 use sha2::{Digest as _, Sha256};
 
 /// The escrow guest's tag-14 commitment domain
-/// (`compat/lez-v0.2-provisional/escrow/src/lib.rs`).
+/// (`lez/escrow/program/src/lib.rs`).
 pub const CLAIM_PARTIAL_DOMAIN: &[u8] = b"logos.gateway.lez-xmr.claim-partial-commitment.v1\0";
 
 /// A stand-in for the funding transaction id a tag-13 lock gets.
@@ -36,7 +36,7 @@ pub enum EscrowState {
     Punished,
 }
 
-/// An in-memory stand-in for the LEZ v0.2 escrow's native-XMR instructions.
+/// An in-memory stand-in for the LEZ v0.4.1 escrow's native-XMR instructions.
 pub struct ModelEscrow {
     pub plan: XmrLezInitializePlanV1,
     pub state: EscrowState,

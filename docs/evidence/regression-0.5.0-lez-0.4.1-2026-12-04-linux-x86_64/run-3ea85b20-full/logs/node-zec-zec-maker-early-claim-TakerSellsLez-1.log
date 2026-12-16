@@ -1,0 +1,569 @@
+[19:22:31] === zec-maker-early-claim (stamp 179641215102)
+[19:22:31] preflight: indexer historical reads
+[19:22:31]   indexer serves historical reads at the tip (13612)
+[19:22:31] preflight: LEZ finality check waived by request
+[19:22:32]   Maker CLI published offer-e2e-zectt-179641215102 on its running Node
+[19:22:32]   LEZ accounts before the take: {'maker': 999882593656, 'taker': 999658650640}
+[19:22:36]   Taker took offer-e2e-zectt-179641215102: swap zec-9d53c8f5 (not_activated)
+[19:22:36]   take-time agreement: Maker funds 641902c25eb07823…:0, Zcash anchor 981, refund height 997
+[19:22:37]   receipt: swap zec-9d53c8f5dd80742f8dcb55e9ffc5f45b2345a0ff2f5528373ed9708aa266c434, actor config /var/lib/lez/taker/btc/swaps/ea5c042484c233a25eb749988946bf5efd967d90d41c2ad624bc6c4dc2252cb7/zec-actor/taker/actor-config.json
+[19:22:37]   cutting the Maker Node's zebra route: it will observe the Taker's lock but cannot fund Zcash
+[19:22:37]   [0 s] waiting for the Taker actor of zec-9d53c8f5 to reach phase awaiting_maker_confirmations/both_legs_locked/taker_lock_confirmed (Taker LEZ lock confirmed, Maker without zebra): taker not_activated | actor at - | maker leased | zebra 980 | LEZ finalized 13607, tip 13612 (5 unfinalized) [heartbeat]
+[19:22:40]   [3 s] waiting for the Taker actor of zec-9d53c8f5 to reach phase awaiting_maker_confirmations/both_legs_locked/taker_lock_confirmed (Taker LEZ lock confirmed, Maker without zebra): taker awaiting_first_lock | actor at offered | maker offered | zebra 980 | LEZ finalized 13607, tip 13612 (5 unfinalized) [heartbeat]
+[19:22:59]   [22 s] waiting for the Taker actor of zec-9d53c8f5 to reach phase awaiting_maker_confirmations/both_legs_locked/taker_lock_confirmed (Taker LEZ lock confirmed, Maker without zebra): taker awaiting_second_lock | actor at taker_lock_confirmed | maker offered | zebra 980 | LEZ finalized 13622, tip 13630 (8 unfinalized) [heartbeat]
+[19:22:59]   [0 s] waiting for the Maker's zec-9d53c8f5 to reach awaiting_maker_confirmations/both_legs_locked/taker_lock_confirmed (Maker observing the Taker's LEZ lock without zebra): maker offered (schedule leased) | LEZ finalized 13622, tip 13630 (8 unfinalized) [heartbeat]
+[19:23:06]   [6 s] waiting for the Maker's zec-9d53c8f5 to reach awaiting_maker_confirmations/both_legs_locked/taker_lock_confirmed (Maker observing the Taker's LEZ lock without zebra): maker taker_lock_confirmed (schedule leased) | LEZ finalized 13622, tip 13630 (8 unfinalized) [heartbeat]
+[19:23:06]   the Taker's view lists no LEZ lock effect; its actor past taker_lock_confirmed and the Maker at taker_lock_confirmed (the Maker reads the lock from LEZ finality) are what say it is final
+[19:23:06]   the Maker is at taker_lock_confirmed and has not funded Zcash: outpoint 641902c25eb0:0 unspent, zebra's mempool empty
+[19:23:06]   the swap's preimage is read from the Taker's own half (/var/lib/lez/taker/btc/swaps/ea5c042484c233a25eb749988946bf5efd967d90d41c2ad624bc6c4dc2252cb7/zec/claim-preimage.key, 32 bytes, kept in the harness and never logged); its SHA-256 is 35f01434bb29e831bcdd1ed291d706810e0f6f064fbdf7042d8b82e98988e0c7
+[19:23:06]   searching the Maker's files for the preimage (raw, hex, HEX, base64) and the digest (raw, hex, HEX)
+[19:23:07]     searched /var/lib/lez/maker/btc-chat-signing.key (64 bytes)
+[19:23:07]     searched /var/lib/lez/maker/delivery-signing.key (65 bytes)
+[19:23:07]     searched /var/lib/lez/maker/maker.sqlite3 (819200 bytes)
+[19:23:07]     searched /var/lib/lez/maker/maker.sqlite3-shm (32768 bytes)
+[19:23:07]     searched /var/lib/lez/maker/maker.sqlite3-wal (634512 bytes)
+[19:23:07]     searched /var/lib/lez/maker/maker.sqlite3.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/maker/route-health.json (2335 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-role.json (1183 bytes)
+[19:23:07]     searched /var/lib/lez/maker/zec-claim-recovery.key (32 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T145642Z/maker.sqlite3 (434176 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T172116Z/maker.sqlite3 (577536 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T172116Z/btc/swaps/7781715a2a2e4538a4013eedaa229e94936adc1d8437b400774fea996530e817/sidecar-capability (65 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T172116Z/btc/swaps/7781715a2a2e4538a4013eedaa229e94936adc1d8437b400774fea996530e817/sidecar.json (513 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T172116Z/btc/swaps/7781715a2a2e4538a4013eedaa229e94936adc1d8437b400774fea996530e817/sidecar.log (871 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T172116Z/btc/swaps/7781715a2a2e4538a4013eedaa229e94936adc1d8437b400774fea996530e817/zec-completion.json (90 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T172116Z/btc/swaps/7781715a2a2e4538a4013eedaa229e94936adc1d8437b400774fea996530e817/zec-reservation.json (11056 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T172116Z/btc/swaps/7781715a2a2e4538a4013eedaa229e94936adc1d8437b400774fea996530e817/sidecar-state/bridge-requests.v1.json (8469 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T172116Z/btc/swaps/7781715a2a2e4538a4013eedaa229e94936adc1d8437b400774fea996530e817/sidecar-state/bridge-state-lease.v1.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T172116Z/btc/swaps/7781715a2a2e4538a4013eedaa229e94936adc1d8437b400774fea996530e817/sidecar-state/native-escrow-reservation.v1.json (3662 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T172116Z/btc/swaps/7781715a2a2e4538a4013eedaa229e94936adc1d8437b400774fea996530e817/sidecar-state/runtime.json (502 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T172116Z/btc/swaps/7781715a2a2e4538a4013eedaa229e94936adc1d8437b400774fea996530e817/sidecar-state/sidecar.pid (5 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T172116Z/btc/swaps/7781715a2a2e4538a4013eedaa229e94936adc1d8437b400774fea996530e817/zec/actor-config.json (2399 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T172116Z/btc/swaps/7781715a2a2e4538a4013eedaa229e94936adc1d8437b400774fea996530e817/zec/claim-recovery.key (32 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T172116Z/btc/swaps/7781715a2a2e4538a4013eedaa229e94936adc1d8437b400774fea996530e817/zec/draft.borsh (888 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T172116Z/btc/swaps/cbab728e4b2a40472a0c14ecf98bd17b4f42d60f2781e33bd826b3f8d2740497/sidecar-capability (65 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T172116Z/btc/swaps/cbab728e4b2a40472a0c14ecf98bd17b4f42d60f2781e33bd826b3f8d2740497/sidecar.json (513 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T172116Z/btc/swaps/cbab728e4b2a40472a0c14ecf98bd17b4f42d60f2781e33bd826b3f8d2740497/sidecar.log (871 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T172116Z/btc/swaps/cbab728e4b2a40472a0c14ecf98bd17b4f42d60f2781e33bd826b3f8d2740497/zec-completion.json (90 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T172116Z/btc/swaps/cbab728e4b2a40472a0c14ecf98bd17b4f42d60f2781e33bd826b3f8d2740497/zec-reservation.json (11565 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T172116Z/btc/swaps/cbab728e4b2a40472a0c14ecf98bd17b4f42d60f2781e33bd826b3f8d2740497/sidecar-state/bridge-requests.v1.json (1646 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T172116Z/btc/swaps/cbab728e4b2a40472a0c14ecf98bd17b4f42d60f2781e33bd826b3f8d2740497/sidecar-state/bridge-state-lease.v1.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T172116Z/btc/swaps/cbab728e4b2a40472a0c14ecf98bd17b4f42d60f2781e33bd826b3f8d2740497/sidecar-state/runtime.json (502 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T172116Z/btc/swaps/cbab728e4b2a40472a0c14ecf98bd17b4f42d60f2781e33bd826b3f8d2740497/sidecar-state/sidecar.pid (5 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T172116Z/btc/swaps/cbab728e4b2a40472a0c14ecf98bd17b4f42d60f2781e33bd826b3f8d2740497/zec/actor-config.json (2530 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T172116Z/btc/swaps/cbab728e4b2a40472a0c14ecf98bd17b4f42d60f2781e33bd826b3f8d2740497/zec/claim-recovery.key (32 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T172116Z/btc/swaps/cbab728e4b2a40472a0c14ecf98bd17b4f42d60f2781e33bd826b3f8d2740497/zec/draft.borsh (892 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T181526Z/maker.sqlite3 (733184 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T181526Z/btc/swaps/0e2861e71b7b96733f9d08886fab7aac62e175132c8c813e2a28df77d6e393eb/sidecar-capability (65 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T181526Z/btc/swaps/0e2861e71b7b96733f9d08886fab7aac62e175132c8c813e2a28df77d6e393eb/sidecar.json (513 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T181526Z/btc/swaps/0e2861e71b7b96733f9d08886fab7aac62e175132c8c813e2a28df77d6e393eb/sidecar.log (871 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T181526Z/btc/swaps/0e2861e71b7b96733f9d08886fab7aac62e175132c8c813e2a28df77d6e393eb/zec-completion.json (90 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T181526Z/btc/swaps/0e2861e71b7b96733f9d08886fab7aac62e175132c8c813e2a28df77d6e393eb/zec-reservation.json (11015 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T181526Z/btc/swaps/0e2861e71b7b96733f9d08886fab7aac62e175132c8c813e2a28df77d6e393eb/sidecar-state/bridge-requests.v1.json (7809 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T181526Z/btc/swaps/0e2861e71b7b96733f9d08886fab7aac62e175132c8c813e2a28df77d6e393eb/sidecar-state/bridge-state-lease.v1.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T181526Z/btc/swaps/0e2861e71b7b96733f9d08886fab7aac62e175132c8c813e2a28df77d6e393eb/sidecar-state/native-escrow-reservation.v1.json (3662 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T181526Z/btc/swaps/0e2861e71b7b96733f9d08886fab7aac62e175132c8c813e2a28df77d6e393eb/sidecar-state/runtime.json (502 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T181526Z/btc/swaps/0e2861e71b7b96733f9d08886fab7aac62e175132c8c813e2a28df77d6e393eb/sidecar-state/sidecar.pid (5 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T181526Z/btc/swaps/0e2861e71b7b96733f9d08886fab7aac62e175132c8c813e2a28df77d6e393eb/zec/actor-config.json (2400 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T181526Z/btc/swaps/0e2861e71b7b96733f9d08886fab7aac62e175132c8c813e2a28df77d6e393eb/zec/claim-recovery.key (32 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T181526Z/btc/swaps/0e2861e71b7b96733f9d08886fab7aac62e175132c8c813e2a28df77d6e393eb/zec/draft.borsh (888 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T181526Z/btc/swaps/fa5db07f984cdb2e9571d2b0a0514cc5480b6feaf2dadfa5ed7e75e3e1e1dc8b/sidecar-capability (65 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T181526Z/btc/swaps/fa5db07f984cdb2e9571d2b0a0514cc5480b6feaf2dadfa5ed7e75e3e1e1dc8b/sidecar.json (513 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T181526Z/btc/swaps/fa5db07f984cdb2e9571d2b0a0514cc5480b6feaf2dadfa5ed7e75e3e1e1dc8b/sidecar.log (871 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T181526Z/btc/swaps/fa5db07f984cdb2e9571d2b0a0514cc5480b6feaf2dadfa5ed7e75e3e1e1dc8b/zec-completion.json (90 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T181526Z/btc/swaps/fa5db07f984cdb2e9571d2b0a0514cc5480b6feaf2dadfa5ed7e75e3e1e1dc8b/zec-reservation.json (11045 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T181526Z/btc/swaps/fa5db07f984cdb2e9571d2b0a0514cc5480b6feaf2dadfa5ed7e75e3e1e1dc8b/sidecar-state/bridge-requests.v1.json (10449 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T181526Z/btc/swaps/fa5db07f984cdb2e9571d2b0a0514cc5480b6feaf2dadfa5ed7e75e3e1e1dc8b/sidecar-state/bridge-state-lease.v1.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T181526Z/btc/swaps/fa5db07f984cdb2e9571d2b0a0514cc5480b6feaf2dadfa5ed7e75e3e1e1dc8b/sidecar-state/native-escrow-reservation.v1.json (3662 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T181526Z/btc/swaps/fa5db07f984cdb2e9571d2b0a0514cc5480b6feaf2dadfa5ed7e75e3e1e1dc8b/sidecar-state/runtime.json (502 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T181526Z/btc/swaps/fa5db07f984cdb2e9571d2b0a0514cc5480b6feaf2dadfa5ed7e75e3e1e1dc8b/sidecar-state/sidecar.pid (5 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T181526Z/btc/swaps/fa5db07f984cdb2e9571d2b0a0514cc5480b6feaf2dadfa5ed7e75e3e1e1dc8b/zec/actor-config.json (2400 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T181526Z/btc/swaps/fa5db07f984cdb2e9571d2b0a0514cc5480b6feaf2dadfa5ed7e75e3e1e1dc8b/zec/claim-recovery.key (32 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T181526Z/btc/swaps/fa5db07f984cdb2e9571d2b0a0514cc5480b6feaf2dadfa5ed7e75e3e1e1dc8b/zec/draft.borsh (888 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T182546Z/maker.sqlite3 (765952 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T182546Z/btc/swaps/681f58406ffdd91af5f934d5728f196c1d919a19893e7f32b548129661e86788/reservation.json (2626 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T182546Z/btc/swaps/681f58406ffdd91af5f934d5728f196c1d919a19893e7f32b548129661e86788/round-ceremony-nonce.json (4816 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T182546Z/btc/swaps/681f58406ffdd91af5f934d5728f196c1d919a19893e7f32b548129661e86788/round-ceremony-partial.json (2751 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T182546Z/btc/swaps/681f58406ffdd91af5f934d5728f196c1d919a19893e7f32b548129661e86788/round-ceremony-reserve.json (2325 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T182546Z/btc/swaps/681f58406ffdd91af5f934d5728f196c1d919a19893e7f32b548129661e86788/round-reserve.json (2114 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T182546Z/btc/swaps/681f58406ffdd91af5f934d5728f196c1d919a19893e7f32b548129661e86788/sidecar-capability (65 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T182546Z/btc/swaps/681f58406ffdd91af5f934d5728f196c1d919a19893e7f32b548129661e86788/sidecar.json (513 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T182546Z/btc/swaps/681f58406ffdd91af5f934d5728f196c1d919a19893e7f32b548129661e86788/sidecar.log (871 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T182546Z/btc/swaps/681f58406ffdd91af5f934d5728f196c1d919a19893e7f32b548129661e86788/taker-contribution.borsh (537 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T182546Z/btc/swaps/681f58406ffdd91af5f934d5728f196c1d919a19893e7f32b548129661e86788/actor/actor-config.json (2607 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T182546Z/btc/swaps/681f58406ffdd91af5f934d5728f196c1d919a19893e7f32b548129661e86788/actor/state.sqlite3 (516096 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T182546Z/btc/swaps/681f58406ffdd91af5f934d5728f196c1d919a19893e7f32b548129661e86788/actor/state.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T182546Z/btc/swaps/681f58406ffdd91af5f934d5728f196c1d919a19893e7f32b548129661e86788/journals/bitcoin.sqlite (450560 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T182546Z/btc/swaps/681f58406ffdd91af5f934d5728f196c1d919a19893e7f32b548129661e86788/journals/lez.sqlite (450560 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T182546Z/btc/swaps/681f58406ffdd91af5f934d5728f196c1d919a19893e7f32b548129661e86788/lez/prepared-claim.json (1195 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T182546Z/btc/swaps/681f58406ffdd91af5f934d5728f196c1d919a19893e7f32b548129661e86788/role/agreement-binding.json (1088 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T182546Z/btc/swaps/681f58406ffdd91af5f934d5728f196c1d919a19893e7f32b548129661e86788/role/agreement.borsh (1462 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T182546Z/btc/swaps/681f58406ffdd91af5f934d5728f196c1d919a19893e7f32b548129661e86788/role/contribution-summary.json (1224 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T182546Z/btc/swaps/681f58406ffdd91af5f934d5728f196c1d919a19893e7f32b548129661e86788/role/contribution.borsh (504 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T182546Z/btc/swaps/681f58406ffdd91af5f934d5728f196c1d919a19893e7f32b548129661e86788/role/peer-contribution.borsh (537 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T182546Z/btc/swaps/681f58406ffdd91af5f934d5728f196c1d919a19893e7f32b548129661e86788/role/private/agreement.key (32 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T182546Z/btc/swaps/681f58406ffdd91af5f934d5728f196c1d919a19893e7f32b548129661e86788/role/private/bitcoin-funding.key (32 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T182546Z/btc/swaps/681f58406ffdd91af5f934d5728f196c1d919a19893e7f32b548129661e86788/role/private/bitcoin-refund.key (32 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T182546Z/btc/swaps/681f58406ffdd91af5f934d5728f196c1d919a19893e7f32b548129661e86788/sidecar-state/bridge-requests.v1.json (806 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T182546Z/btc/swaps/681f58406ffdd91af5f934d5728f196c1d919a19893e7f32b548129661e86788/sidecar-state/bridge-state-lease.v1.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T182546Z/btc/swaps/681f58406ffdd91af5f934d5728f196c1d919a19893e7f32b548129661e86788/sidecar-state/runtime.json (502 bytes)
+[19:23:07]     searched /var/lib/lez/maker/.reset-archive/20261204T182546Z/btc/swaps/681f58406ffdd91af5f934d5728f196c1d919a19893e7f32b548129661e86788/sidecar-state/sidecar.pid (5 bytes)
+[19:23:07]     searched /var/lib/lez/maker/btc/bitcoin-genesis (65 bytes)
+[19:23:07]     searched /var/lib/lez/maker/btc/btc-role.json (2017 bytes)
+[19:23:07]     searched /var/lib/lez/maker/btc/btc-rpc-cookie (40 bytes)
+[19:23:07]     searched /var/lib/lez/maker/btc/claim-destination (65 bytes)
+[19:23:07]     searched /var/lib/lez/maker/btc/identity.json (229 bytes)
+[19:23:07]     searched /var/lib/lez/maker/btc/runtime.json (503 bytes)
+[19:23:07]     searched /var/lib/lez/maker/btc/monero-rpc/wallet.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/maker/btc/swaps/ea5c042484c233a25eb749988946bf5efd967d90d41c2ad624bc6c4dc2252cb7/sidecar-capability (65 bytes)
+[19:23:07]     searched /var/lib/lez/maker/btc/swaps/ea5c042484c233a25eb749988946bf5efd967d90d41c2ad624bc6c4dc2252cb7/sidecar.json (513 bytes)
+[19:23:07]     searched /var/lib/lez/maker/btc/swaps/ea5c042484c233a25eb749988946bf5efd967d90d41c2ad624bc6c4dc2252cb7/sidecar.log (871 bytes)
+[19:23:07]     searched /var/lib/lez/maker/btc/swaps/ea5c042484c233a25eb749988946bf5efd967d90d41c2ad624bc6c4dc2252cb7/zec-completion.json (90 bytes)
+[19:23:07]     searched /var/lib/lez/maker/btc/swaps/ea5c042484c233a25eb749988946bf5efd967d90d41c2ad624bc6c4dc2252cb7/zec-reservation.json (11536 bytes)
+[19:23:07]     searched /var/lib/lez/maker/btc/swaps/ea5c042484c233a25eb749988946bf5efd967d90d41c2ad624bc6c4dc2252cb7/sidecar-state/bridge-requests.v1.json (2697 bytes)
+[19:23:07]     searched /var/lib/lez/maker/btc/swaps/ea5c042484c233a25eb749988946bf5efd967d90d41c2ad624bc6c4dc2252cb7/sidecar-state/bridge-state-lease.v1.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/maker/btc/swaps/ea5c042484c233a25eb749988946bf5efd967d90d41c2ad624bc6c4dc2252cb7/sidecar-state/runtime.json (502 bytes)
+[19:23:07]     searched /var/lib/lez/maker/btc/swaps/ea5c042484c233a25eb749988946bf5efd967d90d41c2ad624bc6c4dc2252cb7/sidecar-state/sidecar.pid (5 bytes)
+[19:23:07]     searched /var/lib/lez/maker/btc/swaps/ea5c042484c233a25eb749988946bf5efd967d90d41c2ad624bc6c4dc2252cb7/zec/actor-config.json (2531 bytes)
+[19:23:07]     searched /var/lib/lez/maker/btc/swaps/ea5c042484c233a25eb749988946bf5efd967d90d41c2ad624bc6c4dc2252cb7/zec/claim-recovery.key (32 bytes)
+[19:23:07]     searched /var/lib/lez/maker/btc/swaps/ea5c042484c233a25eb749988946bf5efd967d90d41c2ad624bc6c4dc2252cb7/zec/draft.borsh (892 bytes)
+[19:23:07]     searched /var/lib/lez/maker/monero-rpc/monero-wallet-rpc.login (39 bytes)
+[19:23:07]     searched /var/lib/lez/maker/monero-rpc/monerod.login (40 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/0a8da0441a875cc658852f281a2b4eeb7c92bf48f9165199a52d26ffa00f5f47/maker/actor-provision.json (1563 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/0a8da0441a875cc658852f281a2b4eeb7c92bf48f9165199a52d26ffa00f5f47/shared/stage-a-v1.borsh (114690 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/0a8da0441a875cc658852f281a2b4eeb7c92bf48f9165199a52d26ffa00f5f47/shared/stage-b-v1.borsh (875 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/0cc8bada3d9efe7b00db5c0186f968182f85d9c1ac97a818cd27e0f76ada3c27/maker/actor-provision.json (1563 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/0cc8bada3d9efe7b00db5c0186f968182f85d9c1ac97a818cd27e0f76ada3c27/shared/stage-a-v1.borsh (114690 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/0cc8bada3d9efe7b00db5c0186f968182f85d9c1ac97a818cd27e0f76ada3c27/shared/stage-b-v1.borsh (875 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/15655960298a8e94de0b3e8b230ce56d863a7ded8d747f66921be6cc6136fc46/maker/actor-provision.json (1563 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/15655960298a8e94de0b3e8b230ce56d863a7ded8d747f66921be6cc6136fc46/shared/stage-a-v1.borsh (114690 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/15655960298a8e94de0b3e8b230ce56d863a7ded8d747f66921be6cc6136fc46/shared/stage-b-v1.borsh (875 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/38013802ce5b2971a1fdd35f8ba5487b6e1554b6b2aee93f0263eaffe183681b/maker/actor-provision.json (1563 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/38013802ce5b2971a1fdd35f8ba5487b6e1554b6b2aee93f0263eaffe183681b/shared/stage-a-v1.borsh (114690 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/38013802ce5b2971a1fdd35f8ba5487b6e1554b6b2aee93f0263eaffe183681b/shared/stage-b-v1.borsh (875 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/490cb3e67aaee7d3740687d3ad8a257f86ee20b417ebe8a58deac2a6c8ec7f8b/maker/actor-provision.json (1563 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/490cb3e67aaee7d3740687d3ad8a257f86ee20b417ebe8a58deac2a6c8ec7f8b/shared/stage-a-v1.borsh (114690 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/490cb3e67aaee7d3740687d3ad8a257f86ee20b417ebe8a58deac2a6c8ec7f8b/shared/stage-b-v1.borsh (875 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/580db9b8d0217f6dfa6193a18c08671a7a3e8f22738078651e5efc9068f2ea32/maker/actor-provision.json (1563 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/580db9b8d0217f6dfa6193a18c08671a7a3e8f22738078651e5efc9068f2ea32/shared/stage-a-v1.borsh (114690 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/580db9b8d0217f6dfa6193a18c08671a7a3e8f22738078651e5efc9068f2ea32/shared/stage-b-v1.borsh (875 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/63d02ab161fb1a7d0ba8cd5ca91eb7403538b6ce123a5bc0f8cc450781030bf9/maker/actor-provision.json (1563 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/63d02ab161fb1a7d0ba8cd5ca91eb7403538b6ce123a5bc0f8cc450781030bf9/shared/stage-a-v1.borsh (114690 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/63d02ab161fb1a7d0ba8cd5ca91eb7403538b6ce123a5bc0f8cc450781030bf9/shared/stage-b-v1.borsh (875 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/68f20dc93baa2defc2457da050fd5b20bb99b7e1b202564fc06092e3b510014b/maker/actor-provision.json (1563 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/68f20dc93baa2defc2457da050fd5b20bb99b7e1b202564fc06092e3b510014b/shared/stage-a-v1.borsh (114690 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/68f20dc93baa2defc2457da050fd5b20bb99b7e1b202564fc06092e3b510014b/shared/stage-b-v1.borsh (875 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/6e6a236b198590c165f0df4539da07374e50e6045c497082d7703b31ff782c63/maker/actor-provision.json (1563 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/6e6a236b198590c165f0df4539da07374e50e6045c497082d7703b31ff782c63/shared/stage-a-v1.borsh (114690 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/6e6a236b198590c165f0df4539da07374e50e6045c497082d7703b31ff782c63/shared/stage-b-v1.borsh (875 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/6eef9b6b00869c340aa68d1dfe0793cb7de47e130f4a31c7cf138893fa32ce62/maker/actor-provision.json (1563 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/6eef9b6b00869c340aa68d1dfe0793cb7de47e130f4a31c7cf138893fa32ce62/shared/stage-a-v1.borsh (114690 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/6eef9b6b00869c340aa68d1dfe0793cb7de47e130f4a31c7cf138893fa32ce62/shared/stage-b-v1.borsh (875 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/6fc0bb5d67ce2ad9edb40da6386e1d17d110ed0900b55695cad5c5ae04c36f06/maker/actor-provision.json (1563 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/6fc0bb5d67ce2ad9edb40da6386e1d17d110ed0900b55695cad5c5ae04c36f06/shared/stage-a-v1.borsh (114690 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/6fc0bb5d67ce2ad9edb40da6386e1d17d110ed0900b55695cad5c5ae04c36f06/shared/stage-b-v1.borsh (875 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/7c2e908d9a621dc39f0e4997d05ab4cc098d2ad56150924e80aa7096acea740b/maker/actor-provision.json (1563 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/7c2e908d9a621dc39f0e4997d05ab4cc098d2ad56150924e80aa7096acea740b/shared/stage-a-v1.borsh (114690 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/7c2e908d9a621dc39f0e4997d05ab4cc098d2ad56150924e80aa7096acea740b/shared/stage-b-v1.borsh (875 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/aa8566b6f4798b274ebede223781b809754c0c8f58f0291a7ae1e5cbab69503c/maker/actor-provision.json (1563 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/aa8566b6f4798b274ebede223781b809754c0c8f58f0291a7ae1e5cbab69503c/shared/stage-a-v1.borsh (114690 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/aa8566b6f4798b274ebede223781b809754c0c8f58f0291a7ae1e5cbab69503c/shared/stage-b-v1.borsh (875 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/c0eee85c3bfea5d2ee4e7f4dcf82ce2c5db2c5ee64ba6edaff64dc26302222e2/maker/actor-provision.json (1563 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/c0eee85c3bfea5d2ee4e7f4dcf82ce2c5db2c5ee64ba6edaff64dc26302222e2/shared/stage-a-v1.borsh (114690 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/c0eee85c3bfea5d2ee4e7f4dcf82ce2c5db2c5ee64ba6edaff64dc26302222e2/shared/stage-b-v1.borsh (875 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/cc682f57289b2f823dc5541a7f55e7b1132778a2dc8199b60982dabc08f139b7/maker/actor-provision.json (1563 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/cc682f57289b2f823dc5541a7f55e7b1132778a2dc8199b60982dabc08f139b7/shared/stage-a-v1.borsh (114690 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/cc682f57289b2f823dc5541a7f55e7b1132778a2dc8199b60982dabc08f139b7/shared/stage-b-v1.borsh (875 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/e22ceff9f674580225060ffb32bc26eba6bd9986a2cdad8f354241b0d6420dfa/maker/actor-provision.json (1563 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/e22ceff9f674580225060ffb32bc26eba6bd9986a2cdad8f354241b0d6420dfa/shared/stage-a-v1.borsh (114690 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/e22ceff9f674580225060ffb32bc26eba6bd9986a2cdad8f354241b0d6420dfa/shared/stage-b-v1.borsh (875 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/ec7cd5cb0bb03408754fde594a68f71b347b43284bcf0c4249e76656c396df36/maker/actor-provision.json (1563 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/ec7cd5cb0bb03408754fde594a68f71b347b43284bcf0c4249e76656c396df36/shared/stage-a-v1.borsh (114690 bytes)
+[19:23:07]     searched /var/lib/lez/maker/xmr-actors/ec7cd5cb0bb03408754fde594a68f71b347b43284bcf0c4249e76656c396df36/shared/stage-b-v1.borsh (875 bytes)
+[19:23:07]     searched /var/lib/lez/zec/zec-role.json (229 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/041919e7aba6f3f928173b28db8afdc8684de44b7a6968cc9ea04fa7c525523c/maker/actor-config.json (2571 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/041919e7aba6f3f928173b28db8afdc8684de44b7a6968cc9ea04fa7c525523c/maker/zcash-tip-observed (4 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/041919e7aba6f3f928173b28db8afdc8684de44b7a6968cc9ea04fa7c525523c/maker/state/actor.sqlite3 (446464 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/041919e7aba6f3f928173b28db8afdc8684de44b7a6968cc9ea04fa7c525523c/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/041919e7aba6f3f928173b28db8afdc8684de44b7a6968cc9ea04fa7c525523c/maker/state/bridge.sqlite3 (454656 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/041919e7aba6f3f928173b28db8afdc8684de44b7a6968cc9ea04fa7c525523c/shared/agreement-v2.borsh (1052 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/0f01eef23c32d7c6ae3fa9dfc87a7512ca14e432c0bbe6e915f140435eb2bbd7/maker/actor-config.json (2440 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/0f01eef23c32d7c6ae3fa9dfc87a7512ca14e432c0bbe6e915f140435eb2bbd7/maker/state/actor.sqlite3 (442368 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/0f01eef23c32d7c6ae3fa9dfc87a7512ca14e432c0bbe6e915f140435eb2bbd7/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/0f01eef23c32d7c6ae3fa9dfc87a7512ca14e432c0bbe6e915f140435eb2bbd7/maker/state/bridge.sqlite3 (462848 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/0f01eef23c32d7c6ae3fa9dfc87a7512ca14e432c0bbe6e915f140435eb2bbd7/shared/agreement-v2.borsh (1048 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/108e49b47f59ede004c5740a5af5df05d25d04cd36917a99e77364ffe60ef310/maker/actor-config.json (2571 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/108e49b47f59ede004c5740a5af5df05d25d04cd36917a99e77364ffe60ef310/maker/zcash-tip-observed (4 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/108e49b47f59ede004c5740a5af5df05d25d04cd36917a99e77364ffe60ef310/maker/state/actor.sqlite3 (446464 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/108e49b47f59ede004c5740a5af5df05d25d04cd36917a99e77364ffe60ef310/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/108e49b47f59ede004c5740a5af5df05d25d04cd36917a99e77364ffe60ef310/maker/state/bridge.sqlite3 (454656 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/108e49b47f59ede004c5740a5af5df05d25d04cd36917a99e77364ffe60ef310/shared/agreement-v2.borsh (1052 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/2036dc2b6e854bf1819751712c19158afafa790d2483c4881970b5470e772131/maker/actor-config.json (2441 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/2036dc2b6e854bf1819751712c19158afafa790d2483c4881970b5470e772131/maker/state/actor.sqlite3 (446464 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/2036dc2b6e854bf1819751712c19158afafa790d2483c4881970b5470e772131/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/2036dc2b6e854bf1819751712c19158afafa790d2483c4881970b5470e772131/maker/state/bridge.sqlite3 (516096 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/2036dc2b6e854bf1819751712c19158afafa790d2483c4881970b5470e772131/shared/agreement-v2.borsh (1048 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/205b0774fd3cb77998dab8ada9c12e3956cc0de4f4d2ead343f25a4ed941e77e/maker/actor-config.json (2571 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/205b0774fd3cb77998dab8ada9c12e3956cc0de4f4d2ead343f25a4ed941e77e/maker/zcash-tip-observed (4 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/205b0774fd3cb77998dab8ada9c12e3956cc0de4f4d2ead343f25a4ed941e77e/maker/state/actor.sqlite3 (450560 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/205b0774fd3cb77998dab8ada9c12e3956cc0de4f4d2ead343f25a4ed941e77e/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/205b0774fd3cb77998dab8ada9c12e3956cc0de4f4d2ead343f25a4ed941e77e/maker/state/bridge.sqlite3 (454656 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/205b0774fd3cb77998dab8ada9c12e3956cc0de4f4d2ead343f25a4ed941e77e/shared/agreement-v2.borsh (1052 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/22085a4c922a60d39cdb0de1adf7d33cc8b60658b3477d17a6147d88fc983326/maker/actor-config.json (2571 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/22085a4c922a60d39cdb0de1adf7d33cc8b60658b3477d17a6147d88fc983326/maker/zcash-tip-observed (5 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/22085a4c922a60d39cdb0de1adf7d33cc8b60658b3477d17a6147d88fc983326/maker/state/actor.sqlite3 (462848 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/22085a4c922a60d39cdb0de1adf7d33cc8b60658b3477d17a6147d88fc983326/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/22085a4c922a60d39cdb0de1adf7d33cc8b60658b3477d17a6147d88fc983326/maker/state/bridge.sqlite3 (462848 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/22085a4c922a60d39cdb0de1adf7d33cc8b60658b3477d17a6147d88fc983326/shared/agreement-v2.borsh (1052 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/25bf630da78c426b793ca68d89dd6ac0a8b0b07dcfaab1946357a2e7a21d545a/maker/actor-config.json (2571 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/25bf630da78c426b793ca68d89dd6ac0a8b0b07dcfaab1946357a2e7a21d545a/maker/zcash-tip-observed (5 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/25bf630da78c426b793ca68d89dd6ac0a8b0b07dcfaab1946357a2e7a21d545a/maker/state/actor.sqlite3 (446464 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/25bf630da78c426b793ca68d89dd6ac0a8b0b07dcfaab1946357a2e7a21d545a/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/25bf630da78c426b793ca68d89dd6ac0a8b0b07dcfaab1946357a2e7a21d545a/maker/state/bridge.sqlite3 (454656 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/25bf630da78c426b793ca68d89dd6ac0a8b0b07dcfaab1946357a2e7a21d545a/shared/agreement-v2.borsh (1052 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/2f7110497782371b03c4d1d421c64abf6a01589b8b542130954e8770e4587964/maker/actor-config.json (2572 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/2f7110497782371b03c4d1d421c64abf6a01589b8b542130954e8770e4587964/maker/zcash-tip-observed (4 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/2f7110497782371b03c4d1d421c64abf6a01589b8b542130954e8770e4587964/maker/state/actor.sqlite3 (450560 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/2f7110497782371b03c4d1d421c64abf6a01589b8b542130954e8770e4587964/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/2f7110497782371b03c4d1d421c64abf6a01589b8b542130954e8770e4587964/maker/state/bridge.sqlite3 (454656 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/2f7110497782371b03c4d1d421c64abf6a01589b8b542130954e8770e4587964/shared/agreement-v2.borsh (1052 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/2ff732f8574ccdb6654f09e03bd93256b16186b2b133a318d8dce8581c0a353b/maker/actor-config.json (2441 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/2ff732f8574ccdb6654f09e03bd93256b16186b2b133a318d8dce8581c0a353b/maker/state/actor.sqlite3 (442368 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/2ff732f8574ccdb6654f09e03bd93256b16186b2b133a318d8dce8581c0a353b/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/2ff732f8574ccdb6654f09e03bd93256b16186b2b133a318d8dce8581c0a353b/maker/state/bridge.sqlite3 (454656 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/2ff732f8574ccdb6654f09e03bd93256b16186b2b133a318d8dce8581c0a353b/shared/agreement-v2.borsh (1048 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/31976f2d47c0dbb11f9bc71898233f0def1e5035ae22c3f9006daef41c2b5916/maker/actor-config.json (2441 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/31976f2d47c0dbb11f9bc71898233f0def1e5035ae22c3f9006daef41c2b5916/maker/state/actor.sqlite3 (450560 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/31976f2d47c0dbb11f9bc71898233f0def1e5035ae22c3f9006daef41c2b5916/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/31976f2d47c0dbb11f9bc71898233f0def1e5035ae22c3f9006daef41c2b5916/maker/state/bridge.sqlite3 (454656 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/31976f2d47c0dbb11f9bc71898233f0def1e5035ae22c3f9006daef41c2b5916/shared/agreement-v2.borsh (1048 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/3968d1291358abd84ad26e2dc4686a2402cd0166c6558c5129b4530fb2dfaa8e/maker/actor-config.json (2571 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/3968d1291358abd84ad26e2dc4686a2402cd0166c6558c5129b4530fb2dfaa8e/maker/zcash-tip-observed (4 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/3968d1291358abd84ad26e2dc4686a2402cd0166c6558c5129b4530fb2dfaa8e/maker/state/actor.sqlite3 (446464 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/3968d1291358abd84ad26e2dc4686a2402cd0166c6558c5129b4530fb2dfaa8e/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/3968d1291358abd84ad26e2dc4686a2402cd0166c6558c5129b4530fb2dfaa8e/maker/state/bridge.sqlite3 (454656 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/3968d1291358abd84ad26e2dc4686a2402cd0166c6558c5129b4530fb2dfaa8e/shared/agreement-v2.borsh (1052 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/3a9f2a4b960ee135c9247b50ef107f3c8543e680ae75092d926696a202eb606c/maker/actor-config.json (2571 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/3a9f2a4b960ee135c9247b50ef107f3c8543e680ae75092d926696a202eb606c/maker/zcash-tip-observed (4 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/3a9f2a4b960ee135c9247b50ef107f3c8543e680ae75092d926696a202eb606c/maker/state/actor.sqlite3 (446464 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/3a9f2a4b960ee135c9247b50ef107f3c8543e680ae75092d926696a202eb606c/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/3a9f2a4b960ee135c9247b50ef107f3c8543e680ae75092d926696a202eb606c/maker/state/bridge.sqlite3 (454656 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/3a9f2a4b960ee135c9247b50ef107f3c8543e680ae75092d926696a202eb606c/shared/agreement-v2.borsh (1052 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/4b80c6a7a2e6c62e562c1003e43b8943aa6cde27023de04c78cbf8cd8c51e39a/maker/actor-config.json (2441 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/4b80c6a7a2e6c62e562c1003e43b8943aa6cde27023de04c78cbf8cd8c51e39a/maker/lez-first-lock-attempts.json (219 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/4b80c6a7a2e6c62e562c1003e43b8943aa6cde27023de04c78cbf8cd8c51e39a/maker/state/actor.sqlite3 (446464 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/4b80c6a7a2e6c62e562c1003e43b8943aa6cde27023de04c78cbf8cd8c51e39a/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/4b80c6a7a2e6c62e562c1003e43b8943aa6cde27023de04c78cbf8cd8c51e39a/maker/state/bridge.sqlite3 (483328 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/4b80c6a7a2e6c62e562c1003e43b8943aa6cde27023de04c78cbf8cd8c51e39a/shared/agreement-v2.borsh (1048 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/5a7d0371268e5fe0b8274e876c75d8ef99e05fb85f318543ea37bc636382b5ca/maker/actor-config.json (2571 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/5a7d0371268e5fe0b8274e876c75d8ef99e05fb85f318543ea37bc636382b5ca/maker/zcash-tip-observed (5 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/5a7d0371268e5fe0b8274e876c75d8ef99e05fb85f318543ea37bc636382b5ca/maker/state/actor.sqlite3 (446464 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/5a7d0371268e5fe0b8274e876c75d8ef99e05fb85f318543ea37bc636382b5ca/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/5a7d0371268e5fe0b8274e876c75d8ef99e05fb85f318543ea37bc636382b5ca/maker/state/bridge.sqlite3 (454656 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/5a7d0371268e5fe0b8274e876c75d8ef99e05fb85f318543ea37bc636382b5ca/shared/agreement-v2.borsh (1052 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/609a8ef334270d945f24bd17783f6fb25ec1f0cee824564457b3cc8b50cea8c4/maker/actor-config.json (2441 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/609a8ef334270d945f24bd17783f6fb25ec1f0cee824564457b3cc8b50cea8c4/maker/state/actor.sqlite3 (450560 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/609a8ef334270d945f24bd17783f6fb25ec1f0cee824564457b3cc8b50cea8c4/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/609a8ef334270d945f24bd17783f6fb25ec1f0cee824564457b3cc8b50cea8c4/maker/state/bridge.sqlite3 (454656 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/609a8ef334270d945f24bd17783f6fb25ec1f0cee824564457b3cc8b50cea8c4/shared/agreement-v2.borsh (1048 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/613b3ad9578266985e3636cebfad0fb3f10b3f41131328d198eb81f0515b0412/maker/actor-config.json (2440 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/613b3ad9578266985e3636cebfad0fb3f10b3f41131328d198eb81f0515b0412/maker/state/actor.sqlite3 (442368 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/613b3ad9578266985e3636cebfad0fb3f10b3f41131328d198eb81f0515b0412/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/613b3ad9578266985e3636cebfad0fb3f10b3f41131328d198eb81f0515b0412/maker/state/bridge.sqlite3 (454656 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/613b3ad9578266985e3636cebfad0fb3f10b3f41131328d198eb81f0515b0412/shared/agreement-v2.borsh (1048 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/84d6db5b739451fbd929c12246d0a30760c188afcfcf9139a7e80b194cdca25f/maker/actor-config.json (2440 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/84d6db5b739451fbd929c12246d0a30760c188afcfcf9139a7e80b194cdca25f/maker/state/actor.sqlite3 (450560 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/84d6db5b739451fbd929c12246d0a30760c188afcfcf9139a7e80b194cdca25f/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/84d6db5b739451fbd929c12246d0a30760c188afcfcf9139a7e80b194cdca25f/maker/state/bridge.sqlite3 (454656 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/84d6db5b739451fbd929c12246d0a30760c188afcfcf9139a7e80b194cdca25f/shared/agreement-v2.borsh (1048 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/86229247740038917748d916e607c2ea9089b8d96f89aa8359d8556d3ebb2027/maker/actor-config.json (2440 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/86229247740038917748d916e607c2ea9089b8d96f89aa8359d8556d3ebb2027/maker/state/actor.sqlite3 (450560 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/86229247740038917748d916e607c2ea9089b8d96f89aa8359d8556d3ebb2027/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/86229247740038917748d916e607c2ea9089b8d96f89aa8359d8556d3ebb2027/maker/state/bridge.sqlite3 (454656 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/86229247740038917748d916e607c2ea9089b8d96f89aa8359d8556d3ebb2027/shared/agreement-v2.borsh (1048 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/877f9d3650547fa9fced9067f027d67fe34fdcd8b3616fdf1eb47af82a84560a/maker/actor-config.json (2572 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/877f9d3650547fa9fced9067f027d67fe34fdcd8b3616fdf1eb47af82a84560a/maker/state/actor.sqlite3 (438272 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/877f9d3650547fa9fced9067f027d67fe34fdcd8b3616fdf1eb47af82a84560a/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/877f9d3650547fa9fced9067f027d67fe34fdcd8b3616fdf1eb47af82a84560a/maker/state/bridge.sqlite3 (454656 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/877f9d3650547fa9fced9067f027d67fe34fdcd8b3616fdf1eb47af82a84560a/shared/agreement-v2.borsh (1052 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/9010de3bc8f942cf46049bebce565bf097acaef3a04e9310cde8fc61ba301023/maker/actor-config.json (2571 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/9010de3bc8f942cf46049bebce565bf097acaef3a04e9310cde8fc61ba301023/maker/zcash-tip-observed (4 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/9010de3bc8f942cf46049bebce565bf097acaef3a04e9310cde8fc61ba301023/maker/state/actor.sqlite3 (446464 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/9010de3bc8f942cf46049bebce565bf097acaef3a04e9310cde8fc61ba301023/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/9010de3bc8f942cf46049bebce565bf097acaef3a04e9310cde8fc61ba301023/maker/state/bridge.sqlite3 (462848 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/9010de3bc8f942cf46049bebce565bf097acaef3a04e9310cde8fc61ba301023/shared/agreement-v2.borsh (1052 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/939784fe1eb2bedcc6a9c2ba3941529124153997e1bc96a5783139e46eb6a6e9/maker/actor-config.json (2571 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/939784fe1eb2bedcc6a9c2ba3941529124153997e1bc96a5783139e46eb6a6e9/maker/zcash-tip-observed (5 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/939784fe1eb2bedcc6a9c2ba3941529124153997e1bc96a5783139e46eb6a6e9/maker/state/actor.sqlite3 (450560 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/939784fe1eb2bedcc6a9c2ba3941529124153997e1bc96a5783139e46eb6a6e9/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/939784fe1eb2bedcc6a9c2ba3941529124153997e1bc96a5783139e46eb6a6e9/maker/state/bridge.sqlite3 (462848 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/939784fe1eb2bedcc6a9c2ba3941529124153997e1bc96a5783139e46eb6a6e9/shared/agreement-v2.borsh (1052 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/963e68131d1168b9693b2454056dee71ec1b904356095f004f59037d6922decd/maker/actor-config.json (2572 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/963e68131d1168b9693b2454056dee71ec1b904356095f004f59037d6922decd/maker/state/actor.sqlite3 (438272 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/963e68131d1168b9693b2454056dee71ec1b904356095f004f59037d6922decd/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/963e68131d1168b9693b2454056dee71ec1b904356095f004f59037d6922decd/maker/state/bridge.sqlite3 (454656 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/963e68131d1168b9693b2454056dee71ec1b904356095f004f59037d6922decd/shared/agreement-v2.borsh (1052 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/9708f75536c23b8935ce0ca3fa75fad34edb3af2447ecab9b27dd4b3cee7b828/maker/actor-config.json (2440 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/9708f75536c23b8935ce0ca3fa75fad34edb3af2447ecab9b27dd4b3cee7b828/maker/state/actor.sqlite3 (442368 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/9708f75536c23b8935ce0ca3fa75fad34edb3af2447ecab9b27dd4b3cee7b828/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/9708f75536c23b8935ce0ca3fa75fad34edb3af2447ecab9b27dd4b3cee7b828/maker/state/bridge.sqlite3 (454656 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/9708f75536c23b8935ce0ca3fa75fad34edb3af2447ecab9b27dd4b3cee7b828/shared/agreement-v2.borsh (1048 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/99b5e1d9c6ae69c0277064c897436e893fbe5b0d812ab7c6ae38ca10bc015662/maker/actor-config.json (2571 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/99b5e1d9c6ae69c0277064c897436e893fbe5b0d812ab7c6ae38ca10bc015662/maker/state/actor.sqlite3 (438272 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/99b5e1d9c6ae69c0277064c897436e893fbe5b0d812ab7c6ae38ca10bc015662/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/99b5e1d9c6ae69c0277064c897436e893fbe5b0d812ab7c6ae38ca10bc015662/maker/state/bridge.sqlite3 (454656 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/99b5e1d9c6ae69c0277064c897436e893fbe5b0d812ab7c6ae38ca10bc015662/shared/agreement-v2.borsh (1052 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/9aa557319ec02f66a06a4a6cbfd090ca35995e848e44acb63a6e6302fad7304f/maker/actor-config.json (2571 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/9aa557319ec02f66a06a4a6cbfd090ca35995e848e44acb63a6e6302fad7304f/maker/zcash-tip-observed (4 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/9aa557319ec02f66a06a4a6cbfd090ca35995e848e44acb63a6e6302fad7304f/maker/state/actor.sqlite3 (458752 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/9aa557319ec02f66a06a4a6cbfd090ca35995e848e44acb63a6e6302fad7304f/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/9aa557319ec02f66a06a4a6cbfd090ca35995e848e44acb63a6e6302fad7304f/maker/state/bridge.sqlite3 (462848 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/9aa557319ec02f66a06a4a6cbfd090ca35995e848e44acb63a6e6302fad7304f/shared/agreement-v2.borsh (1052 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/a5b05f1ae9e625b6880ec3e9adae00fa95b898050e0a9e3a97bc6136e8e9bc5f/maker/actor-config.json (2571 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/a5b05f1ae9e625b6880ec3e9adae00fa95b898050e0a9e3a97bc6136e8e9bc5f/maker/zcash-tip-observed (5 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/a5b05f1ae9e625b6880ec3e9adae00fa95b898050e0a9e3a97bc6136e8e9bc5f/maker/state/actor.sqlite3 (450560 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/a5b05f1ae9e625b6880ec3e9adae00fa95b898050e0a9e3a97bc6136e8e9bc5f/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/a5b05f1ae9e625b6880ec3e9adae00fa95b898050e0a9e3a97bc6136e8e9bc5f/maker/state/bridge.sqlite3 (462848 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/a5b05f1ae9e625b6880ec3e9adae00fa95b898050e0a9e3a97bc6136e8e9bc5f/shared/agreement-v2.borsh (1052 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/aa9f4c7848bc2a70e855a0adbbe8645bffaa0c4511992ae41159c2067717ff71/maker/actor-config.json (2440 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/aa9f4c7848bc2a70e855a0adbbe8645bffaa0c4511992ae41159c2067717ff71/maker/state/actor.sqlite3 (450560 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/aa9f4c7848bc2a70e855a0adbbe8645bffaa0c4511992ae41159c2067717ff71/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/aa9f4c7848bc2a70e855a0adbbe8645bffaa0c4511992ae41159c2067717ff71/maker/state/bridge.sqlite3 (454656 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/aa9f4c7848bc2a70e855a0adbbe8645bffaa0c4511992ae41159c2067717ff71/shared/agreement-v2.borsh (1048 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/acd66314e11b1360c651dfdbbb71acaa9a5dbb3f55e02b37fa36f93884ed8503/maker/actor-config.json (2571 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/acd66314e11b1360c651dfdbbb71acaa9a5dbb3f55e02b37fa36f93884ed8503/maker/zcash-tip-observed (4 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/acd66314e11b1360c651dfdbbb71acaa9a5dbb3f55e02b37fa36f93884ed8503/maker/state/actor.sqlite3 (446464 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/acd66314e11b1360c651dfdbbb71acaa9a5dbb3f55e02b37fa36f93884ed8503/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/acd66314e11b1360c651dfdbbb71acaa9a5dbb3f55e02b37fa36f93884ed8503/maker/state/bridge.sqlite3 (462848 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/acd66314e11b1360c651dfdbbb71acaa9a5dbb3f55e02b37fa36f93884ed8503/shared/agreement-v2.borsh (1052 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/b9c795710b4facc2099f6c12b5aa14c1d9d10a459b398a86f3348ab51c03da40/maker/actor-config.json (2441 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/b9c795710b4facc2099f6c12b5aa14c1d9d10a459b398a86f3348ab51c03da40/maker/lez-first-lock-attempts.json (213 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/b9c795710b4facc2099f6c12b5aa14c1d9d10a459b398a86f3348ab51c03da40/maker/state/actor.sqlite3 (454656 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/b9c795710b4facc2099f6c12b5aa14c1d9d10a459b398a86f3348ab51c03da40/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/b9c795710b4facc2099f6c12b5aa14c1d9d10a459b398a86f3348ab51c03da40/maker/state/bridge.sqlite3 (471040 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/b9c795710b4facc2099f6c12b5aa14c1d9d10a459b398a86f3348ab51c03da40/shared/agreement-v2.borsh (1048 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/bedea63da2a39a765752f85da1afa6d7ec784e7d2f1bd16ed17b0d6f3520da28/maker/actor-config.json (2440 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/bedea63da2a39a765752f85da1afa6d7ec784e7d2f1bd16ed17b0d6f3520da28/maker/state/actor.sqlite3 (450560 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/bedea63da2a39a765752f85da1afa6d7ec784e7d2f1bd16ed17b0d6f3520da28/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/bedea63da2a39a765752f85da1afa6d7ec784e7d2f1bd16ed17b0d6f3520da28/maker/state/bridge.sqlite3 (454656 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/bedea63da2a39a765752f85da1afa6d7ec784e7d2f1bd16ed17b0d6f3520da28/shared/agreement-v2.borsh (1048 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/c0dd46976fb4f26a8a914e25cb97adc4235f8301b95c0ed7243ff18044f6cf7a/maker/actor-config.json (2441 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/c0dd46976fb4f26a8a914e25cb97adc4235f8301b95c0ed7243ff18044f6cf7a/maker/state/actor.sqlite3 (450560 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/c0dd46976fb4f26a8a914e25cb97adc4235f8301b95c0ed7243ff18044f6cf7a/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/c0dd46976fb4f26a8a914e25cb97adc4235f8301b95c0ed7243ff18044f6cf7a/maker/state/bridge.sqlite3 (454656 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/c0dd46976fb4f26a8a914e25cb97adc4235f8301b95c0ed7243ff18044f6cf7a/shared/agreement-v2.borsh (1048 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/c24324e8488abc7adf59169b70a24704668cbe5d59f42847a872d2aa3ab89195/maker/actor-config.json (2440 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/c24324e8488abc7adf59169b70a24704668cbe5d59f42847a872d2aa3ab89195/maker/state/actor.sqlite3 (442368 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/c24324e8488abc7adf59169b70a24704668cbe5d59f42847a872d2aa3ab89195/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/c24324e8488abc7adf59169b70a24704668cbe5d59f42847a872d2aa3ab89195/maker/state/bridge.sqlite3 (454656 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/c24324e8488abc7adf59169b70a24704668cbe5d59f42847a872d2aa3ab89195/shared/agreement-v2.borsh (1048 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/cc765bd3ae3f71710236ed2abda21bc287da2f547efb87187a38f7e162095379/maker/actor-config.json (2572 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/cc765bd3ae3f71710236ed2abda21bc287da2f547efb87187a38f7e162095379/maker/state/actor.sqlite3 (438272 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/cc765bd3ae3f71710236ed2abda21bc287da2f547efb87187a38f7e162095379/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/cc765bd3ae3f71710236ed2abda21bc287da2f547efb87187a38f7e162095379/maker/state/bridge.sqlite3 (454656 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/cc765bd3ae3f71710236ed2abda21bc287da2f547efb87187a38f7e162095379/shared/agreement-v2.borsh (1052 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/cd8648583f2426ee4426290853a81bba3273476b78963059c69be4d162c1c1c2/maker/actor-config.json (2441 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/cd8648583f2426ee4426290853a81bba3273476b78963059c69be4d162c1c1c2/maker/state/actor.sqlite3 (450560 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/cd8648583f2426ee4426290853a81bba3273476b78963059c69be4d162c1c1c2/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/cd8648583f2426ee4426290853a81bba3273476b78963059c69be4d162c1c1c2/maker/state/bridge.sqlite3 (454656 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/cd8648583f2426ee4426290853a81bba3273476b78963059c69be4d162c1c1c2/shared/agreement-v2.borsh (1048 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/d35f3498b1a067fca273eac9971c2f59a20930c867c2fa91069caabb33cc3f45/maker/actor-config.json (2571 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/d35f3498b1a067fca273eac9971c2f59a20930c867c2fa91069caabb33cc3f45/maker/zcash-tip-observed (4 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/d35f3498b1a067fca273eac9971c2f59a20930c867c2fa91069caabb33cc3f45/maker/state/actor.sqlite3 (446464 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/d35f3498b1a067fca273eac9971c2f59a20930c867c2fa91069caabb33cc3f45/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/d35f3498b1a067fca273eac9971c2f59a20930c867c2fa91069caabb33cc3f45/maker/state/bridge.sqlite3 (454656 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/d35f3498b1a067fca273eac9971c2f59a20930c867c2fa91069caabb33cc3f45/shared/agreement-v2.borsh (1051 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/d87aea259286022465c7f3974165ba1a273b78ac827c1c3dc8f080a1f76b7f68/maker/actor-config.json (2572 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/d87aea259286022465c7f3974165ba1a273b78ac827c1c3dc8f080a1f76b7f68/maker/zcash-tip-observed (4 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/d87aea259286022465c7f3974165ba1a273b78ac827c1c3dc8f080a1f76b7f68/maker/state/actor.sqlite3 (446464 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/d87aea259286022465c7f3974165ba1a273b78ac827c1c3dc8f080a1f76b7f68/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/d87aea259286022465c7f3974165ba1a273b78ac827c1c3dc8f080a1f76b7f68/maker/state/bridge.sqlite3 (454656 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/d87aea259286022465c7f3974165ba1a273b78ac827c1c3dc8f080a1f76b7f68/shared/agreement-v2.borsh (1052 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/dabeb48be5d438f37e7dbf1b246947c2bfa0a76f213e52f3b9a1e1dae32bc2f4/maker/actor-config.json (2441 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/dabeb48be5d438f37e7dbf1b246947c2bfa0a76f213e52f3b9a1e1dae32bc2f4/maker/state/actor.sqlite3 (450560 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/dabeb48be5d438f37e7dbf1b246947c2bfa0a76f213e52f3b9a1e1dae32bc2f4/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/dabeb48be5d438f37e7dbf1b246947c2bfa0a76f213e52f3b9a1e1dae32bc2f4/maker/state/bridge.sqlite3 (471040 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/dabeb48be5d438f37e7dbf1b246947c2bfa0a76f213e52f3b9a1e1dae32bc2f4/shared/agreement-v2.borsh (1048 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/ddc8978453da964b3a274ac071dec8fb42c44714d96223d53460664006730576/maker/actor-config.json (2571 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/ddc8978453da964b3a274ac071dec8fb42c44714d96223d53460664006730576/maker/zcash-tip-observed (5 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/ddc8978453da964b3a274ac071dec8fb42c44714d96223d53460664006730576/maker/state/actor.sqlite3 (446464 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/ddc8978453da964b3a274ac071dec8fb42c44714d96223d53460664006730576/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/ddc8978453da964b3a274ac071dec8fb42c44714d96223d53460664006730576/maker/state/bridge.sqlite3 (454656 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/ddc8978453da964b3a274ac071dec8fb42c44714d96223d53460664006730576/shared/agreement-v2.borsh (1052 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/e2dc1be21514fecad7030e6d0d5df7130e3dd49c1a42e3cf80f66be476df7043/maker/actor-config.json (2441 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/e2dc1be21514fecad7030e6d0d5df7130e3dd49c1a42e3cf80f66be476df7043/maker/state/actor.sqlite3 (454656 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/e2dc1be21514fecad7030e6d0d5df7130e3dd49c1a42e3cf80f66be476df7043/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/e2dc1be21514fecad7030e6d0d5df7130e3dd49c1a42e3cf80f66be476df7043/maker/state/bridge.sqlite3 (512000 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/e2dc1be21514fecad7030e6d0d5df7130e3dd49c1a42e3cf80f66be476df7043/shared/agreement-v2.borsh (1048 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/e908f91ac82c19e918235f12f9c097c6b6ba91f331e1e78aa678eada8d50d015/maker/actor-config.json (2441 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/e908f91ac82c19e918235f12f9c097c6b6ba91f331e1e78aa678eada8d50d015/maker/state/actor.sqlite3 (450560 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/e908f91ac82c19e918235f12f9c097c6b6ba91f331e1e78aa678eada8d50d015/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/e908f91ac82c19e918235f12f9c097c6b6ba91f331e1e78aa678eada8d50d015/maker/state/bridge.sqlite3 (462848 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/e908f91ac82c19e918235f12f9c097c6b6ba91f331e1e78aa678eada8d50d015/shared/agreement-v2.borsh (1048 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/f128f1f9c9c72d6ce9063bfad73a6afb399e7fe579525c63afe3010b2a433f59/maker/actor-config.json (2441 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/f128f1f9c9c72d6ce9063bfad73a6afb399e7fe579525c63afe3010b2a433f59/maker/lez-first-lock-attempts.json (219 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/f128f1f9c9c72d6ce9063bfad73a6afb399e7fe579525c63afe3010b2a433f59/maker/state/actor.sqlite3 (446464 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/f128f1f9c9c72d6ce9063bfad73a6afb399e7fe579525c63afe3010b2a433f59/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/f128f1f9c9c72d6ce9063bfad73a6afb399e7fe579525c63afe3010b2a433f59/maker/state/bridge.sqlite3 (471040 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/f128f1f9c9c72d6ce9063bfad73a6afb399e7fe579525c63afe3010b2a433f59/shared/agreement-v2.borsh (1048 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/f17dbf8117a087014c1a2005c59b76b32d7a5308d03f361051eb4edc288bd510/maker/actor-config.json (2441 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/f17dbf8117a087014c1a2005c59b76b32d7a5308d03f361051eb4edc288bd510/maker/state/actor.sqlite3 (450560 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/f17dbf8117a087014c1a2005c59b76b32d7a5308d03f361051eb4edc288bd510/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/f17dbf8117a087014c1a2005c59b76b32d7a5308d03f361051eb4edc288bd510/maker/state/bridge.sqlite3 (454656 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/f17dbf8117a087014c1a2005c59b76b32d7a5308d03f361051eb4edc288bd510/shared/agreement-v2.borsh (1048 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/f1ffd1eaa7535c3c5cffda265fa5b9d8a03eb8c815c73d2e8a45ecccc28c269e/maker/actor-config.json (2571 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/f1ffd1eaa7535c3c5cffda265fa5b9d8a03eb8c815c73d2e8a45ecccc28c269e/maker/zcash-tip-observed (4 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/f1ffd1eaa7535c3c5cffda265fa5b9d8a03eb8c815c73d2e8a45ecccc28c269e/maker/state/actor.sqlite3 (446464 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/f1ffd1eaa7535c3c5cffda265fa5b9d8a03eb8c815c73d2e8a45ecccc28c269e/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/f1ffd1eaa7535c3c5cffda265fa5b9d8a03eb8c815c73d2e8a45ecccc28c269e/maker/state/bridge.sqlite3 (454656 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/f1ffd1eaa7535c3c5cffda265fa5b9d8a03eb8c815c73d2e8a45ecccc28c269e/shared/agreement-v2.borsh (1052 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/fa26f637a43967fb06aa842d2a5bf77fa27b325aa6ab2a9a3eff78242804893e/maker/actor-config.json (2440 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/fa26f637a43967fb06aa842d2a5bf77fa27b325aa6ab2a9a3eff78242804893e/maker/state/actor.sqlite3 (442368 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/fa26f637a43967fb06aa842d2a5bf77fa27b325aa6ab2a9a3eff78242804893e/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/fa26f637a43967fb06aa842d2a5bf77fa27b325aa6ab2a9a3eff78242804893e/maker/state/bridge.sqlite3 (454656 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/fa26f637a43967fb06aa842d2a5bf77fa27b325aa6ab2a9a3eff78242804893e/shared/agreement-v2.borsh (1048 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/ff9173cde8c769cd5b6e534a1a0b3fa729128a0e4bd690713d76215639b76222/maker/actor-config.json (2571 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/ff9173cde8c769cd5b6e534a1a0b3fa729128a0e4bd690713d76215639b76222/maker/zcash-tip-observed (5 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/ff9173cde8c769cd5b6e534a1a0b3fa729128a0e4bd690713d76215639b76222/maker/state/actor.sqlite3 (446464 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/ff9173cde8c769cd5b6e534a1a0b3fa729128a0e4bd690713d76215639b76222/maker/state/actor.sqlite3.maker-actor.lock (0 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/ff9173cde8c769cd5b6e534a1a0b3fa729128a0e4bd690713d76215639b76222/maker/state/bridge.sqlite3 (454656 bytes)
+[19:23:07]     searched /var/lib/lez/zec/actors/ff9173cde8c769cd5b6e534a1a0b3fa729128a0e4bd690713d76215639b76222/shared/agreement-v2.borsh (1052 bytes)
+[19:23:07]     searched /run/lez/maker/node.log (467086 bytes)
+[19:23:07]     searched /run/lez/maker/ready (25 bytes)
+[19:23:07]   searched 413 files, 49054264 bytes, under /var/lib/lez/maker, /var/lib/lez/zec, /run/lez/maker
+[19:23:07]     digest_hex: 0 file(s)
+[19:23:07]     digest_hex_upper: 0 file(s)
+[19:23:07]     digest_raw: 4 file(s): /var/lib/lez/maker/maker.sqlite3-wal, /var/lib/lez/maker/btc/swaps/ea5c042484c233a25eb749988946bf5efd967d90d41c2ad624bc6c4dc2252cb7/zec/draft.borsh, /var/lib/lez/zec/actors/877f9d3650547fa9fced9067f027d67fe34fdcd8b3616fdf1eb47af82a84560a/maker/state/actor.sqlite3, /var/lib/lez/zec/actors/877f9d3650547fa9fced9067f027d67fe34fdcd8b3616fdf1eb47af82a84560a/shared/agreement-v2.borsh
+[19:23:07]     preimage_base64: 0 file(s)
+[19:23:07]     preimage_hex: 0 file(s)
+[19:23:07]     preimage_hex_upper: 0 file(s)
+[19:23:07]     preimage_raw: 0 file(s)
+[19:23:07]   the Maker's files hold the digest (4 file(s)) and never the preimage
+[19:23:07]   control: the same search over the Taker's /var/lib/lez/taker/btc/swaps/ea5c042484c233a25eb749988946bf5efd967d90d41c2ad624bc6c4dc2252cb7 (22 files, 953153 bytes) finds the preimage in ['/var/lib/lez/taker/btc/swaps/ea5c042484c233a25eb749988946bf5efd967d90d41c2ad624bc6c4dc2252cb7/zec/claim-preimage.key']
+[19:23:07]   the escrow of swap zec-9d53c8f5dd80742f8dcb55e9ffc5f45b2345a0ff2f5528373ed9708aa266c434: on-chain swap id a308d8bf1ff9c9019d743be37c1f2979af315393d4e0a01005afe9fdb12cef16 (derive_lez_swap_id_v1), program 9f78338c8c11d18684d347c6b415edad65ec04d6fa82bcf44a48751a5ab1b1e9
+[19:23:07]   claim_native as the Maker with a zero preimage: /usr/local/bin/lez-escrow-claim-probe --sequencer-url http://127.0.0.1:3040/ --escrow-program-id 9f78338c8c11d18684d347c6b415edad65ec04d6fa82bcf44a48751a5ab1b1e9 --swap-id a308d8bf1ff9c9019d743be37c1f2979af315393d4e0a01005afe9fdb12cef16 --private-key-file /tmp/zec-probe-lez-signer.key --preimage-hex 0000000000000000000000000000000000000000000000000000000000000000 --observe-seconds 30
+[19:23:10]     {
+[19:23:10]       "after": {
+[19:23:10]         "custody_balance": 50000,
+[19:23:10]         "sequencer_tip": 13650,
+[19:23:10]         "signer_balance": 999881787536,
+[19:23:10]         "signer_nonce": 98,
+[19:23:10]         "status": "Funded",
+[19:23:10]         "tip_timestamp_ms": 1796412189970
+[19:23:10]       },
+[19:23:10]       "amount": 50000,
+[19:23:10]       "before": {
+[19:23:10]         "custody_balance": 50000,
+[19:23:10]         "sequencer_tip": 13649,
+[19:23:10]         "signer_balance": 999882593656,
+[19:23:10]         "signer_nonce": 97,
+[19:23:10]         "status": "Funded",
+[19:23:10]         "tip_timestamp_ms": 1796412187969
+[19:23:10]       },
+[19:23:10]       "claimant_account": "a27e191854800b19b842ba7b76a33bb06bee7b8a544f38f3c3dc13191cfa7dda",
+[19:23:10]       "effect": "zec-claim",
+[19:23:10]       "escrow_account": "5c73fcc8ce3b041d98a54a4a65d672e79e160bb9d49876f72ba81e9f982d901d",
+[19:23:10]       "escrow_kept_custody": true,
+[19:23:10]       "escrow_program_id": "9f78338c8c11d18684d347c6b415edad65ec04d6fa82bcf44a48751a5ab1b1e9",
+[19:23:10]       "inclusion": {
+[19:23:10]         "block_id": 13650,
+[19:23:10]         "fee_paid": 806120,
+[19:23:10]         "outcome": "reverted"
+[19:23:10]       },
+[19:23:10]       "observed_seconds": 1,
+[19:23:10]       "presented_preimage": "0000000000000000000000000000000000000000000000000000000000000000",
+[19:23:10]       "presented_preimage_matches_digest": false,
+[19:23:10]       "presented_preimage_sha256": "66687aadf862bd776c8fc18b8e9f8e20089714856ee233b3902a591d0d5f2925",
+[19:23:10]       "punish_at_ms": null,
+[19:23:10]       "refund_at_ms": 1796412632000,
+[19:23:10]       "schema": "lez_escrow_claim_probe_v2",
+[19:23:10]       "signer_account": "a27e191854800b19b842ba7b76a33bb06bee7b8a544f38f3c3dc13191cfa7dda",
+[19:23:10]       "signer_is_claimant": true,
+[19:23:10]       "stored_secret_digest": "35f01434bb29e831bcdd1ed291d706810e0f6f064fbdf7042d8b82e98988e0c7",
+[19:23:10]       "submission": {
+[19:23:10]         "decision": "accepted",
+[19:23:10]         "error_code": null,
+[19:23:10]         "error_message": null
+[19:23:10]       },
+[19:23:10]       "submitted_before_punish_at": null,
+[19:23:10]       "submitted_before_refund_at": true,
+[19:23:10]       "swap_id": "a308d8bf1ff9c9019d743be37c1f2979af315393d4e0a01005afe9fdb12cef16",
+[19:23:10]       "test_only": true,
+[19:23:10]       "transaction_id": "935f26869d12d40f1681c88e62e7f23b27700126a21b1ad13bd4eee5b41d053f",
+[19:23:10]       "zone": "664d23a69a6cf5bd269ac9052a8eb90ec318da60141677fd5c34851685d4528c"
+[19:23:10]     }
+[19:23:10]   a zero preimage: sequencer accepted, included in block 13650, reverted after 1 s; escrow Funded → Funded, custody 50000 → 50000, the Maker's (the probe's signer's) LEZ 999882593656 → 999881787536
+[19:23:10]   claim_native as the Maker with the digest as the preimage: /usr/local/bin/lez-escrow-claim-probe --sequencer-url http://127.0.0.1:3040/ --escrow-program-id 9f78338c8c11d18684d347c6b415edad65ec04d6fa82bcf44a48751a5ab1b1e9 --swap-id a308d8bf1ff9c9019d743be37c1f2979af315393d4e0a01005afe9fdb12cef16 --private-key-file /tmp/zec-probe-lez-signer.key --preimage-hex 35f01434bb29e831bcdd1ed291d706810e0f6f064fbdf7042d8b82e98988e0c7 --observe-seconds 30
+[19:23:14]     {
+[19:23:14]       "after": {
+[19:23:14]         "custody_balance": 50000,
+[19:23:14]         "sequencer_tip": 13653,
+[19:23:14]         "signer_balance": 999880981416,
+[19:23:14]         "signer_nonce": 99,
+[19:23:14]         "status": "Funded",
+[19:23:14]         "tip_timestamp_ms": 1796412193969
+[19:23:14]       },
+[19:23:14]       "amount": 50000,
+[19:23:14]       "before": {
+[19:23:14]         "custody_balance": 50000,
+[19:23:14]         "sequencer_tip": 13652,
+[19:23:14]         "signer_balance": 999881787536,
+[19:23:14]         "signer_nonce": 98,
+[19:23:14]         "status": "Funded",
+[19:23:14]         "tip_timestamp_ms": 1796412191991
+[19:23:14]       },
+[19:23:14]       "claimant_account": "a27e191854800b19b842ba7b76a33bb06bee7b8a544f38f3c3dc13191cfa7dda",
+[19:23:14]       "effect": "zec-claim",
+[19:23:14]       "escrow_account": "5c73fcc8ce3b041d98a54a4a65d672e79e160bb9d49876f72ba81e9f982d901d",
+[19:23:14]       "escrow_kept_custody": true,
+[19:23:14]       "escrow_program_id": "9f78338c8c11d18684d347c6b415edad65ec04d6fa82bcf44a48751a5ab1b1e9",
+[19:23:14]       "inclusion": {
+[19:23:14]         "block_id": 13653,
+[19:23:14]         "fee_paid": 806120,
+[19:23:14]         "outcome": "reverted"
+[19:23:14]       },
+[19:23:14]       "observed_seconds": 1,
+[19:23:14]       "presented_preimage": "35f01434bb29e831bcdd1ed291d706810e0f6f064fbdf7042d8b82e98988e0c7",
+[19:23:14]       "presented_preimage_matches_digest": false,
+[19:23:14]       "presented_preimage_sha256": "c73965f523650cf84e86cc42a05aca989021b8255b8df87f8a1a2b46b52dd176",
+[19:23:14]       "punish_at_ms": null,
+[19:23:14]       "refund_at_ms": 1796412632000,
+[19:23:14]       "schema": "lez_escrow_claim_probe_v2",
+[19:23:14]       "signer_account": "a27e191854800b19b842ba7b76a33bb06bee7b8a544f38f3c3dc13191cfa7dda",
+[19:23:14]       "signer_is_claimant": true,
+[19:23:14]       "stored_secret_digest": "35f01434bb29e831bcdd1ed291d706810e0f6f064fbdf7042d8b82e98988e0c7",
+[19:23:14]       "submission": {
+[19:23:14]         "decision": "accepted",
+[19:23:14]         "error_code": null,
+[19:23:14]         "error_message": null
+[19:23:14]       },
+[19:23:14]       "submitted_before_punish_at": null,
+[19:23:14]       "submitted_before_refund_at": true,
+[19:23:14]       "swap_id": "a308d8bf1ff9c9019d743be37c1f2979af315393d4e0a01005afe9fdb12cef16",
+[19:23:14]       "test_only": true,
+[19:23:14]       "transaction_id": "4bfc8d95cd95ebaac0655b3cdf295d934fb8245a1ae94d361705e5310523cb73",
+[19:23:14]       "zone": "664d23a69a6cf5bd269ac9052a8eb90ec318da60141677fd5c34851685d4528c"
+[19:23:14]     }
+[19:23:14]   the digest as the preimage: sequencer accepted, included in block 13653, reverted after 1 s; escrow Funded → Funded, custody 50000 → 50000, the Maker's (the probe's signer's) LEZ 999881787536 → 999880981416
+[19:23:14]   compared: SHA-256 of the Taker's preimage = the digest the escrow stores = the digest found in the Maker's files; the escrow refused both claims and holds the Taker's LEZ
+[19:23:14]   stopping the Maker Node so it never funds Zcash
+[19:23:25]   waiting 441s for the agreement's LEZ refund time (the profile's delay after provisioning)
+[19:23:25]   [0 s] waiting for for the agreement's LEZ refund time (the profile's delay after provisioning): sleeping | LEZ finalized 13644, tip 13648 (4 unfinalized) [heartbeat]
+[19:24:25]   [60 s] waiting for for the agreement's LEZ refund time (the profile's delay after provisioning): sleeping | LEZ finalized 13695, tip 13700 (5 unfinalized) [heartbeat]
+[19:25:25]   [120 s] waiting for for the agreement's LEZ refund time (the profile's delay after provisioning): sleeping | LEZ finalized 13733, tip 13738 (5 unfinalized) [heartbeat]
+[19:26:25]   [180 s] waiting for for the agreement's LEZ refund time (the profile's delay after provisioning): sleeping | LEZ finalized 13780, tip 13786 (6 unfinalized) [heartbeat]
+[19:27:25]   [240 s] waiting for for the agreement's LEZ refund time (the profile's delay after provisioning): sleeping | LEZ finalized 13833, tip 13837 (4 unfinalized) [heartbeat]
+[19:28:25]   [300 s] waiting for for the agreement's LEZ refund time (the profile's delay after provisioning): sleeping | LEZ finalized 13881, tip 13887 (6 unfinalized) [heartbeat]
+[19:29:25]   [360 s] waiting for for the agreement's LEZ refund time (the profile's delay after provisioning): sleeping | LEZ finalized 13918, tip 13922 (4 unfinalized) [heartbeat]
+[19:30:25]   [420 s] waiting for for the agreement's LEZ refund time (the profile's delay after provisioning): sleeping | LEZ finalized 13967, tip 13973 (6 unfinalized) [heartbeat]
+[19:30:47]   [0 s] waiting for the Taker's refund of zec-9d53c8f5 to reach refunded: taker refund_available (generation 1) | maker unreachable | LEZ finalized 13983, tip 13988 (5 unfinalized) [heartbeat]
+[19:31:04]   refund request admitted (attempt 1, taker refund_available | maker: unreachable)
+[19:31:10]   [23 s] waiting for the Taker's refund of zec-9d53c8f5 to reach refunded: taker refund_in_progress (generation 1) | maker unreachable | LEZ finalized 13998, tip 14010 (12 unfinalized) [heartbeat]
+[19:31:34]   [47 s] waiting for the Taker's refund of zec-9d53c8f5 to reach refunded: taker refunded (generation 2) | maker unreachable | LEZ finalized 14012, tip 14030 (18 unfinalized) [heartbeat]
+[19:31:34]   Taker refunded its LEZ escrow; Taker ended refunded
+[19:31:44]   Maker refund queued: {"schema_version": 1, "swap_id": "zec-9d53c8f5dd80742f8dcb55e9ffc5f45b2345a0ff2f5528373ed9708aa266c434", "action": "refund", "requested_after_generation": 15, "
+[19:31:44]   [0 s] waiting for the Maker's zec-9d53c8f5 to reach a terminal state (reconciling the refunded LEZ leg): maker taker_lock_confirmed (schedule leased) | LEZ finalized 14012, tip 14030 (18 unfinalized) [heartbeat]
+[19:32:00]   [16 s] waiting for the Maker's zec-9d53c8f5 to reach a terminal state (reconciling the refunded LEZ leg): maker refunded (schedule leased) | LEZ finalized 14012, tip 14030 (18 unfinalized) [heartbeat]
+[19:32:04]   zebra: the provisioned coinbase outpoint 641902c25eb0:0 is still unspent; Maker ended refunded
+[19:32:04]   LEZ accounts {'maker': 999882593656, 'taker': 999658650640} → {'maker': 999882593656, 'taker': 999658650640}
+[19:32:04] === zec-maker-early-claim: passed in 573s

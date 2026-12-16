@@ -186,11 +186,11 @@ fn build_stage_b(seed: u8) -> StageBFixture {
         XmrLezTermsV1::new(
             [40; 32],
             [41; 32],
-            [42; 8],
-            [43; 8],
+            [42; 32],
+            [0; 32],
             profile.required_lez_finality_units(),
             [44_u8.wrapping_add(seed); 32],
-            [46_u8.wrapping_add(seed); 32],
+            [44_u8.wrapping_add(seed); 32],
             [22; 32],
             [21; 32],
             claim_key,
@@ -268,11 +268,11 @@ fn build_stage_b(seed: u8) -> StageBFixture {
         .expect("initialize plan");
     let runtime = RuntimeDescriptor::new(
         BridgeParticipant::Taker,
-        RuntimeCompatibility::LeeV0_2_0,
+        RuntimeCompatibility::LeeV0_4_1,
         h(39),
         Hex32::from_bytes(plan.channel_id()),
         Hex32::from_bytes(plan.genesis_hash()),
-        Hex32::from_bytes(program_bytes(plan.escrow_program_id())),
+        Hex32::from_bytes(plan.escrow_program_id()),
         Hex32::from_bytes(plan.depositor_account()),
     );
     StageBFixture {
@@ -1002,14 +1002,6 @@ fn session_id(commitment: [u8; 32], purpose: &[u8]) -> [u8; 32] {
     hasher.update(commitment);
     hasher.update(purpose);
     hasher.finalize().into()
-}
-
-fn program_bytes(words: [u32; 8]) -> [u8; 32] {
-    let mut bytes = [0; 32];
-    for (index, word) in words.into_iter().enumerate() {
-        bytes[index * 4..index * 4 + 4].copy_from_slice(&word.to_le_bytes());
-    }
-    bytes
 }
 
 fn run_id() -> RunId {

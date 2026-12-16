@@ -33,25 +33,35 @@ namespace lez_role_node {
 inline QString text(const QString& value) { return value; }
 inline QString text(const std::string& value) { return QString::fromStdString(value); }
 
+// Returns false when a call failed and the start should be tried again (see
+// lez_role_signer::start), true when the Node was started or none is
+// configured here.
 template <typename Payload, typename LezSwapNode>
-void start(Payload& payload, LezSwapNode& supervisor, const QString& role)
+bool start(Payload& payload, LezSwapNode& supervisor, const QString& role)
 {
     const QString prefix = QStringLiteral("LEZ_") + role.toUpper() + QStringLiteral("_NODE_");
     const auto setting = [&prefix](const char* name) {
         return qEnvironmentVariable((prefix + QLatin1String(name)).toUtf8().constData());
     };
     QString launcher = setting("LAUNCHER");
-    if (launcher.isEmpty()) return;
+    if (launcher.isEmpty()) return true;
     if (launcher == QLatin1String("package")) {
-        launcher = text(payload.launcher());
+        // A refused call answers an empty launcher: checked, and tried again.
+        logos::CallError launcherError;
+        launcher = text(payload.launcher(&launcherError));
+        if (!launcherError.ok()) return false;
         if (launcher.isEmpty()) {
             qWarning("lez_role_node: the %s Node package has no launcher (is lez_%s_node installed?)",
                      qPrintable(role), qPrintable(role));
-            return;
+            return false;
         }
     }
-    const int started = supervisor.start_node(role, launcher, setting("LOG"), setting("HOLD"));
+    logos::CallError startError;
+    const int started = static_cast<int>(
+        supervisor.start_node(role, launcher, setting("LOG"), setting("HOLD"), &startError));
+    if (!startError.ok()) return false;
     if (started != 0) qWarning("lez_role_node: %s Node not started (%d)", qPrintable(role), started);
+    return started == 0;
 }
 
 // A reply that never reached the Node (`endpoint_unavailable`) while the

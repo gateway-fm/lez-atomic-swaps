@@ -7,8 +7,9 @@
   "description": "Hosts a Zcash node (Zebra, zebrad_module) in this Basecamp.",
   "interface": "universal",
   "main": "lez_zcash_node_plugin",
+  "backend": "module",
   "view": "qml/Main.qml",
-  "icon": "icons/zcash.svg",
+  "icon": "icons/zcash.png",
   "dependencies": [
     "zebrad_module"
   ],

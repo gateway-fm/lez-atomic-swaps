@@ -26,9 +26,9 @@ use lez_bridge_protocol::{
     PrepareWitnessedEscrowRequest, PrepareWitnessedEscrowResult, PreparedTransaction,
     PreparedWitnessedClaim, ProtocolErrorReply, RunId, RuntimeCompatibility, RuntimeDescriptor,
     TransactionId, WitnessedNativeEscrowTerms, WitnessedNativeEscrowTermsInput,
+    lez_aggregate_signed_digest,
 };
 use lez_btc_role_lifecycle::lez::{LezSidecar, durable_request_id};
-use sha2::{Digest as _, Sha256};
 use tokio::sync::Notify;
 
 const CAPABILITY: &str = "maker-capability-00000000000000000001";
@@ -132,14 +132,18 @@ async fn spawn_stub() -> (String, Stub, jsonrpsee::server::ServerHandle) {
                         None => {
                             reservations.plans += 1;
                             let message = ExactMessageBytes::new(vec![55; 64]).expect("bounded");
-                            let mut hasher = Sha256::new();
-                            hasher.update(b"/LEE/v0.3/Message/Public/\0\0\0\0\0\0\0");
-                            hasher.update(message.as_slice());
+                            // LEZ v0.4.1: the aggregate key signs the keyed,
+                            // zone-bound digest of the message.
+                            let digest = lez_aggregate_signed_digest(
+                                message.as_slice(),
+                                &request.runtime.zone(),
+                                request.terms.aggregate_x_only_public_key().as_bytes(),
+                            );
                             let result = PrepareWitnessedClaimResult::new(
                                 request.context.clone(),
                                 PreparedWitnessedClaim::new(
                                     request.context.request_id.clone(),
-                                    Hex32::from_bytes(hasher.finalize().into()),
+                                    Hex32::from_bytes(digest),
                                     message,
                                 ),
                             );
@@ -163,7 +167,7 @@ async fn spawn_stub() -> (String, Stub, jsonrpsee::server::ServerHandle) {
 fn runtime() -> RuntimeDescriptor {
     RuntimeDescriptor::new(
         Participant::Maker,
-        RuntimeCompatibility::NssaV0_1_2,
+        RuntimeCompatibility::LeeV0_4_1,
         Hex32::from_bytes([31; 32]),
         Hex32::from_bytes([32; 32]),
         Hex32::from_bytes([33; 32]),
@@ -184,7 +188,8 @@ fn deposit_terms(runtime: &RuntimeDescriptor) -> WitnessedNativeEscrowTerms {
         aggregate_x_only_public_key: Hex32::from_bytes([21; 32]),
         amount: 1000,
         refund_at_ms: 1_797_091_304_000,
-        authenticated_transfer_program_id: Hex32::from_bytes([22; 32]),
+        // The native token program: 32 zero bytes on LEZ v0.4.1.
+        authenticated_transfer_program_id: Hex32::from_bytes([0; 32]),
     })
     .expect("valid deposit terms")
 }
@@ -201,7 +206,8 @@ fn claim_terms(runtime: &RuntimeDescriptor) -> WitnessedNativeEscrowTerms {
         aggregate_x_only_public_key: Hex32::from_bytes([11; 32]),
         amount: 20,
         refund_at_ms: 1_800_000_000_001,
-        authenticated_transfer_program_id: Hex32::from_bytes([16; 32]),
+        // The native token program: 32 zero bytes on LEZ v0.4.1.
+        authenticated_transfer_program_id: Hex32::from_bytes([0; 32]),
     })
     .expect("valid claim terms")
 }

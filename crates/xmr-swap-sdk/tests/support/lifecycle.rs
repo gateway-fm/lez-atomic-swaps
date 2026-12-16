@@ -28,6 +28,7 @@ use lez_xmr_swap_sdk::{
     XmrAgreementV1, XmrLezInitializePlanV1, XmrLezLockCandidateV1, XmrLezLockStatusV1,
     XmrLezTermsV1, XmrMessagesV1, XmrMoneroTermsV1, XmrNamedProfileV1, XmrParticipantIdentityV1,
     XmrParticipantsV1, XmrRoleV1, XmrSessionTranscriptV1, XmrSwapDirectionV1, XmrWindowsV1,
+    lez_aggregate_signed_digest, lez_genesis_zone, lez_public_message_hash,
 };
 use rand_chacha::{
     ChaCha20Rng,
@@ -53,11 +54,12 @@ pub const CLAIM_DEADLINE_S: u64 = REFUND_S - (REFUND_S - FUNDING_CUTOFF_S) / 2;
 /// monerod: the agreement commits them, nothing checks them against a chain.
 const LEZ_CHANNEL_ID: [u8; 32] = [0x1c; 32];
 const LEZ_GENESIS: [u8; 32] = [0x1e; 32];
-const ESCROW_PROGRAM_ID: [u32; 8] = [0xe5c0; 8];
-const TRANSFER_PROGRAM_ID: [u32; 8] = [0x7a5f; 8];
+const ESCROW_PROGRAM_ID: [u8; 32] = [0xe5; 32];
+/// The native token program: the only asset program.
+const TRANSFER_PROGRAM_ID: [u8; 32] = [0; 32];
 const MONERO_GENESIS: [u8; 32] = [0x4d; 32];
 /// The escrow guest's tag-14 commitment domain
-/// (`compat/lez-v0.2-provisional/escrow/src/lib.rs`).
+/// (`lez/escrow/program/src/lib.rs`).
 const CLAIM_PARTIAL_DOMAIN: &[u8] = b"logos.gateway.lez-xmr.claim-partial-commitment.v1\0";
 
 /// Every key of a run derives from this seed unless the caller names another.
@@ -334,6 +336,8 @@ fn compose_stage_a(
     )?;
     let profile = XmrNamedProfileV1::AcceleratedRegtest;
     let derived = |purpose: &[u8]| tagged_hash(purpose, &terms.swap_id);
+    // The aggregate keys sign in the zone of the LEZ chain the terms name.
+    let lez_zone = lez_genesis_zone(&LEZ_CHANNEL_ID, &LEZ_GENESIS);
     let body = XmrAgreementBodyV1::new(
         XmrSwapDirectionV1::TakerSellsLez,
         profile,
@@ -356,8 +360,9 @@ fn compose_stage_a(
             ESCROW_PROGRAM_ID,
             TRANSFER_PROGRAM_ID,
             profile.required_lez_finality_units(),
-            derived(b"metadata-account"),
-            derived(b"custody-account"),
+            // One escrow account carries the state and the custody.
+            derived(b"escrow-account"),
+            derived(b"escrow-account"),
             taker.identity.lez_owner_account(),
             maker.identity.lez_owner_account(),
             claim_key,
@@ -368,10 +373,13 @@ fn compose_stage_a(
             taker_proof.transcript_commitment(),
             terms.lez_amount,
         ),
+        // Stand-ins for the exact message bytes of the three endings. The
+        // aggregate keys sign the keyed digest of theirs; the punishment is
+        // named by its plain message hash.
         XmrMessagesV1::new(
-            derived(b"claim-message"),
-            derived(b"refund-message"),
-            derived(b"punish-message"),
+            lez_aggregate_signed_digest(&derived(b"claim-message"), &lez_zone, &claim_key),
+            lez_aggregate_signed_digest(&derived(b"refund-message"), &lez_zone, &refund_key),
+            lez_public_message_hash(&derived(b"punish-message")),
         ),
         XmrWindowsV1::new(at_ms(FUNDING_CUTOFF_S), at_ms(REFUND_S), at_ms(PUNISH_S)),
     );

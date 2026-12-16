@@ -90,9 +90,9 @@ class ImageContexts(unittest.TestCase):
 
     def test_the_maker_image_admits_its_test_only_probes(self):
         rules = dockerignore_rules(IMAGES / 'maker-node')
-        self.assertTrue(admitted(rules, 'lez-v02-escrow-claim-probe'))
-        self.assertTrue(admitted(rules, 'lez-v02-custody-credit-probe'))
-        self.assertFalse(admitted(rules, 'lez-v02-bridge-poc'))
+        self.assertTrue(admitted(rules, 'lez-escrow-claim-probe'))
+        self.assertTrue(admitted(rules, 'lez-custody-credit-probe'))
+        self.assertFalse(admitted(rules, 'lez-bridge-sidecar'))
 
 
 def service_volumes(text, service):

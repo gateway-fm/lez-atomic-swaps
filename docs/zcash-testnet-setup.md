@@ -10,10 +10,11 @@ Testnet swap at take time, each from its own funded transparent key. On 2026-11-
 below was walked from empty volumes: Zebra 7.0.0 synced to the Testnet tip, a
 project-owned transparent key was funded with 0.1 TAZ from a faucet, and the
 lane's preflight passed on NU7. **No public-testnet swap has run:** a swap
-also needs a public LEZ testnet, and that has moved to LEZ 0.3, which this
-LEZ v0.2.4 stack cannot talk to; public-network swaps are postponed to the
-release that ports to LEZ 0.4
-([what is missing](#what-blocks-a-public-corridor)).
+also needs a public LEZ network. The tree targets LEZ v0.4.1, and no public
+LEZ v0.4 network has been used: no account funded, no escrow deployed, no
+transaction sent
+([what is missing](#what-blocks-a-public-corridor),
+[LIMITATIONS](../submission/LIMITATIONS.md#lez-v041)).
 
 This guide separates what an operator can configure today from what is
 missing. It does not claim a passing public-testnet swap. The primary route is
@@ -325,8 +326,10 @@ is not a production custody boundary.
 The broad happy/refund/concurrency/restart matrix stays on deterministic
 Regtest and the private LEZ devnet. Public Testnet is a smaller acceptance
 lane: the ZEC corridors of `deploy/scripts/node-e2e.py`, run against Zcash
-Testnet and the official LEZ v0.2 testnet, each leaving an evidence bundle of
-public data.
+Testnet and a public LEZ testnet, each leaving an evidence bundle of
+public data. It was written for the official LEZ v0.2 testnet; since the
+port to LEZ v0.4.1 it needs a public LEZ v0.4 network, and none has been
+used.
 
 | Piece | What it does |
 |---|---|
@@ -526,7 +529,9 @@ What is still missing, all of it the owner's or the host's:
   self-hosted runner `lez-zec-testnet`;
 - the testnet stack running both Nodes with their Zcash role on the Testnet
   route, the Maker under the funded key, with the LEZ testnet side services
-  (docs/testnet-run.md) and LEZ funds.
+  (docs/testnet-run.md) and LEZ funds;
+- a public LEZ v0.4 network with the escrow deployed on it: the tree targets
+  LEZ v0.4.1 and no public LEZ v0.4 network has been used.
 
 Public Testnet is inherently dependent on peer availability, initial sync,
 faucet or pre-funded-wallet availability, activation timing, and organic reorgs.

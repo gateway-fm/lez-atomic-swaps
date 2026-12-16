@@ -1,0 +1,4 @@
+M	deploy/scripts/up.sh
+A	deploy/tests/test_up_images.py
+M	docs/lez-compute-units.md
+M	docs/requirements-traceability.md

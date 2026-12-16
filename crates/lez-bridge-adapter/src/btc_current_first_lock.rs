@@ -350,7 +350,7 @@ where
     T: LezBridgeCurrentEscrowTransport,
 {
     let signed = agreement.lez_terms();
-    if adapter.runtime.compatibility != RuntimeCompatibility::LeeV0_2_0 {
+    if adapter.runtime.compatibility != RuntimeCompatibility::LeeV0_4_1 {
         return Err(CurrentLezFundedEscrowError::IncompatibleRuntime);
     }
     if adapter.runtime.channel_id.as_bytes() != signed.channel_id()

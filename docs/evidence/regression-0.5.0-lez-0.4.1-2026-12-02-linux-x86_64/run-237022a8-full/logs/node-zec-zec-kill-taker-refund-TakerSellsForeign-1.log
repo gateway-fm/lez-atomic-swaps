@@ -1,0 +1,46 @@
+[20:07:33] === zec-kill-taker-refund (stamp 1796242053)
+[20:07:33] preflight: indexer historical reads
+[20:07:34]   indexer serves historical reads at the tip (13150)
+[20:07:34] preflight: LEZ finality check waived by request
+[20:07:35]   the Maker's key paid the Taker's: bc9cbd39c5ea76f2…
+[20:07:35]   zebra: mined 1 block(s) → height 899 (the payment to the Taker's key)
+[20:07:36]   zebra: mined 100 block(s) → height 999 (the Taker's payment matures into a funder output)
+[20:07:37]   Maker CLI published offer-e2e-zectt-1796242055 on its running Node
+[20:07:42]   Taker took offer-e2e-zectt-1796242055: swap zec-4de692bd (not_activated)
+[20:07:43]   take-time agreement: Taker funds bc9cbd39c5ea76f2…:0, Zcash anchor 1000, refund height 1008
+[20:07:43]   receipt: swap zec-4de692bddcf586ec53f1830f3d38475f25c5ba371b9e9474a2e67ee26a79b697, actor config /var/lib/lez/taker/btc/swaps/65947d5e832425219adb2111fda3822f5ca20c2262808e456b7474ec21e3cd5e/zec-actor/taker/actor-config.json
+[20:07:43]   [0 s] waiting for the Taker's zec-4de692bd to reach claim_available (Taker Zcash funding → Maker LEZ lock; the claim is offered and left alone): taker not_activated (gen 0) | actor at - | maker leased | zebra 999 | LEZ finalized 13143, tip 13150 (7 unfinalized) [heartbeat]
+[20:07:50]   [6 s] waiting for the Taker's zec-4de692bd to reach claim_available (Taker Zcash funding → Maker LEZ lock; the claim is offered and left alone): taker awaiting_first_lock (gen 0) | actor at offered | maker offered | zebra 999 | LEZ finalized 13164, tip 13170 (6 unfinalized) [heartbeat]
+[20:07:53]   zebra: mined 1 block(s) → height 1000 (mempool had ['380ebab8ad9a'])
+[20:08:00]   [17 s] waiting for the Taker's zec-4de692bd to reach claim_available (Taker Zcash funding → Maker LEZ lock; the claim is offered and left alone): taker awaiting_second_lock (gen 1) | actor at taker_lock_confirmed | maker taker_lock_confirmed | zebra 1000 | LEZ finalized 13164, tip 13170 (6 unfinalized) [heartbeat]
+[20:08:03]   zebra: mined 1 block(s) → height 1001 (Taker's funding has 1 confirmation(s); the pre-reveal gate wants 2)
+[20:08:10]   [27 s] waiting for the Taker's zec-4de692bd to reach claim_available (Taker Zcash funding → Maker LEZ lock; the claim is offered and left alone): taker claim_available (gen 2) | actor at both_legs_locked | maker both_legs_locked | zebra 1001 | LEZ finalized 13184, tip 13188 (4 unfinalized) [heartbeat]
+[20:08:10]   Taker's Zcash funding 380ebab8ad9ad8a40f224aabdc3ea0aa88da1f8859d74f798ff7349e4dd58a26 is in zebra block 1000; the Taker never claims
+[20:08:11]   kill point 'both legs locked, refund times running': taker claim_available (effects []), maker both_legs_locked
+[20:08:11]   killing lez04-taker-node with SIGKILL
+[20:08:11]   lez04-taker-node exited by SIGKILL (exit code 137, not OOM-killed); starting it again
+[20:08:17]   waiting 218s for the agreement's LEZ refund time (the profile's delay after provisioning)
+[20:08:17]   [0 s] waiting for for the agreement's LEZ refund time (the profile's delay after provisioning): sleeping | LEZ finalized 13184, tip 13188 (4 unfinalized) [heartbeat]
+[20:09:17]   [60 s] waiting for for the agreement's LEZ refund time (the profile's delay after provisioning): sleeping | LEZ finalized 13233, tip 13238 (5 unfinalized) [heartbeat]
+[20:10:17]   [120 s] waiting for for the agreement's LEZ refund time (the profile's delay after provisioning): sleeping | LEZ finalized 13279, tip 13285 (6 unfinalized) [heartbeat]
+[20:11:17]   [180 s] waiting for for the agreement's LEZ refund time (the profile's delay after provisioning): sleeping | LEZ finalized 13333, tip 13337 (4 unfinalized) [heartbeat]
+[20:11:56]   Maker refund queued: {"schema_version": 1, "swap_id": "zec-4de692bddcf586ec53f1830f3d38475f25c5ba371b9e9474a2e67ee26a79b697", "action": "refund", "requested_after_generation": 90, "
+[20:11:56]   [0 s] waiting for the Maker's zec-4de692bd to reach maker_leg_refunded/refunded (the Maker refunding its LEZ escrow): maker both_legs_locked (schedule leased) | LEZ finalized 13368, tip 13373 (5 unfinalized) [heartbeat]
+[20:12:15]   [19 s] waiting for the Maker's zec-4de692bd to reach maker_leg_refunded/refunded (the Maker refunding its LEZ escrow): maker maker_leg_refunded (schedule leased) | LEZ finalized 13368, tip 13373 (5 unfinalized) [heartbeat]
+[20:12:15]   the Maker's LEZ leg is back (maker_leg_refunded); mining zebra to the agreement's refund height
+[20:12:15]   zebra: mined 7 block(s) → height 1008 (Zcash refund height)
+[20:12:16]   [0 s] waiting for the Taker's refund of zec-4de692bd to reach refunded: taker refund_available (generation 2) | maker maker_leg_refunded | LEZ finalized 13368, tip 13373 (5 unfinalized) [heartbeat]
+[20:12:17]   refund request admitted (attempt 1, taker refund_available | maker: maker_leg_refunded)
+[20:12:17]   kill point 'refund admitted': taker refund_in_progress (effects []), maker maker_leg_refunded
+[20:12:17]   killing lez04-taker-node with SIGKILL
+[20:12:18]   lez04-taker-node exited by SIGKILL (exit code 137, not OOM-killed); starting it again
+[20:12:29]   [13 s] waiting for the Taker's refund of zec-4de692bd to reach refunded: taker refund_in_progress (generation 3) | maker maker_leg_refunded | LEZ finalized 13383, tip 13391 (8 unfinalized) [heartbeat]
+[20:12:29]   zebra: mined 1 block(s) → height 1009 (mempool had ['70bb7667b6cd'])
+[20:12:35]   [19 s] waiting for the Taker's refund of zec-4de692bd to reach refunded: taker refunded (generation 4) | maker refunded | LEZ finalized 13383, tip 13391 (8 unfinalized) [heartbeat]
+[20:12:35]   [0 s] waiting for the Maker's zec-4de692bd to reach a terminal state (observing the Taker's Zcash refund): maker refunded (schedule terminal) | LEZ finalized 13383, tip 13391 (8 unfinalized) [heartbeat]
+[20:12:35]   Taker's Zcash refund 70bb7667b6cdc11503028f2ac7cf663010b82da8ca88a9ae2d31a4a5172dbf3f is in zebra block 1009; Taker ended refunded, Maker refunded
+[20:12:35]   [0 s] waiting for LEZ finality to reach block 13409 (the swap's last LEZ transaction): LEZ finalized 13383, tip 13391 (8 unfinalized) [heartbeat] | LEZ finalized 13383, tip 13391 (8 unfinalized) [heartbeat]
+[20:12:37]   [2 s] waiting for LEZ finality to reach block 13409 (the swap's last LEZ transaction): LEZ finalized 13400, tip 13410 (10 unfinalized) [heartbeat] | LEZ finalized 13400, tip 13410 (10 unfinalized) [heartbeat]
+[20:12:59]   LEZ is final through block 13409 after 24s
+[20:13:00]   settled refunded: LEZ moved {'maker': 0, 'taker': 0} as both Nodes say
+[20:13:00] === zec-kill-taker-refund: passed in 326s

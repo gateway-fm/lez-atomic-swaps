@@ -1,0 +1,36 @@
+Full regression of the port to LEZ v0.4.1 (branch lez-0.4, version 0.5.0) on Linux x86_64
+(Ubuntu 24.04, Docker Engine), 2026-12-02 15:44Z -> 2026-12-03 02:07Z, UTC
+
+Every test of `deploy/scripts/regress.sh full` (200: `regress.sh list full`) on images built from
+the tested commit with the devnet test hooks (LEZ_TEST_HOOKS=1), Monero regtest up (LEZ_MONERO=1),
+three lanes at a time (LEZ_LANES=3), starting on a fresh chain. One operator ran both parties,
+Maker and Taker, on one host. LEZ v0.4.1. Escrow ImageID
+c9f70441a02c4a568ad538f5092e3c3df29a54d8c70885e8dcba34dc11cda27d (the deployment manifest's pin).
+See README.md and PROVENANCE.md.
+
+Invocation 1, regress.sh full on 237022a8: 197 of 200 passed, each on its first try, 303 min.
+  node:zec:zec-survivor:TakerSellsLez           FAILED try 1 (62 s): the Maker completed from the
+      Taker's claim in the mempool before the scenario mined; the scenario's check read the claim
+      unconfirmed. Not retried. Scenario fixed in 72b07f1f.
+  node:zec:zec-balance-refusal:TakerSellsLez    not run: their own chain failed to start
+  node:zec:zec-balance-refusal:TakerSellsForeign  (runtime.env could not be sourced). Fixed in a620302f.
+
+Invocation 2, regress.sh full on a620302f (images rebuilt from it): 198 of 200 passed, 197 on the
+first try, 301 min. 0 frozen tries.
+  node:zec:zec-claim-collision:TakerSellsForeign  NOT-EXERCISED tries 1 and 2 (the race went the
+      other way), PASSED try 3 (86 s)
+  node:zec:zec-survivor:TakerSellsLez           PASSED try 1
+  node:zec:zec-balance-refusal:TakerSellsLez    not run: lane 2 refused the wallet its chain
+  node:zec:zec-balance-refusal:TakerSellsForeign  leaves unfunded. Fixed in 6b7c7a2d.
+
+Invocation 3, regress.sh run of the two zec-balance-refusal tests on 6b7c7a2d (images of
+invocation 2; no image input differs), through regress.sh full's path for them:
+  node:zec:zec-balance-refusal:TakerSellsLez    PASSED try 1 (107 s)
+  node:zec:zec-balance-refusal:TakerSellsForeign  PASSED try 1 (117 s)
+
+On 6b7c7a2d's code every test of the tier passed: 198 in invocation 2 (one race scenario on its
+third try), 2 in invocation 3. 82111804 follows 6b7c7a2d and changes no image input and no devnet
+script (apps/basecamp/flake.nix checks and CI scripts; diff-6b7c7a2d-82111804.txt).
+
+By kind: node:btc 62, node:zec 70, node:xmr 23, ui:btc 17, ui:zec 24, ui:xmr 4. Test time summed
+over lanes in invocation 2: 50,309 s (198 tests); invocation 3: 224 s.

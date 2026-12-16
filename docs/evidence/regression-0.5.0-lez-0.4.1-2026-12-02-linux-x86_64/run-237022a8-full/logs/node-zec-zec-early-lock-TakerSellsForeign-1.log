@@ -1,0 +1,29 @@
+[19:01:49] === zec-early-lock (stamp 1796238109)
+[19:01:49] preflight: indexer historical reads
+[19:01:49]   indexer serves historical reads at the tip (9794)
+[19:01:49] preflight: LEZ finality check waived by request
+[19:01:50]   the Maker's key paid the Taker's: 43a0831cc920609a…
+[19:01:50]   zebra: mined 1 block(s) → height 215 (the payment to the Taker's key)
+[19:01:50]   zebra: mined 100 block(s) → height 315 (the Taker's payment matures into a funder output)
+[19:01:51]   Maker CLI published offer-e2e-zectt-1796238109 on its running Node
+[19:01:55]   Taker took offer-e2e-zectt-1796238109: swap zec-54c149fa (not_activated)
+[19:01:56]   take-time agreement: Taker funds 43a0831cc920609a…:0, Zcash anchor 316, refund height 324
+[19:01:56]   receipt: swap zec-54c149fa99ba2c0aaa4e21dcf7c8891d4dea4eb3da636620d8582057cd03f8ab, actor config /var/lib/lez/taker/btc/swaps/040135cd0141d054c94f6900560df6ee2cc85f759cd0a1bd0e22e00344097ad4/zec-actor/taker/actor-config.json
+[19:01:56]   the Taker Node funds the Zcash HTLC; the harness mines nothing, so it stays unconfirmed
+[19:01:56]   [0 s] waiting for the Taker's Zcash funding in zebra's mempool: not yet | zebra 315, mempool 0 | LEZ finalized 9795, tip 9805 (10 unfinalized) [heartbeat]
+[19:02:02]   the Taker's funding cfae7bea7c35 waits in the mempool; watching the Maker for 90s
+[19:03:36]   [0 s] waiting for LEZ finality to reach block 9882 (everything submitted during the hold): LEZ finalized 9874, tip 9882 (8 unfinalized) [heartbeat] | LEZ finalized 9874, tip 9882 (8 unfinalized) [heartbeat]
+[19:03:42]   the Maker stayed at offered for 90s and its LEZ account still holds 999930022562; mining the funding now
+[19:03:43]   [0 s] waiting for the Taker's zec-54c149fa to reach claim_available (Taker Zcash funding → Maker LEZ lock → the Taker's revealing LEZ claim offered): taker awaiting_first_lock (gen 0) | actor at offered | maker offered | zebra 315 | LEZ finalized 9895, tip 9900 (5 unfinalized) [heartbeat]
+[19:03:43]   zebra: mined 1 block(s) → height 316 (mempool had ['cfae7bea7c35'])
+[19:03:46]   [3 s] waiting for the Taker's zec-54c149fa to reach claim_available (Taker Zcash funding → Maker LEZ lock → the Taker's revealing LEZ claim offered): taker awaiting_second_lock (gen 1) | actor at taker_lock_confirmed | maker taker_lock_confirmed | zebra 316 | LEZ finalized 9895, tip 9900 (5 unfinalized) [heartbeat]
+[19:03:56]   zebra: mined 1 block(s) → height 317 (Taker's funding has 1 confirmation(s); the pre-reveal gate wants 2)
+[19:04:11]   [28 s] waiting for the Taker's zec-54c149fa to reach claim_available (Taker Zcash funding → Maker LEZ lock → the Taker's revealing LEZ claim offered): taker claim_available (gen 2) | actor at both_legs_locked | maker both_legs_locked | zebra 317 | LEZ finalized 9907, tip 9919 (12 unfinalized) [heartbeat]
+[19:04:14]   Taker claimed LEZ on zec-54c149fa (replay=False)
+[19:04:14]   [0 s] waiting for the Taker's zec-54c149fa to reach completed (claim inclusion): taker claim_in_progress (gen 2) | actor at both_legs_locked | maker both_legs_locked | zebra 317 | LEZ finalized 9907, tip 9919 (12 unfinalized) [heartbeat]
+[19:04:18]   [3 s] waiting for the Taker's zec-54c149fa to reach completed (claim inclusion): taker claim_in_progress (gen 3) | actor at claim_evidence_available | maker claim_evidence_available | zebra 317 | LEZ finalized 9907, tip 9919 (12 unfinalized) [heartbeat]
+[19:04:21]   zebra: mined 1 block(s) → height 318 (mempool had ['e480b68cd42c'])
+[19:04:28]   [13 s] waiting for the Taker's zec-54c149fa to reach completed (claim inclusion): taker completed (gen 4) | actor at completed | maker completed | zebra 318 | LEZ finalized 9928, tip 9937 (9 unfinalized) [heartbeat]
+[19:04:28]   [0 s] waiting for the Taker's zec-54c149fa to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 9928, tip 9937 (9 unfinalized) [heartbeat]
+[19:04:28]   both Nodes report zec-54c149fa completed
+[19:04:28] === zec-early-lock: passed in 159s

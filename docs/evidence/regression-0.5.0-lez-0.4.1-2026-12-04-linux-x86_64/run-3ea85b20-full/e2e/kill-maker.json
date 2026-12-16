@@ -1,0 +1,326 @@
+{
+  "scenario": "kill-maker",
+  "pair": "Bitcoin",
+  "direction": "TakerSellsForeign",
+  "stamp": "1796399894",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "role": "maker",
+  "points": [
+    {
+      "swap_id": "8c7a6e87bd7c91a5d6f67808498396409b8f5a5a7f614b093c7e479bb65e0735",
+      "kill": {
+        "point": "taken",
+        "taker_state": "awaiting_first_lock",
+        "maker_phase": "leased",
+        "taker_effects": [],
+        "container": "lez04-maker-node",
+        "exit_code": 137,
+        "oom_killed": false,
+        "finished_at": "2026-12-04T15:58:20.046502405Z"
+      },
+      "balances_before": {
+        "maker": {
+          "btc_sat": 339995975300,
+          "lez_units": 1000000164170
+        },
+        "taker": {
+          "btc_sat": 525003987800,
+          "lez_units": 999844696446
+        }
+      },
+      "balances_after": {
+        "maker": {
+          "btc_sat": 339996974300,
+          "lez_units": 1000000163170
+        },
+        "taker": {
+          "btc_sat": 525002984700,
+          "lez_units": 999844697446
+        }
+      },
+      "deltas": {
+        "maker": {
+          "btc_sat": 999000,
+          "lez_units": -1000
+        },
+        "taker": {
+          "btc_sat": -1003100,
+          "lez_units": 1000
+        }
+      },
+      "outcome": "completed"
+    },
+    {
+      "swap_id": "10595d997c2a361afb9f2f8c57d70a517e3be4399095df154d9790f47046ac5f",
+      "kill": {
+        "point": "first lock sent",
+        "taker_state": "awaiting_first_lock",
+        "maker_phase": "leased",
+        "taker_effects": [],
+        "container": "lez04-maker-node",
+        "exit_code": 137,
+        "oom_killed": false,
+        "finished_at": "2026-12-04T15:59:35.235037237Z"
+      },
+      "balances_before": {
+        "maker": {
+          "btc_sat": 339996974300,
+          "lez_units": 1000000163170
+        },
+        "taker": {
+          "btc_sat": 525002984700,
+          "lez_units": 999844697446
+        }
+      },
+      "balances_after": {
+        "maker": {
+          "btc_sat": 339997973300,
+          "lez_units": 1000000162170
+        },
+        "taker": {
+          "btc_sat": 525001981600,
+          "lez_units": 999844698446
+        }
+      },
+      "deltas": {
+        "maker": {
+          "btc_sat": 999000,
+          "lez_units": -1000
+        },
+        "taker": {
+          "btc_sat": -1003100,
+          "lez_units": 1000
+        }
+      },
+      "outcome": "completed"
+    },
+    {
+      "swap_id": "61e213f2d8ef4752fc5aa5fa811c396ab59463db8ae8fe3c7059527e1a9ad329",
+      "kill": {
+        "point": "first lock final",
+        "taker_state": "awaiting_second_lock",
+        "maker_phase": "taker_lock_confirmed",
+        "taker_effects": [
+          "taker_lock"
+        ],
+        "container": "lez04-maker-node",
+        "exit_code": 137,
+        "oom_killed": false,
+        "finished_at": "2026-12-04T16:00:57.678788235Z"
+      },
+      "balances_before": {
+        "maker": {
+          "btc_sat": 339997973300,
+          "lez_units": 1000000162170
+        },
+        "taker": {
+          "btc_sat": 525001981600,
+          "lez_units": 999844698446
+        }
+      },
+      "balances_after": {
+        "maker": {
+          "btc_sat": 339998972300,
+          "lez_units": 1000000161170
+        },
+        "taker": {
+          "btc_sat": 525000978500,
+          "lez_units": 999844699446
+        }
+      },
+      "deltas": {
+        "maker": {
+          "btc_sat": 999000,
+          "lez_units": -1000
+        },
+        "taker": {
+          "btc_sat": -1003100,
+          "lez_units": 1000
+        }
+      },
+      "outcome": "completed"
+    },
+    {
+      "swap_id": "5a483016582b04d448ab3119c6f616ce9b275deb95c3547c21ad101a0ea29c13",
+      "kill": {
+        "point": "both legs locked",
+        "taker_state": "claim_available",
+        "maker_phase": "both_legs_locked",
+        "taker_effects": [
+          "taker_lock",
+          "maker_lock"
+        ],
+        "container": "lez04-maker-node",
+        "exit_code": 137,
+        "oom_killed": false,
+        "finished_at": "2026-12-04T16:02:49.642577697Z"
+      },
+      "balances_before": {
+        "maker": {
+          "btc_sat": 339998972300,
+          "lez_units": 1000000161170
+        },
+        "taker": {
+          "btc_sat": 525000978500,
+          "lez_units": 999844699446
+        }
+      },
+      "balances_after": {
+        "maker": {
+          "btc_sat": 339999971300,
+          "lez_units": 1000000160170
+        },
+        "taker": {
+          "btc_sat": 524999974260,
+          "lez_units": 999844700446
+        }
+      },
+      "deltas": {
+        "maker": {
+          "btc_sat": 999000,
+          "lez_units": -1000
+        },
+        "taker": {
+          "btc_sat": -1004240,
+          "lez_units": 1000
+        }
+      },
+      "outcome": "completed"
+    },
+    {
+      "swap_id": "3e87cdc7fb7ccc483ec7625c248c8a7e9cb757804beb2c7177dd9ae8ed787468",
+      "kill": {
+        "point": "claim sent",
+        "taker_state": "claim_in_progress",
+        "maker_phase": "both_legs_locked",
+        "taker_effects": [
+          "taker_lock",
+          "maker_lock",
+          "revealing_claim"
+        ],
+        "container": "lez04-maker-node",
+        "exit_code": 137,
+        "oom_killed": false,
+        "finished_at": "2026-12-04T16:04:04.124547459Z"
+      },
+      "balances_before": {
+        "maker": {
+          "btc_sat": 339999971300,
+          "lez_units": 1000000160170
+        },
+        "taker": {
+          "btc_sat": 524999974260,
+          "lez_units": 999844700446
+        }
+      },
+      "balances_after": {
+        "maker": {
+          "btc_sat": 340000970300,
+          "lez_units": 1000000159170
+        },
+        "taker": {
+          "btc_sat": 524998971160,
+          "lez_units": 999844701446
+        }
+      },
+      "deltas": {
+        "maker": {
+          "btc_sat": 999000,
+          "lez_units": -1000
+        },
+        "taker": {
+          "btc_sat": -1003100,
+          "lez_units": 1000
+        }
+      },
+      "outcome": "completed"
+    },
+    {
+      "swap_id": "d545a5b314581c4e70925ea6fe88c09521fcf150c020abac67694c9954b70e7e",
+      "bitcoin_refund": "56e746fd5194e474d1959789b257d1cd7e1aadcb291f79f2e00de786eef4e71b",
+      "kill": [
+        {
+          "point": "both legs locked, refund times running",
+          "taker_state": "claim_available",
+          "maker_phase": "taker_lock_confirmed",
+          "taker_effects": [
+            "taker_lock",
+            "maker_lock"
+          ],
+          "container": "lez04-maker-node",
+          "exit_code": 137,
+          "oom_killed": false,
+          "finished_at": "2026-12-04T16:05:04.989666129Z"
+        },
+        {
+          "point": "refund admitted",
+          "taker_state": "refund_in_progress",
+          "maker_phase": "maker_leg_refunded",
+          "taker_effects": [
+            "taker_lock",
+            "maker_lock",
+            "maker_refund",
+            "taker_refund"
+          ],
+          "container": "lez04-maker-node",
+          "exit_code": 137,
+          "oom_killed": false,
+          "finished_at": "2026-12-04T16:11:58.918949199Z"
+        }
+      ],
+      "balances_before": {
+        "maker": {
+          "btc_sat": 340000970300,
+          "lez_units": 1000000159170
+        },
+        "taker": {
+          "btc_sat": 524998971160,
+          "lez_units": 999844701446
+        }
+      },
+      "balances_after": {
+        "maker": {
+          "btc_sat": 340000970300,
+          "lez_units": 1000000159170
+        },
+        "taker": {
+          "btc_sat": 524998967060,
+          "lez_units": 999844701446
+        }
+      },
+      "deltas": {
+        "maker": {
+          "btc_sat": 0,
+          "lez_units": 0
+        },
+        "taker": {
+          "btc_sat": -4100,
+          "lez_units": 0
+        }
+      },
+      "outcome": "refunded"
+    }
+  ],
+  "result": "passed",
+  "seconds": 850
+}

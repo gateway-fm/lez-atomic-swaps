@@ -1,0 +1,51 @@
+
+[17:36:09] === happy (TakerSellsLez)
+
+[17:36:09] Maker desk publishes TakerSellsLez offers until two are pending
+  [32m✓[0m maker: the Maker's Basecamp shows its desk with a live Node
+  [32m✓[0m maker: real Node health
+  [32m✓[0m maker: Node-indexed BTC offer inventory
+3 passed, 0 failed
+
+[17:36:15] Taker desk takes an offer (the Taker Node reserves, plans, signs and activates)
+  [32m✓[0m taker: the Taker's Basecamp shows its desk with a live Node
+  [32m✓[0m taker: wallet-indexed BTC order book is ready
+  [32m✓[0m taker: real Node health
+  [32m✓[0m taker: taking one offer prepares the real Taker BTC action
+4 passed, 0 failed
+   18fc78d84d4ac0701f5fdb423ae19c9a6ac0ba3177151e3be8c8ad053f53a0cf awaiting_first_lock 0 -
+
+[17:36:20] Taker desk: lock_lez on 18fc78d84d4a
+  [32m✓[0m taker: the Taker's Basecamp shows its desk with a live Node
+  [32m✓[0m taker: perform lock_lez
+2 passed, 0 failed
+
+[17:36:23] Maker desk shows 18fc78d84d4a at awaiting_taker_claim
+  [32m✓[0m maker: the Maker's Basecamp shows its desk with a live Node
+  [32m✓[0m maker: real Node health
+  [32m✓[0m maker: Node-indexed BTC offer inventory
+  label: Waiting for the Taker's Bitcoin claim
+  Node-owned swap: Maker reached awaiting_taker_claim (awaiting_taker_claim)
+  [32m✓[0m maker: wait awaiting_taker_claim reached by the Node
+4 passed, 0 failed
+
+[17:36:47] Taker desk: claim_btc on 18fc78d84d4a
+  [32m✓[0m taker: the Taker's Basecamp shows its desk with a live Node
+  [32m✓[0m taker: perform claim_btc
+2 passed, 0 failed
+
+[17:36:50] Maker desk shows 18fc78d84d4a at completed
+  [32m✓[0m maker: the Maker's Basecamp shows its desk with a live Node
+  [32m✓[0m maker: real Node health
+  [32m✓[0m maker: Node-indexed BTC offer inventory
+  Node-owned swap: Maker reached completed (completed)
+  [32m✓[0m maker: wait completed reached by the Node
+4 passed, 0 failed
+
+[17:37:12] Taker desk shows 18fc78d84d4a at completed
+  [32m✓[0m taker: the Taker's Basecamp shows its desk with a live Node
+  [32m✓[0m taker: swap reaches completed
+2 passed, 0 failed
+exported swap 18fc78d84d4a: runtime/lanes/3/evidence/18fc78d84d4ac0701f5fdb423ae19c9a6ac0ba3177151e3be8c8ad053f53a0cf.json (5 effects, completed 2026-12-04T17:36:54Z)
+
+[17:37:15] === happy (TakerSellsLez): passed in 66s

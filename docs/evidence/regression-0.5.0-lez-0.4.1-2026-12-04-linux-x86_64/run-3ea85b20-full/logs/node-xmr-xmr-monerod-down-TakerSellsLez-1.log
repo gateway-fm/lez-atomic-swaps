@@ -1,0 +1,60 @@
+[16:06:29] === xmr-monerod-down (stamp 179640038903)
+[16:06:29] preflight: indexer historical reads
+[16:06:30]   indexer serves historical reads at the tip (3900)
+[16:06:30] preflight: LEZ finality check waived by request
+[16:06:34]   the Maker's Monero wallet holds 10.000 XMR unlocked
+[16:06:35]   Maker CLI published offer-e2e-xmr-179640038903-down on its running Node
+[16:06:36]   stopping lez04-l3-monerod
+[16:06:37]   lez04-l3-monerod stopped; neither Node reaches 127.0.0.1:18081 any more
+[16:06:38]   the Maker withdrew offer-e2e-xmr-179640038903-down and refuses to publish on Monero: chain dependency is unavailable for route
+[16:06:38]   the Taker refuses a take on Monero: {"code": -32010, "message": "Taker dependency unavailable", "data": {"category": "chain_unavailable", "pair": "Monero"}}
+[16:06:38]   with monerod stopped the Monero route is unavailable on both Nodes, Bitcoin's and Zcash's available
+[16:06:39]   lez04-l3-monerod started again
+[16:06:39]   both Nodes read the Monero route available again
+[16:06:44]   the Maker's Monero wallet holds 10.000 XMR unlocked
+[16:06:52]   Maker CLI published offer-e2e-xmr-179640038903h on its running Node
+[16:07:12]   Taker took offer-e2e-xmr-179640038903h: swap d34382ec6729 (not_activated)
+[16:07:12]   windows: the Maker funds by +320 s, the Taker refunds from +720 s, the Maker punishes from +1000 s
+[16:07:13]   [0 s] waiting for the Taker's d34382ec6729 to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_first_lock (actor lez_locking, gen 0) | maker leased | LEZ finalized 3929, tip 3933 (4 unfinalized) [heartbeat]
+[16:07:19]   [6 s] waiting for the Taker's d34382ec6729 to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_first_lock (actor lez_locking, gen 0) | maker offered | LEZ finalized 3948, tip 3953 (5 unfinalized) [heartbeat]
+[16:07:29]   [16 s] waiting for the Taker's d34382ec6729 to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_first_lock (actor lez_locking, gen 0) | maker taker_lock_confirmed | LEZ finalized 3948, tip 3953 (5 unfinalized) [heartbeat]
+[16:07:32]   [19 s] waiting for the Taker's d34382ec6729 to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker taker_lock_confirmed | LEZ finalized 3948, tip 3953 (5 unfinalized) [heartbeat]
+[16:07:44]   [31 s] waiting for the Taker's d34382ec6729 to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker claim_available (actor both_legs_locked, gen 3) | maker taker_lock_confirmed | LEZ finalized 3966, tip 3974 (8 unfinalized) [heartbeat]
+[16:07:44]   Taker claimed Monero (replay=False)
+[16:07:45]   [0 s] waiting for the Taker's d34382ec6729 to reach completed (tag 14 → the Maker's LEZ claim → the Taker's sweep): taker claim_in_progress (actor both_legs_locked, gen 3) | maker taker_lock_confirmed | LEZ finalized 3966, tip 3974 (8 unfinalized) [heartbeat]
+[16:07:55]   [11 s] waiting for the Taker's d34382ec6729 to reach completed (tag 14 → the Maker's LEZ claim → the Taker's sweep): taker claim_in_progress (actor claim_authorizing, gen 4) | maker both_legs_locked | LEZ finalized 3966, tip 3974 (8 unfinalized) [heartbeat]
+[16:08:09]   [24 s] waiting for the Taker's d34382ec6729 to reach completed (tag 14 → the Maker's LEZ claim → the Taker's sweep): taker claim_in_progress (actor awaiting_maker_claim, gen 5) | maker claim_evidence_available | LEZ finalized 3990, tip 3994 (4 unfinalized) [heartbeat]
+[16:08:22]   [37 s] waiting for the Taker's d34382ec6729 to reach completed (tag 14 → the Maker's LEZ claim → the Taker's sweep): taker claim_in_progress (actor sweeping, gen 11) | maker completed | LEZ finalized 4012, tip 4016 (4 unfinalized) [heartbeat]
+[16:08:58]   [73 s] waiting for the Taker's d34382ec6729 to reach completed (tag 14 → the Maker's LEZ claim → the Taker's sweep): taker completed (actor completed, gen 12) | maker completed | LEZ finalized 4031, tip 4037 (6 unfinalized) [heartbeat]
+[16:08:58]   [0 s] waiting for the Taker's d34382ec6729 to reach completed (Maker follow-up claim): taker completed (gen 12) | maker completed | LEZ finalized 4031, tip 4037 (6 unfinalized) [heartbeat]
+[16:08:59]   both Nodes report d34382ec6729 completed
+[16:08:59]   [0 s] waiting for LEZ finality to reach block 4052 (the swap's last LEZ transaction): LEZ finalized 4031, tip 4037 (6 unfinalized) [heartbeat] | LEZ finalized 4031, tip 4037 (6 unfinalized) [heartbeat]
+[16:09:07]   LEZ is final through block 4052 after 8s
+[16:09:10]   settled completed: LEZ moved {'maker': 50000, 'taker': -50000} as both Nodes say
+[16:09:11]   the Taker's Monero balance moved 352.759845 XMR with coinbase
+[16:09:15]   the Taker's Monero wallet received [('ae02fcf5dcaf8ade', 0.9981916)] during the swap (lot 1 XMR)
+[16:09:20]   the Maker's Monero wallet holds 8.998 XMR unlocked
+[16:09:29]   Maker CLI published offer-e2e-xmr-179640038903m on its running Node
+[16:09:50]   Taker took offer-e2e-xmr-179640038903m: swap c4787641149d (not_activated)
+[16:09:50]   windows: the Maker funds by +320 s, the Taker refunds from +720 s, the Maker punishes from +1000 s
+[16:09:50]   stopping lez04-l3-monerod
+[16:09:52]   lez04-l3-monerod stopped; neither Node reaches 127.0.0.1:18081 any more
+[16:09:52]   [0 s] waiting for the Maker to see the Taker's LEZ lock of c4787641149d final with monerod down: maker leased | taker lez_locking | LEZ finalized 4078, tip 4082 (4 unfinalized) [heartbeat]
+[16:09:58]   [6 s] waiting for the Maker to see the Taker's LEZ lock of c4787641149d final with monerod down: maker offered | taker lez_locking | LEZ finalized 4093, tip 4099 (6 unfinalized) [heartbeat]
+[16:10:12]   the Maker sees the lock final with monerod down (taker_lock_confirmed); monerod stays down 60 s more
+[16:12:12]   lez04-l3-monerod started again
+[16:12:12]   monerod was down 140 s (the funding cutoff is 178 s away); at its end maker taker_lock_confirmed, taker taker_lock_confirmed
+[16:12:12]   [0 s] waiting for the Taker's c4787641149d to complete or refund after the outage: taker awaiting_second_lock (actor taker_lock_confirmed) | maker taker_lock_confirmed | LEZ finalized 4216, tip 4219 (3 unfinalized) [heartbeat]
+[16:12:32]   Taker claimed Monero on c4787641149d
+[16:12:32]   [20 s] waiting for the Taker's c4787641149d to complete or refund after the outage: taker claim_available (actor both_legs_locked) | maker taker_lock_confirmed | LEZ finalized 4235, tip 4238 (3 unfinalized) [heartbeat]
+[16:12:42]   [30 s] waiting for the Taker's c4787641149d to complete or refund after the outage: taker claim_in_progress (actor claim_authorizing) | maker taker_lock_confirmed | LEZ finalized 4235, tip 4238 (3 unfinalized) [heartbeat]
+[16:12:58]   [45 s] waiting for the Taker's c4787641149d to complete or refund after the outage: taker claim_in_progress (actor awaiting_maker_claim) | maker claim_evidence_available | LEZ finalized 4252, tip 4257 (5 unfinalized) [heartbeat]
+[16:13:09]   [57 s] waiting for the Taker's c4787641149d to complete or refund after the outage: taker claim_in_progress (actor sweeping) | maker completed | LEZ finalized 4252, tip 4257 (5 unfinalized) [heartbeat]
+[16:13:42]   [0 s] waiting for the Taker's c4787641149d to reach completed (Maker follow-up claim): taker completed (gen 12) | maker completed | LEZ finalized 4291, tip 4296 (5 unfinalized) [heartbeat]
+[16:13:43]   both Nodes report c4787641149d completed
+[16:13:43]   [0 s] waiting for LEZ finality to reach block 4308 (the swap's last LEZ transaction): LEZ finalized 4291, tip 4296 (5 unfinalized) [heartbeat] | LEZ finalized 4291, tip 4296 (5 unfinalized) [heartbeat]
+[16:13:53]   LEZ is final through block 4308 after 10s
+[16:13:54]   settled completed: LEZ moved {'maker': 50000, 'taker': -50000} as both Nodes say
+[16:13:56]   the Taker's Monero balance moved 352.746426 XMR with coinbase
+[16:14:00]   the Taker's Monero wallet received [('3aae2f1c8b44151a', 0.9981916)] during the swap (lot 1 XMR)
+[16:14:00] === xmr-monerod-down: passed in 450s

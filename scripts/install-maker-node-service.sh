@@ -12,13 +12,13 @@ readonly route_health_guide="packaging/systemd/README.md"
 readonly launcher="modules/lez-role-node/node-entrypoint.sh"
 # The LEZ sidecar links Python and is built in the builder image
 # (deploy/scripts/from-scratch.sh --only build -> provision/data/sidecar).
-readonly sidecar="${SIDECAR_PROGRAM:-$source_bin_dir/lez-v02-bridge-poc}"
+readonly sidecar="${SIDECAR_PROGRAM:-$source_bin_dir/lez-bridge-sidecar}"
 readonly binaries=(lez-maker-node lez-maker-cli lez-zec-maker-actor lez-logos-price-worker lez-btc-maker-actor
   lez-runtime-healthcheck)
 # The Monero role is optional: its actor, its six effect tools (a pair-xmr build) and the
 # Stage-A planner, built beside the sidecar (from-scratch.sh --only build:sidecar), are
 # installed with the drop-in that enables it when the build has them, all or none.
-readonly planner="${STAGE_A_PLANNER_PROGRAM:-$(dirname "$sidecar")/lez-v02-xmr-stage-a-plan}"
+readonly planner="${STAGE_A_PLANNER_PROGRAM:-$(dirname "$sidecar")/lez-xmr-stage-a-plan}"
 readonly monero_dropin="packaging/systemd/lez-maker-node-monero.conf"
 readonly monero_binaries=(lez-xmr-maker-actor xmr-reference-monero-fund xmr-reference-tag15
   xmr-reference-tag15-finalized xmr-reference-monero-refund xmr-reference-monero-verify xmr-reference-tag17)
@@ -62,7 +62,7 @@ for binary in "${binaries[@]}"; do
   install -D -m 0755 "$source_bin_dir/$binary" \
     "$destination_root/usr/bin/$binary"
 done
-install -D -m 0755 "$sidecar" "$destination_root/usr/bin/lez-v02-bridge-poc"
+install -D -m 0755 "$sidecar" "$destination_root/usr/bin/lez-bridge-sidecar"
 install -D -m 0755 "$launcher" "$destination_root/usr/bin/lez-role-node-launcher"
 install -D -m 0644 "$unit_source" \
   "$destination_root/usr/lib/systemd/system/lez-maker-node.service"
@@ -74,7 +74,7 @@ if (( monero == 1 )); then
   for binary in "${monero_binaries[@]}"; do
     install -D -m 0755 "$source_bin_dir/$binary" "$destination_root/usr/bin/$binary"
   done
-  install -D -m 0755 "$planner" "$destination_root/usr/bin/lez-v02-xmr-stage-a-plan"
+  install -D -m 0755 "$planner" "$destination_root/usr/bin/lez-xmr-stage-a-plan"
   # Copied into lez-maker-node.service.d/, this drop-in loads the Monero logins.
   install -D -m 0644 "$monero_dropin" "$destination_root/etc/lez/maker/monero.conf.example"
 fi

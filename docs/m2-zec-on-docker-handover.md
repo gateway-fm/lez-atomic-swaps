@@ -429,7 +429,8 @@ finality moving.**
 The primitive already exists. `lez-v02-bridge-poc` exposes a bounded
 local-profile *clock transaction* (`PrepareCurrentProfileClock` +
 `SubmitTransaction`, `crates/lez-bridge-client/src/lib.rs:761`), and
-`compat/lez-v0_2-sidecar/src/bin/lez-v02-local-clock-driver.rs` already
+`compat/lez-v0_2-sidecar/src/bin/lez-v02-local-clock-driver.rs` (since the
+port to LEZ v0.4.1: `lez/sidecar/src/bin/lez-local-clock-driver.rs`) already
 prepares, submits and waits for finality on one. It carries no escrow state
 and needs only a funded signer.
 

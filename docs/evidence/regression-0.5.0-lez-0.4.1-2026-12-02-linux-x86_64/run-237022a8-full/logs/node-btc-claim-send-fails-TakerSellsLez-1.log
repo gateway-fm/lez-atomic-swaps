@@ -1,0 +1,23 @@
+[19:17:19] === claim-send-fails (stamp 179623903903)
+[19:17:19] preflight: indexer historical reads
+[19:17:20]   indexer serves historical reads at the tip (10571)
+[19:17:20] preflight: LEZ finality check waived by request
+[19:17:20]   maker test hook fail-claim-submissions: cleared
+[19:17:20]   Maker published offer-e2e-179623903903
+[19:17:23]   Taker took offer-e2e-179623903903: swap 4576969abee4 (not_activated)
+[19:17:24]   Taker locked lez: e0b9e9e88b29 (replay=False)
+[19:17:24]   [0 s] waiting for the Taker's 4576969abee4 to reach claim_available (Maker funding): taker awaiting_first_lock (gen 0) | maker leased | LEZ finalized 10554, tip 10564 (10 unfinalized) [heartbeat]
+[19:17:34]   [10 s] waiting for the Taker's 4576969abee4 to reach claim_available (Maker funding): taker awaiting_second_lock (gen 1) | maker taker_lock_confirmed | LEZ finalized 10575, tip 10581 (6 unfinalized) [heartbeat]
+[19:17:41]   [16 s] waiting for the Taker's 4576969abee4 to reach claim_available (Maker funding): taker claim_available (gen 2) | maker taker_lock_confirmed | LEZ finalized 10575, tip 10581 (6 unfinalized) [heartbeat]
+[19:17:41]   maker test hook fail-claim-submissions: 2
+[19:17:41]   [0 s] waiting for the Taker's 4576969abee4 to reach claim_available (Maker funding): taker claim_available (gen 2) | maker taker_lock_confirmed | LEZ finalized 10575, tip 10581 (6 unfinalized) [heartbeat]
+[19:17:41]   Taker claimed Bitcoin (replay=False)
+[19:17:42]   [0 s] waiting for the maker's sidecar to refuse the LEZ claim of 4576969abee4 2 times: hook 2, taker claim_in_progress, maker both_legs_locked | LEZ finalized 10575, tip 10581 (6 unfinalized) [heartbeat]
+[19:17:46]   [4 s] waiting for the maker's sidecar to refuse the LEZ claim of 4576969abee4 2 times: hook 1, taker claim_in_progress, maker claim_evidence_available | LEZ finalized 10575, tip 10581 (6 unfinalized) [heartbeat]
+[19:17:56]   the maker's sidecar refused the LEZ claim's send 2 times; taker claim_in_progress, maker claim_evidence_available
+[19:17:56]   maker test hook fail-claim-submissions: cleared
+[19:17:56]   [0 s] waiting for the Taker's 4576969abee4 to reach completed (Maker follow-up claim): taker claim_in_progress (gen 3) | maker claim_evidence_available | LEZ finalized 10593, tip 10600 (7 unfinalized) [heartbeat]
+[19:18:19]   [23 s] waiting for the Taker's 4576969abee4 to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 10611, tip 10617 (6 unfinalized) [heartbeat]
+[19:18:19]   both Nodes report 4576969abee4 completed
+[19:18:20]   the Bitcoin claim 0d85f9032812 is a Taproot key-path spend: one 64-byte signature, no script
+[19:18:20] === claim-send-fails: passed in 61s

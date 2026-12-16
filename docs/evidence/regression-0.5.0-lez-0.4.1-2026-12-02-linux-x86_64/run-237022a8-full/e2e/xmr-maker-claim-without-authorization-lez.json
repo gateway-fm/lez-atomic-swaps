@@ -1,0 +1,96 @@
+{
+  "scenario": "xmr-maker-claim-without-authorization",
+  "pair": "Monero",
+  "direction": "TakerSellsLez",
+  "stamp": "179621240502",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swap_id": "2de3278ef2296fcb8526874a9e1d8dc24c6a781cd106fc79bdc550ab6e43e1c7",
+  "offer_id": "offer-e2e-xmr-179621240502",
+  "windows": {
+    "LEZ_XMR_MAKER_FUNDING_CUTOFF_SECONDS": 320,
+    "LEZ_XMR_REFUND_SECONDS": 720,
+    "LEZ_XMR_PUNISH_SECONDS": 1000
+  },
+  "claim_probe": {
+    "schema": "lez_escrow_claim_probe_v2",
+    "test_only": true,
+    "effect": "xmr-claim",
+    "escrow_program_id": "5e968884224861e08ee48139d8d3532244814fbd2200cace6f566e76e0f55e47",
+    "swap_id": "2de3278ef2296fcb8526874a9e1d8dc24c6a781cd106fc79bdc550ab6e43e1c7",
+    "escrow_account": "4dce926edbdd02f637536928fd0aa63cb6d5cefd66d1f74f2c4b28ae04878ffc",
+    "zone": "88a6f5eb15517f477f5c9c9802dad382d2f6dc3109cdf10cd0464fdbd27a01ed",
+    "claimant_account": "0b89f6c8b579afe709b0962efc627e7f622e32226da9beeeb35cc9056d3a35d4",
+    "signer_account": "0b89f6c8b579afe709b0962efc627e7f622e32226da9beeeb35cc9056d3a35d4",
+    "signer_is_claimant": true,
+    "stored_secret_digest": null,
+    "presented_preimage": null,
+    "presented_preimage_sha256": null,
+    "presented_preimage_matches_digest": false,
+    "amount": 50000,
+    "refund_at_ms": 1796213142000,
+    "submitted_before_refund_at": true,
+    "punish_at_ms": 1796213422000,
+    "submitted_before_punish_at": true,
+    "transaction_id": "c6c731ef26e588a96cd8e63b9d0b7ad16a8249596b7ed7692c571580c1936345",
+    "submission": {
+      "decision": "rejected",
+      "error_code": -32602,
+      "error_message": "Refused against the head state: Invalid input: Signer H8TuUvDdFg4h3pKhyQaHBjLfAY5WoqFJBXEMAgtBct3s fails authentication: invalid signature"
+    },
+    "inclusion": {
+      "outcome": "not_found",
+      "block_id": null,
+      "fee_paid": null
+    },
+    "observed_seconds": 30,
+    "before": {
+      "sequencer_tip": 10742,
+      "tip_timestamp_ms": 1796212457515,
+      "status": "Funded",
+      "custody_balance": 50000,
+      "signer_balance": 999991842570,
+      "signer_nonce": 15
+    },
+    "after": {
+      "sequencer_tip": 10772,
+      "tip_timestamp_ms": 1796212488515,
+      "status": "Funded",
+      "custody_balance": 50000,
+      "signer_balance": 999991842570,
+      "signer_nonce": 15
+    },
+    "escrow_kept_custody": true
+  },
+  "lez_before": {
+    "maker": 999991842570,
+    "taker": 999844887246
+  },
+  "lez_deltas": {
+    "maker": 0,
+    "taker": 0
+  },
+  "outcome": "refunded",
+  "maker_terminal_phase": "expired",
+  "result": "passed",
+  "seconds": 777
+}

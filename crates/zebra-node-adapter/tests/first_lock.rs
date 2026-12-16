@@ -19,8 +19,8 @@ use lez_zec_swap_sdk::{
     ZcashTransparentDestinationV1, ZecAgreementBodyV1, ZecAgreementRecordV1, ZecAgreementV1,
     ZecLezTermsV1, ZecParticipantIdentityV1, ZecParticipantsV1, ZecProfileId, ZecProfileRecordV1,
     ZecRefundPlanV1, ZecRefundProfile, ZecSwapBinding, ZecSwapBindingRecordV1,
-    ZecTransactionPolicyV1, build_funding_transaction, derive_lez_metadata_account_v1,
-    derive_lez_native_custody_account_v1, derive_lez_swap_id_v1,
+    ZecTransactionPolicyV1, build_funding_transaction, derive_lez_escrow_account,
+    derive_lez_swap_id_v1,
 };
 use secp256k1::{Message, PublicKey, Secp256k1, SecretKey};
 use zcash_primitives::{
@@ -1573,7 +1573,7 @@ fn agreement_for_profile(direction: SwapDirection, profile: ZecProfileId) -> Zec
             | ZecProfileId::DeterministicLocalDevnetV5
             | ZecProfileId::DeterministicLocalDevnetV6 => (
                 NetworkType::Regtest,
-                LezEnvironmentV1::DeterministicLocalV0_2,
+                LezEnvironmentV1::DeterministicLocalV0_4,
                 116,
                 120,
                 160_000,
@@ -1589,7 +1589,7 @@ fn agreement_for_profile(direction: SwapDirection, profile: ZecProfileId) -> Zec
                 let later = 100 + terms.lez_refund_delay().value();
                 (
                     NetworkType::Regtest,
-                    LezEnvironmentV1::DeterministicLocalV0_2,
+                    LezEnvironmentV1::DeterministicLocalV0_4,
                     116,
                     116 + terms.zcash_refund_blocks(),
                     (later - terms.required_margin().value()) * 1_000,
@@ -1598,7 +1598,7 @@ fn agreement_for_profile(direction: SwapDirection, profile: ZecProfileId) -> Zec
             }
             ZecProfileId::PublicTestnetV3 => (
                 NetworkType::Test,
-                LezEnvironmentV1::PublicTestnetV0_2,
+                LezEnvironmentV1::PublicTestnetV0_4,
                 100,
                 195,
                 7_300_000,
@@ -1606,7 +1606,7 @@ fn agreement_for_profile(direction: SwapDirection, profile: ZecProfileId) -> Zec
             ),
             ZecProfileId::PublicTestnetV1 | ZecProfileId::PublicTestnetV2 => (
                 NetworkType::Test,
-                LezEnvironmentV1::PublicTestnetV0_2,
+                LezEnvironmentV1::PublicTestnetV0_4,
                 100,
                 100 + ZecRefundProfile::for_id(profile).zcash_refund_blocks(),
                 7_300_000,
@@ -1626,7 +1626,7 @@ fn agreement_for_profile(direction: SwapDirection, profile: ZecProfileId) -> Zec
     )
     .expect("profile binding");
     let id = format!("zebra-adapter-{direction:?}-{profile:?}");
-    let escrow_program = [1; 8];
+    let escrow_program = [1; 32];
     let onchain_id = derive_lez_swap_id_v1(id.as_bytes());
     let body = ZecAgreementBodyV1::new(
         id,
@@ -1641,11 +1641,11 @@ fn agreement_for_profile(direction: SwapDirection, profile: ZecProfileId) -> Zec
             LezChainIdentityV1::new(environment, [8; 32], [7; 32]),
             escrow_program,
             LezAssetV1::Native {
-                authenticated_transfer_program_id: [2; 8],
+                authenticated_transfer_program_id: [0; 32],
             },
             42,
-            derive_lez_metadata_account_v1(&escrow_program, &onchain_id),
-            derive_lez_native_custody_account_v1(&escrow_program, &onchain_id),
+            derive_lez_escrow_account(&escrow_program, &onchain_id),
+            derive_lez_escrow_account(&escrow_program, &onchain_id),
         ),
         ZecSwapBindingRecordV1::from_binding(&binding),
         ZecTransactionPolicyV1::new(

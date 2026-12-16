@@ -22,10 +22,13 @@ public:
     explicit LogosChatBridge(QString role, QObject* parent = nullptr);
     ~LogosChatBridge() override;
 
-    template <typename ChatClient, typename DeliveryClient>
+    // CallError is the SDK's logos::CallError, named by the caller, which
+    // includes logos_sdk.h (this header does not).
+    template <typename CallError, typename ChatClient, typename DeliveryClient>
     void initialise(ChatClient& chat, DeliveryClient& delivery)
     {
-        if (initialised_) return;
+        if (initialised_ || initStarted_) return;
+        initStarted_ = true;
         QPointer<LogosChatBridge> self(this);
         chat.on("delivery_state_changed", [self](const QVariantList& values) {
             if (self) self->deliveryStateChanged(values);
@@ -61,6 +64,12 @@ public:
             return std::pair<bool, QString>{result.success,
                 result.success ? QString() : result.template getError<QString>()};
         };
+        // The Delivery node's libp2p peer id (delivery_module getNodeInfo),
+        // which a Taker's node needs to dial the Maker's.
+        deliveryPeerId_ = [&delivery] {
+            const auto result = delivery.getNodeInfo(QStringLiteral("PeerId"));
+            return result.success ? result.template getValue<QString>() : QString();
+        };
         sendOffer_ = [&delivery](const QString& topic, const QByteArray& payload) {
             const auto result = delivery.send(topic, payload);
             return std::pair<bool, QString>{result.success,
@@ -73,22 +82,33 @@ public:
             state_ = QStringLiteral("error: invalid LEZ_LOGOS_CHAT_PRESET");
             return;
         }
-        QVariantMap config{{QStringLiteral("delivery_preset"), preset},
-                           {QStringLiteral("log_level"), QStringLiteral("info")}};
+        // chat_module v0.4.0 takes its config as the typed ChatConfig record.
+        typename ChatClient::ChatConfig config;
+        config.delivery_preset = preset;
+        config.log_level = QStringLiteral("info");
         // A Delivery network of the parties' own instead of the preset's
-        // public fleet: delivery_module's createNode JSON, passed as it is
-        // (chat_module ChatConfig.delivery_config, builder/patches/logos-chat-module).
-        const QString deliveryConfig = qEnvironmentVariable("LEZ_LOGOS_DELIVERY_CONFIG");
-        if (!deliveryConfig.isEmpty()) config.insert(QStringLiteral("delivery_config"), deliveryConfig);
-        const auto result = chat.init(config);
-        if (!result.success) {
-            state_ = QStringLiteral("error: chat init failed");
-            return;
-        }
-        initialised_ = true;
-        localAddress_ = getAddress_();
-        state_ = QStringLiteral("initialising");
-        pollTimer_.start();
+        // public fleet is chat_module's own setting: it reads delivery_module's
+        // createNode JSON from the file LOGOS_CHAT_DELIVERY_CONFIG_PATH names
+        // (the Basecamp image's entrypoint writes it from LEZ_LOGOS_DELIVERY_CONFIG).
+        initChat_ = [&chat, config] {
+            CallError error;
+            const auto result = chat.init(config, &error);
+            // Basecamp 0.4.0 can refuse a backend's first calls while it
+            // registers the backend's token, either in the CallError or as the
+            // result's error ("call to 'chat_module' rejected: token not
+            // recognized (re-exchange failed)"): a refused call did not run.
+            if (!error.ok()
+                || (!result.success && refusedResult(result.template getError<QString>())))
+                return InitOutcome::Refused;
+            return result.success ? InitOutcome::Initialised : InitOutcome::Failed;
+        };
+        tryInit(kInitAttempts);
+    }
+
+    // A result-carried refusal of a call by Basecamp 0.4.0 (lez_zcash_host.h).
+    [[nodiscard]] static bool refusedResult(const QString& error)
+    {
+        return error.contains(QLatin1String("token not recognized"));
     }
 
     [[nodiscard]] QString statusJson() const;
@@ -99,6 +119,12 @@ public:
     [[nodiscard]] QString resetSession();
 
 private:
+    enum class InitOutcome { Initialised, Refused, Failed };
+    // A refused init is tried again every two seconds for two minutes, as the
+    // Zcash Node and LEZ Network desks do for their first calls.
+    static constexpr int kInitAttempts = 60;
+    static constexpr int kInitRetryMs = 2000;
+    void tryInit(int attemptsLeft);
     void deliveryStateChanged(const QVariantList& values);
     void conversationCreated(const QVariantList& values);
     void messageReceived(const QVariantList& values);
@@ -125,6 +151,8 @@ private:
     QString conversationId_;
     QString offerBroadcastCursor_;
     bool initialised_ = false;
+    bool initStarted_ = false;
+    std::function<InitOutcome()> initChat_;
     bool online_ = false;
     bool sessionBound_ = false;
     bool offerSubscribed_ = false;
@@ -139,9 +167,11 @@ private:
     std::function<std::pair<bool, QString>(const QString&, const QString&)> sendMessage_;
     std::function<std::pair<bool, QString>(const QString&)> createConversation_;
     std::function<QString()> getAddress_;
+    std::function<QString()> deliveryPeerId_;
+    QString deliveryPeer_;
     std::function<std::pair<bool, QString>(const QString&)> subscribeOffers_;
     std::function<std::pair<bool, QString>(const QString&, const QByteArray&)> sendOffer_;
-    // The owning backend destroys this member before its LogosUiPluginContext
+    // The owning backend destroys this member before its LogosModuleContext
     // base, so these generated-module closures remain valid through shutdown.
     std::function<void()> shutdown_;
 };

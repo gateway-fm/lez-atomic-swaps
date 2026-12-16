@@ -1,0 +1,76 @@
+{
+  "scenario": "zec-kill-taker-refund",
+  "pair": "Zcash",
+  "direction": "TakerSellsLez",
+  "stamp": "1796411553",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swap_id": "zec-deb6fb5d2e8c810feb42fbcae2e7f356d9f77d7b083540a6d6334cd4c9d03b4a",
+  "corridor": "take-time-1796411555",
+  "profile": "deterministic-local-devnet-v8",
+  "zcash_funding": {
+    "transaction_id": "4efe5a326092fbec7bfc47863aa4997ac471d42d432b3677c67035dd4325aa5a",
+    "height": 551
+  },
+  "zcash_refund": {
+    "transaction_id": "773dcc7ca7aefd9a8a79d785b9e082b2a63ff32a3dc3ad7ae388964a86570a4a",
+    "height": 568
+  },
+  "zcash_refund_height": 567,
+  "zcash_refund_before_lez_refund_time": true,
+  "maker_terminal_phase": "refunded",
+  "taker_terminal_state": "refunded",
+  "role": "taker",
+  "kill": [
+    {
+      "point": "both legs locked, refund times running",
+      "taker_state": "claim_available",
+      "maker_phase": "both_legs_locked",
+      "taker_effects": [],
+      "container": "lez04-taker-node",
+      "exit_code": 137,
+      "oom_killed": false,
+      "finished_at": "2026-12-04T19:13:07.774633858Z"
+    },
+    {
+      "point": "refund admitted",
+      "taker_state": "refund_in_progress",
+      "maker_phase": "maker_leg_refunded",
+      "taker_effects": [],
+      "container": "lez04-taker-node",
+      "exit_code": 137,
+      "oom_killed": false,
+      "finished_at": "2026-12-04T19:20:55.929132231Z"
+    }
+  ],
+  "lez_before": {
+    "maker": 999877629652,
+    "taker": 999651705060
+  },
+  "lez_deltas": {
+    "maker": 0,
+    "taker": 0
+  },
+  "outcome": "refunded",
+  "result": "passed",
+  "seconds": 545
+}

@@ -4,6 +4,13 @@ This assessment covers the Aikido findings raised when the direct source tree
 was first published. It records code-path verification; it is not a waiver for
 future production use or a replacement for rescanning after dependency changes.
 
+Since the port to LEZ v0.4.1 the `compat/` crates this assessment names (the
+LEZ v0.1.2 harness and the LEZ v0.2 sidecar) are removed; the sidecar's
+successor is `lez/sidecar`, whose graph holds no Hickory, libp2p or `lru`
+(`lez/sidecar/check-dependency-policy.sh`). The advisories that graph still
+carries are listed in `lez/sidecar/deny.toml` and in
+[LIMITATIONS](../submission/LIMITATIONS.md#lez-v041).
+
 ## Fixed findings
 
 - The three new workflows now grant only `contents: read` instead of

@@ -1,7 +1,7 @@
 //! Strict additive protocol for the LEZ-native leg of an XMR atomic swap.
 //!
 //! These types mirror only primitive guest and finalized-node facts. They do
-//! not import the XMR SDK or an official LEZ runtime graph.
+//! not import the XMR SDK or a LEZ runtime crate.
 
 use std::fmt;
 
@@ -9,10 +9,11 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::{
-    AccountIds, AggregateBip340Signature, ChainClock, DiscoveryWindow, FinalizedBlockIdentity,
-    Hex32, MessageContext, NativeAmount, NativeCustodyFacts, ObservedTransactionFacts, Participant,
-    PreparedTransaction, PreparedWitnessedClaim, ProtocolValueError, RuntimeDescriptor,
-    SubmissionOutcome, TransactionId,
+    AccountIds, AggregateBip340Signature, ChainClock, ChainPosition, DiscoveryWindow,
+    ESCROW_STATE_VERSION, FinalizedBlockIdentity, Hex32, MessageContext, NativeAmount,
+    NativeCustodyFacts, ObservedTransactionFacts, Participant, PreparedTransaction,
+    PreparedWitnessedClaim, ProtocolValueError, RuntimeDescriptor, SubmissionOutcome,
+    TransactionId,
 };
 
 /// Exact public-account facts bracketing one harmless local-profile clock driver.
@@ -20,15 +21,17 @@ use crate::{
 #[serde(deny_unknown_fields)]
 #[must_use]
 pub struct CurrentProfileClockAccountSnapshot {
-    /// Official account identity.
+    /// Account id.
     pub account_id: Hex32,
-    /// Native balance.
+    /// Native balance: the account's state under the native token program.
     pub balance: u128,
     /// Public transaction nonce.
     pub nonce: u128,
-    /// Owning program identity.
+    /// Program whose state `balance` is: the native token program id
+    /// (32 zero bytes). A LEZ v0.4.1 account has no single owner.
     pub program_owner: Hex32,
-    /// SHA-256 of the canonical official account encoding.
+    /// SHA-256 of the Borsh encoding of the whole account (nonce and every
+    /// program's state).
     pub account_sha256: Hex32,
 }
 
@@ -60,7 +63,7 @@ pub struct PrepareCurrentProfileClockRequest {
     pub context: MessageContext,
     /// Exact run-owned local sidecar runtime.
     pub runtime: RuntimeDescriptor,
-    /// Activated XMR-native escrow terms proved from live metadata and custody.
+    /// Activated XMR-native escrow terms proved from the live escrow account.
     pub terms: XmrNativeEscrowTermsV3,
     /// Exact Maker owner receiving one native unit.
     pub recipient_account_id: Hex32,
@@ -88,8 +91,12 @@ impl PrepareCurrentProfileClockRequest {
 }
 
 /// Exact durable clock transaction reservation returned before submission.
+///
+/// `metadata_account_sha256_before` and `custody_account_sha256_before` are
+/// both the hash of the one escrow account, so decoding refuses a value in
+/// which they differ ([`Self::validate`]).
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "PrepareCurrentProfileClockResultWire")]
 #[must_use]
 pub struct PrepareCurrentProfileClockResult {
     /// Echoed preparation context.
@@ -110,10 +117,65 @@ pub struct PrepareCurrentProfileClockResult {
     pub sender_before: CurrentProfileClockAccountSnapshot,
     /// Exact Maker owner snapshot before preparation.
     pub recipient_before: CurrentProfileClockAccountSnapshot,
-    /// Metadata account hash before preparation.
+    /// Hash of the escrow account before preparation.
     pub metadata_account_sha256_before: Hex32,
-    /// Custody account hash before preparation.
+    /// Hash of the escrow account before preparation, again: the custody is
+    /// the same account. Equal to `metadata_account_sha256_before`.
     pub custody_account_sha256_before: Hex32,
+}
+
+impl PrepareCurrentProfileClockResult {
+    /// Checks the one-account rule on the two escrow account hashes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ProtocolValueError::EscrowAccountIdsDiffer`] when the
+    /// metadata and custody hashes differ: they describe the same account.
+    pub fn validate(&self) -> Result<(), ProtocolValueError> {
+        if self.metadata_account_sha256_before == self.custody_account_sha256_before {
+            Ok(())
+        } else {
+            Err(ProtocolValueError::EscrowAccountIdsDiffer)
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PrepareCurrentProfileClockResultWire {
+    context: MessageContext,
+    runtime: RuntimeDescriptor,
+    terms: XmrNativeEscrowTermsV3,
+    recipient_account_id: Hex32,
+    exclusive_punish_at_ms: u64,
+    transaction: PreparedTransaction,
+    clock_before: ChainClock,
+    sender_before: CurrentProfileClockAccountSnapshot,
+    recipient_before: CurrentProfileClockAccountSnapshot,
+    metadata_account_sha256_before: Hex32,
+    custody_account_sha256_before: Hex32,
+}
+
+impl TryFrom<PrepareCurrentProfileClockResultWire> for PrepareCurrentProfileClockResult {
+    type Error = ProtocolValueError;
+
+    fn try_from(wire: PrepareCurrentProfileClockResultWire) -> Result<Self, Self::Error> {
+        let result = Self {
+            context: wire.context,
+            runtime: wire.runtime,
+            terms: wire.terms,
+            recipient_account_id: wire.recipient_account_id,
+            exclusive_punish_at_ms: wire.exclusive_punish_at_ms,
+            transaction: wire.transaction,
+            clock_before: wire.clock_before,
+            sender_before: wire.sender_before,
+            recipient_before: wire.recipient_before,
+            metadata_account_sha256_before: wire.metadata_account_sha256_before,
+            custody_account_sha256_before: wire.custody_account_sha256_before,
+        };
+        result.validate()?;
+        Ok(result)
+    }
 }
 
 /// Requests read-only verification of one exact submitted clock transaction.
@@ -132,8 +194,13 @@ pub struct VerifyCurrentProfileClockRequest {
 }
 
 /// Auditable result of one local-profile clock-driving transaction.
+///
+/// The `metadata_account_sha256_*` and `custody_account_sha256_*` fields are
+/// hashes of the one escrow account: the metadata and custody value of the
+/// same moment are equal, and decoding refuses a value in which they differ
+/// ([`Self::validate`]).
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "VerifyCurrentProfileClockResultWire")]
 #[must_use]
 pub struct VerifyCurrentProfileClockResult {
     pub context: MessageContext,
@@ -162,8 +229,93 @@ pub struct VerifyCurrentProfileClockResult {
     pub retry_policy: String,
 }
 
+impl VerifyCurrentProfileClockResult {
+    /// Checks the one-account rule on the escrow account hashes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ProtocolValueError::EscrowAccountIdsDiffer`] when the
+    /// metadata and custody hashes of the same moment differ: they describe
+    /// the same account.
+    pub fn validate(&self) -> Result<(), ProtocolValueError> {
+        if self.metadata_account_sha256_before == self.custody_account_sha256_before
+            && self.metadata_account_sha256_after == self.custody_account_sha256_after
+        {
+            Ok(())
+        } else {
+            Err(ProtocolValueError::EscrowAccountIdsDiffer)
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VerifyCurrentProfileClockResultWire {
+    context: MessageContext,
+    runtime: RuntimeDescriptor,
+    terms: XmrNativeEscrowTermsV3,
+    recipient_account_id: Hex32,
+    exclusive_punish_at_ms: u64,
+    transaction_id: TransactionId,
+    submission_request_id: crate::RequestId,
+    submission_outcome: SubmissionOutcome,
+    node_submission_attempts: u8,
+    transfer_amount: u128,
+    clock_before: ChainClock,
+    clock_after: ChainClock,
+    sender_before: CurrentProfileClockAccountSnapshot,
+    sender_after: CurrentProfileClockAccountSnapshot,
+    recipient_before: CurrentProfileClockAccountSnapshot,
+    recipient_after: CurrentProfileClockAccountSnapshot,
+    metadata_account_sha256_before: Hex32,
+    metadata_account_sha256_after: Hex32,
+    custody_account_sha256_before: Hex32,
+    custody_account_sha256_after: Hex32,
+    escrow_accounts_byte_identical: bool,
+    accounting_verified: bool,
+    local_only: bool,
+    retry_policy: String,
+}
+
+impl TryFrom<VerifyCurrentProfileClockResultWire> for VerifyCurrentProfileClockResult {
+    type Error = ProtocolValueError;
+
+    fn try_from(wire: VerifyCurrentProfileClockResultWire) -> Result<Self, Self::Error> {
+        let result = Self {
+            context: wire.context,
+            runtime: wire.runtime,
+            terms: wire.terms,
+            recipient_account_id: wire.recipient_account_id,
+            exclusive_punish_at_ms: wire.exclusive_punish_at_ms,
+            transaction_id: wire.transaction_id,
+            submission_request_id: wire.submission_request_id,
+            submission_outcome: wire.submission_outcome,
+            node_submission_attempts: wire.node_submission_attempts,
+            transfer_amount: wire.transfer_amount,
+            clock_before: wire.clock_before,
+            clock_after: wire.clock_after,
+            sender_before: wire.sender_before,
+            sender_after: wire.sender_after,
+            recipient_before: wire.recipient_before,
+            recipient_after: wire.recipient_after,
+            metadata_account_sha256_before: wire.metadata_account_sha256_before,
+            metadata_account_sha256_after: wire.metadata_account_sha256_after,
+            custody_account_sha256_before: wire.custody_account_sha256_before,
+            custody_account_sha256_after: wire.custody_account_sha256_after,
+            escrow_accounts_byte_identical: wire.escrow_accounts_byte_identical,
+            accounting_verified: wire.accounting_verified,
+            local_only: wire.local_only,
+            retry_policy: wire.retry_policy,
+        };
+        result.validate()?;
+        Ok(result)
+    }
+}
+
 /// Exact standalone wire version for XMR-native escrow terms.
 pub const XMR_NATIVE_ESCROW_TERMS_VERSION: u16 = 3;
+
+const XMR_ESCROW_STATE_VERSION: u16 = ESCROW_STATE_VERSION as u16;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -199,17 +351,20 @@ struct XmrNativeEscrowTermsV3Wire {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[must_use]
 pub struct XmrNativeEscrowTermsV3Input {
-    /// Swap identifier used for metadata and custody PDA derivation.
+    /// Swap identifier: the PDA seed of the one escrow account.
     pub swap_id: Hex32,
     /// Activated agreement commitment stored as the guest terms hash.
     pub activation_commitment: Hex32,
     /// Exact XMR-capable escrow program identity.
     pub escrow_program_id: Hex32,
-    /// Exact authenticated-transfer program identity.
+    /// Asset program of the escrow: the native token program id, which is
+    /// 32 zero bytes. Any other value is refused.
     pub authenticated_transfer_program_id: Hex32,
-    /// Precomputed metadata PDA account identity.
+    /// The escrow account id: the public PDA of the escrow program for
+    /// `swap_id`. It carries the escrow state.
     pub metadata_account_id: Hex32,
-    /// Precomputed native custody PDA account identity.
+    /// The escrow account id again: the same account carries the native
+    /// balance. It must equal `metadata_account_id`.
     pub custody_account_id: Hex32,
     /// Fixed LEZ depositor role; XMR v1 requires Taker.
     pub depositor: Participant,
@@ -241,11 +396,21 @@ pub struct XmrNativeEscrowTermsV3Input {
     pub refund_at_ms: u64,
     /// Exclusive refund boundary and inclusive punish boundary.
     pub punish_at_ms: u64,
-    /// Exact official unsigned claim message hash.
+    /// The 32-byte value the claim aggregate key signs for the claim message
+    /// (signer = the claim authority account only, nonce 0, fee payer = that
+    /// account), in the zone of the terms' channel and genesis block:
+    /// `SHA256(KEYED_PREFIX || zone || SHA256(PREFIX || message bytes) ||
+    /// 0x00 || SHA256(KEY_DOMAIN || claim x-only key))`, the value defined on
+    /// [`PreparedWitnessedClaim::message_hash`]. The aggregate BIP-340 claim
+    /// signature is over exactly this value.
     pub claim_message_hash: Hex32,
-    /// Exact official unsigned refund message hash.
+    /// The same value for the refund message and the refund aggregate key
+    /// (signer = the refund authority account only, nonce 0).
     pub refund_message_hash: Hex32,
-    /// Exact official unsigned punish message hash.
+    /// Plain message hash `SHA256(PREFIX || borsh(message))` of the punish
+    /// message as planned (the claimant signs it itself, at the nonce the
+    /// plan assumed). It identifies the planned bytes; nothing signs it, and
+    /// a punish sent at another nonce has another hash.
     pub punish_message_hash: Hex32,
 }
 
@@ -266,7 +431,9 @@ impl XmrNativeEscrowTermsV3 {
     /// # Errors
     ///
     /// Rejects unsupported roles, zero values, unsafe aliases, an empty amount,
-    /// or timestamps that do not form claim, refund, and punish intervals.
+    /// timestamps that do not form claim, refund, and punish intervals, an
+    /// asset program other than the native token program id (32 zero bytes),
+    /// or metadata and custody account ids that are not the same account.
     pub fn new(input: XmrNativeEscrowTermsV3Input) -> Result<Self, ProtocolValueError> {
         validate_terms_input(&input)?;
         Ok(Self(terms_wire_from_input(&input)))
@@ -309,7 +476,7 @@ impl XmrNativeEscrowTermsV3 {
     ///
     /// # Errors
     ///
-    /// Rejects a non-v0.2 runtime, role mismatch, wrong escrow program, or a
+    /// Rejects a runtime other than LEZ v0.4.1, role mismatch, wrong escrow program, or a
     /// sidecar signer that is not the exact agreement account for its role.
     pub fn validate_runtime_binding(
         self,
@@ -317,7 +484,7 @@ impl XmrNativeEscrowTermsV3 {
         runtime: &RuntimeDescriptor,
     ) -> Result<(), ProtocolValueError> {
         ensure_fact(
-            runtime.compatibility == crate::RuntimeCompatibility::LeeV0_2_0,
+            runtime.compatibility == crate::RuntimeCompatibility::LeeV0_4_1,
             "runtime compatibility",
         )?;
         ensure_fact(
@@ -853,7 +1020,7 @@ transaction_result!(
 /// Submits one exact, durably owned XMR claim authorization transaction.
 ///
 /// This dedicated request deliberately does not widen generic transaction
-/// submission to tag 14. The release service must present the exact prepared
+/// submission to `AuthorizeNativeXmrClaim`. The release service must present the exact prepared
 /// authorization together with its complete runtime and agreement binding.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -900,7 +1067,8 @@ pub struct SubmitNativeXmrClaimAuthorizationV3Result {
     pub terms: XmrNativeEscrowTermsV3,
     /// Exact canonical transaction ID derived from the submitted bytes.
     pub authorization_transaction_id: TransactionId,
-    /// Whether the exact bytes were accepted or already canonical.
+    /// Whether the exact bytes were accepted, already known, superseded, or
+    /// included and reverted (terminal for those bytes).
     pub outcome: SubmissionOutcome,
 }
 
@@ -926,7 +1094,7 @@ impl SubmitNativeXmrClaimAuthorizationV3Result {
 #[serde(rename_all = "snake_case")]
 #[must_use]
 pub enum XmrNativeEffectV3 {
-    /// Initialize version-3 metadata and native custody.
+    /// Initialize the escrow account's state (`InitializeNativeXmr`).
     Initialize,
     /// Fund the initialized native custody account.
     Fund,
@@ -940,7 +1108,7 @@ pub enum XmrNativeEffectV3 {
     Punish,
 }
 
-/// Version-3 guest metadata state at an exact finalized block.
+/// XMR-native escrow status at an exact finalized block.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 #[must_use]
@@ -957,20 +1125,29 @@ pub enum XmrNativeEscrowStateV3 {
     Refunded,
 }
 
-/// Exact decoded XMR instruction fields and official message hash.
+/// Exact decoded XMR escrow message fields and message hash.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 #[must_use]
 pub struct XmrNativeInstructionFactsV3 {
     /// Semantic guest effect decoded from the instruction tag.
     pub effect: XmrNativeEffectV3,
-    /// Exact escrow program invoked by the transaction.
+    /// Escrow program account id the message is sent to.
     pub program_id: Hex32,
-    /// Exact guest account order for this effect.
+    /// Role-ordered account ids for this effect; the metadata and custody
+    /// entries are both the escrow account id:
+    /// `Initialize` `[metadata, custody, depositor, claimant, claim_authority,
+    /// refund_authority]`, `Fund` `[metadata, custody, depositor]`,
+    /// `AuthorizeClaim` `[metadata, depositor]`, `Claim` `[metadata, custody,
+    /// claimant, claim_authority]`, `Refund` `[metadata, custody, depositor,
+    /// refund_authority]`, `Punish` `[metadata, custody, claimant]`.
     pub ordered_account_ids: AccountIds,
     /// Exact swap identifier encoded by the instruction.
     pub swap_id: Hex32,
-    /// Official hash of the exact unsigned message.
+    /// For `Claim` and `Refund`: the 32-byte value the aggregate key signed,
+    /// as defined on [`PreparedWitnessedClaim::message_hash`]. For every
+    /// role-signed effect: the plain message hash
+    /// `SHA256(PREFIX || borsh(message))` of the included transaction.
     pub message_hash: Hex32,
     /// Published Taker partial, present only for claim authorization.
     pub published_claim_partial: Option<Hex32>,
@@ -1027,16 +1204,18 @@ impl XmrNativeInstructionFactsV3 {
     }
 }
 
-/// Full version-3 native metadata decoded at an exact finalized block.
+/// Full XMR-native escrow state decoded at an exact finalized block.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 #[must_use]
 pub struct XmrNativeEscrowMetadataFactsV3 {
-    /// Metadata account identity.
+    /// The escrow account id.
     pub account_id: Hex32,
-    /// Program owning the metadata account.
+    /// The escrow program's account id, under which the state was read.
     pub owner_program_id: Hex32,
-    /// Exact guest metadata version.
+    /// Escrow state version: [`ESCROW_STATE_VERSION`], the same for every
+    /// escrow kind. It is not the terms version
+    /// [`XMR_NATIVE_ESCROW_TERMS_VERSION`].
     pub version: u16,
     /// Swap identifier.
     pub swap_id: Hex32,
@@ -1066,11 +1245,11 @@ pub struct XmrNativeEscrowMetadataFactsV3 {
     pub claimant_account_id: Hex32,
     /// Native claimant asset account, equal to the claimant.
     pub claimant_asset_account_id: Hex32,
-    /// Native custody account.
+    /// Custody account: the escrow account itself, equal to `account_id`.
     pub custody_account_id: Hex32,
-    /// Native asset program.
+    /// Asset program: the native token program id (32 zero bytes).
     pub asset_program_id: Hex32,
-    /// Native custody program.
+    /// Custody program: the native token program id (32 zero bytes).
     pub custody_program_id: Hex32,
     /// Native asset definition sentinel, which must be all zeroes.
     pub asset_definition: Hex32,
@@ -1090,7 +1269,7 @@ impl XmrNativeEscrowMetadataFactsV3 {
         Self {
             account_id: terms.0.metadata_account_id,
             owner_program_id: terms.0.escrow_program_id,
-            version: XMR_NATIVE_ESCROW_TERMS_VERSION,
+            version: XMR_ESCROW_STATE_VERSION,
             swap_id: terms.0.swap_id,
             activation_commitment: terms.0.activation_commitment,
             claim_aggregate_x_only_public_key: terms.0.claim_aggregate_x_only_public_key,
@@ -1123,6 +1302,7 @@ impl XmrNativeEscrowMetadataFactsV3 {
 #[must_use]
 pub struct FinalizedNativeXmrEffectFactsV3 {
     /// Canonical exact transaction, signer order, and chain position.
+    #[serde(deserialize_with = "crate::messages::succeeded_transaction")]
     pub transaction: ObservedTransactionFacts,
     /// Exact decoded instruction and account order.
     pub instruction: XmrNativeInstructionFactsV3,
@@ -1198,7 +1378,8 @@ pub enum FinalizedNativeXmrUnavailableReasonV3 {
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 #[must_use]
 pub enum FinalizedNativeXmrScanOutcomeV3 {
-    /// One exact validated effect was found.
+    /// One exact validated effect was found, with a receipt that reports
+    /// success.
     Found {
         /// Stable finalized clock covering the complete scan.
         finalized_clock: ChainClock,
@@ -1225,6 +1406,23 @@ pub enum FinalizedNativeXmrScanOutcomeV3 {
     Unavailable {
         /// Typed reason affirmative classification was impossible.
         reason: FinalizedNativeXmrUnavailableReasonV3,
+    },
+    /// The transaction is included in the stable finalized window and its
+    /// action reverted: its receipt reports failure. Terminal for those
+    /// bytes: they are never sent again and this never becomes `Found`. A
+    /// reverted claim or refund consumed the aggregate account's only nonce,
+    /// so that presigned path is gone and the swap falls back to its
+    /// timelock path; a role-signed effect may be planned again at the live
+    /// nonce while the step is still allowed.
+    Reverted {
+        /// Stable finalized clock covering the complete scan.
+        finalized_clock: ChainClock,
+        /// Exact bounded range completely scanned.
+        scanned_window: DiscoveryWindow,
+        /// Identity of the reverted transaction.
+        transaction_id: TransactionId,
+        /// Block and index at which it is included, inside `scanned_window`.
+        position: ChainPosition,
     },
 }
 
@@ -1261,6 +1459,22 @@ impl FinalizedNativeXmrScanOutcomeV3 {
     /// Records that complete stable coverage was unavailable.
     pub const fn unavailable(reason: FinalizedNativeXmrUnavailableReasonV3) -> Self {
         Self::Unavailable { reason }
+    }
+
+    /// Records a transaction that is included in the scanned window and
+    /// reverted: terminal for its bytes.
+    pub const fn reverted(
+        finalized_clock: ChainClock,
+        scanned_window: DiscoveryWindow,
+        transaction_id: TransactionId,
+        position: ChainPosition,
+    ) -> Self {
+        Self::Reverted {
+            finalized_clock,
+            scanned_window,
+            transaction_id,
+            position,
+        }
     }
 }
 
@@ -1401,7 +1615,9 @@ impl ClassifyFinalizedNativeXmrEffectV3Result {
     /// # Errors
     ///
     /// Rejects found evidence that contradicts the target, exact guest fields,
-    /// signer/account order, containing block, metadata state, or custody.
+    /// signer/account order, containing block, metadata state, or custody, or
+    /// whose receipt reports failure; and a reverted outcome outside the
+    /// scanned window or with an identity other than the exact target's.
     pub fn new(
         context: MessageContext,
         terms: XmrNativeEscrowTermsV3,
@@ -1433,6 +1649,20 @@ impl ClassifyFinalizedNativeXmrEffectV3Result {
         } = &outcome
         {
             validate_scan_coverage(*finalized_clock, *scanned_window)?;
+        } else if let FinalizedNativeXmrScanOutcomeV3::Reverted {
+            finalized_clock,
+            scanned_window,
+            transaction_id,
+            position,
+        } = &outcome
+        {
+            validate_reverted_placement(
+                &target,
+                *transaction_id,
+                *position,
+                *finalized_clock,
+                *scanned_window,
+            )?;
         }
         Ok(Self {
             context,
@@ -1461,6 +1691,32 @@ impl<'de> Deserialize<'de> for ClassifyFinalizedNativeXmrEffectV3Result {
     }
 }
 
+fn validate_reverted_placement(
+    target: &FinalizedNativeXmrTransactionTargetV3,
+    transaction_id: TransactionId,
+    position: ChainPosition,
+    finalized_clock: ChainClock,
+    scanned_window: DiscoveryWindow,
+) -> Result<(), ProtocolValueError> {
+    validate_scan_coverage(finalized_clock, scanned_window)?;
+    let end_height =
+        scanned_window.start_height() + u64::from(scanned_window.max_blocks().saturating_sub(1));
+    ensure_fact(
+        (scanned_window.start_height()..=end_height).contains(&position.height),
+        "reverted transaction scan window",
+    )?;
+    if let FinalizedNativeXmrTransactionTargetV3::Exact {
+        transaction: expected,
+    } = target
+    {
+        ensure_fact(
+            transaction_id == expected.transaction_id,
+            "reverted transaction id",
+        )?;
+    }
+    Ok(())
+}
+
 fn validate_finalized_placement(
     target: &FinalizedNativeXmrTransactionTargetV3,
     finalized_clock: ChainClock,
@@ -1470,6 +1726,7 @@ fn validate_finalized_placement(
     validate_scan_coverage(finalized_clock, scanned_window)?;
     let end_height =
         scanned_window.start_height() + u64::from(scanned_window.max_blocks().saturating_sub(1));
+    facts.transaction.ensure_succeeded()?;
     ensure_fact(facts.transaction.is_public, "public transaction")?;
     ensure_fact(
         (scanned_window.start_height()..=end_height).contains(&facts.transaction.position.height),
@@ -1615,13 +1872,13 @@ fn validate_finalized_facts(
         )?,
     }
 
-    // Tag 17 is not held to the committed `punish_message_hash`. That hash is
-    // the message at the nonce Stage A was planned with (0 from the Maker
-    // Node), but the claimant is the Maker's shared LEZ owner, whose nonce at
-    // punish time cannot be known when Stage A is signed; the guest authorises
-    // tag 17 by its signer and the `punish_at` window only. Every other field
-    // of the tag-17 message (program, instruction and swap ID, ordered
-    // accounts) and its signer are checked above, so only the nonce is free.
+    // The punish is not held to the committed `punish_message_hash`. That hash
+    // is the message at the nonce Stage A was planned with, but the claimant
+    // is the Maker's shared LEZ owner, whose nonce at punish time cannot be
+    // known when Stage A is signed; the escrow program authorises the punish
+    // by its signer and the `punish_at` window only. Every other field of the
+    // punish message (program, effect and swap ID, ordered accounts) and its
+    // signer are checked above, so only the nonce is free.
     let expected_message_hash = match effect {
         XmrNativeEffectV3::Claim => Some(terms.0.claim_message_hash),
         XmrNativeEffectV3::Refund => Some(terms.0.refund_message_hash),
@@ -1647,8 +1904,9 @@ fn validate_finalized_facts(
         )?,
     }
 
-    // The custody holds at least this: anyone can credit it (TM-0032), and an
-    // ending pays out the whole balance.
+    // The escrow account's native balance holds at least this: anyone can
+    // credit it (TM-0032), and an ending pays out exactly the amount, so what
+    // a third party credited stays.
     let (expected_state, minimum_balance) = match effect {
         XmrNativeEffectV3::Initialize => (XmrNativeEscrowStateV3::Empty, 0),
         XmrNativeEffectV3::Fund => (XmrNativeEscrowStateV3::Funded, terms.0.amount.as_u128()),
@@ -1663,7 +1921,7 @@ fn validate_finalized_facts(
     };
     ensure_fact(
         facts.metadata == XmrNativeEscrowMetadataFactsV3::from_terms(*terms, expected_state),
-        "version-3 metadata",
+        "escrow metadata",
     )?;
     ensure_fact(
         facts.custody.account_id == terms.0.custody_account_id
@@ -1695,14 +1953,17 @@ fn validate_terms_input(input: &XmrNativeEscrowTermsV3Input) -> Result<(), Proto
     if input.refund_at_ms == 0 || input.punish_at_ms <= input.refund_at_ms {
         return Err(ProtocolValueError::InvalidXmrWindows);
     }
+    if input.authenticated_transfer_program_id != Hex32::from_bytes([0; 32]) {
+        return Err(ProtocolValueError::NonNativeAssetProgram);
+    }
+    if input.metadata_account_id != input.custody_account_id {
+        return Err(ProtocolValueError::EscrowAccountIdsDiffer);
+    }
+    // `custody account id` is the escrow account again, so it is left out of
+    // the distinctness check.
     validate_distinct_nonzero(&[
         ("escrow program id", input.escrow_program_id),
-        (
-            "authenticated-transfer program id",
-            input.authenticated_transfer_program_id,
-        ),
         ("metadata account id", input.metadata_account_id),
-        ("custody account id", input.custody_account_id),
         ("depositor account id", input.depositor_account_id),
         ("claimant account id", input.claimant_account_id),
         (

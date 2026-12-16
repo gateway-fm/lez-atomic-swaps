@@ -136,18 +136,18 @@ impl std::fmt::Debug for XmrReleaseSubmissionBindingV3 {
 }
 
 impl XmrReleaseSubmissionBindingV3 {
-    /// Constructs a binding for the only supported Taker-owned LEZ v0.2 route.
+    /// Constructs a binding for the only supported Taker-owned LEZ v0.4.1 route.
     ///
     /// # Errors
     ///
-    /// Rejects a non-Taker or non-v0.2 runtime before any publication work.
+    /// Rejects a non-Taker or non-v0.4.1 runtime before any publication work.
     pub fn new(
         run_id: RunId,
         runtime: RuntimeDescriptor,
         terms: XmrNativeEscrowTermsV3,
     ) -> Result<Self, ReleaseError> {
         if runtime.sidecar_role != Participant::Taker
-            || runtime.compatibility != RuntimeCompatibility::LeeV0_2_0
+            || runtime.compatibility != RuntimeCompatibility::LeeV0_4_1
         {
             return Err(ReleaseError::InvalidBinding);
         }
@@ -217,19 +217,30 @@ impl<C: FinalizedLezClockSource> XmrAuthorizationPublicationTransport
             .submit_native_xmr_claim_authorization_v3(request)
             .await
             .map_err(|_| PublicationTransportError::Unavailable)?;
-        let status = match result.outcome {
-            SubmissionOutcome::Accepted => PublicationAdmissionStatus::Accepted,
-            SubmissionOutcome::AlreadyKnown => PublicationAdmissionStatus::AlreadyKnown,
-            // A superseded nonce is a native-escrow outcome; a publication
-            // never plans against one, so this answer is an invalid response.
-            SubmissionOutcome::Superseded { .. } => {
-                return Err(PublicationTransportError::InvalidResponse);
-            }
-        };
+        let status = admission_status(result.outcome)?;
         Ok(PublicationAdmission {
             status,
             transaction_id: *result.authorization_transaction_id.as_bytes(),
         })
+    }
+}
+
+/// Maps a node submission outcome to an admission of the exact authorization.
+///
+/// Only an accepted or already known transaction is admitted. A superseded
+/// nonce is a native-escrow outcome a publication never plans against, and an
+/// included, reverted authorization moved nothing and spent its bytes: both
+/// are refused, so the one publication attempt ends observe-only and the
+/// bytes are never resent.
+fn admission_status(
+    outcome: SubmissionOutcome,
+) -> Result<PublicationAdmissionStatus, PublicationTransportError> {
+    match outcome {
+        SubmissionOutcome::Accepted => Ok(PublicationAdmissionStatus::Accepted),
+        SubmissionOutcome::AlreadyKnown => Ok(PublicationAdmissionStatus::AlreadyKnown),
+        SubmissionOutcome::Superseded { .. } | SubmissionOutcome::Reverted { .. } => {
+            Err(PublicationTransportError::InvalidResponse)
+        }
     }
 }
 
@@ -519,6 +530,30 @@ mod tests {
             window_end: 200,
             publication: Zeroizing::new(b"exact-xmr-claim-authorization".to_vec()),
         }
+    }
+
+    #[test]
+    fn only_accepted_or_known_submissions_are_admitted() {
+        assert_eq!(
+            admission_status(SubmissionOutcome::Accepted),
+            Ok(PublicationAdmissionStatus::Accepted)
+        );
+        assert_eq!(
+            admission_status(SubmissionOutcome::AlreadyKnown),
+            Ok(PublicationAdmissionStatus::AlreadyKnown)
+        );
+        assert_eq!(
+            admission_status(SubmissionOutcome::Superseded {
+                planned_nonce: 1,
+                live_nonce: 2,
+            }),
+            Err(PublicationTransportError::InvalidResponse)
+        );
+        // An included, reverted authorization is never an admission.
+        assert_eq!(
+            admission_status(SubmissionOutcome::Reverted { block_id: 7 }),
+            Err(PublicationTransportError::InvalidResponse)
+        );
     }
 
     #[tokio::test]

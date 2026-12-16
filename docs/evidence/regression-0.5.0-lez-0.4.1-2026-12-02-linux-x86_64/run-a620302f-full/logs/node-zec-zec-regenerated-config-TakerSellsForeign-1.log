@@ -1,0 +1,28 @@
+[00:14:16] === zec-regenerated-config (stamp 1796256856)
+[00:14:16] preflight: indexer historical reads
+[00:14:16]   indexer serves historical reads at the tip (9904)
+[00:14:16] preflight: LEZ finality check waived by request
+[00:14:17]   the Maker's key paid the Taker's: 9bafd19911e659e5…
+[00:14:17]   zebra: mined 1 block(s) → height 420 (the payment to the Taker's key)
+[00:14:17]   zebra: mined 100 block(s) → height 520 (the Taker's payment matures into a funder output)
+[00:14:18]   Maker CLI published offer-e2e-zectt-1796256856 on its running Node
+[00:14:23]   Taker took offer-e2e-zectt-1796256856: swap zec-a8c41837 (not_activated)
+[00:14:23]   take-time agreement: Taker funds 9bafd19911e659e5…:0, Zcash anchor 521, refund height 529
+[00:14:23]   receipt: swap zec-a8c41837f5e761c500ca2262486e82617182315a3e8d0ce716c866faef1e736f, actor config /var/lib/lez/taker/btc/swaps/a50ba9c26af295571fd2c9d0cf8fd898aa9f7f655f47e456660d3df15d1c919b/zec-actor/taker/actor-config.json
+[00:14:24]   [0 s] waiting for the Taker's zec-a8c41837 to reach awaiting_second_lock/claim_available (Taker first lock final): taker not_activated (gen 0) | actor at - | maker leased | zebra 520 | LEZ finalized 9911, tip 9915 (4 unfinalized) [heartbeat]
+[00:14:30]   [6 s] waiting for the Taker's zec-a8c41837 to reach awaiting_second_lock/claim_available (Taker first lock final): taker awaiting_first_lock (gen 0) | actor at offered | maker offered | zebra 520 | LEZ finalized 9911, tip 9915 (4 unfinalized) [heartbeat]
+[00:14:34]   zebra: mined 1 block(s) → height 521 (mempool had ['8f1bbc7e2ac1'])
+[00:14:40]   [16 s] waiting for the Taker's zec-a8c41837 to reach awaiting_second_lock/claim_available (Taker first lock final): taker awaiting_second_lock (gen 1) | actor at taker_lock_confirmed | maker taker_lock_confirmed | zebra 521 | LEZ finalized 9911, tip 9915 (4 unfinalized) [heartbeat]
+[00:14:41]   runtime configuration rendered again (chain and identities unchanged)
+[00:14:41]   restarting the Taker Node onto the re-rendered configuration
+[00:14:58]   swap zec-a8c41837 reloaded as claim_available
+[00:14:59]   [0 s] waiting for the Taker's zec-a8c41837 to reach claim_available (Taker Zcash funding → Maker LEZ lock → the Taker's revealing LEZ claim offered): taker claim_available (gen 2) | actor at both_legs_locked | maker both_legs_locked | zebra 521 | LEZ finalized 9926, tip 9931 (5 unfinalized) [heartbeat]
+[00:14:59]   zebra: mined 1 block(s) → height 522 (Taker's funding has 1 confirmation(s); the pre-reveal gate wants 2)
+[00:15:01]   Taker claimed LEZ on zec-a8c41837 (replay=False)
+[00:15:04]   [2 s] waiting for the Taker's zec-a8c41837 to reach completed (claim inclusion): taker claim_in_progress (gen 2) | actor at both_legs_locked | maker both_legs_locked | zebra 522 | LEZ finalized 9926, tip 9931 (5 unfinalized) [heartbeat]
+[00:15:13]   [11 s] waiting for the Taker's zec-a8c41837 to reach completed (claim inclusion): taker claim_in_progress (gen 3) | actor at claim_evidence_available | maker claim_evidence_available | zebra 522 | LEZ finalized 9943, tip 9947 (4 unfinalized) [heartbeat]
+[00:15:16]   zebra: mined 1 block(s) → height 523 (mempool had ['77d68eb6a77b'])
+[00:15:23]   [22 s] waiting for the Taker's zec-a8c41837 to reach completed (claim inclusion): taker completed (gen 4) | actor at completed | maker completed | zebra 523 | LEZ finalized 9943, tip 9947 (4 unfinalized) [heartbeat]
+[00:15:23]   [0 s] waiting for the Taker's zec-a8c41837 to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 9943, tip 9947 (4 unfinalized) [heartbeat]
+[00:15:23]   both Nodes report zec-a8c41837 completed
+[00:15:23] === zec-regenerated-config: passed in 68s

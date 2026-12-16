@@ -1,0 +1,40 @@
+[22:15:22] === xmr-punish (stamp 1796249722)
+[22:15:22] preflight: indexer historical reads
+[22:15:23]   indexer serves historical reads at the tip (4075)
+[22:15:23] preflight: LEZ finality check waived by request
+[22:15:23]   the Maker's LEZ owner DLaUhpxAra2d… has nonce 20 before the swap
+[22:15:29]   the Maker's Monero wallet holds 14036.607 XMR unlocked
+[22:15:40]   Maker CLI published offer-e2e-xmr-1796249722 on its running Node
+[22:16:01]   Taker took offer-e2e-xmr-1796249722: swap 894633b59a64 (not_activated)
+[22:16:01]   windows: the Maker funds by +320 s, the Taker refunds from +720 s, the Maker punishes from +1000 s
+[22:16:01]   [0 s] waiting for the Taker's 894633b59a64 to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_first_lock (actor lez_locking, gen 0) | maker leased | LEZ finalized 4100, tip 4105 (5 unfinalized) [heartbeat]
+[22:16:07]   [6 s] waiting for the Taker's 894633b59a64 to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_first_lock (actor lez_locking, gen 0) | maker offered | LEZ finalized 4100, tip 4105 (5 unfinalized) [heartbeat]
+[22:16:20]   [19 s] waiting for the Taker's 894633b59a64 to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker offered | LEZ finalized 4119, tip 4124 (5 unfinalized) [heartbeat]
+[22:16:30]   [29 s] waiting for the Taker's 894633b59a64 to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker taker_lock_confirmed | LEZ finalized 4136, tip 4142 (6 unfinalized) [heartbeat]
+[22:16:39]   [38 s] waiting for the Taker's 894633b59a64 to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker claim_available (actor both_legs_locked, gen 3) | maker taker_lock_confirmed | LEZ finalized 4136, tip 4142 (6 unfinalized) [heartbeat]
+[22:16:39]   the Taker has verified the Maker's Monero; stopping the Taker Node: it neither claims nor refunds
+[22:16:50]   [0 s] waiting for the Maker's 894633b59a64 to reach a terminal state (the punish time, then the Maker's tag 17): maker both_legs_locked (schedule leased) | LEZ finalized 4155, tip 4161 (6 unfinalized) [heartbeat]
+[22:17:51]   [61 s] waiting for the Maker's 894633b59a64 to reach a terminal state (the punish time, then the Maker's tag 17): maker both_legs_locked (schedule leased) | LEZ finalized 4210, tip 4215 (5 unfinalized) [heartbeat]
+[22:18:52]   [122 s] waiting for the Maker's 894633b59a64 to reach a terminal state (the punish time, then the Maker's tag 17): maker both_legs_locked (schedule leased) | LEZ finalized 4261, tip 4269 (8 unfinalized) [heartbeat]
+[22:19:53]   [183 s] waiting for the Maker's 894633b59a64 to reach a terminal state (the punish time, then the Maker's tag 17): maker both_legs_locked (schedule leased) | LEZ finalized 4317, tip 4325 (8 unfinalized) [heartbeat]
+[22:20:55]   [245 s] waiting for the Maker's 894633b59a64 to reach a terminal state (the punish time, then the Maker's tag 17): maker both_legs_locked (schedule leased) | LEZ finalized 4377, tip 4382 (5 unfinalized) [heartbeat]
+[22:21:56]   [306 s] waiting for the Maker's 894633b59a64 to reach a terminal state (the punish time, then the Maker's tag 17): maker both_legs_locked (schedule leased) | LEZ finalized 4410, tip 4419 (9 unfinalized) [heartbeat]
+[22:22:57]   [367 s] waiting for the Maker's 894633b59a64 to reach a terminal state (the punish time, then the Maker's tag 17): maker both_legs_locked (schedule leased) | LEZ finalized 4476, tip 4480 (4 unfinalized) [heartbeat]
+[22:23:58]   [428 s] waiting for the Maker's 894633b59a64 to reach a terminal state (the punish time, then the Maker's tag 17): maker both_legs_locked (schedule leased) | LEZ finalized 4528, tip 4537 (9 unfinalized) [heartbeat]
+[22:24:59]   [489 s] waiting for the Maker's 894633b59a64 to reach a terminal state (the punish time, then the Maker's tag 17): maker both_legs_locked (schedule leased) | LEZ finalized 4587, tip 4592 (5 unfinalized) [heartbeat]
+[22:26:01]   [551 s] waiting for the Maker's 894633b59a64 to reach a terminal state (the punish time, then the Maker's tag 17): maker both_legs_locked (schedule leased) | LEZ finalized 4641, tip 4645 (4 unfinalized) [heartbeat]
+[22:27:03]   [613 s] waiting for the Maker's 894633b59a64 to reach a terminal state (the punish time, then the Maker's tag 17): maker both_legs_locked (schedule leased) | LEZ finalized 4694, tip 4700 (6 unfinalized) [heartbeat]
+[22:28:04]   [674 s] waiting for the Maker's 894633b59a64 to reach a terminal state (the punish time, then the Maker's tag 17): maker both_legs_locked (schedule leased) | LEZ finalized 4749, tip 4754 (5 unfinalized) [heartbeat]
+[22:29:05]   [735 s] waiting for the Maker's 894633b59a64 to reach a terminal state (the punish time, then the Maker's tag 17): maker both_legs_locked (schedule leased) | LEZ finalized 4801, tip 4809 (8 unfinalized) [heartbeat]
+[22:30:07]   [797 s] waiting for the Maker's 894633b59a64 to reach a terminal state (the punish time, then the Maker's tag 17): maker both_legs_locked (schedule leased) | LEZ finalized 4858, tip 4867 (9 unfinalized) [heartbeat]
+[22:31:08]   [858 s] waiting for the Maker's 894633b59a64 to reach a terminal state (the punish time, then the Maker's tag 17): maker both_legs_locked (schedule leased) | LEZ finalized 4918, tip 4925 (7 unfinalized) [heartbeat]
+[22:32:09]   [920 s] waiting for the Maker's 894633b59a64 to reach a terminal state (the punish time, then the Maker's tag 17): maker both_legs_locked (schedule leased) | LEZ finalized 4976, tip 4981 (5 unfinalized) [heartbeat]
+[22:32:35]   [945 s] waiting for the Maker's 894633b59a64 to reach a terminal state (the punish time, then the Maker's tag 17): maker maker_recovery_available (schedule leased) | LEZ finalized 5014, tip 5018 (4 unfinalized) [heartbeat]
+[22:32:51]   [962 s] waiting for the Maker's 894633b59a64 to reach a terminal state (the punish time, then the Maker's tag 17): maker punished (schedule terminal) | LEZ finalized 5014, tip 5018 (4 unfinalized) [heartbeat]
+[22:32:52]   the Maker punished; its LEZ owner's nonce moved 20 → 21
+[22:32:59]   LEZ moved {'maker': 50000, 'taker': -50000}: the Taker's lot to the Maker
+[22:33:06]   the Maker's Monero wallet received [] during the swap (lot 1 XMR)
+[22:33:10]   the Taker's Monero wallet received [] during the swap (lot 1 XMR)
+[22:33:10]   the Maker's Monero funding 8d2f44238478eab8… stays at the shared address: neither party received it
+[22:33:10]   the Taker, back up, reads punished (actor punish_open)
+[22:33:10] === xmr-punish: passed in 1068s

@@ -1,51 +1,39 @@
 #!/usr/bin/env bash
-# bootstrap-market.sh — deploy the escrow program and claim the wallet vaults
-# on the running LEZ chain, then publish the bootstrap manifest the Nodes
-# render into their role configuration. Idempotent: market-bootstrap.sh
-# skips every step whose on-chain effect already exists.
+# bootstrap-market.sh — check the genesis funding, deploy and verify the escrow
+# program on the running LEZ chain, then publish the bootstrap manifest the
+# Nodes render into their role configuration. Idempotent: market-bootstrap.sh
+# sends nothing for a deployment that is complete on this chain.
 #
 #   scripts/bootstrap-market.sh            (run from deploy/, after the LEZ
 #                                           services are healthy)
 #
 # Inputs, all resolved from the workspace next to this repository:
 #   runtime/runtime.env        LEZ_MARKET_ROOT (wallet identities, bootstrap)
-#   ../provision/data          escrow deployer, vault-claim tool, sidecar
-#   lez-builder:local          the ephemeral builder image
+#   <prefix>-wallet-module     the tools image: lez-escrow-deployer
+#   lez/escrow/methods/guest/deployment-manifest.toml   the pinned image id
 set -euo pipefail
 DEPLOY_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPO_ROOT="$(cd "$DEPLOY_ROOT/.." && pwd)"
-WORKSPACE="${LEZ_WORKSPACE:-$(cd "$REPO_ROOT/.." && pwd)}"
-PROVISION="${LEZ_PROVISION:-$WORKSPACE/provision/data}"
 cd "$DEPLOY_ROOT"
 # The stack's Docker network (scripts/lane.sh).
 # shellcheck source=lane.sh
 source scripts/lane.sh
 
 market_root="$(sed -n 's/^LEZ_MARKET_ROOT=//p' runtime/runtime.env | head -1)"
-# The genesis allocations gen-config.sh wrote; the claims must match them exactly.
-wallet_maker_allocation="$(sed -n 's/^LEZ_WALLET_MAKER_ALLOCATION=//p' runtime/runtime.env | head -1)"
-wallet_taker_allocation="$(sed -n 's/^LEZ_WALLET_TAKER_ALLOCATION=//p' runtime/runtime.env | head -1)"
-[[ "$wallet_maker_allocation" =~ ^[0-9]+$ && "$wallet_taker_allocation" =~ ^[0-9]+$ ]] || { echo "runtime/runtime.env carries no LEZ_WALLET_{MAKER,TAKER}_ALLOCATION; run scripts/gen-config.sh runtime again" >&2; exit 65; }
 [[ -d "$market_root/identities" ]] || { echo "LEZ_MARKET_ROOT in runtime/runtime.env must hold the wallet identities" >&2; exit 65; }
 if [[ "${LEZ_IMAGES:-build}" == pull || "${LEZ_IMAGES:-build}" == present ]]; then
-  # A release bundle (scripts/lane.sh read its release.env): no repository and
-  # no provision directory. The deployer is the one in the tools image (as
-  # start.sh's bootstrap uses it), the program the one release.env names.
-  escrow_pin="${LEZ_ESCROW_PROGRAM_ID:-}"
-  deployer=/usr/local/bin/lez-zec-escrow-v02-deployer
-  provision_mount=()
+  # A release bundle (scripts/lane.sh read its release.env): no repository; the
+  # image id is the one release.env names.
+  escrow_image_id="${LEZ_ESCROW_IMAGE_ID:-}"
 else
-  [[ -x "$PROVISION/escrow-artifact/debug/lez-zec-escrow-v02-deployer" ]] || { echo "escrow deployer missing under $PROVISION; run from-scratch.sh --only build" >&2; exit 65; }
-  escrow_pin="$(sed -n 's/^ *expected_image_id="\([0-9a-f]\{64\}\)".*/\1/p' "$REPO_ROOT/scripts/verify-lez-v02-provisional.sh" | head -1)"
-  deployer=/provision/escrow-artifact/debug/lez-zec-escrow-v02-deployer
-  provision_mount=(-v "$PROVISION:/provision:ro")
+  escrow_image_id="$(sed -n 's/^image_id = "\([0-9a-f]\{64\}\)"$/\1/p' "$REPO_ROOT/lez/escrow/methods/guest/deployment-manifest.toml" | head -1)"
 fi
-[[ "$escrow_pin" =~ ^[0-9a-f]{64}$ ]] || { echo "cannot read the escrow pin" >&2; exit 65; }
+[[ "$escrow_image_id" =~ ^[0-9a-f]{64}$ ]] || { echo "cannot read the escrow guest's pinned image id" >&2; exit 65; }
 
-# The bootstrap runs in the LEZ wallet module's image: the vault claims go
-# through lez_core (lez-wallet-vault-claim, the proof-of-concept tool's flags
-# and evidence fields); the escrow deployment is a program deployment, not a
-# wallet operation, and keeps its deployer.
+# The bootstrap runs in the tools image (the LEZ wallet module's), which
+# carries lez-escrow-deployer. The deployer talks to a sequencer on a literal
+# loopback address only: socat forwards the container's loopback ports to the
+# stack's sequencer and indexer.
 # A bundle (LEZ_IMAGES pull or present) builds nothing: the image is the release's.
 if ! docker image inspect "${LEZ_IMAGE_PREFIX:-lez}-wallet-module:${LEZ_IMAGE_TAG:-local}" >/dev/null 2>&1; then
   [[ "${LEZ_IMAGES:-build}" == build ]] ||
@@ -53,13 +41,10 @@ if ! docker image inspect "${LEZ_IMAGE_PREFIX:-lez}-wallet-module:${LEZ_IMAGE_TA
   docker compose build heartbeat >/dev/null
 fi
 docker run --rm --network "$LEZ_STACK_NETWORK" --user "$(id -u):$(id -g)" \
-  ${provision_mount[@]+"${provision_mount[@]}"} -v "$market_root:/market" -v "$DEPLOY_ROOT/scripts:/scripts:ro" \
-  -e MARKET_ROOT=/market -e ESCROW_PROGRAM_ID="$escrow_pin" \
-  -e DEPLOYER="$deployer" \
-  -e VAULT_CLAIM_BIN=/usr/local/bin/lez-wallet-vault-claim \
-  -e LEZ_BOOTSTRAP_DEFER_CLAIM="${LEZ_BOOTSTRAP_DEFER_CLAIM:-}" \
-  -e LEZ_WALLET_MAKER_ALLOCATION="$wallet_maker_allocation" -e LEZ_WALLET_TAKER_ALLOCATION="$wallet_taker_allocation" \
-  -e LEZ_HEARTBEAT_ALLOCATION="$(sed -n 's/^LEZ_HEARTBEAT_ALLOCATION=//p' runtime/runtime.env | head -1)" \
+  -v "$market_root:/market" -v "$DEPLOY_ROOT/scripts:/scripts:ro" \
+  -e MARKET_ROOT=/market -e ESCROW_IMAGE_ID="$escrow_image_id" -e DEPLOYER=/usr/local/bin/lez-escrow-deployer \
+  -e LEZ_BOOTSTRAP_DEFER_FUNDING="${LEZ_BOOTSTRAP_DEFER_FUNDING:-}" \
+  -e LEZ_WALLET_ALLOCATION="$(sed -n 's/^LEZ_WALLET_MAKER_ALLOCATION=//p' runtime/runtime.env | head -1)" \
   --entrypoint bash "${LEZ_IMAGE_PREFIX:-lez}-wallet-module:${LEZ_IMAGE_TAG:-local}" -c 'socat TCP-LISTEN:3040,bind=127.0.0.1,fork,reuseaddr TCP:sequencer:3040 &
     socat TCP-LISTEN:8779,bind=127.0.0.1,fork,reuseaddr TCP:indexer:8779 &
     sleep 1; bash /scripts/market-bootstrap.sh'

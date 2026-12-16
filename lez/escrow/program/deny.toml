@@ -1,0 +1,36 @@
+# Dependency policy of lez-escrow, the escrow handler and its client types.
+# Every entry of `ignore` names what brings the crate into this graph, why
+# the advisory is accepted here and what removes it.
+# scripts/verify-lez-escrow.sh checks this file with cargo-deny and fails when
+# the set of ignored advisories differs from the one it lists.
+[advisories]
+unmaintained = "workspace"
+yanked = "deny"
+unused-ignored-advisory = "deny"
+ignore = [
+    { id = "RUSTSEC-2025-0055", reason = "tracing-subscriber 0.2.25 enters through ark-relations 0.5.1 <- ark-groth16 0.5.0 <- risc0-groth16 3.0.6 <- risc0-zkvm 3.1.0, a dependency of lee_core (LEZ v0.4.1). The advisory is the fmt formatter writing ANSI escape sequences from logged input; ark-relations asks for the crate without default features and nothing in this graph enables fmt or ansi, so the formatter is not compiled (scripts/verify-lez-escrow.sh fails when either feature appears). risc0-zkvm 3.1.0 is the newest release and still depends on arkworks 0.5; remove this entry when a RISC Zero pin moves to ark-relations 0.6." },
+]
+
+[licenses]
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "MIT",
+    "Unicode-3.0",
+    "Zlib",
+]
+confidence-threshold = 0.93
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-git = "deny"
+unknown-registry = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = [
+    "https://github.com/logos-blockchain/logos-execution-zone.git",
+]

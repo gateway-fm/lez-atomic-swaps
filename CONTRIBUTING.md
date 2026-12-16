@@ -50,7 +50,7 @@ From the repository root, run:
 ```
 
 `check-all.sh` runs `cargo fmt --check` on every Cargo workspace of the tree
-(the root, `fuzz` and those under `compat/`), then Clippy and rustdoc with the
+(the root, `fuzz` and those under `lez/` and `compat/`), then Clippy and rustdoc with the
 flags CI uses, and the shell, workflow and Dockerfile linters that are
 installed. `--fast` limits Clippy and rustdoc to the root workspace. The lint
 jobs that open `ci.yml` run the same script.

@@ -1,0 +1,5 @@
+deploy/profiles/local-btc-demo-v1.json
+deploy/scripts/gen-config.sh
+deploy/scripts/node-e2e.py
+deploy/tests/test_deferred_funding.py
+deploy/tests/test_node_e2e_harness.py

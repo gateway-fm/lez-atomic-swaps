@@ -1,0 +1,17 @@
+[18:49:04] === survivor (stamp 179623734402)
+[18:49:04] preflight: indexer historical reads
+[18:49:04]   indexer serves historical reads at the tip (9183)
+[18:49:04] preflight: LEZ finality check waived by request
+[18:49:04]   Maker published offer-e2e-179623734402
+[18:49:09]   Taker took offer-e2e-179623734402: swap 6d0f285fc367 (not_activated)
+[18:49:09]   Taker locked lez: 0480b122b7aa (replay=False)
+[18:49:10]   [0 s] waiting for the Taker's 6d0f285fc367 to reach claim_available (Maker funding): taker awaiting_first_lock (gen 0) | maker leased | LEZ finalized 9179, tip 9184 (5 unfinalized) [heartbeat]
+[18:49:21]   [11 s] waiting for the Taker's 6d0f285fc367 to reach claim_available (Maker funding): taker awaiting_second_lock (gen 1) | maker taker_lock_confirmed | LEZ finalized 9192, tip 9204 (12 unfinalized) [heartbeat]
+[18:49:31]   [21 s] waiting for the Taker's 6d0f285fc367 to reach claim_available (Maker funding): taker claim_available (gen 2) | maker both_legs_locked | LEZ finalized 9192, tip 9204 (12 unfinalized) [heartbeat]
+[18:49:32]   Taker claimed Bitcoin (replay=False)
+[18:49:32]   [0 s] waiting for the Taker's 6d0f285fc367 to reach both_legs_locked/claim_in_progress/completed: taker claim_in_progress (gen 2) | maker both_legs_locked | LEZ finalized 9192, tip 9204 (12 unfinalized) [heartbeat]
+[18:49:32]   stopping the Taker Node right after its revealing claim
+[18:49:43]   [0 s] waiting for the Maker to complete without the Taker: maker claim_evidence_available, the Taker Node stopped | LEZ finalized 9215, tip 9222 (7 unfinalized) [heartbeat]
+[18:49:54]   [0 s] waiting for the Taker's 6d0f285fc367 to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 9215, tip 9222 (7 unfinalized) [heartbeat]
+[18:49:55]   both Nodes report 6d0f285fc367 completed
+[18:49:55] === survivor: passed in 51s

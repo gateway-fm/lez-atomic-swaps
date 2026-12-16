@@ -1,0 +1,49 @@
+[22:41:22] === xmr-custody-credit-refund (stamp 179625128202)
+[22:41:22] preflight: indexer historical reads
+[22:41:22]   indexer serves historical reads at the tip (5473)
+[22:41:22] preflight: LEZ finality check waived by request
+[22:41:22]   custody credit: waiting for the taker's escrow to be funded, then 1 unit(s) from heartbeat-echo-02: /usr/local/bin/lez-custody-credit-probe --sequencer-url http://127.0.0.1:3040/ --escrow-program-id 5e968884224861e08ee48139d8d3532244814fbd2200cace6f566e76e0f55e47 --depositor 22MgQXWf8uBUZp1S955DLkABRTiD674KXMqyrVF61nFt --private-key-file /tmp/custody-credit-probe.key --amount 1 --wait-funded-seconds 3600 --observe-seconds 60
+[22:41:39]   the Taker Node refunds by itself: false
+[22:41:45]   the Maker's Monero wallet holds 17236.695 XMR unlocked
+[22:41:53]   Maker CLI published offer-e2e-xmr-179625128202 on its running Node
+[22:42:11]   Taker took offer-e2e-xmr-179625128202: swap bafb6b02f3ce (not_activated)
+[22:42:11]   windows: the Maker funds by +320 s, the Taker refunds from +720 s, the Maker punishes from +1000 s
+[22:42:11]   [0 s] waiting for the Taker's bafb6b02f3ce to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_first_lock (actor lez_locking, gen 0) | maker leased | LEZ finalized 5502, tip 5507 (5 unfinalized) [heartbeat]
+[22:42:18]   [6 s] waiting for the Taker's bafb6b02f3ce to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_first_lock (actor lez_locking, gen 0) | maker offered | LEZ finalized 5519, tip 5525 (6 unfinalized) [heartbeat]
+[22:42:24]   custody credit: 1 unit(s) to 35041b3adea5… in block 5529; custody 50000 → 50001 (lot 50000), escrow Funded
+[22:42:34]   [22 s] waiting for the Taker's bafb6b02f3ce to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker taker_lock_confirmed | LEZ finalized 5519, tip 5525 (6 unfinalized) [heartbeat]
+[22:42:47]   [35 s] waiting for the Taker's bafb6b02f3ce to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_second_lock (actor both_legs_locked, gen 2) | maker taker_lock_confirmed | LEZ finalized 5536, tip 5544 (8 unfinalized) [heartbeat]
+[22:42:50]   [38 s] waiting for the Taker's bafb6b02f3ce to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker claim_available (actor both_legs_locked, gen 3) | maker taker_lock_confirmed | LEZ finalized 5536, tip 5544 (8 unfinalized) [heartbeat]
+[22:42:50]   the Maker's Monero is at depth; the Taker does not claim it
+[22:42:50]   [0 s] waiting for the Taker's bafb6b02f3ce to reach refund_available (the agreement's refund time): taker claim_available (actor both_legs_locked, gen 3) | maker taker_lock_confirmed | LEZ finalized 5536, tip 5544 (8 unfinalized) [heartbeat]
+[22:43:53]   [62 s] waiting for the Taker's bafb6b02f3ce to reach refund_available (the agreement's refund time): taker claim_available (actor both_legs_locked, gen 3) | maker both_legs_locked | LEZ finalized 5589, tip 5601 (12 unfinalized) [heartbeat]
+[22:44:55]   [125 s] waiting for the Taker's bafb6b02f3ce to reach refund_available (the agreement's refund time): taker claim_available (actor both_legs_locked, gen 3) | maker both_legs_locked | LEZ finalized 5647, tip 5653 (6 unfinalized) [heartbeat]
+[22:45:58]   [188 s] waiting for the Taker's bafb6b02f3ce to reach refund_available (the agreement's refund time): taker claim_available (actor both_legs_locked, gen 3) | maker both_legs_locked | LEZ finalized 5701, tip 5709 (8 unfinalized) [heartbeat]
+[22:47:01]   [250 s] waiting for the Taker's bafb6b02f3ce to reach refund_available (the agreement's refund time): taker claim_available (actor both_legs_locked, gen 3) | maker both_legs_locked | LEZ finalized 5759, tip 5762 (3 unfinalized) [heartbeat]
+[22:48:04]   [313 s] waiting for the Taker's bafb6b02f3ce to reach refund_available (the agreement's refund time): taker claim_available (actor both_legs_locked, gen 3) | maker both_legs_locked | LEZ finalized 5804, tip 5812 (8 unfinalized) [heartbeat]
+[22:49:06]   [376 s] waiting for the Taker's bafb6b02f3ce to reach refund_available (the agreement's refund time): taker claim_available (actor both_legs_locked, gen 3) | maker both_legs_locked | LEZ finalized 5856, tip 5860 (4 unfinalized) [heartbeat]
+[22:50:09]   [438 s] waiting for the Taker's bafb6b02f3ce to reach refund_available (the agreement's refund time): taker claim_available (actor both_legs_locked, gen 3) | maker both_legs_locked | LEZ finalized 5904, tip 5911 (7 unfinalized) [heartbeat]
+[22:51:11]   [501 s] waiting for the Taker's bafb6b02f3ce to reach refund_available (the agreement's refund time): taker claim_available (actor both_legs_locked, gen 3) | maker both_legs_locked | LEZ finalized 5956, tip 5960 (4 unfinalized) [heartbeat]
+[22:52:14]   [563 s] waiting for the Taker's bafb6b02f3ce to reach refund_available (the agreement's refund time): taker claim_available (actor both_legs_locked, gen 3) | maker both_legs_locked | LEZ finalized 6009, tip 6012 (3 unfinalized) [heartbeat]
+[22:53:16]   [626 s] waiting for the Taker's bafb6b02f3ce to reach refund_available (the agreement's refund time): taker claim_available (actor both_legs_locked, gen 3) | maker both_legs_locked | LEZ finalized 6058, tip 6068 (10 unfinalized) [heartbeat]
+[22:53:54]   [663 s] waiting for the Taker's bafb6b02f3ce to reach refund_available (the agreement's refund time): taker refund_available (actor refund_available, gen 6) | maker both_legs_locked | LEZ finalized 6097, tip 6100 (3 unfinalized) [heartbeat]
+[22:53:54]   Taker refund admitted (replay=False)
+[22:53:55]   [1 s] waiting for the Taker's bafb6b02f3ce to reach refunded (tag 16 final): taker refund_in_progress (actor refund_available, gen 6) | maker both_legs_locked | LEZ finalized 6097, tip 6100 (3 unfinalized) [heartbeat]
+[22:54:09]   [14 s] waiting for the Taker's bafb6b02f3ce to reach refunded (tag 16 final): taker refund_in_progress (actor refund_in_flight, gen 8) | maker both_legs_locked | LEZ finalized 6097, tip 6100 (3 unfinalized) [heartbeat]
+[22:54:16]   [22 s] waiting for the Taker's bafb6b02f3ce to reach refunded (tag 16 final): taker refunded (actor refunded, gen 9) | maker both_legs_locked | LEZ finalized 6113, tip 6116 (3 unfinalized) [heartbeat]
+[22:54:17]   [0 s] waiting for the Maker's bafb6b02f3ce to reach a terminal state (the Maker's Monero refund sweep): maker both_legs_locked (schedule leased) | LEZ finalized 6113, tip 6116 (3 unfinalized) [heartbeat]
+[22:55:03]   [45 s] waiting for the Maker's bafb6b02f3ce to reach a terminal state (the Maker's Monero refund sweep): maker maker_recovery_available (schedule leased) | LEZ finalized 6148, tip 6154 (6 unfinalized) [heartbeat]
+[22:55:28]   [71 s] waiting for the Maker's bafb6b02f3ce to reach a terminal state (the Maker's Monero refund sweep): maker refunded (schedule terminal) | LEZ finalized 6163, tip 6173 (10 unfinalized) [heartbeat]
+[22:55:28]   [0 s] waiting for LEZ finality to reach block 6185 (the swap's last LEZ transaction): LEZ finalized 6163, tip 6173 (10 unfinalized) [heartbeat] | LEZ finalized 6163, tip 6173 (10 unfinalized) [heartbeat]
+[22:55:34]   [6 s] waiting for LEZ finality to reach block 6185 (the swap's last LEZ transaction): LEZ finalized 6183, tip 6188 (5 unfinalized) [heartbeat] | LEZ finalized 6183, tip 6188 (5 unfinalized) [heartbeat]
+[22:55:54]   LEZ is final through block 6185 after 26s
+[22:55:58]   settled refunded: LEZ moved {'maker': 0, 'taker': 0} as both Nodes say
+[22:56:01]   the Maker's Monero wallet received [('a9f7172e468b7029', 0.9981892)] during the swap (lot 1 XMR)
+[22:56:03]   the Taker's Monero wallet received [] during the swap (lot 1 XMR)
+[22:56:20]   the Taker Node refunds by itself: true
+[22:56:20]   [0 s] waiting for LEZ finality to reach block 6223 (the swap's last LEZ transaction): LEZ finalized 6212, tip 6219 (7 unfinalized) [heartbeat] | LEZ finalized 6212, tip 6219 (7 unfinalized) [heartbeat]
+[22:56:36]   LEZ is final through block 6223 after 16s
+[22:56:36]   settled refunded: LEZ moved {'maker': 0, 'taker': 0} as both Nodes say
+[22:56:36]   [0 s] waiting for LEZ finality to reach block 6239 (the swap's ending): LEZ finalized 6233, tip 6238 (5 unfinalized) [heartbeat] | LEZ finalized 6233, tip 6238 (5 unfinalized) [heartbeat]
+[22:56:56]   the escrow account 4ZxEuG7Qkn2J… still holds the stranger's 1 unit(s) after the ending
+[22:56:56] === xmr-custody-credit-refund: passed in 935s

@@ -1,0 +1,209 @@
+
+[23:48:58] === logos-happy (TakerSellsLez)
+
+[23:49:15] both Basecamps recreated on the logos transport
+
+[23:49:42] the Taker's Delivery node dials the Maker's at /ip4/172.24.0.9/tcp/60000/p2p/16Uiu2HAmUtqCZURpHZc2CavGpKCWC2K8odNCuByipiVcooaLHt4B
+
+[23:50:03] the Taker's Basecamp, as the Node's user: no Delivery directory, no Maker socket
+   4713
+   {"delivery_sources":[{"directory":"/var/lib/lez/taker/delivery","maker_public_key":"022bcad2f290702f8ff5064cd86551c7149dad07e673350036e3a3dafdda499314","source_id":"local-maker"}],"chat_socket":"/run/lez/taker/logos-chat-proxy.sock"}
+
+[23:50:04] Maker desk publishes TakerSellsLez Zcash offers from its form until two are pending
+  [32m✓[0m maker: the Maker's Basecamp shows its desk with a live Node
+  [32m✓[0m maker: real Node health
+  [32m✓[0m maker: Node-indexed BTC offer inventory
+3 passed, 0 failed
+
+[23:50:10] Taker desk takes an offer (the Taker Node reserves, plans, signs and activates)
+  [32m✓[0m taker: the Taker's Basecamp shows its desk with a live Node
+  [32m✓[0m taker: wallet-indexed BTC order book is ready
+  [32m✓[0m taker: real Node health
+  [32m✓[0m taker: taking one offer prepares the real Taker BTC action
+4 passed, 0 failed
+   zec-df988fc5ce0bd9353776cbf7bdedfbb4e00ed6e7507cc7182ffe9dba1f4a7dea not_activated 0 -
+
+[23:50:20] taken over Logos Delivery and Chat in 10 s (discovery, conversation, reservation, ceremony)
+
+[23:50:20] Maker desk shows zec-df988fc5 at awaiting_taker_claim
+
+[23:50:20] driving the Taker's ZEC actor on the Node until zec-df988fc5 shows claim_available
+  [32m✓[0m maker: the Maker's Basecamp shows its desk with a live Node
+  [32m✓[0m maker: real Node health
+  [32m✓[0m maker: Node-indexed BTC offer inventory
+  label: Waiting for the Taker's Zcash claim
+  Node-owned swap: Maker reached awaiting_taker_claim (awaiting_taker_claim)
+  [32m✓[0m maker: wait awaiting_taker_claim reached by the Node
+4 passed, 0 failed
+   [23:50:21]   take-time agreement: Maker funds 584892463b137adf…:0, Zcash anchor 1119, refund height 1135
+   [23:50:21]   receipt: swap zec-df988fc5ce0bd9353776cbf7bdedfbb4e00ed6e7507cc7182ffe9dba1f4a7dea, actor config /var/lib/lez/taker/btc/swaps/a1183309b1f38df212389db092286c44c7fc696dcf00ee9ba0c838d40e84f493/zec-actor/taker/actor-config.json
+   [23:50:22]   [0 s] waiting for the Taker's zec-df988fc5 to reach claim_available (zec-drive to claim_available): taker awaiting_first_lock (gen 0) | actor at offered | maker offered | zebra 1118 | LEZ finalized 8790, tip 8800 (10 unfinalized) [heartbeat]
+   [23:50:38]   [16 s] waiting for the Taker's zec-df988fc5 to reach claim_available (zec-drive to claim_available): taker awaiting_second_lock (gen 1) | actor at taker_lock_confirmed | maker offered | zebra 1118 | LEZ finalized 8806, tip 8818 (12 unfinalized) [heartbeat]
+   [23:50:45]   zebra at 1118: not mining, the Maker's Zcash funding is not out yet
+   [23:50:58]   zebra: mined 1 block(s) → height 1119 (mempool had ['bacb7355a0df'])
+   [23:51:05]   [44 s] waiting for the Taker's zec-df988fc5 to reach claim_available (zec-drive to claim_available): taker claim_available (gen 2) | actor at both_legs_locked | maker both_legs_locked | zebra 1119 | LEZ finalized 8816, tip 8837 (21 unfinalized) [heartbeat]
+   [23:51:05]   zebra: mined 1 block(s) → height 1120 (Maker's funding has 1 confirmation(s); the pre-reveal gate wants 2)
+   [23:51:05]   taker zec-df988fc5 is claim_available
+
+[23:51:05] Taker desk: claim_zec on zec-df988fc5
+  [32m✓[0m taker: the Taker's Basecamp shows its desk with a live Node
+  [32m✓[0m taker: perform claim_zec
+2 passed, 0 failed
+
+
+[23:51:07] Taker desk shows zec-df988fc5 at completed
+[23:51:07] Maker desk shows zec-df988fc5 at completed
+
+[23:51:07] driving the Taker's ZEC actor on the Node until zec-df988fc5 shows completed
+  [32m✓[0m maker: the Maker's Basecamp shows its desk with a live Node
+  [32m✓[0m maker: real Node health
+  [32m✓[0m maker: Node-indexed BTC offer inventory
+  Node-owned swap: Maker reached completed (completed)
+  [32m✓[0m maker: wait completed reached by the Node
+4 passed, 0 failed
+   [23:51:08]   take-time agreement: Maker funds 584892463b137adf…:0, Zcash anchor 1119, refund height 1135
+   [23:51:08]   receipt: swap zec-df988fc5ce0bd9353776cbf7bdedfbb4e00ed6e7507cc7182ffe9dba1f4a7dea, actor config /var/lib/lez/taker/btc/swaps/a1183309b1f38df212389db092286c44c7fc696dcf00ee9ba0c838d40e84f493/zec-actor/taker/actor-config.json
+   [23:51:09]   [0 s] waiting for the Taker's zec-df988fc5 to reach completed (zec-drive to completed): taker claim_in_progress (gen 2) | actor at both_legs_locked | maker claim_evidence_available | zebra 1120 | LEZ finalized 8816, tip 8837 (21 unfinalized) [heartbeat]
+   [23:51:09]   zebra: mined 1 block(s) → height 1121 (mempool had ['2491d7ab505b'])
+   [23:51:15]   [7 s] waiting for the Taker's zec-df988fc5 to reach completed (zec-drive to completed): taker claim_in_progress (gen 3) | actor at claim_evidence_available | maker completed | zebra 1121 | LEZ finalized 8816, tip 8837 (21 unfinalized) [heartbeat]
+   [23:51:20]   [11 s] waiting for the Taker's zec-df988fc5 to reach completed (zec-drive to completed): taker completed (gen 4) | actor at claim_evidence_available | maker completed | zebra 1121 | LEZ finalized 8849, tip 8852 (3 unfinalized) [heartbeat]
+   [23:51:20]   taker zec-df988fc5 is completed
+  [32m✓[0m taker: the Taker's Basecamp shows its desk with a live Node
+  [32m✓[0m taker: swap reaches completed
+2 passed, 0 failed
+[23:51:29]   take-time agreement: Maker funds 584892463b137adf…:0, Zcash anchor 1119, refund height 1135
+[23:51:29]   receipt: swap zec-df988fc5ce0bd9353776cbf7bdedfbb4e00ed6e7507cc7182ffe9dba1f4a7dea, actor config /var/lib/lez/taker/btc/swaps/a1183309b1f38df212389db092286c44c7fc696dcf00ee9ba0c838d40e84f493/zec-actor/taker/actor-config.json
+[23:51:29]   ZEC evidence written to <checkout>/deploy/runtime/lanes/2/evidence/zec/zec-df988fc5ce0bd9353776cbf7bdedfbb4e00ed6e7507cc7182ffe9dba1f4a7dea.json (taker completed, maker completed, funding 1119, spend 1121)
+
+[23:51:30] Chat gateways: Taker {"jsonrpc":"2.0","id":1,"result":{"schema_version":1,"role":"taker","session_bound":true,"session_count":1,"queued_frames":0,"pending_requests":0,"discovered_offers":6}}; Maker {"jsonrpc":"2.0","id":1,"result":{"schema_version":1,"role":"maker","session_bound":true,"session_count":1,"queued_frames":0,"pending_requests":0,"discovered_offers":0}}
+
+[23:51:30] Taker gateway offers from Delivery: 1 offer(s) of 1 Maker(s): ['022bcad2f290']
+
+[23:51:30] Logos phase kept in runtime/lanes/2/evidence/logos/20261202T234859Z-Zcash-TakerSellsLez (both containers since 2026-12-02T23:48:59Z, both Chat module logs)
+   == 20261202T234859Z-Zcash-TakerSellsLez
+      online: Maker 23:49:41.690, Taker 23:50:04.935; conversation created 23:50:14.228
+      first request 23:50:14.392, 7806 B: 9.5 s after the Taker came online, 32.7 s after the Maker; relay peers then: Taker ?, Maker ?
+      Chat: the Taker sent 5 message(s), the Maker received 5
+      first request: 1 copy sent before the Maker's first answer (23:50:14.392); the Maker's Chat module received it at 23:50:14.416, copy 1
+
+[23:51:30] maker Delivery node: errors, warnings and peer events
+   2026-12-02T23:49:32.885417460Z [LogosObject] RemoteTransportConnection: returning RemoteLogosObject for: "capability_module"
+   2026-12-02T23:49:33.587499990Z [2026-12-02 23:49:33.587] [out] [delivery_module] WRN 2026-12-02 23:49:33.586+00:00 configuration flag ignored                 topics="waku cli args" tid=390 detail="--websocket-port is ignored: --websocket-support is not enabled"
+   2026-12-02T23:49:33.589356095Z [[RemoteTransportConnection: Connecting to registry: "local:logos_lez_atomic_swap_maker_backend_d22b4bac1726" at "23:49:33.589"
+   2026-12-02T23:49:33.590100350Z RemoteTransportConnection: Registry connect attempt started (no peer contact yet): "local:logos_lez_atomic_swap_maker_backend_d22b4bac1726"
+   2026-12-02T23:49:33.590115747Z RemoteTransportConnection: Connecting to registry: "local:logos_capability_module_d22b4bac1726" at "23:49:33.589"
+   2026-12-02T23:49:33.590119117Z RemoteTransportConnection: Registry connect attempt started (no peer contact yet): "local:logos_capability_module_d22b4bac1726"
+   2026-12-02T23:49:33.590122097Z RemoteTransportConnection: Requesting object: "capability_module" at "23:49:33.590"
+   2026-12-02T23:49:33.590124836Z [LogosObject] RemoteTransportConnection: returning RemoteLogosObject for: "capability_module"
+   2026-12-02T23:49:33.680017274Z RemoteTransportConnection: Connecting to registry: "local:logos_lez_atomic_swap_maker_backend_d22b4bac1726" at "23:49:33.679"
+   2026-12-02T23:49:33.680020103Z RemoteTransportConnection: Registry connect attempt started (no peer contact yet): "local:logos_lez_atomic_swap_maker_backend_d22b4bac1726"
+   2026-12-02T23:49:33.680022364Z RemoteTransportConnection: Connecting to registry: "local:logos_capability_module_d22b4bac1726" at "23:49:33.680"
+   2026-12-02T23:49:33.680024673Z RemoteTransportConnection: Registry connect attempt started (no peer contact yet): "local:logos_capability_module_d22b4bac1726"
+   2026-12-02T23:49:33.729079790Z RemoteTransportConnection: Requesting object: "capability_module" at "23:49:33.729"
+   2026-12-02T23:49:33.780747156Z [LogosObject] RemoteTransportConnection: returning RemoteLogosObject for: "capability_module"
+   2026-12-02T23:49:33.813163820Z RemoteTransportConnection: Requesting object: "lez_atomic_swap_maker_backend" at "23:49:33.813"
+   2026-12-02T23:49:33.813197340Z [LogosObject] RemoteTransportConnection: returning RemoteLogosObject for: "lez_atomic_swap_maker_backend"
+   2026-12-02T23:49:41.719168682Z [2026-12-02 23:49:41.714] [info] [logos] [delivery_module] DeliveryModuleImpl: Send failed for topic: /lez-atomic-swaps/1/offers/json, reason: Send failed: node has no connected peer (NotConnected)
+   2026-12-02T23:49:41.722640295Z [2026-12-02 23:49:41.720] [info] [logos] [delivery_module] DeliveryModuleImpl: Send failed for topic: /lez-atomic-swaps/1/offers/json, reason: Send failed: node has no connected peer (NotConnected)
+   2026-12-02T23:49:41.724008942Z [2026-12-02 23:49:41.723] [info] [logos] [delivery_module] DeliveryModuleImpl: Send failed for topic: /lez-atomic-swaps/1/offers/json, reason: Send failed: node has no connected peer (NotConnected)
+   2026-12-02T23:49:41.728219420Z [2026-12-02 23:49:41.728] [info] [logos] [delivery_module] DeliveryModuleImpl: Send failed for topic: /lez-atomic-swaps/1/offers/json, reason: Send failed: node has no connected peer (NotConnected)
+   2026-12-02T23:49:51.302354289Z [2026-12-02 23:49:51.302] [info] [logos] [delivery_module] DeliveryModuleImpl: Send failed for topic: /lez-atomic-swaps/1/offers/json, reason: Send failed: node has no connected peer (NotConnected)
+   2026-12-02T23:49:51.304029156Z [2026-12-02 23:49:51.303] [info] [logos] [delivery_module] DeliveryModuleImpl: Send failed for topic: /lez-atomic-swaps/1/offers/json, reason: Send failed: node has no connected peer (NotConnected)
+   2026-12-02T23:49:51.305598763Z [2026-12-02 23:49:51.305] [info] [logos] [delivery_module] DeliveryModuleImpl: Send failed for topic: /lez-atomic-swaps/1/offers/json, reason: Send failed: node has no connected peer (NotConnected)
+   2026-12-02T23:49:51.307926662Z [2026-12-02 23:49:51.307] [info] [logos] [delivery_module] DeliveryModuleImpl: Send failed for topic: /lez-atomic-swaps/1/offers/json, reason: Send failed: node has no connected peer (NotConnected)
+   2026-12-02T23:50:01.328543232Z [2026-12-02 23:50:01.328] [info] [logos] [delivery_module] DeliveryModuleImpl: Send failed for topic: /lez-atomic-swaps/1/offers/json, reason: Send failed: node has no connected peer (NotConnected)
+   2026-12-02T23:50:01.335817686Z [2026-12-02 23:50:01.334] [info] [logos] [delivery_module] DeliveryModuleImpl: Send failed for topic: /lez-atomic-swaps/1/offers/json, reason: Send failed: node has no connected peer (NotConnected)
+   2026-12-02T23:50:01.344215785Z [2026-12-02 23:50:01.341] [info] [logos] [delivery_module] DeliveryModuleImpl: Send failed for topic: /lez-atomic-swaps/1/offers/json, reason: Send failed: node has no connected peer (NotConnected)
+   2026-12-02T23:50:01.360137834Z [2026-12-02 23:50:01.357] [info] [logos] [delivery_module] DeliveryModuleImpl: Send failed for topic: /lez-atomic-swaps/1/offers/json, reason: Send failed: node has no connected peer (NotConnected)
+   2026-12-02T23:50:05.159536256Z [QmlInspector] Client connected from "::ffff:127.0.0.1"
+   2026-12-02T23:50:05.163130164Z [QmlInspector] Client disconnected
+   2026-12-02T23:50:05.208458126Z [QmlInspector] Client connected from "::1"
+   2026-12-02T23:50:10.664364397Z [QmlInspector] Client disconnected
+   2026-12-02T23:50:21.395373954Z [QmlInspector] Client connected from "::ffff:127.0.0.1"
+   2026-12-02T23:50:21.398355748Z [QmlInspector] Client disconnected
+   2026-12-02T23:50:21.441424329Z [QmlInspector] Client connected from "::1"
+   2026-12-02T23:51:03.389803229Z [QmlInspector] Client disconnected
+   2026-12-02T23:51:08.131763743Z [QmlInspector] Client connected from "::ffff:127.0.0.1"
+   2026-12-02T23:51:08.131822173Z [QmlInspector] Client disconnected
+   2026-12-02T23:51:08.227402730Z [QmlInspector] Client connected from "::1"
+   2026-12-02T23:51:19.815722687Z [QmlInspector] Client disconnected
+
+[23:51:30] taker Delivery node: errors, warnings and peer events
+   2026-12-02T23:49:57.883206478Z [LogosObject] RemoteTransportConnection: returning RemoteLogosObject for: "capability_module"
+   2026-12-02T23:49:57.942236854Z RemoteTransportConnection: Connecting to registry: "local:logos_lez_swap_node_4990d0b70a49" at "23:49:57.928"
+   2026-12-02T23:49:57.942239211Z RemoteTransportConnection: Registry connect attempt started (no peer contact yet): "local:logos_lez_swap_node_4990d0b70a49"
+   2026-12-02T23:49:57.942241199Z RemoteTransportConnection: Connecting to registry: "local:logos_capability_module_4990d0b70a49" at "23:49:57.928"
+   2026-12-02T23:49:57.942243270Z RemoteTransportConnection: Registry connect attempt started (no peer contact yet): "local:logos_capability_module_4990d0b70a49"
+   2026-12-02T23:49:59.693755181Z RemoteTransportConnection: Requesting object: "capability_module" at "23:49:59.694"
+   2026-12-02T23:49:59.697355290Z [LogosObject] RemoteTransportConnection: returning RemoteLogosObject for: "capability_module"
+   2026-12-02T23:49:59.756916899Z RemoteTransportConnection: Connecting to registry: "local:logos_lez_taker_node_4990d0b70a49" at "23:49:59.757"
+   2026-12-02T23:49:59.757157155Z RemoteTransportConnection: Registry connect attempt started (no peer contact yet): "local:logos_lez_taker_node_4990d0b70a49"
+   2026-12-02T23:49:59.757823236Z RemoteTransportConnection: Connecting to registry: "local:logos_capability_module_4990d0b70a49" at "23:49:59.757"
+   2026-12-02T23:49:59.757836550Z RemoteTransportConnection: Registry connect attempt started (no peer contact yet): "local:logos_capability_module_4990d0b70a49"
+   2026-12-02T23:49:59.758123982Z RemoteTransportConnection: Requesting object: "capability_module" at "23:49:59.758"
+   2026-12-02T23:49:59.758139168Z [LogosObject] RemoteTransportConnection: returning RemoteLogosObject for: "capability_module"
+   2026-12-02T23:50:00.782203414Z RemoteTransportConnection: Connecting to registry: "local:logos_lez_atomic_swap_taker_backend_4990d0b70a49" at "23:50:00.782"
+   2026-12-02T23:50:00.782258474Z RemoteTransportConnection: Registry connect attempt started (no peer contact yet): "local:logos_lez_atomic_swap_taker_backend_4990d0b70a49"
+   2026-12-02T23:50:00.782269062Z RemoteTransportConnection: Connecting to registry: "local:logos_capability_module_4990d0b70a49" at "23:50:00.782"
+   2026-12-02T23:50:00.782271498Z RemoteTransportConnection: Registry connect attempt started (no peer contact yet): "local:logos_capability_module_4990d0b70a49"
+   2026-12-02T23:50:00.783216321Z RemoteTransportConnection: Requesting object: "capability_module" at "23:50:00.782"
+   2026-12-02T23:50:00.783289737Z [LogosObject] RemoteTransportConnection: returning RemoteLogosObject for: "capability_module"
+   2026-12-02T23:50:00.801876535Z [2026-12-02 23:50:00.801] [out] [delivery_module] WRN 2026-12-02 23:50:00.800+00:00 configuration flag ignored                 topics="waku cli args" tid=374 detail="--websocket-port is ignored: --websocket-support is not enabled"
+   2026-12-02T23:50:00.818148457Z RemoteTransportConnection: Connecting to registry: "local:logos_lez_atomic_swap_taker_backend_4990d0b70a49" at "23:50:00.818"
+   2026-12-02T23:50:00.818244691Z RemoteTransportConnection: Registry connect attempt started (no peer contact yet): "local:logos_lez_atomic_swap_taker_backend_4990d0b70a49"
+   2026-12-02T23:50:00.818388421Z RemoteTransportConnection: Connecting to registry: "local:logos_capability_module_4990d0b70a49" at "23:50:00.818"
+   2026-12-02T23:50:00.818393461Z RemoteTransportConnection: Registry connect attempt started (no peer contact yet): "local:logos_capability_module_4990d0b70a49"
+   2026-12-02T23:50:00.861197448Z RemoteTransportConnection: Requesting object: "capability_module" at "23:50:00.861"
+   2026-12-02T23:50:00.872924786Z [LogosObject] RemoteTransportConnection: returning RemoteLogosObject for: "capability_module"
+   2026-12-02T23:50:00.899882229Z RemoteTransportConnection: Requesting object: "lez_atomic_swap_taker_backend" at "23:50:00.899"
+   2026-12-02T23:50:00.899916606Z [LogosObject] RemoteTransportConnection: returning RemoteLogosObject for: "lez_atomic_swap_taker_backend"
+   2026-12-02T23:50:11.265401439Z [QmlInspector] Client connected from "::ffff:127.0.0.1"
+   2026-12-02T23:50:11.266962565Z [QmlInspector] Client disconnected
+   2026-12-02T23:50:11.299387716Z [QmlInspector] Client connected from "::1"
+   2026-12-02T23:50:20.461244005Z [QmlInspector] Client disconnected
+   2026-12-02T23:51:06.029972788Z [QmlInspector] Client connected from "::ffff:127.0.0.1"
+   2026-12-02T23:51:06.030007702Z [QmlInspector] Client disconnected
+   2026-12-02T23:51:06.076789041Z [QmlInspector] Client connected from "::1"
+   2026-12-02T23:51:07.518076968Z [QmlInspector] Client disconnected
+   2026-12-02T23:51:08.086249666Z [QmlInspector] Client connected from "::ffff:127.0.0.1"
+   2026-12-02T23:51:08.098222067Z [QmlInspector] Client disconnected
+   2026-12-02T23:51:08.160685281Z [QmlInspector] Client connected from "::1"
+   2026-12-02T23:51:28.577560089Z [QmlInspector] Client disconnected
+
+[23:51:30] maker Chat module:
+   2026-12-02T23:49:41.690 INFO: chat_module::actions: delivery is online
+   2026-12-02T23:50:14.416 INFO: chat_module::actions: received 7806 bytes in 45af6fd1805a46acc1f237832ba1ccb2 from 4c7930d9
+   2026-12-02T23:50:14.889 INFO: chat_module::actions: sent 3903 bytes to 45af6fd1805a46acc1f237832ba1ccb2
+   2026-12-02T23:50:16.165 INFO: chat_module::actions: received 10468 bytes in 45af6fd1805a46acc1f237832ba1ccb2 from 4c7930d9
+   2026-12-02T23:50:16.254 INFO: chat_module::actions: sent 4164 bytes to 45af6fd1805a46acc1f237832ba1ccb2
+   2026-12-02T23:50:16.418 INFO: chat_module::actions: received 4032 bytes in 45af6fd1805a46acc1f237832ba1ccb2 from 4c7930d9
+   2026-12-02T23:50:17.404 INFO: chat_module::actions: received 4032 bytes in 45af6fd1805a46acc1f237832ba1ccb2 from 4c7930d9
+   2026-12-02T23:50:18.406 INFO: chat_module::actions: received 4032 bytes in 45af6fd1805a46acc1f237832ba1ccb2 from 4c7930d9
+   2026-12-02T23:50:19.189 INFO: chat_module::actions: sent 423 bytes to 45af6fd1805a46acc1f237832ba1ccb2
+
+[23:51:31] taker Chat module:
+   2026-12-02T23:50:04.935 INFO: chat_module::actions: delivery is online
+   2026-12-02T23:50:14.228 INFO: chat_module::actions: created direct conversation 45af6fd1805a46acc1f237832ba1ccb2
+   2026-12-02T23:50:14.392 INFO: chat_module::actions: sent 7806 bytes to 45af6fd1805a46acc1f237832ba1ccb2
+   2026-12-02T23:50:14.897 INFO: chat_module::actions: received 3903 bytes in 45af6fd1805a46acc1f237832ba1ccb2 from c2ba126c
+   2026-12-02T23:50:16.140 INFO: chat_module::actions: sent 10468 bytes to 45af6fd1805a46acc1f237832ba1ccb2
+   2026-12-02T23:50:16.272 INFO: chat_module::actions: received 4164 bytes in 45af6fd1805a46acc1f237832ba1ccb2 from c2ba126c
+   2026-12-02T23:50:16.389 INFO: chat_module::actions: sent 4032 bytes to 45af6fd1805a46acc1f237832ba1ccb2
+   2026-12-02T23:50:17.394 INFO: chat_module::actions: sent 4032 bytes to 45af6fd1805a46acc1f237832ba1ccb2
+   2026-12-02T23:50:18.389 INFO: chat_module::actions: sent 4032 bytes to 45af6fd1805a46acc1f237832ba1ccb2
+   2026-12-02T23:50:19.199 INFO: chat_module::actions: received 423 bytes in 45af6fd1805a46acc1f237832ba1ccb2 from c2ba126c
+
+[23:51:31] the Taker Node's last lines:
+   taker actor zec-df988fc5ce0bd9353776cbf7bdedfbb4e00ed6e7507cc7182ffe9dba1f4a7dea: activate → activated - (phase offered, revision 0, next create_and_fund_lez)
+   taker actor zec-df988fc5ce0bd9353776cbf7bdedfbb4e00ed6e7507cc7182ffe9dba1f4a7dea: drive → submitted lez_initialize (phase offered, revision 0, next create_and_fund_lez)
+   taker actor zec-df988fc5ce0bd9353776cbf7bdedfbb4e00ed6e7507cc7182ffe9dba1f4a7dea: drive → submitted lez_fund (phase offered, revision 0, next create_and_fund_lez)
+   taker actor zec-df988fc5ce0bd9353776cbf7bdedfbb4e00ed6e7507cc7182ffe9dba1f4a7dea: drive → projected taker_first_lock (phase taker_lock_confirmed, revision 1, next wait)
+   taker actor zec-df988fc5ce0bd9353776cbf7bdedfbb4e00ed6e7507cc7182ffe9dba1f4a7dea: drive → awaiting_observation maker_lock (phase taker_lock_confirmed, revision 1, next wait)
+   taker actor zec-df988fc5ce0bd9353776cbf7bdedfbb4e00ed6e7507cc7182ffe9dba1f4a7dea: drive → projected maker_lock (phase both_legs_locked, revision 2, next claim_zcash)
+   taker actor zec-df988fc5ce0bd9353776cbf7bdedfbb4e00ed6e7507cc7182ffe9dba1f4a7dea: claim → awaiting_observation zcash_revealing_claim (phase both_legs_locked, revision 2, next claim_zcash)
+   taker actor zec-df988fc5ce0bd9353776cbf7bdedfbb4e00ed6e7507cc7182ffe9dba1f4a7dea: claim → projected zcash_revealing_claim (phase claim_evidence_available, revision 3, next wait)
+   taker actor zec-df988fc5ce0bd9353776cbf7bdedfbb4e00ed6e7507cc7182ffe9dba1f4a7dea: drive → projected lez_followup_claim (phase completed, revision 4, next complete)
+
+[23:51:31] both Basecamps recreated on the local transport
+
+[23:52:04] === logos-happy (TakerSellsLez): passed in 186s

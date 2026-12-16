@@ -1,0 +1,84 @@
+[1/6] generating runtime config…
+runtime root: runtime
+reusing existing bitcoin RPC password
+zebra mines to the Maker's Zcash key (tmLKWy1zivcyiNwVTqKhngqEeqAvKtHqnsP): runtime/zebra/zebrad-module.json
+Monero: runtime/monero (monerod and the funding, Maker and Taker wallet-rpc)
+runtime generated at runtime
+  [time 20:11:53] runtime config: 0 s (0 s since up.sh started)
+[2/6] images…
+  all images present (use --build to rebuild)
+  [time 20:11:54] images: 1 s (1 s since up.sh started)
+[3/6] starting chains…
+ Container lez04-monerod  Running
+ Container lez04-taker-xmr-wallet  Running
+ Container lez04-bitcoin-core  Running
+ Container lez04-btc-miner  Running
+ Container lez04-network  Running
+ Container lez04-zebra  Running
+ Container lez04-xmr-funding-wallet  Running
+ Container lez04-maker-xmr-wallet  Running
+ Container lez04-indexer  Running
+ Container lez04-sequencer  Running
+ Container lez04-network  Waiting
+ Container lez04-bitcoin-core  Waiting
+ Container lez04-network  Waiting
+ Container lez04-network  Healthy
+ Container lez04-bitcoin-core  Healthy
+ Container lez04-network  Healthy
+  [time 20:11:55] start the chains (compose up): 1 s (2 s since up.sh started)
+  [time 20:11:55] chains healthy: 0 s (2 s since up.sh started)
+  [time 20:11:56] indexer check (repair-indexer.sh): 1 s (3 s since up.sh started)
+Regtest wallets ready; Maker 3400.0012406 BTC, Taker 5249.9971558 BTC spendable.
+  [time 20:11:57] Bitcoin Core wallets (seed-btc-wallets.py): 1 s (4 s since up.sh started)
+[4/6] market (genesis funding, escrow program, bootstrap manifest)…
+escrow program verified: image d0cebc709adc3b78dde805913247cbdccc9e3b55022903e8b8ab965f100fcc8d, immutable
+market bootstrap complete
+  bootstrap manifest: /market/market-bootstrap.env
+  [time 20:12:02] market bootstrap: 5 s (9 s since up.sh started)
+[5/6] Nodes…
+ Container lez04-bitcoin-core  Running
+ Container lez04-network  Running
+ Container lez04-zebra  Running
+ Container lez04-sequencer  Running
+ Container lez04-indexer  Running
+ Container lez04-maker-node  Recreate
+ Container lez04-maker-node  Recreated
+ Container lez04-network  Waiting
+ Container lez04-network  Waiting
+ Container lez04-network  Healthy
+ Container lez04-network  Healthy
+ Container lez04-sequencer  Waiting
+ Container lez04-bitcoin-core  Waiting
+ Container lez04-indexer  Waiting
+ Container lez04-indexer  Healthy
+ Container lez04-sequencer  Healthy
+ Container lez04-bitcoin-core  Healthy
+ Container lez04-maker-node  Starting
+ Container lez04-maker-node  Started
+ Container lez04-taker-node  Recreate
+ Container lez04-taker-node  Recreated
+ Container lez04-taker-node  Starting
+ Container lez04-taker-node  Started
+  [time 20:12:27] start the Nodes (compose up): 25 s (34 s since up.sh started)
+  [time 20:12:36] Nodes healthy: 9 s (43 s since up.sh started)
+  [time 20:12:37] Nodes answer owner health: 1 s (44 s since up.sh started)
+[lanes 20:13:00] lane 2 up: lez04-l2-{maker,taker}-node (maker-basel-02, taker-limmat-02), Zebra on 127.0.0.1:22242, VNC 9911/9912
+  [time 20:13:00] lanes 2..2 (lanes.sh up): 23 s (67 s since up.sh started)
+15/15 market checks passed
+  [time 20:13:04] market check (verify-market.py): 4 s (71 s since up.sh started)
+[5/6] finality heartbeat (one unit every 20 s)…
+ Container lez04-network  Running
+ Container lez04-indexer  Running
+ Container lez04-sequencer  Running
+ Container lez04-heartbeat  Running
+ Container lez04-network  Waiting
+ Container lez04-network  Waiting
+ Container lez04-network  Healthy
+ Container lez04-network  Healthy
+ Container lez04-sequencer  Waiting
+ Container lez04-indexer  Waiting
+ Container lez04-indexer  Healthy
+ Container lez04-sequencer  Healthy
+  [time 20:13:05] finality heartbeat: 1 s (72 s since up.sh started)
+[6/6] the parties' desks…
+  [time 20:13:05] desk suites: 0 s (72 s since up.sh started)

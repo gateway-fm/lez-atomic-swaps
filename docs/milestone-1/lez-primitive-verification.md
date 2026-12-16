@@ -2,7 +2,9 @@
 
 Status: complete; pinned lightweight and native sequencer lanes pass —
 2026-07-11 on the source-trace commit, 2026-09-09 on the LEZ v0.2.0 product pin
-with the validity-window reproducers
+with the validity-window reproducers. The reproducers and their runner were
+removed with the port to LEZ v0.4.1; what changed there is in
+[On LEZ v0.4.1](#on-lez-v041)
 
 ```mermaid
 flowchart TB
@@ -65,8 +67,8 @@ were re-checked on that commit; the acceptance path is unchanged.
 - `lee` public and privacy-preserving transaction tables exercise block-height
   and timestamp windows before, inside, and at both bounds. These remain in the
   optional guest-toolchain lane.
-- the sequencer reproducers are a standalone crate,
-  [`compat/lez-v0.2-sequencer-reproducers`](../../compat/lez-v0.2-sequencer-reproducers/README.md),
+- the sequencer reproducers were a standalone crate,
+  `compat/lez-v0.2-sequencer-reproducers` (removed with the port to LEZ v0.4.1),
   pinned by Cargo to the LEZ v0.2.0 crates. Nothing is patched into upstream;
   the tests start the real `sequencer_core` with its mock block publisher,
   submit through the real mempool handle, and produce blocks with the real
@@ -149,3 +151,38 @@ tests require the separate RISC Zero Rust toolchain; run them with
 `LEZ_VERIFY_GUESTS=1` after `rzup install rust`. They are additional upstream
 coverage, not an M1 exit dependency, and the project does not silently install
 that prerequisite.
+
+## On LEZ v0.4.1
+
+The port to LEZ tag `v0.4.1` removed the v0.2.0 reproducers and
+`scripts/verify-lez-primitives.sh` (ADR 0225). Two answers above change on
+v0.4.1:
+
+- **A transaction whose window is closed is included, not dropped.** On
+  v0.4.1 a transaction whose action fails, a validity window that does not
+  hold at the including block's timestamp among the causes, is included with
+  a failed receipt, charged its whole gas limit, and advances its signers'
+  nonces. Only a transaction whose fee reservation exceeds its declared
+  maximum or its payer's balance is left out. Windows are still half-open,
+  `from <= value < to`, checked against the including block's timestamp.
+  The deadlines therefore still include mempool residence, and a client
+  sends a transaction that needs a window only when the finalized state and
+  the block time admit it
+  ([ADR 0223](../architecture/0223-aggregate-signed-escrow-transactions-pay-their-own-fee.md)).
+- **The signed value is bound to the chain.** A signature covers the
+  message's hash keyed with the chain's zone (the hash of its channel id and
+  genesis block hash) and the keys the signers rotate to; a public account's
+  key rotates with every nonce.
+
+What checks the escrow's reliance on these semantics on v0.4.1: the built
+guest runs as signed transactions under LEZ's own state machine in
+`lez/escrow/methods/tests/escrow_engine.rs` (among them
+`the_refund_time_separates_claim_from_refund`,
+`a_witnessed_claim_is_one_aggregate_signature_at_nonce_zero`,
+`a_musig2_aggregate_signature_claims` and
+`a_signature_for_another_zone_is_refused`), and
+`lez/sidecar/tests/standalone_sequencer.rs` drives a real v0.4.1 standalone
+sequencer, including a reverted claim classified by its receipt and a
+transaction of another zone refused. No test on v0.4.1 compares the
+submitted and the included witness bytes of a transaction, as the v0.2.0
+reproducer did.

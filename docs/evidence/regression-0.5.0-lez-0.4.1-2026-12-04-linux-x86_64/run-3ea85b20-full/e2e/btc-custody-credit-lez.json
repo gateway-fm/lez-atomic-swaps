@@ -1,0 +1,87 @@
+{
+  "scenario": "btc-custody-credit",
+  "pair": "Bitcoin",
+  "direction": "TakerSellsLez",
+  "stamp": "1796409197",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swap_id": "fabcf6721b165cd50db31657f9e711662b746c1e80e6950fea1d765d96ccb810",
+  "bitcoin_claim": "b24a6d3f64ce88e9a0cb87cc69fd57a1a98dcb725332b8206d6e9fd2169f31d0",
+  "custody_credit": {
+    "schema": "lez_custody_credit_probe_v2",
+    "test_only": true,
+    "escrow_program_id": "9f78338c8c11d18684d347c6b415edad65ec04d6fa82bcf44a48751a5ab1b1e9",
+    "swap_id": "fabcf6721b165cd50db31657f9e711662b746c1e80e6950fea1d765d96ccb810",
+    "escrow_account": "e54eeb659f76e4ca363e8229e4616d8fecababbeb61d0e8799dc769fc53ebf79",
+    "zone": "664d23a69a6cf5bd269ac9052a8eb90ec318da60141677fd5c34851685d4528c",
+    "depositor_account": "74c1cef6f4b98bf5466b07ec3932f836e10150e0186608c4557f2e76b263da93",
+    "claimant_account": "3bf23ea150b563f3c62bd782d43ce7c4995183651e6f5632345a8cabd7692fd6",
+    "sender_account": "98568dd05ce5de7a710a0518d32524f0d7beb8a2597cfb7228e9134986a65900",
+    "sender_is_party": false,
+    "escrow_amount": 1000,
+    "credit_amount": 1,
+    "found_by": "depositor",
+    "found_in_block": 11416,
+    "transaction_id": "775c4fb5414637fa07b028189e370a9b392edcc0ab5777b7f7ebfd5198a841ed",
+    "submission": {
+      "decision": "accepted",
+      "error_code": null,
+      "error_message": null
+    },
+    "inclusion": {
+      "outcome": "succeeded",
+      "block_id": 11417,
+      "fee_paid": 4432
+    },
+    "observed_seconds": 0,
+    "before": {
+      "sequencer_tip": 11416,
+      "status": "Funded",
+      "custody_balance": 1000,
+      "sender_balance": 999999991464
+    },
+    "after": {
+      "sequencer_tip": 11417,
+      "status": "Funded",
+      "custody_balance": 1001,
+      "sender_balance": 999999987031
+    },
+    "credit_landed": true
+  },
+  "custody_credit_lez": {
+    "lez_before": {
+      "maker": 999879398444,
+      "taker": 999659838292
+    },
+    "lez_deltas": {
+      "maker": 1000,
+      "taker": -1000
+    },
+    "outcome": "completed"
+  },
+  "custody_credit_stays": {
+    "custody_account": "GS8AFvttD9L7Cm3U5ZQfVfiRpoFPqoFxDdhLdfSX2zi4",
+    "custody_after_ending": 1
+  },
+  "result": "passed",
+  "seconds": 83
+}

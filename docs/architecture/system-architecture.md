@@ -1,6 +1,7 @@
 # System architecture and actor flows
 
-Status: Living target architecture — 2026-07-18
+Status: Living target architecture — 2026-07-18; LEZ layer updated for LEZ
+v0.4.1 on 2026-12-01
 
 This is the canonical whole-system view. ADRs record why individual choices
 were made; this document shows how the choices compose into the product that
@@ -10,6 +11,74 @@ boundaries that may have partial live exercise but have not completed the shown
 end-to-end boundary. A test
 is called end to end only when it crosses the same process, RPC, persistence,
 role, and chain boundaries shown here.
+
+## The LEZ layer on LEZ v0.4.1
+
+The tree targets LEZ tag `v0.4.1`. The decisions are ADR 0221 to ADR 0226.
+
+```mermaid
+flowchart LR
+    subgraph Role["One role (Maker or Taker)"]
+        Actor["Swap actor / Node"]
+        Sidecar["LEZ sidecar (lez/sidecar)<br/>one per swap"]
+        SwapNode["lez_swap_node<br/>owner-only signer socket"]
+        Wallet["lez_core 0.8.0-sign.1<br/>role account secret"]
+    end
+    subgraph Chain["LEZ v0.4.1 devnet"]
+        Sequencer["sequencer JSON-RPC"]
+        Indexer["indexer JSON-RPC<br/>finalized blocks and receipts"]
+        subgraph EscrowAccount["escrow account = PDA(program address, swap id)"]
+            State["escrow program's actor state"]
+            Custody["native balance = custody"]
+        end
+        Header["program header account<br/>pinned image id, immutable"]
+    end
+    Deployer["lez-escrow-deployer<br/>program_loader segments + header"]
+
+    Actor <-->|"lez_bridge protocol"| Sidecar
+    Sidecar -->|"borsh message"| SwapNode
+    SwapNode --> Wallet
+    Wallet -->|"witness entry"| SwapNode
+    Sidecar -->|"sendTransaction, getZoneId,<br/>getAccount, getTransactionReceipt"| Sequencer
+    Sidecar -->|"finalized state and receipts"| Indexer
+    Sequencer --> EscrowAccount
+    Sidecar -.->|"verify header before trusting the address"| Header
+    Deployer -->|"one transaction per segment, then the header"| Sequencer
+```
+
+- **Escrow.** One account per swap, the program-derived account of the
+  program's address and the swap id, carries the escrow program's state and,
+  as its native balance, the custody (ADR 0221). `FundNative` moves the
+  amount with the depositor's lent grant in the same transaction; every
+  ending moves exactly the recorded amount out. Native LEZ only: v0.4.1 has
+  no token program (ADR 0225).
+- **Messages.** The escrow's interface is the hand-written borsh enum
+  `lez_escrow::Message` (eleven variants); the guest, the sidecar, the
+  deployer and the tests share the crate (ADR 0222).
+- **Program identity.** A program is addressed by the account of its loader
+  header. A counterparty accepts an address only if the header carries the
+  image id pinned in `lez/escrow/methods/guest/deployment-manifest.toml` and
+  is immutable. The address differs per chain and per deployer.
+- **Fees.** Every transaction pays a fee and its payer signs it. A role
+  transaction has one signer, the role account, which pays. The BTC witnessed
+  claim and the XMR claim and refund are signed by an aggregate account alone
+  at nonce 0 and paid from a fee budget funding moved to it (ADR 0223). A
+  transaction whose action fails is included and charged its whole gas
+  limit; the sidecar classifies it by its receipt and never resends its
+  bytes.
+- **Signing.** Every signature is bound to the chain's zone, the hash of its
+  channel id and genesis block hash. The role's wallet signs a transaction
+  message whose only signer is the role account, not a hash (ADR 0226).
+- **Funding.** Devnet accounts are funded at genesis (ADR 0224). There is no
+  vault, faucet or token program.
+
+What has run on v0.4.1 and what has not is in
+[`submission/LIMITATIONS.md`](../../submission/LIMITATIONS.md#lez-v041). The
+sections below record the milestone lanes as they ran: on LEZ v0.2.0 and
+v0.2.4 (the SPEL escrow with separate metadata and custody accounts, token
+escrows and vault claims) and on LEZ v0.1.2. The port to v0.4.1 removed those
+lanes and their sources (`compat/`); the ELF, ImageID, ProgramId, ports and
+paths named below are identities of that evidence, not of the current tree.
 
 ## Canonical M2 build, deployment, and actor boundary
 
@@ -60,7 +129,7 @@ flowchart LR
     Zebra --> Reverse
 ```
 
-The canonical artifact above is the only current v0.2 deployment target: ELF
+The canonical artifact above was the M2 deployment target on LEZ v0.2: ELF
 SHA-256
 `c85055f6fe85b71535a322ba84ffc612f5d093954a721ba3b529428814dc9d2e`
 and ImageID and ProgramId
@@ -1278,167 +1347,99 @@ tuple.
 
 ## LEZ escrow custody components and actor flows
 
+On LEZ v0.4.1 one account per swap holds the escrow's state and the custody
+(ADR 0221). The v0.2 escrow this section showed before the port kept the
+metadata on one program-derived account and the funds on a second,
+initialised through the authenticated-transfer program, with token custody in
+an associated token account; ADR 0012 recorded that design and is superseded.
+
 ```mermaid
 flowchart LR
-    Depositor["Depositor owner account<br/>real signer on funding"]
-    Claimant["Claimant owner account<br/>real signer on claim"]
-    Relayer["Any relayer<br/>refund / ATA creation"]
+    Depositor["Depositor account<br/>signs initialise and fund"]
+    Claimant["Claimant<br/>role account (hashlock) or<br/>aggregate account (witnessed, XMR)"]
+    Anyone["Any account: RefundNative from refund_at<br/>refund aggregate: RefundNativeXmr in [R, P)"]
 
-    subgraph EscrowProgram["SPEL ZEC escrow"]
-        Metadata["Metadata PDA<br/>terms, actors, digest, deadline, status"]
-        NativeCustody["Native custody PDA"]
-        TokenCustody["ATA(metadata, token definition)"]
+    subgraph EscrowAccount["escrow account = PDA(program address, swap id)"]
+        State["escrow program's state<br/>terms, authority, amount, status"]
+        Custody["native token's state<br/>the custody"]
     end
+    Native["native token program"]
+    Aggregate["aggregate account(s)<br/>fee budget"]
 
-    Auth["Canonical authenticated-transfer program"]
-    ATA["Official associated-token-account program"]
-    Token["Official token program"]
-    DepositorATA["ATA(depositor, definition)"]
-    ClaimantATA["ATA(claimant, definition)"]
-
-    Depositor -->|"signed native funding"| Auth
-    Auth --> NativeCustody
-    Metadata -->|"escrow PDA delegation on claim/refund"| Auth
-    NativeCustody --> Auth
-
-    Relayer -->|"permissionless create"| ATA
-    Metadata --> ATA
-    ATA -->|"nested initialize"| Token
-    Token --> TokenCustody
-    Depositor -->|"signed owner"| ATA
-    DepositorATA --> ATA
-    ATA -->|"nested token transfer"| TokenCustody
-    Metadata -->|"PDA delegation on claim/refund"| ATA
-    TokenCustody --> ATA
-    ATA -->|"fixed destination"| DepositorATA
-    ATA -->|"fixed destination"| ClaimantATA
+    Depositor -->|"FundNative with the lent grant<br/>over the depositor's balance"| State
+    State -->|"Transfer(amount)"| Native
+    State -->|"Transfer(WITNESSED_FEE_BUDGET)"| Native
+    Native --> Custody
+    Native --> Aggregate
+    Claimant -->|"ClaimNative / ClaimNativeWitnessed /<br/>ClaimNativeXmr"| State
+    Anyone --> State
+    State -->|"custody transfer of the recorded amount<br/>under the swap-id seed"| Native
 ```
 
 ```mermaid
 sequenceDiagram
     actor Depositor
     actor Claimant
-    actor Relayer
-    participant Escrow as SPEL escrow
-    participant ATA as ATA program
-    participant Token as Token program
+    actor Refunder as any account (RefundNative) or the refund aggregate (RefundNativeXmr)
+    participant Escrow as escrow actor
+    participant Native as native token
 
-    Depositor->>Escrow: initialize_token(signed owner, claimant, definition, terms)
-    Escrow-->>Escrow: bind exact actor ATAs and ATA(metadata, definition)
-    Relayer->>Escrow: create_token_custody()
-    Escrow->>ATA: Create(metadata, definition, custody ATA)
-    ATA->>Token: InitializeAccount(custody ATA) with ATA PDA seed
-    Depositor->>Escrow: fund_token(signed owner, depositor ATA, custody ATA)
-    Escrow->>ATA: Transfer(owner, depositor ATA, custody ATA)
-    ATA->>Token: Transfer with depositor-ATA PDA seed
-    alt claim before deadline
-        Claimant->>Escrow: claim_token(signed owner, preimage)
-        Escrow->>ATA: Transfer(metadata PDA, custody ATA, claimant ATA)
-        ATA->>Token: Transfer with custody-ATA PDA seed
-    else refund at or after deadline
-        Relayer->>Escrow: refund_token(custody ATA, fixed depositor ATA)
-        Escrow->>ATA: Transfer(metadata PDA, custody ATA, depositor ATA)
-        ATA->>Token: Transfer with custody-ATA PDA seed
+    Depositor->>Escrow: InitializeNative / InitializeNativeWitnessed / InitializeNativeXmr (signed)
+    Depositor->>Escrow: FundNative (signed; grant over the depositor's balance)
+    Escrow->>Native: Transfer(amount) to the escrow account, fee budgets to aggregate accounts
+    alt claim before refund_at
+        Claimant->>Escrow: claim (preimage, or aggregate signature at nonce 0)
+        Escrow->>Native: custody transfer(amount) to the claimant
+    else refund from refund_at
+        Refunder->>Escrow: RefundNative / RefundNativeXmr
+        Escrow->>Native: custody transfer(amount) to the depositor
     end
 ```
+
+The program never reads the custody balance: it records the amount it moved
+in and pays exactly that amount out. A third party's credit to the escrow
+account blocks nothing and stays there. The XMR escrow adds
+`AuthorizeNativeXmrClaim` (tag 14) before its claim and `PunishNativeXmr`
+(tag 17) from the punish time; its refund (tag 16) is open in [R, P).
+The handler's rules are tested in `lez/escrow/program/src/tests.rs` and the
+built guest under LEZ's own state machine in
+`lez/escrow/methods/tests/escrow_engine.rs`.
 
 ## Deployable guest and standalone block flow
 
 ```mermaid
 flowchart LR
-    Source["SPEL escrow source"] --> Guest["Risc0 3.0.5 guest wrapper"]
-    Builder["Pinned guest-builder image digest"] --> ELF["Checked ELF<br/>SHA-256 + ImageID"]
-    Guest --> Builder
-    Manifest["Tracked artifact manifest"] --> Preflight["Verify exact manifest bytes<br/>ELF SHA-256 + ImageID"]
-    ELF --> Preflight
-    Preflight --> Process["External lez-standalone-node"]
-    Process --> Home["Fresh mode-0700 node home"]
-    R0VM["Exact r0vm 3.0.5"] --> Clock["Mandatory clock execution"]
-    Process --> Clock
-    Clock --> ReadyBlock["Persisted readiness block"]
-    ELF --> RPC["sendTransaction ProgramDeployment"]
-    Process --> RPC
-    RPC --> Mempool["Standalone mempool"]
-    ReadyBlock --> Mempool
-    Mempool --> Validate["Block-time deployment validation"]
-    R0VM --> Validate
-    Validate --> Block["Canonical persisted block"]
-    Block --> Query["Exact getTransaction + containing getBlock"]
-    Query --> DeploymentCheck["Verify deployment variant, hash,<br/>block identity and ELF-derived ProgramId"]
-    Process --> BuiltIn["getProgramIds static built-ins<br/>bind authenticated_transfer only"]
-    Actors --> ActorCheck["getAccount ownership + balance checks"]
-    BuiltIn --> ActorCheck
-    DeploymentCheck --> Readiness["No-clobber mode-0600 schema-v2 readiness<br/>endpoint + tx/block/program + built-in + keys"]
-    ActorCheck --> Readiness
-    Readiness -.-> ActorRunner["Reference actor runner"]
-    Actors["Funded depositor + claimant keys"] --> NativeLifecycle["Signed native initialise / fund / claim"]
-    Relayer["Permissionless refund relayer"] --> NativeLifecycle
-    NativeLifecycle --> RPC
-    Block --> NativeState["Metadata status + exact custody/actor balances"]
-    NativeState --> CostReplay["Deterministic production-state replay<br/>Clock excluded"]
-    CostReplay --> CostEvidence["12 attributed Risc0 sessions<br/>cycle invariants + budgets + JSON"]
-    TokenActors["Two definitions + owner keys + actor ATAs"] --> TokenLifecycle["Initialize / custody / fund / claim / refund"]
-    TokenLifecycle --> RPC
-    Block --> TokenState["Definition-bound holdings + exact supply conservation"]
-    TokenState --> TokenCostReplay["Deterministic token replay<br/>Clock/setup excluded"]
-    TokenCostReplay --> TokenCostEvidence["Escrow + ATA + Token sessions<br/>invariants + budgets + JSON"]
-    V02Pins["LEZ v0.2.0 + exact SPEL PR head"] --> V02Guest["Risc0 v0.2 escrow guest"]
-    V02Builder["Pinned Docker guest-builder<br/>Rust 1.94.1 + immutable digest"] --> V02Artifact["Canonical v0.2 ELF c85055...9d2e<br/>ImageID and ProgramId 5cf8c5...29c1"]
-    V02Guest --> V02Builder
-    V02Artifact --> V02Local["Recursive native + two-definition token<br/>claim/refund + rollback tests"]
-    V02Artifact --> V02LocalDeployer["Checked local ProgramDeployment<br/>tx bd1680...733f"]
-    V02LocalDeployer --> V02DeployProof["Indexer Finalized proof<br/>block 2582"]
-    V02DeployProof --> V02FullLocal
-    V02Artifact --> V02Deployer["Exact-once fixed-URL<br/>official-RPC deployer"]
-    V02Artifact --> V02Sidecar["Official-wire prepare + one-attempt Claim GREEN<br/>actual-node effects GREEN"]
-    V02Sidecar --> V02FullLocal["Bedrock + indexer + non-standalone sequencer<br/>both independent actor corridors GREEN"]
-    V02Deployer -.-> Testnet["Official v0.2 testnet<br/>deployment + cost evidence"]
-
-    classDef planned stroke-dasharray: 5 5,fill:#fff7e6,stroke:#9a6700;
-    classDef running fill:#e6ffec,stroke:#1a7f37;
-    class Testnet,ActorRunner planned;
-    class V02FullLocal running;
+    Source["lez/escrow/program + methods/guest"] --> Builder["risc0-guest-builder r0.1.94.1<br/>digest-pinned image"]
+    Builder --> ELF["lez_escrow.bin<br/>SHA-256 + image id"]
+    Manifest["deployment-manifest.toml<br/>binary_sha256 + image_id"] --> Check["build refuses another image id"]
+    ELF --> Check
+    Check --> Deployer["lez-escrow-deployer deploy<br/>loopback sequencer only"]
+    Deployer -->|"WriteSegment x3, paid by the payer"| Loader["program_loader"]
+    Deployer -->|"CreateHeader, immutable"| Loader
+    Loader --> Header["header account = program address"]
+    Header --> Verify["lez-escrow-deployer verify /<br/>sidecar verify_pinned_escrow_program"]
+    Engine["escrow_engine.rs<br/>built guest under LEZ's state machine"] --> Cycles["executor cycles per message<br/>docs/lez-compute-units.md"]
+    ELF --> Engine
+    Sidecar["lez/sidecar/tests/standalone_sequencer.rs"] --> Standalone["v0.4.1 standalone sequencer"]
+    ELF --> Sidecar
 ```
 
-The deployment proof uses port `0`, a fresh mode-0700 sequencer home,
-deterministic genesis inputs, an exact `r0vm` path, and no shared Docker project
-or chain state. The external process rejects the guest before home creation if
-its bytes or manifest differ from the embedded tracked identity, and refuses to
-reuse another activity's home or readiness path. Deployment admission alone is
-deliberately insufficient: the readiness block proves the mandatory
-clock/executor/store loop first, transaction lookup proves the deployment
-reached the block store rather than only the mempool. The helper locates the
-exact transaction in a post-submit block and retains its hash plus containing
-block ID/hash. `getProgramIds` binds only the static authenticated-transfer
-built-in used as actor owner; official account RPC then revalidates both
-deterministic actors before a private schema-v2 mode-0600 handoff is published.
-The solid native lifecycle uses the actual funded genesis roles,
-validates signer-bound claim and permissionless-refund boundaries against
-canonical block time, and asserts exact balances. The solid token lifecycle
-uses two definitions, owner-signed ATA funding/claim, permissionless custody and
-refund, and cross-definition substitution negatives. Token replay attributes
-the escrow/ATA/nested-Token recursion while excluding setup and Clock noise.
-The solid v0.2 branch builds an independently locked guest/generated client
-through the pinned Risc0 Docker builder, binds ELF SHA-256
-`c85055f6...9d2e` and ImageID and ProgramId `5cf8c5a4...29c1`, and runs
-recursive native plus two-definition token claim/refund tests. Historical
-`40c9d37c...8021` and `f8385049...0fbe` identities remain only with the
-immutable pre-canonical evidence that produced them. A child-transfer overflow regression proves the metadata and every
-touched account roll back together. The v0.2 deployer validates immutable
-endpoint/channel/built-ins/artifact identity, submits once, and accepts only the
-exact transaction in its containing block; ambiguity or timeout is never
-retried. The solid v0.2 sidecar node represents tested describe/health/decoder,
-native initialize/fund preparation, deterministic maker/taker Vault Claim
-preparation, hardened durable exact-byte restart, and the role-bound
-attempt-before-call Vault Claim submission state machine. The full-local edge
-is solid because the canonical forward and reverse runs crossed the official
-sidecar, three-service LEZ stack, independent actor state, and Zebra in both
-happy directions after the exact deployment was finalized. Actual-node restart, refund, reorg, and fault recovery remain open.
-The dashed public-testnet edge and deployed-runtime costs are deferred to production
-readiness under ADR 0023. The v0.1.2 cost replay executes the same guest instructions through
-LEZ production state transitions, counts the escrow root and
-authenticated-transfer child, and compares generated JSON with the checked
-evidence artifact.
+`scripts/verify-lez-escrow.sh` builds the guest in the pinned builder image
+and checks it against `binary_sha256` and `image_id` of the manifest. The
+deployer derives the segment and header accounts from the payer's secret and
+the image id, so the same payer deploys at the same address and a stopped
+run continues where it stopped; it accepts only a sequencer on a literal
+loopback address. The deployment's cost on a v0.4.1 standalone sequencer is
+in [`docs/lez-compute-units.md`](../lez-compute-units.md#deployment). The
+sidecar's real-chain test deploys the escrow, checks its header and drives a
+hashlock swap, a witnessed claim, a refund, a reverted claim and a
+transaction of another zone against a v0.4.1 standalone sequencer.
+
+The milestone runs used the v0.2 lane: a SPEL escrow built from LEZ v0.2.0
+and SPEL sources into ELF `c85055f6...9d2e` (ImageID and ProgramId
+`5cf8c5a4...29c1`), deployed by a `ProgramDeployment` transaction, with a
+v0.1.2 standalone-node lane and cost replay before it. Those lanes are
+removed; their evidence stays under `docs/evidence/`.
 
 ## Zcash competing-fork consensus flow
 

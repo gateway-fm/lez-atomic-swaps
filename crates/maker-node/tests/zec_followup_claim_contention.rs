@@ -317,6 +317,7 @@ impl Ledger {
                     ChainPosition::new(Hex32::from_bytes([0x82; 32]), CLAIM_HEIGHT, 0),
                     AccountIds::new(vec![claimant]).unwrap(),
                     true,
+                    true,
                 ),
                 NativeClaimInstructionFacts::new(
                     program,
@@ -324,7 +325,7 @@ impl Ledger {
                     terms.swap_id(),
                     RevealingPreimage::new(preimage),
                 ),
-                EscrowMetadataFacts::from_lee_v0_2_native_terms(
+                EscrowMetadataFacts::from_native_terms(
                     metadata,
                     program,
                     custody,
@@ -746,14 +747,11 @@ fn canonical_lez_taker_lock(agreement: &ZecAgreementV1) -> CanonicalLezEscrowObs
     let terms = agreement.lez_terms();
     let LezAssetV1::Native {
         authenticated_transfer_program_id,
-    } = terms.asset()
-    else {
-        panic!("the fixture agreement sells native LEZ")
-    };
+    } = terms.asset();
     let depositor = *agreement.lez_account(agreement.lez_depositor());
     let claimant = *agreement.lez_account(agreement.lez_claimant());
     let metadata = LezEscrowMetadataSnapshotV1::new(
-        2,
+        lez_zec_swap_sdk::LEZ_ESCROW_STATE_VERSION,
         *agreement.onchain_swap_id(),
         *agreement.agreement_commitment(),
         *agreement.secret_digest(),

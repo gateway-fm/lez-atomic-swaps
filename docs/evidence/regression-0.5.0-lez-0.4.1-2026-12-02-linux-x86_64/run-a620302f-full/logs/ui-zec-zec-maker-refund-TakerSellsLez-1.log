@@ -1,0 +1,79 @@
+
+[01:02:27] === zec-maker-refund (TakerSellsLez)
+
+[01:02:27] publishing Zcash offer(s) on the running Maker Node (agreed at take time; no Node recreated)
+   [01:02:28]   Maker CLI published offer-e2e-zectt-1796259748 on its running Node
+
+[01:02:29] Taker desk takes an offer (the Taker Node reserves, plans, signs and activates)
+  [32m✓[0m taker: the Taker's Basecamp shows its desk with a live Node
+  [32m✓[0m taker: wallet-indexed BTC order book is ready
+  [32m✓[0m taker: real Node health
+  [32m✓[0m taker: taking one offer prepares the real Taker BTC action
+4 passed, 0 failed
+   zec-8bfab6f8397d732b92bcf101d1f92881fe0f008c455de876275e3f2577f5c99d awaiting_first_lock 0 -
+
+[01:02:34] The Taker Node drives the LEZ lock on its own; the Maker Node funds Zcash, and zebra is mined only for what waits in the mempool, so the funding stays one block deep and the Taker cannot claim
+   [01:02:35]   take-time agreement: Maker funds 1491719e5d005fe0…:0, Zcash anchor 1054, refund height 1070
+   [01:02:35]   receipt: swap zec-8bfab6f8397d732b92bcf101d1f92881fe0f008c455de876275e3f2577f5c99d, actor config /var/lib/lez/taker/btc/swaps/d70871718bedab178eed43d4371f117bcf60e6677c9f67ef1c202d08eb42828a/zec-actor/taker/actor-config.json
+   [01:02:35]   [0 s] waiting for the Taker actor of zec-8bfab6f8 to reach phase awaiting_maker_confirmations/both_legs_locked (zec-drive to phase both_legs_locked|awaiting_maker_confirmations): taker awaiting_first_lock | actor at offered | maker offered | zebra 1053 | LEZ finalized 12178, tip 12185 (7 unfinalized) [heartbeat]
+   [01:02:52]   [17 s] waiting for the Taker actor of zec-8bfab6f8 to reach phase awaiting_maker_confirmations/both_legs_locked (zec-drive to phase both_legs_locked|awaiting_maker_confirmations): taker awaiting_second_lock | actor at taker_lock_confirmed | maker offered | zebra 1053 | LEZ finalized 12178, tip 12185 (7 unfinalized) [heartbeat]
+   [01:02:59]   zebra: mined 1 block(s) → height 1054 (mempool had ['f9914cd590d9'])
+   [01:03:02]   [27 s] waiting for the Taker actor of zec-8bfab6f8 to reach phase awaiting_maker_confirmations/both_legs_locked (zec-drive to phase both_legs_locked|awaiting_maker_confirmations): taker claim_available | actor at both_legs_locked | maker both_legs_locked | zebra 1054 | LEZ finalized 12195, tip 12200 (5 unfinalized) [heartbeat]
+   [01:03:02]   taker zec-8bfab6f8 is claim_available
+
+[01:03:02] The Taker never claims. Once its claim window closes, zebra reaches the refund height and the Maker Node refunds its Zcash first
+   [01:03:03]   take-time agreement: Maker funds 1491719e5d005fe0…:0, Zcash anchor 1054, refund height 1070
+   [01:03:03]   mining zebra to the agreement's refund height now: the Maker's Zcash refund is the earlier one
+   [01:03:03]   zebra: mined 16 block(s) → height 1070 (Zcash refund height)
+   [01:03:03]   Maker refund queued: {"schema_version": 1, "swap_id": "zec-8bfab6f8397d732b92bcf101d1f92881fe0f008c455de876275e3f2577f5c99d", "action": "refund", "requested_after_generation": 14, "
+   [01:03:04]   [0 s] waiting for the Maker's Zcash refund of zec-8bfab6f8 in a block: maker both_legs_locked, refund not in a block | zebra 1070 | LEZ finalized 12195, tip 12200 (5 unfinalized) [heartbeat]
+   [01:03:09]   zebra: mined 1 block(s) → height 1071 (mempool had ['dcaa6833a4c2'])
+   [01:03:09]   [5 s] waiting for the Maker's Zcash refund of zec-8bfab6f8 in a block: maker both_legs_locked, refund in a block | zebra 1071 | LEZ finalized 12195, tip 12200 (5 unfinalized) [heartbeat]
+   [01:03:19]   Maker's Zcash refund dcaa6833a4c23436f6b77af48b475636cb59c595a3894680bd76f5f76abecc65 is in zebra block 1071 (maker_leg_refunded), 311 s before the claim window closes
+   [01:03:20]   take-time agreement: Maker funds 1491719e5d005fe0…:0, Zcash anchor 1054, refund height 1070
+   [01:03:20]   waiting 445s for the agreement's LEZ refund time (the profile's delay after its LEZ anchor)
+   [01:03:20]   [0 s] waiting for for the agreement's LEZ refund time (the profile's delay after its LEZ anchor): sleeping | LEZ finalized 12208, tip 12217 (9 unfinalized) [heartbeat]
+   [01:04:20]   [60 s] waiting for for the agreement's LEZ refund time (the profile's delay after its LEZ anchor): sleeping | LEZ finalized 12255, tip 12261 (6 unfinalized) [heartbeat]
+   [01:05:20]   [120 s] waiting for for the agreement's LEZ refund time (the profile's delay after its LEZ anchor): sleeping | LEZ finalized 12291, tip 12294 (3 unfinalized) [heartbeat]
+   [01:06:20]   [180 s] waiting for for the agreement's LEZ refund time (the profile's delay after its LEZ anchor): sleeping | LEZ finalized 12332, tip 12339 (7 unfinalized) [heartbeat]
+   [01:07:20]   [240 s] waiting for for the agreement's LEZ refund time (the profile's delay after its LEZ anchor): sleeping | LEZ finalized 12380, tip 12385 (5 unfinalized) [heartbeat]
+   [01:08:20]   [300 s] waiting for for the agreement's LEZ refund time (the profile's delay after its LEZ anchor): sleeping | LEZ finalized 12428, tip 12436 (8 unfinalized) [heartbeat]
+   [01:09:20]   [360 s] waiting for for the agreement's LEZ refund time (the profile's delay after its LEZ anchor): sleeping | LEZ finalized 12479, tip 12482 (3 unfinalized) [heartbeat]
+   [01:10:20]   [420 s] waiting for for the agreement's LEZ refund time (the profile's delay after its LEZ anchor): sleeping | LEZ finalized 12524, tip 12530 (6 unfinalized) [heartbeat]
+   [01:10:45]   the agreement's LEZ refund time has passed
+
+[01:10:46] The Maker's Zcash is back and the LEZ refund time has passed; the Taker desk offers Refund and the Maker desk watches the swap end refunded
+
+
+[01:10:46] Maker desk shows zec-8bfab6f8 at refunded
+[01:10:46] Taker desk: refund_lez on zec-8bfab6f8
+  [32m✓[0m taker: the Taker's Basecamp shows its desk with a live Node
+  » The desk offers Refund for the LEZ escrow; pressing it admits the refund, which the Node drives once the escrow's refund time is reached
+  [32m✓[0m taker: perform refund_lez
+2 passed, 0 failed
+
+[01:10:54] Refund pressed once: the Taker Node's supervisor runs the admitted refund until it is final
+
+
+[01:10:54] driving the Taker's ZEC actor on the Node until zec-8bfab6f8 shows refunded
+[01:10:54] Taker desk shows zec-8bfab6f8 at refunded
+  [32m✓[0m maker: the Maker's Basecamp shows its desk with a live Node
+  [32m✓[0m maker: real Node health
+  [32m✓[0m maker: Node-indexed BTC offer inventory
+  Node-owned swap: Maker reached refunded (refunded)
+  [32m✓[0m maker: wait refunded reached by the Node
+4 passed, 0 failed
+   [01:10:54]   take-time agreement: Maker funds 1491719e5d005fe0…:0, Zcash anchor 1054, refund height 1070
+   [01:10:54]   receipt: swap zec-8bfab6f8397d732b92bcf101d1f92881fe0f008c455de876275e3f2577f5c99d, actor config /var/lib/lez/taker/btc/swaps/d70871718bedab178eed43d4371f117bcf60e6677c9f67ef1c202d08eb42828a/zec-actor/taker/actor-config.json
+   [01:10:55]   [0 s] waiting for the Taker's zec-8bfab6f8 to reach refunded (zec-drive to refunded): taker refund_in_progress (gen 2) | actor at both_legs_locked | maker maker_leg_refunded | zebra 1071 | LEZ finalized 12559, tip 12562 (3 unfinalized) [heartbeat]
+   [01:11:15]   [20 s] waiting for the Taker's zec-8bfab6f8 to reach refunded (zec-drive to refunded): taker refund_in_progress (gen 3) | actor at taker_leg_refunded | maker refunded | zebra 1071 | LEZ finalized 12574, tip 12579 (5 unfinalized) [heartbeat]
+   [01:11:21]   [27 s] waiting for the Taker's zec-8bfab6f8 to reach refunded (zec-drive to refunded): taker refunded (gen 4) | actor at refunded | maker refunded | zebra 1071 | LEZ finalized 12574, tip 12579 (5 unfinalized) [heartbeat]
+   [01:11:21]   taker zec-8bfab6f8 is refunded
+  [32m✓[0m taker: the Taker's Basecamp shows its desk with a live Node
+  [32m✓[0m taker: swap reaches refunded
+2 passed, 0 failed
+[01:11:25]   take-time agreement: Maker funds 1491719e5d005fe0…:0, Zcash anchor 1054, refund height 1070
+[01:11:25]   receipt: swap zec-8bfab6f8397d732b92bcf101d1f92881fe0f008c455de876275e3f2577f5c99d, actor config /var/lib/lez/taker/btc/swaps/d70871718bedab178eed43d4371f117bcf60e6677c9f67ef1c202d08eb42828a/zec-actor/taker/actor-config.json
+[01:11:25]   ZEC evidence written to <checkout>/deploy/runtime/evidence/zec/zec-8bfab6f8397d732b92bcf101d1f92881fe0f008c455de876275e3f2577f5c99d.json (taker refunded, maker refunded, funding 1054, spend 1071)
+
+[01:11:25] === zec-maker-refund (TakerSellsLez): passed in 538s

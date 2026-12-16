@@ -1,0 +1,39 @@
+[19:22:09] === zec-custody-credit (stamp 1796239329)
+[19:22:09] preflight: indexer historical reads
+[19:22:09]   indexer serves historical reads at the tip (10825)
+[19:22:09] preflight: LEZ finality check waived by request
+[19:22:10]   custody credit: waiting for the maker's escrow to be funded, then 1 unit(s) from heartbeat-echo-02: /usr/local/bin/lez-custody-credit-probe --sequencer-url http://127.0.0.1:3040/ --escrow-program-id 5e968884224861e08ee48139d8d3532244814fbd2200cace6f566e76e0f55e47 --depositor DLaUhpxAra2dCUdguaSBzHEHtEKGZqb8MncLegAiRbKS --private-key-file /tmp/custody-credit-probe.key --amount 1 --wait-funded-seconds 3600 --observe-seconds 60
+[19:22:10]   the Maker's key paid the Taker's: c399d1de19cd8c1d…
+[19:22:10]   zebra: mined 1 block(s) → height 426 (the payment to the Taker's key)
+[19:22:11]   zebra: mined 100 block(s) → height 526 (the Taker's payment matures into a funder output)
+[19:22:11]   Maker CLI published offer-e2e-zectt-1796239329 on its running Node
+[19:22:17]   Taker took offer-e2e-zectt-1796239329: swap zec-3d948a0f (not_activated)
+[19:22:17]   take-time agreement: Taker funds c399d1de19cd8c1d…:0, Zcash anchor 527, refund height 535
+[19:22:17]   receipt: swap zec-3d948a0f372ba50d826fb9e8c6c32d4cbc6ee4b70778c6e9f508ff95bb6e6cbe, actor config /var/lib/lez/taker/btc/swaps/b9bfbbac5edfbdcf6297a48b4ec28aa00560de69124394149a99a280684c8561/zec-actor/taker/actor-config.json
+[19:22:18]   [0 s] waiting for the Taker's zec-3d948a0f to reach claim_available (Taker Zcash funding → Maker LEZ lock → the Taker's revealing LEZ claim offered): taker not_activated (gen 0) | actor at - | maker leased | zebra 526 | LEZ finalized 10814, tip 10824 (10 unfinalized) [heartbeat]
+[19:22:24]   [6 s] waiting for the Taker's zec-3d948a0f to reach claim_available (Taker Zcash funding → Maker LEZ lock → the Taker's revealing LEZ claim offered): taker awaiting_first_lock (gen 0) | actor at offered | maker offered | zebra 526 | LEZ finalized 10836, tip 10843 (7 unfinalized) [heartbeat]
+[19:22:28]   zebra: mined 1 block(s) → height 527 (mempool had ['29630671ce21'])
+[19:22:35]   [17 s] waiting for the Taker's zec-3d948a0f to reach claim_available (Taker Zcash funding → Maker LEZ lock → the Taker's revealing LEZ claim offered): taker awaiting_second_lock (gen 1) | actor at taker_lock_confirmed | maker taker_lock_confirmed | zebra 527 | LEZ finalized 10836, tip 10843 (7 unfinalized) [heartbeat]
+[19:22:36]   custody credit: 1 unit(s) to dec143cf6359… in block 10859; custody 50000 → 50001 (lot 50000), escrow Funded
+[19:22:38]   zebra: mined 1 block(s) → height 528 (Taker's funding has 1 confirmation(s); the pre-reveal gate wants 2)
+[19:22:51]   [33 s] waiting for the Taker's zec-3d948a0f to reach claim_available (Taker Zcash funding → Maker LEZ lock → the Taker's revealing LEZ claim offered): taker claim_available (gen 2) | actor at both_legs_locked | maker both_legs_locked | zebra 528 | LEZ finalized 10854, tip 10863 (9 unfinalized) [heartbeat]
+[19:22:51]   Taker's Zcash funding 29630671ce21b9e318efcc312581f5bf03436b8d7ac19a97a1d2e34b4dfe39ae is in zebra block 527
+[19:22:52]   Taker claimed LEZ (replay=False)
+[19:22:52]   [0 s] waiting for the Taker's zec-3d948a0f to reach completed (claim inclusion): taker claim_in_progress (gen 2) | actor at both_legs_locked | maker both_legs_locked | zebra 528 | LEZ finalized 10854, tip 10863 (9 unfinalized) [heartbeat]
+[19:22:59]   [7 s] waiting for the Taker's zec-3d948a0f to reach completed (claim inclusion): taker claim_in_progress (gen 3) | actor at claim_evidence_available | maker claim_evidence_available | zebra 528 | LEZ finalized 10854, tip 10863 (9 unfinalized) [heartbeat]
+[19:22:59]   zebra: mined 1 block(s) → height 529 (mempool had ['0f3962c7795d'])
+[19:23:03]   [10 s] waiting for the Taker's zec-3d948a0f to reach completed (claim inclusion): taker completed (gen 4) | actor at completed | maker completed | zebra 529 | LEZ finalized 10875, tip 10881 (6 unfinalized) [heartbeat]
+[19:23:03]   Maker's Zcash claim 0f3962c7795dd2f147c28c5c520d495dae2116cd9b1b12ca90d2a53ddaa3c885 is in zebra block 529
+[19:23:03]   the Maker's actor submitted ['zcash_followup_claim']
+[19:23:03]   [0 s] waiting for the Taker's zec-3d948a0f to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 10875, tip 10881 (6 unfinalized) [heartbeat]
+[19:23:03]   both Nodes report zec-3d948a0f completed
+[19:23:03]   restarting the Maker Node after the completed swap (claim-journal revalidation)
+[19:23:23]   Maker restarted and still reports the swap completed
+[19:23:23]   zec-3d948a0f: the Taker re-planned its LEZ lock 0 times
+[19:23:23]   Maker lock attempt count 3 (projected the Taker's lock 1 time(s); 18 supervisor attempts over the swap); Taker LEZ re-plan count 0
+[19:23:24]   [0 s] waiting for LEZ finality to reach block 10901 (the swap's last LEZ transaction): LEZ finalized 10883, tip 10900 (17 unfinalized) [heartbeat] | LEZ finalized 10883, tip 10900 (17 unfinalized) [heartbeat]
+[19:23:44]   LEZ is final through block 10901 after 20s
+[19:23:44]   settled completed: LEZ moved {'maker': -50000, 'taker': 50000} as both Nodes say
+[19:23:44]   [0 s] waiting for LEZ finality to reach block 10922 (the swap's ending): LEZ finalized 10913, tip 10920 (7 unfinalized) [heartbeat] | LEZ finalized 10913, tip 10920 (7 unfinalized) [heartbeat]
+[19:24:04]   the escrow account FzYS8muGCh5q… still holds the stranger's 1 unit(s) after the ending
+[19:24:04] === zec-custody-credit: passed in 115s

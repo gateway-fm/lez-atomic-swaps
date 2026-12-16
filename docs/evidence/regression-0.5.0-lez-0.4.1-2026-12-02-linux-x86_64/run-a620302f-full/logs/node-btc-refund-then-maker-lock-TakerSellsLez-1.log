@@ -1,0 +1,23 @@
+[01:39:11] === refund-then-maker-lock (stamp 179626195102)
+[01:39:11] preflight: indexer historical reads
+[01:39:11]   indexer serves historical reads at the tip (13907)
+[01:39:11] preflight: LEZ finality check waived by request
+[01:39:12]   Maker published offer-e2e-179626195102
+[01:39:20]   Taker took offer-e2e-179626195102: swap faecb666b2e4 (not_activated)
+[01:39:21]   stopping the miner so the Maker's lock is broadcast on time but not yet confirmed
+[01:39:31]   Taker locked lez: 57dde34f8016 (replay=False)
+[01:39:32]   [0 s] waiting for the Maker's Bitcoin lock in the mempool (the miner held): Bitcoin mempool empty | LEZ finalized 13919, tip 13925 (6 unfinalized) [heartbeat]
+[01:39:51]   Maker's Bitcoin lock f5dda340bf19 is broadcast (in mempool), unconfirmed
+[01:39:51]   waiting 90s for the cutoff to pass with the maker lock still unconfirmed
+[01:39:51]   [0 s] waiting for for the cutoff to pass with the maker lock still unconfirmed: taker awaiting_second_lock | maker taker_lock_confirmed | LEZ finalized 13934, tip 13939 (5 unfinalized) [heartbeat]
+[01:40:52]   [60 s] waiting for for the cutoff to pass with the maker lock still unconfirmed: taker awaiting_second_lock | maker taker_lock_confirmed | LEZ finalized 13975, tip 13979 (4 unfinalized) [heartbeat]
+[01:41:23]   refund admitted at generation 1 (awaiting_second_lock → refund_in_progress); the Taker's view lists no maker lock it could rely on
+[01:41:23]   maker lock confirmed; block median 1796261962 vs cutoff 1796262052 (timely by median)
+[01:41:23]   waiting 118s for the Taker's LEZ refund window to open
+[01:41:23]   [0 s] waiting for for the Taker's LEZ refund window to open: taker refund_in_progress | maker taker_lock_confirmed | LEZ finalized 13987, tip 13993 (6 unfinalized) [heartbeat]
+[01:42:24]   [60 s] waiting for for the Taker's LEZ refund window to open: taker both_legs_locked | maker both_legs_locked | LEZ finalized 14035, tip 14041 (6 unfinalized) [heartbeat]
+[01:43:22]   [0 s] waiting for the Taker's observer to carry the admitted refund of faecb666b2e4 to refunded: taker both_legs_locked | maker both_legs_locked | LEZ finalized 14081, tip 14090 (9 unfinalized) [heartbeat]
+[01:43:28]   [5 s] waiting for the Taker's observer to carry the admitted refund of faecb666b2e4 to refunded: taker refund_available | maker maker_leg_refunded | LEZ finalized 14081, tip 14090 (9 unfinalized) [heartbeat]
+[01:43:57]   observer recovered the swap unaided; the Maker refunds its Bitcoin lock
+[01:44:02]   balances both legs refunded: maker BTC -4100 sat, LEZ +0; taker BTC +0 sat, LEZ +0
+[01:44:02] === refund-then-maker-lock: passed in 292s

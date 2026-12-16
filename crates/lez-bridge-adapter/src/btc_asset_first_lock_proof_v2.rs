@@ -20,7 +20,6 @@ use crate::{
 };
 
 const LEZ_INITIALIZE_STEP: &str = "lez.initialize";
-const LEZ_CREATE_CUSTODY_ATA_STEP: &str = "lez.create_custody_ata";
 const LEZ_FUND_STEP: &str = "lez.fund";
 
 /// SDK material cross-bound to one exact preparation and one stable finalized observation.
@@ -33,7 +32,7 @@ pub struct BtcLezAssetFirstLockProofV2 {
 }
 
 impl BtcLezAssetFirstLockProofV2 {
-    /// Exact native or token plan retained before any submission attempt.
+    /// Exact native plan retained before any submission attempt.
     pub const fn prepared(&self) -> &PreparedLezAssetFundingV1 {
         &self.prepared
     }
@@ -108,7 +107,7 @@ impl<T> LezBridgeAdapter<T>
 where
     T: LezBridgeAssetV2Transport,
 {
-    /// Observes and proves one exact native or token first-lock plan.
+    /// Observes and proves one exact native first-lock plan.
     ///
     /// No missing or unavailable read can produce this proof: every bridge error is
     /// preserved. On success, the method revalidates protocol facts, requires a
@@ -161,25 +160,11 @@ fn build_proof<E: std::error::Error + 'static>(
 
     let prepared_plan = prepared_plan(prepared_effects)?;
     let observed_plan = observed_plan(&observation.effects)?;
-    let prepared = match binding.terms().asset() {
-        lez_bridge_protocol::WitnessedLezAssetV2::Native(_) => {
-            PreparedLezAssetFundingV1::native(prepared_plan)
-        }
-        lez_bridge_protocol::WitnessedLezAssetV2::CustomToken(_) => {
-            PreparedLezAssetFundingV1::custom_token(prepared_plan)
-        }
-    }
-    .map_err(|_| BtcLezAssetFirstLockProofV2Error::InvalidSdkMaterial)?;
-    let custody = match &observation.custody {
-        WitnessedAssetCustodyFactsV2::Native(facts) => LezAssetCustodyEvidenceV1::Native {
-            custody_account: *facts.account_id.as_bytes(),
-        },
-        WitnessedAssetCustodyFactsV2::CustomToken(facts) => {
-            LezAssetCustodyEvidenceV1::CustomToken {
-                custody_ata_account: *facts.account_id.as_bytes(),
-                token_definition_account: *facts.token_definition_account_id.as_bytes(),
-            }
-        }
+    let prepared = PreparedLezAssetFundingV1::native(prepared_plan)
+        .map_err(|_| BtcLezAssetFirstLockProofV2Error::InvalidSdkMaterial)?;
+    let WitnessedAssetCustodyFactsV2::Native(custody_facts) = &observation.custody;
+    let custody = LezAssetCustodyEvidenceV1::Native {
+        custody_account: *custody_facts.account_id.as_bytes(),
     };
     let evidence = LezAssetFirstLockEvidenceV1::new(
         *binding.genesis_block_hash(),
@@ -307,7 +292,6 @@ fn exact_plan<'a, E: std::error::Error + 'static>(
 const fn step_id(step: WitnessedAssetPrepareStepV2) -> &'static str {
     match step {
         WitnessedAssetPrepareStepV2::InitializeWitnessed => LEZ_INITIALIZE_STEP,
-        WitnessedAssetPrepareStepV2::CreateCustodyAta => LEZ_CREATE_CUSTODY_ATA_STEP,
         WitnessedAssetPrepareStepV2::Fund => LEZ_FUND_STEP,
     }
 }

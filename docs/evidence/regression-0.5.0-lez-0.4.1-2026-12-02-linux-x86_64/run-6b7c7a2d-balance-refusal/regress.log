@@ -1,0 +1,10 @@
+[02:02:53] regression run: 2 tests at 6b7c7a2d (tree dirty: 0), results in runtime/regress/20261203T020253Z
+[02:02:53] profile fast: a Bitcoin block every 2 s; Maker cutoff 240 s, refunds at 420 and 840 s
+[02:02:53] lanes: 3 (lane 1 is the stack; lanes 2..3: scripts/lanes.sh up)
+[02:03:19] lanes: 2 tests on one chain of their own, lanes 1 and 2 (taker-zurich-01 and maker-basel-02 unfunded)
+[02:04:06]     new LEZ chain (1) LEZ_BOOTSTRAP_DEFER_FUNDING=taker-zurich-01 maker-basel-02
+[02:05:44]     [lane 1] node:zec:zec-balance-refusal:TakerSellsLez (try 1) starts: LEZ finalized 34, tip 58
+[02:05:44]     [lane 2] node:zec:zec-balance-refusal:TakerSellsForeign (try 1) starts: LEZ finalized 34, tip 58
+[02:07:31] === node:zec:zec-balance-refusal:TakerSellsLez (try 1, lane 1): PASSED in 107 s; LEZ finalized 157, tip 162
+[02:07:41] === node:zec:zec-balance-refusal:TakerSellsForeign (try 1, lane 2): PASSED in 117 s; LEZ finalized 164, tip 171
+[02:07:41] regression run: 2 of 2 passed in 4 min, 1 new chains, 0 profile switches, 0 frozen tries

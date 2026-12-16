@@ -13,7 +13,7 @@ workspace = true
 [dependencies]
 async-trait = "=0.1.89"
 bitcoin = { version = "=0.32.101", default-features = false, features = ["std"] }
-borsh = { version = "=1.7.0", features = ["derive"] }
+borsh = { version = "1.6.1", features = ["derive"] }
 lez-adaptor-signature = { version = "0.1.0", path = "../adaptor-signature" }
 lez-swap-core = { version = "0.1.0", path = "../swap-core" }
 lez-swap-sdk-core = { version = "0.1.0", path = "../swap-sdk-core" }

@@ -1,0 +1,40 @@
+[17:31:28] === zec-maker-claim-collision (stamp 1796405488)
+[17:31:29] preflight: indexer historical reads
+[17:31:29]   indexer serves historical reads at the tip (8533)
+[17:31:29] preflight: LEZ finality check waived by request
+[17:31:29]   maker test hook claim-nonce-thefts: cleared
+[17:31:30]   Maker CLI published offer-e2e-zectt-1796405489 on its running Node
+[17:31:34]   Taker took offer-e2e-zectt-1796405489: swap zec-145ffd92 (not_activated)
+[17:31:34]   take-time agreement: Maker funds c1a8bf19e1bd5968…:0, Zcash anchor 349, refund height 365
+[17:31:35]   receipt: swap zec-145ffd92ce19ef6c23df10bf75e186481798210d5e431b68e66c1c3cc79281da, actor config /var/lib/lez/taker/btc/swaps/e7ce3fa6e11961a0921a040b89e2605645ce3b064476daa142ef5dfa356768b9/zec-actor/taker/actor-config.json
+[17:31:35]   [0 s] waiting for the Taker's zec-145ffd92 to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker not_activated (gen 0) | actor at - | maker leased | zebra 348 | LEZ finalized 8525, tip 8529 (4 unfinalized) [heartbeat]
+[17:31:38]   [3 s] waiting for the Taker's zec-145ffd92 to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker awaiting_first_lock (gen 0) | actor at offered | maker offered | zebra 348 | LEZ finalized 8541, tip 8543 (2 unfinalized) [heartbeat]
+[17:31:52]   [17 s] waiting for the Taker's zec-145ffd92 to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker awaiting_second_lock (gen 1) | actor at offered | maker offered | zebra 348 | LEZ finalized 8541, tip 8543 (2 unfinalized) [heartbeat]
+[17:31:56]   [21 s] waiting for the Taker's zec-145ffd92 to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker awaiting_second_lock (gen 1) | actor at taker_lock_confirmed | maker offered | zebra 348 | LEZ finalized 8541, tip 8543 (2 unfinalized) [heartbeat]
+[17:31:59]   zebra at 348: not mining, the Maker's Zcash funding is not out yet
+[17:32:02]   zebra: mined 1 block(s) → height 349 (mempool had ['a32fce1dffe6'])
+[17:32:06]   [31 s] waiting for the Taker's zec-145ffd92 to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker claim_available (gen 2) | actor at both_legs_locked | maker both_legs_locked | zebra 349 | LEZ finalized 8556, tip 8559 (3 unfinalized) [heartbeat]
+[17:32:06]   zebra: mined 1 block(s) → height 350 (Maker's funding has 1 confirmation(s); the pre-reveal gate wants 2)
+[17:32:06]   maker test hook claim-nonce-thefts: 6
+[17:32:06]   Taker claimed Zcash (replay=False); the Maker's LEZ claim is to lose its nonce 6 times
+[17:32:07]   [0 s] waiting for the Taker's zec-145ffd92 to reach completed (the Maker's re-planned LEZ claim): taker claim_in_progress (gen 2) | actor at both_legs_locked | maker claim_evidence_available | zebra 350 | LEZ finalized 8556, tip 8559 (3 unfinalized) [heartbeat]
+[17:32:07]   zebra: mined 1 block(s) → height 351 (mempool had ['3a9270459087'])
+[17:32:10]   [3 s] waiting for the Taker's zec-145ffd92 to reach completed (the Maker's re-planned LEZ claim): taker claim_in_progress (gen 3) | actor at claim_evidence_available | maker claim_evidence_available | zebra 351 | LEZ finalized 8556, tip 8559 (3 unfinalized) [heartbeat]
+[17:32:30]   [23 s] waiting for the Taker's zec-145ffd92 to reach completed (the Maker's re-planned LEZ claim): taker completed (gen 4) | actor at completed | maker claim_evidence_available | zebra 351 | LEZ finalized 8570, tip 8577 (7 unfinalized) [heartbeat]
+[17:32:30]   [0 s] waiting for the Maker to land its re-planned LEZ claim of zec-145ffd92 and complete: maker completed, 0 thefts left | LEZ finalized 8570, tip 8577 (7 unfinalized) [heartbeat]
+[17:32:36]   maker test hook claim-nonce-thefts: cleared
+[17:32:36]   [0 s] waiting for the Taker's zec-145ffd92 to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 8570, tip 8577 (7 unfinalized) [heartbeat]
+[17:32:36]   both Nodes report zec-145ffd92 completed
+[17:32:36]   node: actor claim: follow-up LEZ claim superseded (planned nonce 32, live 33); re-plan 1 at nonce 33: 4a505c93ae5650961c7193ac5d3bc0d51105f6b6a77cb13f6073454c9d8d1386 -> 475bfc38dfd2915297e6113ff27262a5637ccc5f735df398f065ecc2325e27fc; 677 s left before the LEZ refu
+[17:32:36]   node: actor claim: follow-up LEZ claim superseded (planned nonce 33, live 34); re-plan 2 at nonce 34: 475bfc38dfd2915297e6113ff27262a5637ccc5f735df398f065ecc2325e27fc -> b8fec4bfd2fe3848e739e04101462869b8d68f27cffc7d8a28aa133eb175056e; 674 s left before the LEZ refu
+[17:32:36]   node: actor claim: follow-up LEZ claim superseded (planned nonce 34, live 35); re-plan 3 at nonce 35: b8fec4bfd2fe3848e739e04101462869b8d68f27cffc7d8a28aa133eb175056e -> fbc5595f56d1e8c9a128a22dd4f0b9a788031055cc8fb80d6143fe895d92cecf; 671 s left before the LEZ refu
+[17:32:36]   node: actor claim: follow-up LEZ claim superseded (planned nonce 35, live 36); re-plan 4 at nonce 36: fbc5595f56d1e8c9a128a22dd4f0b9a788031055cc8fb80d6143fe895d92cecf -> ceeeba94f3924bf73e23ec8c719048662a66921aabaf35b73906626a780c0897; 668 s left before the LEZ refu
+[17:32:36]   node: actor claim: follow-up LEZ claim superseded (planned nonce 36, live 37); re-plan 5 at nonce 37: ceeeba94f3924bf73e23ec8c719048662a66921aabaf35b73906626a780c0897 -> feb1b722d04612c1b290f47b25f6d9b373339aedea7ee3ef8bd656ec3b6e525b; 665 s left before the LEZ refu
+[17:32:36]   node: actor claim: follow-up LEZ claim superseded (planned nonce 37, live 38); re-plan 6 at nonce 38: feb1b722d04612c1b290f47b25f6d9b373339aedea7ee3ef8bd656ec3b6e525b -> c52a7e8ce3885fd369f46e35c1521e69a98c516f2004887cd3a5bc084a732a0e; 662 s left before the LEZ refu
+[17:32:36]   node: actor claim: the LEZ claim was re-planned 6 times: the account's nonce keeps being taken; it is re-planned until the LEZ refund time; needs attention (lez_claim_nonce_contention)
+[17:32:36]   the 6 thefts cost 531JCe6dxa3w… 26592 in LEZ fees
+[17:32:37]   [0 s] waiting for LEZ finality to reach block 8592 (the swap's last LEZ transaction): LEZ finalized 8570, tip 8577 (7 unfinalized) [heartbeat] | LEZ finalized 8570, tip 8577 (7 unfinalized) [heartbeat]
+[17:32:41]   [4 s] waiting for LEZ finality to reach block 8592 (the swap's last LEZ transaction): LEZ finalized 8588, tip 8594 (6 unfinalized) [heartbeat] | LEZ finalized 8588, tip 8594 (6 unfinalized) [heartbeat]
+[17:33:03]   LEZ is final through block 8592 after 26s
+[17:33:04]   settled completed: LEZ moved {'maker': 23402, 'taker': -49994} as both Nodes say
+[17:33:04] === zec-maker-claim-collision: passed in 95s

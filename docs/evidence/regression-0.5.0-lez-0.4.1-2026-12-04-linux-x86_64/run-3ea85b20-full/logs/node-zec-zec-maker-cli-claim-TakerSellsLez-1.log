@@ -1,0 +1,75 @@
+[17:14:00] === zec-maker-cli-claim (stamp 1796404440)
+[17:14:00] preflight: indexer historical reads
+[17:14:01]   indexer serves historical reads at the tip (7631)
+[17:14:01] preflight: LEZ finality check waived by request
+[17:14:01]   maker test hook hold-claim-preparations: cleared
+[17:14:01]   maker test hook hold-claim-submissions: cleared
+[17:14:03]   Maker CLI published offer-e2e-zectt-1796404442 on its running Node
+[17:14:06]   Taker took offer-e2e-zectt-1796404442: swap zec-f3a86042 (not_activated)
+[17:14:06]   take-time agreement: Maker funds 206435626462f440…:0, Zcash anchor 337, refund height 353
+[17:14:06]   receipt: swap zec-f3a860421681895dc31bbd934acde78d5bb0c75ffc1c504e5169f94cc64bbfde, actor config /var/lib/lez/taker/btc/swaps/af7ecbba41f44a36316a8b7d7907a69cb85f67a4b7a2e45e7673adffd837ea90/zec-actor/taker/actor-config.json
+[17:14:07]   [0 s] waiting for the Taker's zec-f3a86042 to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker not_activated (gen 0) | actor at - | maker leased | zebra 336 | LEZ finalized 7626, tip 7632 (6 unfinalized) [heartbeat]
+[17:14:10]   [3 s] waiting for the Taker's zec-f3a86042 to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker awaiting_first_lock (gen 0) | actor at offered | maker offered | zebra 336 | LEZ finalized 7648, tip 7652 (4 unfinalized) [heartbeat]
+[17:14:27]   [20 s] waiting for the Taker's zec-f3a86042 to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker awaiting_second_lock (gen 1) | actor at taker_lock_confirmed | maker offered | zebra 336 | LEZ finalized 7648, tip 7652 (4 unfinalized) [heartbeat]
+[17:14:30]   zebra at 336: not mining, the Maker's Zcash funding is not out yet
+[17:14:34]   zebra: mined 1 block(s) → height 337 (mempool had ['ad0e01ca7f80'])
+[17:14:37]   [30 s] waiting for the Taker's zec-f3a86042 to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker claim_available (gen 2) | actor at both_legs_locked | maker both_legs_locked | zebra 337 | LEZ finalized 7667, tip 7671 (4 unfinalized) [heartbeat]
+[17:14:37]   zebra: mined 1 block(s) → height 338 (Maker's funding has 1 confirmation(s); the pre-reveal gate wants 2)
+[17:14:37]   maker test hook hold-claim-preparations: 100
+[17:14:37]   Taker claimed Zcash (replay=False); the Maker's LEZ claim is to wait in its sidecar's hold-claim-preparations
+[17:14:38]   [0 s] waiting for the Maker's sidecar to take the hold hold-claim-preparations on zec-f3a86042: maker both_legs_locked, hook 100 | LEZ finalized 7667, tip 7671 (4 unfinalized) [heartbeat]
+[17:14:41]   the Maker's own LEZ claim waits in its sidecar (claim preparation held); lez-maker-cli monitor: schedule leased, generation 16, maker claim_evidence_available
+[17:14:41]   lez-maker-cli claim: ok after 0 s
+[17:14:42]   lez-maker-cli claim: ok after 0 s
+[17:14:42]   lez-maker-cli claim: refused after 0 s: {"code": -32009, "message": "maker actor already has a pending manual action"}
+[17:14:42]   lez-maker-cli claim admitted after generation 16 with the Maker's claim held (1 attempt(s) held so far); its repeat is a replay, a second request is refused: maker actor already has a pending manual action; clearing the hold
+[17:14:43]   maker test hook hold-claim-preparations: cleared
+[17:14:43]   [0 s] waiting for the Taker's zec-f3a86042 to reach completed (claim inclusion): taker claim_in_progress (gen 2) | actor at both_legs_locked | maker claim_evidence_available | zebra 338 | LEZ finalized 7667, tip 7671 (4 unfinalized) [heartbeat]
+[17:14:43]   zebra: mined 1 block(s) → height 339 (mempool had ['3b703146b4f6'])
+[17:14:46]   [3 s] waiting for the Taker's zec-f3a86042 to reach completed (claim inclusion): taker claim_in_progress (gen 3) | actor at claim_evidence_available | maker claim_evidence_available | zebra 339 | LEZ finalized 7667, tip 7671 (4 unfinalized) [heartbeat]
+[17:15:49]   [66 s] waiting for the Taker's zec-f3a86042 to reach completed (claim inclusion): taker completed (gen 4) | actor at completed | maker completed | zebra 339 | LEZ finalized 7720, tip 7724 (4 unfinalized) [heartbeat]
+[17:15:49]   [0 s] waiting for the Maker's zec-f3a86042 to reach a terminal state (the claim the operator asked for): maker completed (schedule terminal) | LEZ finalized 7720, tip 7724 (4 unfinalized) [heartbeat]
+[17:15:49]   [0 s] waiting for the Taker's zec-f3a86042 to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 7720, tip 7724 (4 unfinalized) [heartbeat]
+[17:15:50]   both Nodes report zec-f3a86042 completed
+[17:15:50]   lez-maker-cli monitor: zec-f3a86042 terminal at completed, the claim request e2e-cli-claim-1796404440c0 completed; history lists it Completed
+[17:15:50]   [0 s] waiting for LEZ finality to reach block 7739 (the swap's last LEZ transaction): LEZ finalized 7720, tip 7724 (4 unfinalized) [heartbeat] | LEZ finalized 7720, tip 7724 (4 unfinalized) [heartbeat]
+[17:15:54]   [4 s] waiting for LEZ finality to reach block 7739 (the swap's last LEZ transaction): LEZ finalized 7733, tip 7742 (9 unfinalized) [heartbeat] | LEZ finalized 7733, tip 7742 (9 unfinalized) [heartbeat]
+[17:16:16]   LEZ is final through block 7739 after 26s
+[17:16:17]   settled completed: LEZ moved {'maker': 50000, 'taker': -50000} as both Nodes say
+[17:16:17]   lez-maker-cli claim: refused after 0 s: {"code": -32602, "message": "maker actor manual action is unavailable"}
+[17:16:17]   zec-f3a86042 completed once: the LEZ lot moved to the Maker to the unit, and a further claim request is refused: maker actor manual action is unavailable
+[17:16:18]   Maker CLI published offer-e2e-zectt-1796404577 on its running Node
+[17:16:21]   Taker took offer-e2e-zectt-1796404577: swap zec-540b1a9c (not_activated)
+[17:16:21]   take-time agreement: Maker funds 4ee5dd38b0cbd65e…:0, Zcash anchor 340, refund height 356
+[17:16:21]   receipt: swap zec-540b1a9cf9e064d5597ad6f469ea97ba05132ef6a50239cc7bea51b8dbf377f1, actor config /var/lib/lez/taker/btc/swaps/dde5c6d5093fd93728d8b0df086b75e05ce8ed352317751b67a17d20acf75a63/zec-actor/taker/actor-config.json
+[17:16:22]   [0 s] waiting for the Taker's zec-540b1a9c to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker not_activated (gen 0) | actor at - | maker leased | zebra 339 | LEZ finalized 7756, tip 7760 (4 unfinalized) [heartbeat]
+[17:16:25]   [3 s] waiting for the Taker's zec-540b1a9c to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker awaiting_first_lock (gen 0) | actor at offered | maker offered | zebra 339 | LEZ finalized 7756, tip 7760 (4 unfinalized) [heartbeat]
+[17:16:42]   [20 s] waiting for the Taker's zec-540b1a9c to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker awaiting_second_lock (gen 1) | actor at taker_lock_confirmed | maker offered | zebra 339 | LEZ finalized 7775, tip 7780 (5 unfinalized) [heartbeat]
+[17:16:42]   zebra at 339: not mining, the Maker's Zcash funding is not out yet
+[17:16:49]   zebra: mined 1 block(s) → height 340 (mempool had ['2adeb2258d34'])
+[17:16:52]   [30 s] waiting for the Taker's zec-540b1a9c to reach claim_available (Taker LEZ lock → Maker Zcash funding → the Taker's revealing Zcash claim offered): taker claim_available (gen 2) | actor at both_legs_locked | maker both_legs_locked | zebra 340 | LEZ finalized 7775, tip 7780 (5 unfinalized) [heartbeat]
+[17:16:52]   zebra: mined 1 block(s) → height 341 (Maker's funding has 1 confirmation(s); the pre-reveal gate wants 2)
+[17:16:52]   maker test hook hold-claim-submissions: 100
+[17:16:53]   Taker claimed Zcash (replay=False); the Maker's LEZ claim is to wait in its sidecar's hold-claim-submissions
+[17:16:53]   [0 s] waiting for the Maker's sidecar to take the hold hold-claim-submissions on zec-540b1a9c: maker both_legs_locked, hook 100 | LEZ finalized 7775, tip 7780 (5 unfinalized) [heartbeat]
+[17:16:56]   the Maker's own LEZ claim waits in its sidecar (claim submission in flight); lez-maker-cli monitor: schedule leased, generation 16, maker claim_evidence_available
+[17:16:57]   lez-maker-cli claim: ok after 0 s
+[17:16:57]   lez-maker-cli claim: ok after 0 s
+[17:16:57]   lez-maker-cli claim: refused after 0 s: {"code": -32009, "message": "maker actor already has a pending manual action"}
+[17:16:57]   lez-maker-cli claim admitted after generation 16 with the Maker's claim held (1 attempt(s) held so far); its repeat is a replay, a second request is refused: maker actor already has a pending manual action; clearing the hold
+[17:16:57]   maker test hook hold-claim-submissions: cleared
+[17:16:58]   [0 s] waiting for the Taker's zec-540b1a9c to reach completed (claim inclusion): taker claim_in_progress (gen 2) | actor at both_legs_locked | maker claim_evidence_available | zebra 341 | LEZ finalized 7790, tip 7797 (7 unfinalized) [heartbeat]
+[17:16:58]   zebra: mined 1 block(s) → height 342 (mempool had ['0f6028be9893'])
+[17:17:05]   [6 s] waiting for the Taker's zec-540b1a9c to reach completed (claim inclusion): taker claim_in_progress (gen 3) | actor at claim_evidence_available | maker claim_evidence_available | zebra 342 | LEZ finalized 7790, tip 7797 (7 unfinalized) [heartbeat]
+[17:18:06]   [68 s] waiting for the Taker's zec-540b1a9c to reach completed (claim inclusion): taker completed (gen 4) | actor at completed | maker completed | zebra 342 | LEZ finalized 7851, tip 7855 (4 unfinalized) [heartbeat]
+[17:18:06]   [0 s] waiting for the Maker's zec-540b1a9c to reach a terminal state (the claim the operator asked for): maker completed (schedule terminal) | LEZ finalized 7851, tip 7855 (4 unfinalized) [heartbeat]
+[17:18:06]   [0 s] waiting for the Taker's zec-540b1a9c to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 7851, tip 7855 (4 unfinalized) [heartbeat]
+[17:18:06]   both Nodes report zec-540b1a9c completed
+[17:18:07]   lez-maker-cli monitor: zec-540b1a9c terminal at completed, the claim request e2e-cli-claim-1796404440c1 completed; history lists it Completed
+[17:18:07]   [0 s] waiting for LEZ finality to reach block 7857 (the swap's last LEZ transaction): LEZ finalized 7851, tip 7855 (4 unfinalized) [heartbeat] | LEZ finalized 7851, tip 7855 (4 unfinalized) [heartbeat]
+[17:18:27]   LEZ is final through block 7857 after 20s
+[17:18:28]   settled completed: LEZ moved {'maker': 50000, 'taker': -50000} as both Nodes say
+[17:18:28]   lez-maker-cli claim: refused after 0 s: {"code": -32602, "message": "maker actor manual action is unavailable"}
+[17:18:28]   zec-540b1a9c completed once: the LEZ lot moved to the Maker to the unit, and a further claim request is refused: maker actor manual action is unavailable
+[17:18:28]   lez-maker-cli claim admitted at claim preparation held → completed; claim submission in flight → completed
+[17:18:28] === zec-maker-cli-claim: passed in 268s

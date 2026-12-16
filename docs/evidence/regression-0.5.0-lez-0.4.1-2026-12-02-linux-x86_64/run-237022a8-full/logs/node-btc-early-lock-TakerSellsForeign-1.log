@@ -1,0 +1,21 @@
+[19:09:41] === early-lock (stamp 1796238581)
+[19:09:41] preflight: indexer historical reads
+[19:09:41]   indexer serves historical reads at the tip (10186)
+[19:09:41] preflight: LEZ finality check waived by request
+[19:09:42]   Maker published offer-e2e-1796238581
+[19:09:52]   Taker took offer-e2e-1796238581: swap 8820a48cc264 (not_activated)
+[19:09:52]   stopping the miner so the Taker's lock stays unconfirmed
+[19:10:03]   Taker locked bitcoin: acd2de7eca5d (replay=False)
+[19:10:04]   the Taker's lock acd2de7eca5d is in the mempool with 0 of 1 required confirmations; watching the Maker for 90s
+[19:11:36]   [0 s] waiting for LEZ finality to reach block 10262 (everything submitted during the hold): LEZ finalized 10255, tip 10262 (7 unfinalized) [heartbeat] | LEZ finalized 10255, tip 10262 (7 unfinalized) [heartbeat]
+[19:11:38]   the Maker stayed at offered for 90s with the lock unconfirmed; its LEZ account still holds 999894506474 | LEZ finalized 10273, tip 10281 (8 unfinalized) [heartbeat]
+[19:11:38]   the Taker's lock is confirmed; the Maker may now lock
+[19:11:39]   [0 s] waiting for the Maker's own lock record for 8820a48cc264: maker offered, no maker_lock effect | LEZ finalized 10273, tip 10281 (8 unfinalized) [heartbeat]
+[19:11:42]   [4 s] waiting for the Maker's own lock record for 8820a48cc264: maker taker_lock_confirmed, no maker_lock effect | LEZ finalized 10273, tip 10281 (8 unfinalized) [heartbeat]
+[19:12:17]   [0 s] waiting for the Taker's 8820a48cc264 to reach claim_available (Maker funding): taker claim_available (gen 2) | maker both_legs_locked | LEZ finalized 10292, tip 10301 (9 unfinalized) [heartbeat]
+[19:12:22]   Taker claimed LEZ (replay=False)
+[19:12:23]   [0 s] waiting for the Taker's 8820a48cc264 to reach completed (Maker follow-up claim): taker claim_in_progress (gen 2) | maker both_legs_locked | LEZ finalized 10313, tip 10318 (5 unfinalized) [heartbeat]
+[19:12:36]   [13 s] waiting for the Taker's 8820a48cc264 to reach completed (Maker follow-up claim): taker completed (gen 4) | maker completed | LEZ finalized 10313, tip 10318 (5 unfinalized) [heartbeat]
+[19:12:36]   both Nodes report 8820a48cc264 completed
+[19:12:37]   the Bitcoin claim 2e330b08d4b9 is a Taproot key-path spend: one 64-byte signature, no script
+[19:12:37] === early-lock: passed in 176s

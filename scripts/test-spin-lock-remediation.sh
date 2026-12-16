@@ -15,25 +15,17 @@ trap 'rm -rf "$fixture"' EXIT
 readonly -a guarded_paths=(
   Cargo.lock
   deny.toml
-  compat/lez-standalone-e2e/Cargo.lock
-  compat/lez-standalone-e2e/deny.toml
-  compat/lez-v0.2-provisional/Cargo.lock
-  compat/lez-v0.2-provisional/deny.toml
-  compat/lez-v0.2-provisional/escrow/deployer/Cargo.lock
-  compat/lez-v0.2-provisional/escrow/deployer/deny.toml
-  compat/lez-v0.2-provisional/escrow/methods/Cargo.lock
-  compat/lez-v0.2-provisional/escrow/methods/deny.toml
-  compat/lez-v0.2-provisional/escrow/methods/guest/Cargo.lock
-  compat/lez-v0.2-provisional/escrow/methods/guest/deny.toml
-  compat/lez-v0_1_2-sidecar/Cargo.lock
-  compat/lez-v0_1_2-sidecar/deny.toml
-  compat/lez-v0_2-sidecar/Cargo.lock
-  compat/lez-v0_2-sidecar/check-dependency-policy.sh
-  compat/lez-v0_2-sidecar/deny.toml
-  compat/spel-zec-escrow/Cargo.lock
-  compat/spel-zec-escrow/deny.toml
-  compat/spel-zec-escrow/methods/Cargo.lock
-  compat/spel-zec-escrow/methods/guest/Cargo.lock
+  lez/escrow/program/Cargo.lock
+  lez/escrow/program/deny.toml
+  lez/escrow/deployer/Cargo.lock
+  lez/escrow/deployer/deny.toml
+  lez/escrow/methods/Cargo.lock
+  lez/escrow/methods/deny.toml
+  lez/escrow/methods/guest/Cargo.lock
+  lez/escrow/methods/guest/deny.toml
+  lez/sidecar/Cargo.lock
+  lez/sidecar/check-dependency-policy.sh
+  lez/sidecar/deny.toml
 )
 
 restore_fixture() {
@@ -65,17 +57,17 @@ restore_fixture
 SPIN_POLICY_ROOT="$fixture" "$checker"
 
 perl -0pi -e 's/(name = "spin"\nversion = ")0\.9\.9/${1}0.9.8/' \
-  "$fixture/compat/lez-v0.2-provisional/Cargo.lock"
+  "$fixture/lez/escrow/program/Cargo.lock"
 expect_failure 'must resolve spin 0.9.9 exactly once'
 
 restore_fixture
 perl -0pi -e 's/yanked = "deny"/yanked = "allow"/' \
-  "$fixture/compat/lez-v0.2-provisional/escrow/methods/deny.toml"
+  "$fixture/lez/escrow/methods/deny.toml"
 expect_failure 'must keep yanked = "deny"'
 
 restore_fixture
 printf '\nspin_features="$(dependency_features spin@0.9.9)"\n' >> \
-  "$fixture/compat/lez-v0_2-sidecar/check-dependency-policy.sh"
+  "$fixture/lez/sidecar/check-dependency-policy.sh"
 expect_failure 'must not special-case spin'
 
 echo "spin lock remediation regression tests passed"

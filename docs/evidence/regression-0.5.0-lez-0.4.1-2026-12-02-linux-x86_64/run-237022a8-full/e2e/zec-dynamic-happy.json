@@ -1,0 +1,72 @@
+{
+  "scenario": "zec-dynamic-happy",
+  "pair": "Zcash",
+  "direction": "TakerSellsLez",
+  "stamp": "179623671403",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swap_id": "zec-45b14ff60e4f04d83b041a97af46be1f5d79343359b3c745c4e1f76be08f8297",
+  "corridor": "take-time-1796236716",
+  "profile": "deterministic-local-devnet-v7",
+  "offer_id": "offer-e2e-zecdyn-179623671403",
+  "maker_restart_after_completion": "completed",
+  "maker_funding_attempt_count": 2,
+  "maker_taker_lock_projections": 1,
+  "taker_lez_replans": [],
+  "zcash_funding": {
+    "transaction_id": "d8d82f0814b202aefd8f6e62dfe127d287b6d796874fcf7f405403da6c0e36c1",
+    "height": 218
+  },
+  "zcash_claim": {
+    "transaction_id": "43f80322ba5caea065e133cbceeb16a8ff2b0c730a34e860da3f7b49248cbda6",
+    "height": 220
+  },
+  "maker_claim_operations": [
+    "lez_followup_claim"
+  ],
+  "zcash_refund_height": 234,
+  "take_time_agreement": true,
+  "secret_custody": {
+    "taker_request_fields": [
+      "foreign_units",
+      "offer_id",
+      "reservation_id",
+      "schema_version",
+      "signed_offer_envelope",
+      "taker_funding",
+      "taker_lez_account",
+      "taker_secret_digest",
+      "taker_zcash_public_key"
+    ],
+    "secret_digest": "6c3ba3fb0bf1373d3a55ac54c3f493e83b0c0e9e2d819f26654db3713c99bef3",
+    "taker_record_carries_preimage": false,
+    "maker_swap_files": [
+      "actor-config.json",
+      "claim-recovery.key",
+      "draft.borsh",
+      "state"
+    ],
+    "maker_holds_preimage": false
+  },
+  "result": "passed",
+  "seconds": 73
+}

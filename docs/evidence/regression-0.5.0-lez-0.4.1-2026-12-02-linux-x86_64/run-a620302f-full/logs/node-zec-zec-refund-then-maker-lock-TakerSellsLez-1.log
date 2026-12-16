@@ -1,0 +1,39 @@
+[00:48:00] === zec-refund-then-maker-lock (stamp 179625888003)
+[00:48:00] preflight: indexer historical reads
+[00:48:00]   indexer serves historical reads at the tip (11507)
+[00:48:00] preflight: LEZ finality check waived by request
+[00:48:01]   Maker CLI published offer-e2e-zectt-179625888003 on its running Node
+[00:48:04]   Taker took offer-e2e-zectt-179625888003: swap zec-9f926323 (not_activated)
+[00:48:04]   take-time agreement: Maker funds 9bdbcdb584a4d476…:0, Zcash anchor 1069, refund height 1085
+[00:48:04]   receipt: swap zec-9f926323afab4fbae8f9f628de0781cd464dde2b1d7c9586613442056d911037, actor config /var/lib/lez/taker/btc/swaps/7529d561905c6bb8cc1218cc3396f21a0e1014e156e9fe8f14dbc68ff7a0993f/zec-actor/taker/actor-config.json
+[00:48:04]   the Taker Node locks LEZ; the Maker's Zcash funding will be held in zebra's mempool
+[00:48:04]   [0 s] waiting for the Taker's LEZ lock confirmed and the Maker's funding in the mempool: not yet | zebra 1068, mempool 0 | LEZ finalized 11507, tip 11511 (4 unfinalized) [heartbeat]
+[00:48:32]   the Maker's funding 391962b97e25 is broadcast, unconfirmed; waiting for the LEZ refund time
+[00:48:32]   waiting 464s for the agreement's LEZ refund time with the Maker's funding unconfirmed
+[00:48:32]   [0 s] waiting for for the agreement's LEZ refund time with the Maker's funding unconfirmed: sleeping | LEZ finalized 11519, tip 11527 (8 unfinalized) [heartbeat]
+[00:49:32]   [60 s] waiting for for the agreement's LEZ refund time with the Maker's funding unconfirmed: sleeping | LEZ finalized 11575, tip 11578 (3 unfinalized) [heartbeat]
+[00:50:32]   [120 s] waiting for for the agreement's LEZ refund time with the Maker's funding unconfirmed: sleeping | LEZ finalized 11617, tip 11620 (3 unfinalized) [heartbeat]
+[00:51:32]   [180 s] waiting for for the agreement's LEZ refund time with the Maker's funding unconfirmed: sleeping | LEZ finalized 11661, tip 11665 (4 unfinalized) [heartbeat]
+[00:52:32]   [240 s] waiting for for the agreement's LEZ refund time with the Maker's funding unconfirmed: sleeping | LEZ finalized 11709, tip 11712 (3 unfinalized) [heartbeat]
+[00:53:32]   [300 s] waiting for for the agreement's LEZ refund time with the Maker's funding unconfirmed: sleeping | LEZ finalized 11755, tip 11760 (5 unfinalized) [heartbeat]
+[00:54:32]   [360 s] waiting for for the agreement's LEZ refund time with the Maker's funding unconfirmed: sleeping | LEZ finalized 11801, tip 11808 (7 unfinalized) [heartbeat]
+[00:55:32]   [420 s] waiting for for the agreement's LEZ refund time with the Maker's funding unconfirmed: sleeping | LEZ finalized 11837, tip 11843 (6 unfinalized) [heartbeat]
+[00:56:17]   [0 s] waiting for the Taker's refund of zec-9f926323 to reach refund_in_progress/refunded: taker refund_available (generation 1) | maker taker_lock_confirmed | LEZ finalized 11886, tip 11893 (7 unfinalized) [heartbeat]
+[00:56:21]   refund request admitted (attempt 1, taker refund_available | maker: taker_lock_confirmed)
+[00:56:27]   [10 s] waiting for the Taker's refund of zec-9f926323 to reach refund_in_progress/refunded: taker refund_in_progress (generation 1) | maker taker_lock_confirmed | LEZ finalized 11886, tip 11893 (7 unfinalized) [heartbeat]
+[00:56:27]   refund admitted (refund_in_progress, generation 1), the Maker's funding still unconfirmed
+[00:56:27]   zebra: mined 1 block(s) → height 1069 (the Maker's Zcash funding, now after the refund admission)
+[00:56:27]   the Maker's funding 391962b97e25 is in zebra block 1069; the Nodes take it from here
+[00:56:27]   mining zebra to the agreement's refund height
+[00:56:27]   zebra: mined 16 block(s) → height 1085 (Zcash refund height)
+[00:56:27]   Maker refund queued: {"schema_version": 1, "swap_id": "zec-9f926323afab4fbae8f9f628de0781cd464dde2b1d7c9586613442056d911037", "action": "refund", "requested_after_generation": 124, 
+[00:56:27]   [0 s] waiting for the Maker's Zcash refund of zec-9f926323 in a block and its row terminal: maker taker_lock_confirmed (schedule leased), refund not in a block | zebra 1085 | LEZ finalized 11886, tip 11893 (7 unfinalized) [heartbeat]
+[00:56:38]   zebra: mined 1 block(s) → height 1086 (mempool had ['a45df73f5ead'])
+[00:56:38]   [10 s] waiting for the Maker's Zcash refund of zec-9f926323 in a block and its row terminal: maker both_legs_locked (schedule leased), refund in a block | zebra 1086 | LEZ finalized 11906, tip 11910 (4 unfinalized) [heartbeat]
+[00:56:43]   [16 s] waiting for the Maker's Zcash refund of zec-9f926323 in a block and its row terminal: maker both_legs_locked (schedule backoff), refund in a block | zebra 1086 | LEZ finalized 11906, tip 11910 (4 unfinalized) [heartbeat]
+[00:56:49]   [21 s] waiting for the Maker's Zcash refund of zec-9f926323 in a block and its row terminal: maker both_legs_locked (schedule leased), refund in a block | zebra 1086 | LEZ finalized 11906, tip 11910 (4 unfinalized) [heartbeat]
+[00:56:54]   [26 s] waiting for the Maker's Zcash refund of zec-9f926323 in a block and its row terminal: maker maker_leg_refunded (schedule leased), refund in a block | zebra 1086 | LEZ finalized 11906, tip 11910 (4 unfinalized) [heartbeat]
+[00:57:10]   Maker's Zcash refund a45df73f5eadc440c88d28eb08dedc2faef73b14fb265c1b271928e43e350127 is in zebra block 1086; Maker ended refunded
+[00:57:10]   [0 s] waiting for the Taker's refund of zec-9f926323 to reach refunded: taker refunded (generation 2) | maker refunded | LEZ finalized 11919, tip 11929 (10 unfinalized) [heartbeat]
+[00:57:10]   Taker observed the Maker's Zcash refund; Taker ended refunded
+[00:57:10] === zec-refund-then-maker-lock: passed in 550s

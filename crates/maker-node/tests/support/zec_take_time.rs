@@ -257,7 +257,6 @@ pub fn btc_role_config(
                 "channel_id": hex::encode([0x23; 32]),
                 "genesis_block_hash": hex::encode([0x22; 32]),
                 "escrow_program_id": hex::encode([0x24; 32]),
-                "authenticated_transfer_program_id": hex::encode([0x25; 32]),
                 "sidecar_program": sidecar,
                 "sequencer_url": lez_node.unwrap_or("http://127.0.0.1:3040"),
                 "indexer_url": lez_node.unwrap_or("http://127.0.0.1:8779"),

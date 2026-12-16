@@ -1,0 +1,275 @@
+{
+  "scenario": "taker-cli",
+  "pair": "Bitcoin",
+  "direction": "TakerSellsForeign",
+  "stamp": "179623888103",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swap_id": "5c6fa00b65e43b1b0b3b2a7b91645d2c55b8d7f41d05aa69f72e92f11079ff23",
+  "bitcoin_claim": "a3e685e80c82c6a0fd2be46cc1a3cd108992c31170f64496f94f02aba040f736",
+  "owner_reads": {
+    "swap_list_row": {
+      "available_action": null,
+      "bitcoin_lock_fee_sat": 3100,
+      "effects": [
+        {
+          "chain": "Bitcoin",
+          "confirmations": 2,
+          "kind": "taker_lock",
+          "revision": 1,
+          "transaction_id": "be134709922189d01855dc9202ba90fe77114c2684d2be660d43c78f578f43c0"
+        },
+        {
+          "chain": "Lez",
+          "confirmations": 1,
+          "kind": "maker_lock",
+          "revision": 2,
+          "transaction_id": "a66750765299a63491876ec669681327ef2c286fbc85afcbe9a5c80ed10f7e0b"
+        },
+        {
+          "chain": "Lez",
+          "confirmations": 1,
+          "kind": "revealing_claim",
+          "revision": 3,
+          "transaction_id": "c4503574be20a2d0113097c7ec466d17ea33b4ef1a74127d8c0825783fd5ef2c"
+        },
+        {
+          "chain": "Bitcoin",
+          "confirmations": 2,
+          "kind": "followup_claim",
+          "revision": 4,
+          "transaction_id": "a3e685e80c82c6a0fd2be46cc1a3cd108992c31170f64496f94f02aba040f736"
+        }
+      ],
+      "foreign_units": 1000000,
+      "lez_units": 1000,
+      "offer_id": "offer-e2e-179623888103",
+      "privacy_guidance": null,
+      "progress_generation": 4,
+      "route": {
+        "direction": "TakerSellsForeign",
+        "pair": "Bitcoin"
+      },
+      "schema_version": 1,
+      "state": "completed",
+      "swap_id": "5c6fa00b65e43b1b0b3b2a7b91645d2c55b8d7f41d05aa69f72e92f11079ff23",
+      "terms": {
+        "bitcoin_refund_height": 20000,
+        "bitcoin_value_sat": 1000000,
+        "earlier_refund_latest_unix_seconds": 1796239303,
+        "later_refund_earliest_unix_seconds": 1796239723,
+        "lez_amount": 1000,
+        "maker_second_lock_cutoff_unix_seconds": 1796239123,
+        "required_bitcoin_confirmations": 1
+      }
+    },
+    "health": {
+      "chat": "available",
+      "degraded": false,
+      "delivery": "available",
+      "lez_chain": {
+        "degraded": false,
+        "finalized_advanced_at_unix_seconds": 1796238944,
+        "finalized_block_id": 10491,
+        "finalized_flat_seconds": 0,
+        "observed_at_unix_seconds": 1796238944,
+        "stall_threshold_seconds": 60,
+        "tip_block_id": 10492
+      },
+      "pair_capabilities": [
+        {
+          "authenticated_offer_browsing": true,
+          "claim": "full_lifecycle",
+          "initiation": "prepared_private_material",
+          "monitoring": "receipt_bound",
+          "pair": "Bitcoin",
+          "refund": "full_lifecycle",
+          "supported_direction": "TakerSellsForeign"
+        },
+        {
+          "authenticated_offer_browsing": true,
+          "claim": "full_lifecycle",
+          "initiation": "prepared_private_material",
+          "monitoring": "receipt_bound",
+          "pair": "Monero",
+          "refund": "full_lifecycle",
+          "supported_direction": "TakerSellsLez"
+        },
+        {
+          "authenticated_offer_browsing": true,
+          "claim": "full_lifecycle",
+          "initiation": "prepared_private_material",
+          "monitoring": "receipt_bound",
+          "pair": "Zcash",
+          "refund": "full_lifecycle",
+          "supported_direction": "TakerSellsLez"
+        },
+        {
+          "authenticated_offer_browsing": true,
+          "claim": "full_lifecycle",
+          "initiation": "prepared_private_material",
+          "monitoring": "receipt_bound",
+          "pair": "Zcash",
+          "refund": "full_lifecycle",
+          "supported_direction": "TakerSellsForeign"
+        },
+        {
+          "authenticated_offer_browsing": true,
+          "claim": "full_lifecycle",
+          "initiation": "prepared_private_material",
+          "monitoring": "receipt_bound",
+          "pair": "Bitcoin",
+          "refund": "full_lifecycle",
+          "supported_direction": "TakerSellsLez"
+        }
+      ],
+      "ready": true,
+      "registered_methods": {
+        "claim": true,
+        "health": true,
+        "initiate": true,
+        "lock": true,
+        "monitor": true,
+        "offer_list": true,
+        "refund": true,
+        "swap_list": true
+      },
+      "routes": [
+        {
+          "route": {
+            "direction": "TakerSellsForeign",
+            "pair": "Bitcoin"
+          },
+          "state": "available"
+        },
+        {
+          "route": {
+            "direction": "TakerSellsLez",
+            "pair": "Monero"
+          },
+          "state": "available"
+        },
+        {
+          "route": {
+            "direction": "TakerSellsLez",
+            "pair": "Zcash"
+          },
+          "state": "available"
+        },
+        {
+          "route": {
+            "direction": "TakerSellsForeign",
+            "pair": "Zcash"
+          },
+          "state": "available"
+        },
+        {
+          "route": {
+            "direction": "TakerSellsLez",
+            "pair": "Bitcoin"
+          },
+          "state": "available"
+        }
+      ],
+      "schema_version": 1
+    },
+    "balances": {
+      "bitcoin": {
+        "immature_sat": 0,
+        "network": "regtest",
+        "state": "available",
+        "trusted_sat": 525001700600,
+        "untrusted_pending_sat": 0,
+        "wallet": "lez-taker"
+      },
+      "lez": {
+        "balance_atomic_units": 999748435438,
+        "nonce": 90,
+        "owner_account_base58": "AC6gsEbCjPqXBpmnKgY7HWtdFgv1oVPxsmUe5pjwcQrB",
+        "owner_account_hex": "8891007f2abee256229aa22438517ddcd6b5174d47849e42183e11ed6decbd38",
+        "state": "available"
+      },
+      "schema_version": 1
+    }
+  },
+  "wrong_owner": [
+    {
+      "socket": "600 lez"
+    },
+    {
+      "command": "health",
+      "exit": 2,
+      "refused_at_socket": true,
+      "stderr": "connect local RPC socket /run/lez/taker/node.sock: Permission denied (os error 13)"
+    },
+    {
+      "command": "balances",
+      "exit": 2,
+      "refused_at_socket": true,
+      "stderr": "connect local RPC socket /run/lez/taker/node.sock: Permission denied (os error 13)"
+    },
+    {
+      "command": "swap offers",
+      "exit": 2,
+      "refused_at_socket": true,
+      "stderr": "connect local RPC socket /run/lez/taker/node.sock: Permission denied (os error 13)"
+    },
+    {
+      "command": "swap list",
+      "exit": 2,
+      "refused_at_socket": true,
+      "stderr": "connect local RPC socket /run/lez/taker/node.sock: Permission denied (os error 13)"
+    },
+    {
+      "command": "swap take --request-id e2e-other-take-{stamp} --offer-id {offer} --foreign-units 1",
+      "exit": 2,
+      "refused_at_socket": true,
+      "stderr": "connect local RPC socket /run/lez/taker/node.sock: Permission denied (os error 13)"
+    },
+    {
+      "command": "swap monitor --swap-id {swap}",
+      "exit": 2,
+      "refused_at_socket": true,
+      "stderr": "connect local RPC socket /run/lez/taker/node.sock: Permission denied (os error 13)"
+    },
+    {
+      "command": "swap lock --swap-id {swap}",
+      "exit": 2,
+      "refused_at_socket": true,
+      "stderr": "connect local RPC socket /run/lez/taker/node.sock: Permission denied (os error 13)"
+    },
+    {
+      "command": "swap claim --swap-id {swap} --request-id e2e-other-claim-{stamp} --expected-generation 0",
+      "exit": 2,
+      "refused_at_socket": true,
+      "stderr": "connect local RPC socket /run/lez/taker/node.sock: Permission denied (os error 13)"
+    },
+    {
+      "command": "swap refund --swap-id {swap} --request-id e2e-other-refund-{stamp} --expected-generation 0",
+      "exit": 2,
+      "refused_at_socket": true,
+      "stderr": "connect local RPC socket /run/lez/taker/node.sock: Permission denied (os error 13)"
+    }
+  ],
+  "result": "passed",
+  "seconds": 66
+}

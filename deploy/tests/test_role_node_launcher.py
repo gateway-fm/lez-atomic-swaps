@@ -75,7 +75,7 @@ class Launcher(unittest.TestCase):
             executable(self.payload / f'lez-zec-{role}-actor', '#!/bin/sh\nexit 0\n')
         executable(self.payload / 'lez-maker-cli', f'#!/bin/sh\necho "{MAKER_KEY}"\n')
         executable(self.payload / 'lez-taker-registry-init', '#!/bin/sh\n: >"$2"\n')
-        executable(self.payload / 'lez-v02-bridge-poc', '#!/bin/sh\nexit 0\n')
+        executable(self.payload / 'lez-bridge-sidecar', '#!/bin/sh\nexit 0\n')
         executable(self.payload / 'lez-runtime-healthcheck', '#!/bin/sh\nexit 0\n')
         # The host: only these tools, so a host without setpriv is one.
         self.tools = self.tmp / 'tools'
@@ -119,7 +119,7 @@ class Launcher(unittest.TestCase):
         environment = {
             'PATH': f'{self.fakes}:{self.tools}', 'HOME': str(self.tmp / 'home'),
             'CALLS': str(self.calls), 'RECORD': str(self.record),
-            'LEZ_SIDECAR_PORT_BASE': '19000', 'LEZ_V02_CHANNEL_ID': CHANNEL, **env,
+            'LEZ_SIDECAR_PORT_BASE': '19000', 'LEZ_CHANNEL_ID': CHANNEL, **env,
         }
         result = subprocess.run([bash, str(self.payload / 'node-entrypoint.sh'), role], env=environment,
                                 capture_output=True, text=True, timeout=60)
@@ -287,7 +287,7 @@ class Launcher(unittest.TestCase):
             refused = subprocess.run(
                 [shutil.which('bash'), str(self.payload / 'node-entrypoint.sh'), 'maker'],
                 env={'PATH': f'{self.fakes}:{self.tools}', 'HOME': str(self.tmp / 'home'), 'CALLS': str(self.calls),
-                     'RECORD': str(self.record), 'LEZ_SIDECAR_PORT_BASE': '19000', 'LEZ_V02_CHANNEL_ID': CHANNEL,
+                     'RECORD': str(self.record), 'LEZ_SIDECAR_PORT_BASE': '19000', 'LEZ_CHANNEL_ID': CHANNEL,
                      'LEZ_NODE_STATE_DIR': str(root / 'refused'), **base, **env},
                 capture_output=True, text=True, timeout=60)
             self.assertEqual(refused.returncode, 2, refused.stderr)
@@ -372,7 +372,7 @@ class Launcher(unittest.TestCase):
         return subprocess.run(
             [shutil.which('bash'), str(self.payload / 'node-entrypoint.sh'), role],
             env={'PATH': f'{self.fakes}:{self.tools}', 'HOME': str(self.tmp / 'home'), 'CALLS': str(self.calls),
-                 'RECORD': str(self.record), 'LEZ_SIDECAR_PORT_BASE': '19000', 'LEZ_V02_CHANNEL_ID': CHANNEL,
+                 'RECORD': str(self.record), 'LEZ_SIDECAR_PORT_BASE': '19000', 'LEZ_CHANNEL_ID': CHANNEL,
                  'LEZ_NODE_STATE_DIR': str(root / f'state-{role}'), 'LEZ_NODE_RUN_ROOT': str(root / 'run'),
                  'LEZ_ZEC_STATE_DIR': str(root / f'zec-{role}'), 'LEZ_NODE_IDENTITY_DIR': str(root / f'identity-{role}'),
                  'LEZ_MARKET_MANIFEST': str(root / 'market/market-bootstrap.env'),
@@ -682,7 +682,7 @@ class Launcher(unittest.TestCase):
 
     XMR_WINDOWS = {'LEZ_XMR_MAKER_FUNDING_CUTOFF_SECONDS': '320', 'LEZ_XMR_REFUND_SECONDS': '720',
                    'LEZ_XMR_PUNISH_SECONDS': '1080'}
-    XMR_PROGRAMS = ('lez-v02-xmr-stage-a-plan', 'lez-xmr-maker-actor', 'xmr-reference-monero-fund',
+    XMR_PROGRAMS = ('lez-xmr-stage-a-plan', 'lez-xmr-maker-actor', 'xmr-reference-monero-fund',
                     'xmr-reference-tag15', 'xmr-reference-tag15-finalized', 'xmr-reference-monero-refund',
                     'xmr-reference-monero-verify', 'xmr-reference-tag17')
 
@@ -707,7 +707,7 @@ class Launcher(unittest.TestCase):
         self.monero_logins(home / 'identity/taker')
         environment = {'PATH': f'{self.fakes}:{self.tools}', 'HOME': str(self.tmp / 'home'),
                        'CALLS': str(self.calls), 'RECORD': str(self.record),
-                       'LEZ_SIDECAR_PORT_BASE': '19000', 'LEZ_V02_CHANNEL_ID': CHANNEL, **self.XMR_WINDOWS}
+                       'LEZ_SIDECAR_PORT_BASE': '19000', 'LEZ_CHANNEL_ID': CHANNEL, **self.XMR_WINDOWS}
         for bash in bashes():
             with self.subTest(bash=bash):
                 maker = subprocess.run([bash, str(self.payload / 'node-entrypoint.sh'), 'maker'], env=environment,
@@ -725,7 +725,7 @@ class Launcher(unittest.TestCase):
                 role = json.loads((home / 'taker/xmr-role.json').read_text())
                 self.assertEqual(role['wallet_rpc_endpoint'], 'http://127.0.0.1:18083/')
                 self.assertEqual(role['monerod_endpoint'], 'http://127.0.0.1:18081/')
-                self.assertEqual(role['stage_a_planner'], str(self.payload / 'lez-v02-xmr-stage-a-plan'))
+                self.assertEqual(role['stage_a_planner'], str(self.payload / 'lez-xmr-stage-a-plan'))
                 self.assertEqual(role['effect_tools'], {})
                 self.record.unlink()
 
@@ -745,7 +745,7 @@ class Launcher(unittest.TestCase):
         result = subprocess.run(
             [shutil.which('bash'), str(self.payload / 'node-entrypoint.sh'), 'maker'],
             env={'PATH': f'{self.fakes}:{self.tools}', 'HOME': str(self.tmp), 'LEZ_SIDECAR_PORT_BASE': '19000',
-                 'LEZ_V02_CHANNEL_ID': CHANNEL, 'LEZ_NODE_RUN_ROOT': '/' + 'r' * 100},
+                 'LEZ_CHANNEL_ID': CHANNEL, 'LEZ_NODE_RUN_ROOT': '/' + 'r' * 100},
             capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 2)
         self.assertIn('too long for a Unix socket path', result.stderr)
@@ -760,7 +760,7 @@ class Launcher(unittest.TestCase):
             [shutil.which('bash'), str(self.payload / 'node-entrypoint.sh'), 'maker'],
             env={'PATH': f'{self.fakes}:{self.tools}', 'HOME': str(self.tmp / 'home'),
                  'CALLS': str(self.calls), 'RECORD': str(self.record),
-                 'LEZ_SIDECAR_PORT_BASE': '19000', 'LEZ_V02_CHANNEL_ID': CHANNEL,
+                 'LEZ_SIDECAR_PORT_BASE': '19000', 'LEZ_CHANNEL_ID': CHANNEL,
                  'LEZ_NODE_RUN_ROOT': str(root / 'run'), 'LEZ_ZEC_STATE_DIR': str(root / 'zec'),
                  'LEZ_NODE_IDENTITY_DIR': str(root / 'identity'), 'LEZ_MARKET_MANIFEST': str(root / 'manifest.env'),
                  'LEZ_BTC_RPC_COOKIE_FILE': str(root / 'cookie'), 'LEZ_DELIVERY_DIR': str(root / 'delivery'),

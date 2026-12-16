@@ -141,6 +141,13 @@ pub enum ContextOwningLezPortError {
     /// Submission was attempted once but delivery remains ambiguous.
     #[error("LEZ bridge submission outcome is unknown; observe before retry")]
     UnknownSubmission,
+    /// The exact bytes are included and their action reverted. Terminal for
+    /// those bytes: they are never resent, and the swap does not go on with them.
+    #[error("LEZ transaction is included in block {block_id} and reverted")]
+    RevertedSubmission {
+        /// Numeric id of the block that includes the reverted transaction.
+        block_id: u64,
+    },
     /// Another thread panicked while holding the role-local journal.
     #[error("durable LEZ bridge journal lock is poisoned")]
     JournalLockPoisoned,
@@ -623,6 +630,9 @@ where
                 self.resume_ambiguous(&key, &context)?;
                 Err(ContextOwningLezPortError::UnknownSubmission)
             }
+            NativeFirstLockSubmitOutcome::Reverted { block_id } => {
+                Err(ContextOwningLezPortError::RevertedSubmission { block_id })
+            }
         }
     }
 }
@@ -1097,6 +1107,9 @@ where
                 self.resume_ambiguous(&key, &context)?;
                 Err(ContextOwningLezPortError::UnknownSubmission)
             }
+            RevealingClaimSubmitOutcome::Reverted { block_id } => {
+                Err(ContextOwningLezPortError::RevertedSubmission { block_id })
+            }
         }
     }
 }
@@ -1289,7 +1302,7 @@ mod tests {
             run_id: RunId::new("sdk-port-clone-run").expect("run id"),
             runtime: RuntimeDescriptor::new(
                 BridgeParticipant::Taker,
-                RuntimeCompatibility::NssaV0_1_2,
+                RuntimeCompatibility::LeeV0_4_1,
                 Hex32::from_bytes([1; 32]),
                 Hex32::from_bytes([2; 32]),
                 Hex32::from_bytes([3; 32]),
@@ -1327,7 +1340,7 @@ mod tests {
             run_id: RunId::new("sdk-port-debug-run").expect("run id"),
             runtime: RuntimeDescriptor::new(
                 BridgeParticipant::Taker,
-                RuntimeCompatibility::NssaV0_1_2,
+                RuntimeCompatibility::LeeV0_4_1,
                 Hex32::from_bytes([1; 32]),
                 Hex32::from_bytes([2; 32]),
                 Hex32::from_bytes([3; 32]),
@@ -1403,7 +1416,7 @@ mod tests {
             run_id,
             runtime: RuntimeDescriptor::new(
                 BridgeParticipant::Taker,
-                RuntimeCompatibility::NssaV0_1_2,
+                RuntimeCompatibility::LeeV0_4_1,
                 Hex32::from_bytes([1; 32]),
                 Hex32::from_bytes([2; 32]),
                 Hex32::from_bytes([3; 32]),
@@ -1488,7 +1501,7 @@ mod tests {
             .expect("concurrent successful outcome");
         let runtime = RuntimeDescriptor::new(
             BridgeParticipant::Taker,
-            RuntimeCompatibility::NssaV0_1_2,
+            RuntimeCompatibility::LeeV0_4_1,
             Hex32::from_bytes([1; 32]),
             Hex32::from_bytes([2; 32]),
             Hex32::from_bytes([3; 32]),

@@ -94,11 +94,14 @@ impl XmrStageAPlanner for ExamplePlanner {
             XmrLezTermsV1::new(
                 *input.lez_channel_id.as_bytes(),
                 *input.lez_genesis_hash.as_bytes(),
-                [0xe5c0; 8],
-                [0x7a5f; 8],
+                // The escrow program's account id: the role runtime's.
+                *input.lez_escrow_program_id.as_bytes(),
+                // The native token program: 32 zero bytes.
+                [0; 32],
                 profile.required_lez_finality_units(),
+                // One escrow account: the metadata account is the custody account.
                 derived(b"metadata-account"),
-                derived(b"custody-account"),
+                derived(b"metadata-account"),
                 taker.identity().lez_owner_account(),
                 maker.identity().lez_owner_account(),
                 claim_key,
@@ -168,7 +171,7 @@ fn lez_role(participant: Participant, account: [u8; 32]) -> XmrLezRole {
     XmrLezRole {
         runtime: RuntimeDescriptor::new(
             participant,
-            RuntimeCompatibility::LeeV0_2_0,
+            RuntimeCompatibility::LeeV0_4_1,
             Hex32::from_bytes([1; 32]),
             Hex32::from_bytes([0x1c; 32]),
             Hex32::from_bytes([0x1e; 32]),

@@ -1,0 +1,19 @@
+[lez] recreating the LEZ chain; old state → runtime/lez-broken-1796244394
+  forgetting swaps that referenced the old chain
+[reset 20:46:58] done: swaps forgotten; the Nodes stay stopped
+  [time 20:46:58] forget the old chain's swaps (reset-swaps.sh --offline): 24 s (24 s since up.sh started)
+[reset 20:47:23] done: swaps forgotten (open ones archived as .reset-archive/20261202T204720Z); the Nodes stay stopped
+[lanes 20:47:23] lane 2 stopped
+  [time 20:47:25] stop the old chain: 27 s (51 s since up.sh started)
+  [time 20:47:25] move the old chain's state aside: 0 s (51 s since up.sh started)
+[1/6] generating runtime config…
+maker-basel-02: funded with nothing at genesis (LEZ_BOOTSTRAP_DEFER_FUNDING)
+taker-zurich-01: funded with nothing at genesis (LEZ_BOOTSTRAP_DEFER_FUNDING)
+runtime root: runtime
+LEZ genesis time 1796244445 (2026-12-02T20:47:25Z): runtime/config/deployment-settings.yaml
+reusing existing bitcoin RPC password
+zebra mines to the Maker's Zcash key (tmKCAU5DuAMx59a5z24N3JMBhqSZ2JDAiEw): runtime/zebra/zebrad-module.json
+Monero: runtime/monero (monerod and the funding, Maker and Taker wallet-rpc)
+runtime generated at runtime
+runtime/runtime.env: line 28: maker-basel-02: command not found
+  [time 20:47:25] runtime config: 0 s (51 s since up.sh started)

@@ -293,7 +293,7 @@ fn provision_maker_recovery(
     let runtime = effect_root.join("runtime.json");
     let mut runtime_bytes = serde_json::to_vec(&RuntimeDescriptor::new(
         BridgeParticipant::Maker,
-        RuntimeCompatibility::LeeV0_2_0,
+        RuntimeCompatibility::LeeV0_4_1,
         Hex32::from_bytes([99; 32]),
         Hex32::from_bytes([17; 32]),
         Hex32::from_bytes([18; 32]),

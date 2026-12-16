@@ -10,9 +10,9 @@ set -euo pipefail
 # apps/basecamp (the four tested derivations, the derived role sources and
 # the role modules), closed under their runtime references, plus the crate
 # archives the test prefetches. It leaves out:
-#   - every output built from the repository, the two integration-test
-#     checks and the two catalog packages among them, so that a cached
-#     archive can never stand in for a build or a test run;
+#   - every output built from the repository, the role checks and the two
+#     catalog packages among them, so that a cached archive can never stand
+#     in for a build or a test run;
 #   - what only built those inputs (the Rust toolchains, the Nim compiler,
 #     vendored crate directories, upstream sources): with the inputs present
 #     Nix never needs them;

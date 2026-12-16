@@ -201,14 +201,13 @@ fn agreement_body(
         }],
     )
     .expect("cooperative claim");
-    let prepared_message_hash: [u8; 32] = Sha256::digest(
-        [
-            b"/LEE/v0.3/Message/Public/\0\0\0\0\0\0\0".as_slice(),
-            PREPARED_MESSAGE,
-        ]
-        .concat(),
-    )
-    .into();
+    // The value the aggregate key signs for the prepared message in the
+    // agreement's zone (channel [17; 32], genesis [18; 32]).
+    let prepared_message_hash = lez_btc_swap_sdk::lez_aggregate_signed_digest(
+        PREPARED_MESSAGE,
+        &lez_btc_swap_sdk::lez_genesis_zone(&[17; 32], &[18; 32]),
+        &contract.aggregate_internal_key_bytes(),
+    );
     let (lez_depositor, lez_claimant) = match direction {
         SwapDirection::TakerSellsForeign => ([10; 32], [11; 32]),
         SwapDirection::TakerSellsLez => ([11; 32], [10; 32]),
@@ -227,10 +226,12 @@ fn agreement_body(
             [17; 32],
             [18; 32],
             [15; 32],
-            [16; 32],
+            // The native token program: 32 zero bytes.
+            [0; 32],
             [12; 32],
+            // One escrow account: the custody is the metadata account.
             [13; 32],
-            [14; 32],
+            [13; 32],
             lez_depositor,
             lez_claimant,
             LEZ_UNITS,
@@ -469,7 +470,7 @@ fn role_runtime(role: ActorRole) -> RuntimeDescriptor {
             ActorRole::Maker => BridgeParticipant::Maker,
             ActorRole::Taker => BridgeParticipant::Taker,
         },
-        RuntimeCompatibility::LeeV0_2_0,
+        RuntimeCompatibility::LeeV0_4_1,
         Hex32::from_bytes([99; 32]),
         Hex32::from_bytes([17; 32]),
         Hex32::from_bytes([18; 32]),

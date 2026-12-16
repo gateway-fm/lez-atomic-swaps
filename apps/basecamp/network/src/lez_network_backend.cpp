@@ -3,22 +3,26 @@
 
 #include "lez_network_host.h"
 
+#include <QTimer>
+
 void LezNetworkBackend::onContextReady()
 {
-    // The LEZ network node and/or the LEZ indexer this Basecamp hosts
-    // (lez_network_host.h): each starts when the stack configures it.
-    status_ = lez_network_host::start(modules().blockchain_module, modules().lez_indexer_module);
+    startNode();
+}
+
+void LezNetworkBackend::startNode()
+{
+    // The Bedrock node this Basecamp hosts (lez_network_host.h): it starts when
+    // the stack configures it. A refused call (Basecamp 0.4.0 can refuse a
+    // module backend's first calls while it registers it) is tried again
+    // every two seconds, for two minutes.
+    bool refused = false;
+    status_ = lez_network_host::start(modules().blockchain_module, &refused);
+    if (refused && ++startAttempts_ < kStartAttempts)
+        QTimer::singleShot(2000, this, [this] { startNode(); });
 }
 
 QString LezNetworkBackend::status()
 {
-    return status_;
-}
-
-QString LezNetworkBackend::reindex()
-{
-    // The indexer's database rebuilt from the node, which keeps running
-    // (deploy/scripts/repair-indexer.sh presses this desk's Re-index).
-    status_ = lez_network_host::reindex(modules().lez_indexer_module);
     return status_;
 }

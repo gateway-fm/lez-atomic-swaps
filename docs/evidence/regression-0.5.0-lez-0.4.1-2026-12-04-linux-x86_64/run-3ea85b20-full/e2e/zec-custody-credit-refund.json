@@ -1,0 +1,92 @@
+{
+  "scenario": "zec-custody-credit-refund",
+  "pair": "Zcash",
+  "direction": "TakerSellsLez",
+  "stamp": "1796412943",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swap_id": "zec-4a09335c8a40ffad9ee6e9ad20eb8378258608602117b7d566497da9aff942b1",
+  "corridor": "take-time-1796412945",
+  "profile": "deterministic-local-devnet-v8",
+  "maker_terminal_phase": "refunded",
+  "zcash_funding_outpoint_unspent": true,
+  "cut": false,
+  "taker_probe_at_refund": null,
+  "custody_credit": {
+    "schema": "lez_custody_credit_probe_v2",
+    "test_only": true,
+    "escrow_program_id": "9f78338c8c11d18684d347c6b415edad65ec04d6fa82bcf44a48751a5ab1b1e9",
+    "swap_id": "482541a92e1a00deca8fd5174734cd2410b9d444eb965483f0b8f589f0909e8e",
+    "escrow_account": "f56aec77294604b7109d16031c31d4171b6b68fb13dfc8340f19dbf1ff673436",
+    "zone": "8c44e63fa15df1f70f698526cb4a70d597392b5992b62cd8845435c55f3b768a",
+    "depositor_account": "74c1cef6f4b98bf5466b07ec3932f836e10150e0186608c4557f2e76b263da93",
+    "claimant_account": "3bf23ea150b563f3c62bd782d43ce7c4995183651e6f5632345a8cabd7692fd6",
+    "sender_account": "98568dd05ce5de7a710a0518d32524f0d7beb8a2597cfb7228e9134986a65900",
+    "sender_is_party": false,
+    "escrow_amount": 50000,
+    "credit_amount": 1,
+    "found_by": "depositor",
+    "found_in_block": 75,
+    "transaction_id": "67996ddd5dcf49c147743183811ed1889c92780c059e15ae7d495048b0b19ad5",
+    "submission": {
+      "decision": "accepted",
+      "error_code": null,
+      "error_message": null
+    },
+    "inclusion": {
+      "outcome": "succeeded",
+      "block_id": 81,
+      "fee_paid": 4696
+    },
+    "observed_seconds": 1,
+    "before": {
+      "sequencer_tip": 80,
+      "status": "Funded",
+      "custody_balance": 50000,
+      "sender_balance": 1000000000000
+    },
+    "after": {
+      "sequencer_tip": 81,
+      "status": "Funded",
+      "custody_balance": 50001,
+      "sender_balance": 999999995303
+    },
+    "credit_landed": true
+  },
+  "custody_credit_lez": {
+    "lez_before": {
+      "maker": 1000000000000,
+      "taker": 1000000000000
+    },
+    "lez_deltas": {
+      "maker": 0,
+      "taker": 0
+    },
+    "outcome": "refunded"
+  },
+  "custody_credit_stays": {
+    "custody_account": "HX1T69uq41tZXvRx49HWxpUFLDzCcqmFXCCfz3KxrTUR",
+    "custody_after_ending": 1
+  },
+  "result": "passed",
+  "seconds": 583
+}
