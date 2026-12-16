@@ -9428,8 +9428,27 @@ def scenario_xmr_sweep_in_doubt(stamp: str, point: str) -> dict:
     log("  the Taker Node stopped in its sweep; restarting it")
     node_restart("taker")
     wait_healthy("taker")
-    xmr_wait_until(swap_id, {"completed"}, timeout=windows["LEZ_XMR_REFUND_SECONDS"] + 300,
-                   describe="(the sweep in doubt reconciled by its key image)")
+    # The row reads attention_required (xmr_claim_sweep_in_doubt) until the
+    # reconciliation records the sweep: that is the case under test, not an
+    # end. Any other attention or end fails the scenario.
+    wait = Wait(f"the Taker's {swap_id[:12]} sweep in doubt to be reconciled and completed",
+                windows["LEZ_XMR_REFUND_SECONDS"] + 300)
+    seen_in_doubt = False
+    while wait.running():
+        view = taker_view(swap_id)
+        state, reason = view["state"], view.get("attention_reason")
+        wait.note((state, reason), lambda: f"taker {state} ({reason or view.get('actor_phase')})")
+        if state == "completed":
+            break
+        if state == "attention_required" and reason == "xmr_claim_sweep_in_doubt":
+            if not seen_in_doubt:
+                log(f"  the Taker reads its sweep in doubt: {view.get('status_detail', '')[:200]}")
+            seen_in_doubt = True
+        elif state in TERMINAL:
+            raise Failure(f"swap {swap_id[:12]} ended in {state} ({reason}) while its sweep in doubt was reconciled")
+        time.sleep(3)
+    else:
+        raise wait.failure()
     settled = xmr_assert_completed(before, swap_id)
     progress = xmr_taker_record(swap_id) or {}
     counts = (progress.get("claim_sweep_attempts"), progress.get("claim_sweep_resends", 0))
@@ -9439,7 +9458,7 @@ def scenario_xmr_sweep_in_doubt(stamp: str, point: str) -> dict:
                       f"{progress.get('claim_sweep_in_doubt')}; {expected} and not in doubt expected")
     log(f"  the Taker's sweep: {counts[0]} attempt(s), {counts[1]} sent again, one transfer received")
     return {"swap_id": swap_id, "offer_id": offer_id, "windows": windows, "hook": hook, **settled,
-            "claim_sweep_attempts": counts[0], "claim_sweep_resends": counts[1]}
+            "seen_in_doubt": seen_in_doubt, "claim_sweep_attempts": counts[0], "claim_sweep_resends": counts[1]}
 
 
 def scenario_sdk_wiring(branch: str) -> "callable":
