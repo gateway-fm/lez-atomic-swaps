@@ -9220,6 +9220,7 @@ def scenario_sdk_wiring(branch: str) -> "callable":
         env = {**os.environ,
                "LEZ_XMR_EXAMPLE_CHAINS": "devnet", "LEZ_XMR_EXAMPLE_MONERO": "live",
                "LEZ_XMR_EXAMPLE_SWAPS": branch, "LEZ_XMR_EXAMPLE_RUNTIME": str(RUNTIME),
+               "LEZ_XMR_EXAMPLE_LANE_RUNTIME": str(LANE_RUNTIME),
                "LEZ_XMR_SIDECAR_PROGRAM": sidecar,
                "LEZ_SEQUENCER_URL": STACK_SEQUENCER_URL, "LEZ_INDEXER_URL": STACK_INDEXER_URL,
                "LEZ_XMR_MONEROD_URL": f"http://127.0.0.1:{os.environ.get('LEZ_MONEROD_PORT', '18081')}/",

@@ -40,7 +40,8 @@
 //!   (12 minutes on the devnet's `fast` profile). The Monero leg is live.
 //!   Endpoints and files, with their defaults: `LEZ_XMR_EXAMPLE_RUNTIME`
 //!   (`deploy/runtime`: its `runtime.env`, `market-bootstrap.env`,
-//!   `lez/<role>/lez-signer.key` and `identity.json`, and `monero/*.login`),
+//!   `lez/<role>/lez-signer.key` and `identity.json`, and `monero/*.login`;
+//!   a regression lane's keys and logins from `LEZ_XMR_EXAMPLE_LANE_RUNTIME`),
 //!   `LEZ_XMR_SIDECAR_PROGRAM` (required), `LEZ_XMR_STAGE_A_PLANNER` (beside
 //!   the sidecar), `LEZ_SEQUENCER_URL` (`http://127.0.0.1:3040/`),
 //!   `LEZ_INDEXER_URL` (`http://127.0.0.1:8779/`), and the Monero endpoints
@@ -343,6 +344,13 @@ impl Devnet {
         );
         let runtime = fs::canonicalize(&runtime)
             .with_context(|| format!("the devnet runtime {}", runtime.display()))?;
+        // A regression lane's own keys and Monero logins (runtime/lanes/<k>);
+        // the chain and its runtime.env are the stack's.
+        let lane = match env::var_os("LEZ_XMR_EXAMPLE_LANE_RUNTIME") {
+            Some(lane) => fs::canonicalize(&lane)
+                .with_context(|| format!("the lane runtime {}", lane.to_string_lossy()))?,
+            None => runtime.clone(),
+        };
         let runtime_env = env_file(&runtime.join("runtime.env"))?;
         let manifest = env_file(&runtime.join("market-bootstrap.env"))?;
         let value = |file: &HashMap<String, String>, key: &str| -> Result<String> {
@@ -364,7 +372,7 @@ impl Devnet {
         )?;
         let keys = take::private_dir(&root.join("lez-keys"))?;
         let role = |name: &str, participant| -> Result<(RuntimeDescriptor, PathBuf)> {
-            let directory = runtime.join("lez").join(name);
+            let directory = lane.join("lez").join(name);
             let identity: serde_json::Value =
                 serde_json::from_slice(&fs::read(directory.join("identity.json"))?)?;
             let account = hex32(
@@ -407,8 +415,7 @@ impl Devnet {
         let planner = fs::canonicalize(&planner)
             .with_context(|| format!("the Stage-A planner {}", planner.display()))?;
         let logins = fs::canonicalize(
-            env::var_os("LEZ_XMR_MONERO_LOGINS")
-                .map_or_else(|| runtime.join("monero"), PathBuf::from),
+            env::var_os("LEZ_XMR_MONERO_LOGINS").map_or_else(|| lane.join("monero"), PathBuf::from),
         )?;
         let window = |key: &str, default: u64| -> Result<u64> {
             runtime_env
