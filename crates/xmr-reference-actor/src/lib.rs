@@ -22,6 +22,8 @@ mod effect_input_custody;
 #[cfg(feature = "sessions")]
 mod effect_route;
 #[cfg(feature = "sessions")]
+mod lifecycle_chains;
+#[cfg(feature = "sessions")]
 mod lifecycle_port;
 #[cfg(feature = "sessions")]
 mod maker_refund_activation;
@@ -145,6 +147,10 @@ use lez_xmr_swap_sdk::{
     MAX_XMR_ACTIVATION_WIRE_BYTES, MAX_XMR_UNSIGNED_STAGE_B_WIRE_BYTES,
     ReconstructedMoneroSpendKey, ValidatedXmrActivationBodyV1, XmrActivatedAgreementV1,
     XmrActivationBodyV1, XmrSessionTranscriptV1,
+};
+#[cfg(feature = "sessions")]
+pub use lifecycle_chains::{
+    XmrLezRouteV1, XmrLezSidecarConfigV1, XmrMoneroRoleV1, XmrNodeChainsV1,
 };
 #[cfg(feature = "sessions")]
 pub use lifecycle_port::{

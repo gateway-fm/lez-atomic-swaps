@@ -6,11 +6,12 @@
 //! withheld, and Stage B activated in both role roots. Every step is the
 //! actor layer's own function; Chat is the function call.
 //!
-//! The Stage-A planner is the one stand-in: the Nodes run the
-//! `lez-v02-xmr-stage-a-plan` program, which derives the LEZ program ids,
-//! accounts and message hashes from the LEZ runtime. [`ExamplePlanner`]
-//! composes the same body from the same input with fixed program ids and
-//! hashes derived from the input, which is all a modelled escrow needs.
+//! The Stage-A planner and the roles' LEZ facts are the caller's: on the
+//! devnet the `lez-v02-xmr-stage-a-plan` program the Nodes run
+//! ([`xmr_reference_actor::XmrProcessStageAPlanner`]) and the chain's runtime;
+//! on the model chains [`ExamplePlanner`], which composes the same body from
+//! the same input with fixed program ids and hashes derived from the input,
+//! which is all a modelled escrow needs, and [`model_role`]'s fixed facts.
 
 use std::{
     fs,
@@ -34,17 +35,25 @@ use xmr_reference_actor::{
 use zeroize::Zeroizing;
 
 /// The `fast` profile's windows from the take: C, R and P, seconds.
-pub const FUNDING_CUTOFF_S: u64 = 320;
-pub const REFUND_S: u64 = 720;
-pub const PUNISH_S: u64 = 1_000;
+pub const WINDOWS_S: (u64, u64, u64) = (320, 720, 1_000);
 /// The Maker's LEZ owner account and the Taker's.
 pub const MAKER_ACCOUNT: [u8; 32] = [0x11; 32];
 pub const TAKER_ACCOUNT: [u8; 32] = [0x22; 32];
 
-/// What both stages are once R6 is done: the bytes Chat carried.
+/// What both stages are once R6 is done: the bytes Chat carried, and the
+/// Monero height the Maker's reservation named (the funding is above it).
 pub struct Taken {
     pub agreement_wire: Vec<u8>,
     pub activation_wire: Vec<u8>,
+    pub monero_restore_height: u64,
+}
+
+/// Who takes part in a take: the Stage-A planner both roles run and each
+/// role's LEZ facts (its runtime, whose signer is its LEZ owner account).
+pub struct Parties<'a> {
+    pub planner: &'a dyn XmrStageAPlanner,
+    pub maker: XmrLezRole,
+    pub taker: XmrLezRole,
 }
 
 /// Composes Stage A from the planner input as the LEZ planner does, with
@@ -137,34 +146,102 @@ fn private_file(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// A role config for the `fast` windows on the devnet's regtest. Its
-/// endpoints and planner program are not used here: the actor's chains
-/// carry the Monero leg, and [`ExamplePlanner`] plans Stage A.
+/// What a role config names besides its windows.
+pub struct RoleConfigInput {
+    /// The Stage-A planner program; `None` for a stand-in that is never run.
+    pub planner: Option<PathBuf>,
+    /// monerod's and the wallet-rpc's roots and `user:password` login files;
+    /// `None` for stand-ins that are never called.
+    pub monero: Option<MoneroRoute>,
+    /// `C`, `R` and `P` from the take, seconds.
+    pub windows: (u64, u64, u64),
+}
+
+/// The role's monerod and wallet-rpc and the role wallet in it.
+#[derive(Clone)]
+pub struct MoneroRoute {
+    pub monerod_url: String,
+    pub monerod_login: PathBuf,
+    pub wallet_url: String,
+    pub wallet_login: PathBuf,
+    pub wallet_name: String,
+    pub wallet_password_file: Option<PathBuf>,
+}
+
+/// A role config for the `fast` windows on the devnet's regtest whose
+/// endpoints and planner program are not used: the actor's chains carry the
+/// Monero leg, and [`ExamplePlanner`] plans Stage A.
+#[allow(dead_code)]
 pub fn role_config(directory: &Path) -> Result<XmrRoleConfigV1> {
+    role_config_with(
+        directory,
+        &RoleConfigInput {
+            planner: None,
+            monero: None,
+            windows: WINDOWS_S,
+        },
+    )
+}
+
+/// A role config of the devnet's regtest profile in `directory`.
+pub fn role_config_with(directory: &Path, input: &RoleConfigInput) -> Result<XmrRoleConfigV1> {
     let directory = private_dir(directory)?;
-    private_file(&directory.join("daemon.login"), b"daemon:example\n")?;
-    private_file(&directory.join("wallet.login"), b"wallet:example\n")?;
-    let planner = directory.join("planner");
-    private_file(&planner, b"#!/bin/sh\nexit 1\n")?;
-    let config = serde_json::json!({
+    let planner = if let Some(planner) = &input.planner {
+        planner.clone()
+    } else {
+        let stand_in = directory.join("planner");
+        private_file(&stand_in, b"#!/bin/sh\nexit 1\n")?;
+        stand_in
+    };
+    let monero = if let Some(route) = &input.monero {
+        serde_json::json!({
+            "monerod_endpoint": route.monerod_url,
+            "monerod_login_file": route.monerod_login,
+            "wallet_rpc_endpoint": route.wallet_url,
+            "wallet_rpc_login_file": route.wallet_login,
+            "wallet_name": route.wallet_name,
+            "wallet_password_file": route.wallet_password_file,
+        })
+    } else {
+        private_file(&directory.join("daemon.login"), b"daemon:example\n")?;
+        private_file(&directory.join("wallet.login"), b"wallet:example\n")?;
+        serde_json::json!({
+            "monerod_endpoint": "http://127.0.0.1:18081/",
+            "monerod_login_file": directory.join("daemon.login"),
+            "wallet_rpc_endpoint": "http://127.0.0.1:18083/",
+            "wallet_rpc_login_file": directory.join("wallet.login"),
+            "wallet_name": "example",
+        })
+    };
+    let mut config = serde_json::json!({
         "schema_version": 1,
         "profile": "accelerated-regtest",
-        "monerod_endpoint": "http://127.0.0.1:18081/",
-        "monerod_login_file": directory.join("daemon.login"),
-        "wallet_rpc_endpoint": "http://127.0.0.1:18083/",
-        "wallet_rpc_login_file": directory.join("wallet.login"),
-        "wallet_name": "example",
-        "funding_cutoff_seconds": FUNDING_CUTOFF_S,
-        "refund_seconds": REFUND_S,
-        "punish_seconds": PUNISH_S,
+        "funding_cutoff_seconds": input.windows.0,
+        "refund_seconds": input.windows.1,
+        "punish_seconds": input.windows.2,
         "stage_a_planner": planner,
     });
+    for (key, value) in monero.as_object().context("the Monero route")? {
+        if !value.is_null() {
+            config[key] = value.clone();
+        }
+    }
     let path = directory.join("xmr-role.json");
     private_file(&path, &serde_json::to_vec(&config)?)?;
     XmrRoleConfigV1::load(&path)
 }
 
-fn lez_role(participant: Participant, account: [u8; 32]) -> XmrLezRole {
+/// A role's LEZ facts under the runtime `runtime` names.
+pub fn lez_role(runtime: RuntimeDescriptor) -> XmrLezRole {
+    XmrLezRole { runtime }
+}
+
+/// The model chains' fixed LEZ facts of `participant`.
+pub fn model_role(participant: Participant) -> XmrLezRole {
+    let account = match participant {
+        Participant::Maker => MAKER_ACCOUNT,
+        Participant::Taker => TAKER_ACCOUNT,
+    };
     XmrLezRole {
         runtime: RuntimeDescriptor::new(
             participant,
@@ -178,8 +255,8 @@ fn lez_role(participant: Participant, account: [u8; 32]) -> XmrLezRole {
     }
 }
 
-/// R1 to R6 between the role roots `maker_root` and `taker_root` (new
-/// paths in owner-private parents) at the LEZ anchor `anchor_s`.
+/// R1 to R6 on the model chains' facts ([`ExamplePlanner`], [`model_role`]).
+#[allow(dead_code)]
 pub fn take(
     config: &XmrRoleConfigV1,
     terms: &XmrReservationTerms,
@@ -189,13 +266,46 @@ pub fn take(
     maker_root: &Path,
     taker_root: &Path,
 ) -> Result<Taken> {
+    take_with(
+        config,
+        &Parties {
+            planner: &ExamplePlanner,
+            maker: model_role(Participant::Maker),
+            taker: model_role(Participant::Taker),
+        },
+        terms,
+        maker_agreement_key,
+        monero,
+        anchor_s,
+        maker_root,
+        taker_root,
+    )
+}
+
+/// R1 to R6 between the role roots `maker_root` and `taker_root` (new
+/// paths in owner-private parents) at the LEZ anchor `anchor_s`.
+#[allow(clippy::too_many_arguments)]
+pub fn take_with(
+    config: &XmrRoleConfigV1,
+    parties: &Parties<'_>,
+    terms: &XmrReservationTerms,
+    maker_agreement_key: &Zeroizing<[u8; 32]>,
+    monero: XmrMoneroChainView,
+    anchor_s: u64,
+    maker_root: &Path,
+    taker_root: &Path,
+) -> Result<Taken> {
     // R1: the Taker's material, the Maker's reservation and Stage A.
-    let taker = begin_xmr_taker_role(taker_root, TAKER_ACCOUNT).context("the Taker's material")?;
+    let taker = begin_xmr_taker_role(
+        taker_root,
+        *parties.taker.runtime.signer_account_id.as_bytes(),
+    )
+    .context("the Taker's material")?;
     let reservation = reserve_xmr_maker_role(
         config,
-        &ExamplePlanner,
+        parties.planner,
         terms,
-        &lez_role(Participant::Maker, MAKER_ACCOUNT),
+        &parties.maker,
         maker_agreement_key,
         &taker,
         monero,
@@ -212,9 +322,9 @@ pub fn take(
     .serialize();
     let agreement_wire = check_xmr_taker_role(
         config,
-        &ExamplePlanner,
+        parties.planner,
         terms,
-        &lez_role(Participant::Taker, TAKER_ACCOUNT),
+        &parties.taker,
         taker_root,
         &reservation,
         &XmrTakerCheck {
@@ -243,5 +353,6 @@ pub fn take(
     Ok(Taken {
         agreement_wire,
         activation_wire,
+        monero_restore_height: reservation.monero_restore_height,
     })
 }
