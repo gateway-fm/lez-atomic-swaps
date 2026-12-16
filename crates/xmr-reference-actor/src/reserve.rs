@@ -102,7 +102,7 @@ impl<'de> Deserialize<'de> for XmrProfileName {
 /// takes swaps under and its Stage-A planner. One file, owner-private
 /// (`--xmr-role-config` on the Maker, `initiation.xmr_role_config` on the
 /// Taker).
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct XmrRoleConfigV1 {
     schema_version: u16,

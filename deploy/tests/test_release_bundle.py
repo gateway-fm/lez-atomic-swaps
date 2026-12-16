@@ -447,9 +447,12 @@ class BundleRegressionEntryPoints(unittest.TestCase):
             line = next(line for line in said if f'=== {test}: ' in line)
             self.assertIn('not run on release images (', line)
         self.assertEqual(len(said), len(left_out))
-        # seven need the hooks, five the dealer fixture (the two catalog tests in
-        # both directions and zec-maker-early-claim), one the repository
-        self.assertEqual(len(left_out), 15, left_out)
+        # nine need the hooks, five the dealer fixture (the two catalog tests in
+        # both directions and zec-maker-early-claim), three the repository (the
+        # test price module and the two lifecycle-wiring runs)
+        self.assertEqual(len(left_out), 17, left_out)
+        self.assertIn('node:xmr:sdk-wiring-claim:TakerSellsLez', left_out)
+        self.assertIn('node:xmr:xmr-sweep-in-doubt-before-send:TakerSellsLez', left_out)
         for test in ('node:zec:zec-happy:TakerSellsLez', 'node:btc:btc-custody-credit:TakerSellsForeign',
                      'node:zec:zec-custody-credit:TakerSellsLez', 'node:btc:regenerated-config:TakerSellsForeign',
                      'node:xmr:xmr-kill-taker:TakerSellsLez', 'ui:btc:happy:TakerSellsLez',

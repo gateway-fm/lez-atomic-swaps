@@ -17,7 +17,7 @@ with provenance; and no claim Logos has not made ("accepted", "audited",
 A devnet scenario is named by its `regress.sh` test id
 (`deploy/scripts/regress.sh list full`), run by `deploy/scripts/node-e2e.py`
 (`node:`) or `deploy/scripts/ui-e2e.sh` (`ui:`) on the Docker devnet with
-Monero regtest up (`LEZ_MONERO=1`). The full tier holds 183 tests, 29 of them
+Monero regtest up (`LEZ_MONERO=1`). The full tier holds 189 tests, 35 of them
 Monero, among them `node:xmr:xmr-refund-after-punish-time`,
 `node:xmr:xmr-maker-never-funds-late-refund` (ADR 0218) and the desk journey
 `ui:xmr:xmr-maker-never-funds` (D1's abandonment case, issue #215). The last

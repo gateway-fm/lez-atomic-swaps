@@ -290,7 +290,10 @@ jobs:
       # The XMR pair's examples run to the end, offline. The actor layer's
       # full-lifecycle and lifecycle-wiring examples leave out their Monero
       # leg, which needs the devnet's funded Monero regtest
-      # (LEZ_XMR_EXAMPLE_MONERO=off).
+      # (LEZ_XMR_EXAMPLE_MONERO=off); lifecycle-wiring runs here on its model
+      # chains as a smoke test. On the devnet's LEZ and Monero, through
+      # XmrNodeChainsV1, it runs as node:xmr:sdk-wiring-claim and
+      # node:xmr:sdk-wiring-refund (regress.sh full, node-e2e.yml).
       - name: Run the XMR SDK and actor full-lifecycle examples offline
         env:
           LEZ_XMR_EXAMPLE_MONERO: "off"

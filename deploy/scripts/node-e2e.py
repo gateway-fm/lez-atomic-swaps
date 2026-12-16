@@ -299,6 +299,8 @@ RELEASE_UNAVAILABLE = (
     ("node:zec:zec-regenerated-catalog:*", RELEASE_DEALER),
     ("node:zec:zec-tampered-catalog:*", RELEASE_DEALER),
     ("node:zec:zec-maker-early-claim:*", RELEASE_DEALER),
+    ("node:xmr:sdk-wiring-*:*", "builds and runs the lifecycle-wiring example from the repository's sources, "
+                                "which a release bundle does not carry"),
     ("node:btc:maker-price-module:*", "compiles the repository's TEST price module (crates/logos-price-c-api), "
                                       "which a release bundle does not carry"),
 )
@@ -9440,8 +9442,66 @@ def scenario_xmr_sweep_in_doubt(stamp: str, point: str) -> dict:
             "claim_sweep_attempts": counts[0], "claim_sweep_resends": counts[1]}
 
 
+def scenario_sdk_wiring(branch: str) -> "callable":
+    """The SDK facade on the devnet: `lifecycle-wiring` (crates/xmr-reference-actor)
+    with LEZ_XMR_EXAMPLE_CHAINS=devnet drives both roles through `XmrPairSdk` on
+    `XmrNodeChainsV1`, the library's chain backend: a LEZ sidecar per swap and
+    role (the program the Nodes run) on this stack's sequencer and indexer, the
+    roles' LEZ keys, and the Monero regtest's funding wallet. `claim`: Stage A
+    from the stack's planner, tag 13, the Monero funding and its check, tag 14,
+    the Maker restarted without its journal and its tag 15, the Taker restarted
+    without its journal and its sweep. `refund`: the same up to both legs
+    locked, then tag 16 from R on the chain's clock and the Maker's sweep back
+    without its journal. The Nodes take no part. Asserted: the example's exit,
+    and its outcome line with a confirmed Monero sweep."""
+    def scenario(stamp: str) -> dict:
+        repo = DEPLOY_ROOT.parent
+        sidecar = os.environ.get("LEZ_XMR_SIDECAR_PROGRAM") or str(
+            repo.parent / "provision" / "data" / "sidecar" / "lez-v02-bridge-poc")
+        if not pathlib.Path(sidecar).is_file():
+            raise Failure(f"no LEZ sidecar at {sidecar}: set LEZ_XMR_SIDECAR_PROGRAM to the lez-v02-bridge-poc "
+                          "this host runs (from-scratch.sh build:sidecar stages it)")
+        command = ([os.environ["LEZ_XMR_EXAMPLE_BIN"]] if os.environ.get("LEZ_XMR_EXAMPLE_BIN") else
+                   ["cargo", "run", "--locked", "-q", "-p", "xmr-reference-actor", "--example", "lifecycle-wiring"])
+        env = {**os.environ,
+               "LEZ_XMR_EXAMPLE_CHAINS": "devnet", "LEZ_XMR_EXAMPLE_MONERO": "live",
+               "LEZ_XMR_EXAMPLE_SWAPS": branch, "LEZ_XMR_EXAMPLE_RUNTIME": str(RUNTIME),
+               "LEZ_XMR_EXAMPLE_LANE_RUNTIME": str(LANE_RUNTIME),
+               "LEZ_XMR_SIDECAR_PROGRAM": sidecar,
+               "LEZ_SEQUENCER_URL": STACK_SEQUENCER_URL, "LEZ_INDEXER_URL": STACK_INDEXER_URL,
+               "LEZ_XMR_MONEROD_URL": f"http://127.0.0.1:{os.environ.get('LEZ_MONEROD_PORT', '18081')}/",
+               "LEZ_XMR_FUNDING_WALLET_URL":
+                   f"http://127.0.0.1:{os.environ.get('LEZ_XMR_FUNDING_WALLET_PORT', '18083')}/"}
+        log(f"  lifecycle-wiring on the devnet ({branch}): {' '.join(command)}")
+        # the build (first run) and the refund's wait for R (720 s on `fast`)
+        timeout = 3600 if branch == "refund" else 2400
+        try:
+            result = subprocess.run(command, cwd=repo, env=env, capture_output=True, text=True, check=False,
+                                    stdin=subprocess.DEVNULL, timeout=timeout)
+        except subprocess.TimeoutExpired as expired:
+            raise Failure(f"lifecycle-wiring ({branch}) did not finish in {timeout} s") from expired
+        for line in result.stdout.strip().splitlines():
+            log(f"    {line}")
+        for line in result.stderr.strip().splitlines()[-20:]:
+            log(f"    stderr: {line}")
+        if result.returncode != 0:
+            raise Failure(f"lifecycle-wiring ({branch}) exited {result.returncode}: "
+                          f"{result.stderr.strip().splitlines()[-1:] or ''}")
+        expected = "Completed for both roles" if branch == "claim" else "Refunded for both roles"
+        outcome = next((line for line in result.stdout.splitlines() if expected in line), None)
+        if outcome is None or "confirmed" not in outcome:
+            raise Failure(f"lifecycle-wiring ({branch}) printed no {expected!r} with a confirmed Monero sweep")
+        if "private_key_bytes_printed=false" not in result.stdout:
+            raise Failure("lifecycle-wiring did not end with its no-secrets line")
+        return {"branch": branch, "outcome": outcome,
+                "steps": [line for line in result.stdout.splitlines() if line.startswith("[swap")]}
+    return scenario
+
+
 XMR_SCENARIOS = {
     "xmr-happy": scenario_xmr_happy,
+    "sdk-wiring-claim": scenario_sdk_wiring("claim"),
+    "sdk-wiring-refund": scenario_sdk_wiring("refund"),
     "xmr-taker-refund": scenario_xmr_taker_refund,
     "xmr-taker-refund-kill": lambda stamp: scenario_xmr_taker_refund(stamp, kill=True),
     "xmr-maker-never-funds": scenario_xmr_maker_never_funds,
