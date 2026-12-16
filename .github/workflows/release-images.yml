@@ -427,7 +427,8 @@ jobs:
           # deploy/: every path handed to them is absolute)
           for role in maker taker; do
             chmod 0755 deploy/images/$role-node/lez-* || true
-            chmod 0755 deploy/images/$role-node/xmr-reference-*
+            [[ "$role" != maker ]] || chmod 0755 deploy/images/maker-node/xmr-reference-*
+            [[ "$role" != taker ]] || chmod 0755 deploy/images/taker-node/xmr-reference-actor
             deploy/scripts/package-role-node.sh "$role" "$GITHUB_WORKSPACE/_in/lez-modules/lez_${role}_node-plugin.lgx" \
               "$GITHUB_WORKSPACE/deploy/images/$role-node/lez_${role}_node.lgx"
           done

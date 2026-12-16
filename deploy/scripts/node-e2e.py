@@ -291,6 +291,8 @@ RELEASE_UNAVAILABLE = (
     ("node:xmr:xmr-punish-replans:*", RELEASE_HOOKS),
     ("node:xmr:xmr-refund-after-punish-time:*", RELEASE_HOOKS),
     ("node:xmr:xmr-taker-cheats:*", RELEASE_HOOKS),
+    ("node:xmr:xmr-sweep-in-doubt-before-send:*", RELEASE_HOOKS),
+    ("node:xmr:xmr-sweep-in-doubt-after-send:*", RELEASE_HOOKS),
     ("node:xmr:xmr-kill-maker:*", RELEASE_HOOKS + " (its claim kill points hold the claim in the Maker's sidecar)"),
     ("node:zec:zec-kill-maker-claim:*", RELEASE_HOOKS),
     ("node:zec:zec-activate-after-expiry:*", RELEASE_HOOKS),
@@ -9194,6 +9196,250 @@ CUSTODY_CREDIT_SCENARIOS = {
 }
 
 
+# ---- #213: journal loss, recovery from LEZ, and a sweep in doubt ------------
+
+XMR_SWAP_DIR_FINDER = r"""
+import json, os, sys
+role, swap_id, swaps = sys.argv[1], sys.argv[2], sys.argv[3]
+for name in sorted(os.listdir(swaps)):
+    root = os.path.join(swaps, name)
+    try:
+        if role == "taker":
+            found = json.load(open(os.path.join(root, "xmr-swap.json")))["swap_id"]
+        else:
+            found = json.load(open(os.path.join(root, "xmr-reservation.json")))["response"]["swap_id"]
+    except (OSError, ValueError, KeyError, TypeError):
+        continue
+    if found == swap_id:
+        print(root)
+        sys.exit(0)
+sys.exit(3)
+"""
+# The files `recover-monero` needs from a role root (docs/runbooks/xmr-recovery.md).
+XMR_RETAINED_FILES = ("manifest.json", "xmr-share.key", "monero-view.key", "stage-a.wire", "stage-b.wire")
+# A scan of finalized LEZ blocks per sidecar request for recover-monero: the
+# sidecar classifies a 16-block page in 0.5 to 3 s on the devnet, so a page of
+# 64 stays well inside the tool's 30 s request timeout.
+XMR_RECOVER_SCAN_WINDOW = 64
+
+
+def xmr_swap_dir(role: str, swap_id: str) -> str:
+    """The role Node's directory of the swap (named by the reservation id)."""
+    result = subprocess.run(node_command(role, ["python3", "-c", XMR_SWAP_DIR_FINDER, role, swap_id,
+                                                f"{XMR_NODE_STATE[role]}/btc/swaps"]),
+                            capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL)
+    if result.returncode != 0 or not result.stdout.strip():
+        raise Failure(f"the {role} Node has no swap directory for {swap_id[:12]}: {result.stderr.strip()[-200:]}")
+    return result.stdout.strip()
+
+
+def xmr_lose_journal(role: str, swap_id: str) -> str:
+    """Deletes the role's adaptor journal of the swap (`xmr/adaptor.sqlite3`
+    and any SQLite file beside it) inside its Node, as a lost disk would."""
+    journal = f"{xmr_swap_dir(role, swap_id)}/xmr/adaptor.sqlite3"
+    node_run(role, "sh", "-c", 'test -f "$1" && rm -f "$1" "$1-wal" "$1-shm" "$1-journal"', "lose", journal)
+    log(f"  the {role}'s adaptor journal of {swap_id[:12]} is deleted ({journal})")
+    return journal
+
+
+def xmr_require_recover_tool(role: str) -> None:
+    """Fails at once unless the role's Node package carries xmr-reference-actor
+    with `recover-monero --lez-node-config` (a devnet built from fix-213)."""
+    result = subprocess.run(node_command(role, ["grep", "-qa", "lez-node-config", "/usr/local/bin/xmr-reference-actor"]),
+                            capture_output=True)
+    if result.returncode != 0:
+        raise Failure(f"the {role}'s Node has no xmr-reference-actor with recover-monero --lez-node-config: "
+                      "rebuild the devnet from a branch that ships it")
+
+
+def xmr_recover_from_lez(role: str, swap_id: str, scan_from: int, stamp: str) -> dict:
+    """recover-monero as an operator with nothing but the role root: the five
+    retained files copied into a new owner-only directory, every LEZ datum
+    (tags 14 and 15, or tag 16) read from the chain through a sidecar the tool
+    starts from the Node's btc-role.json, and the shared output reconciled
+    (`status`, nothing sent) in a new wallet file. Asserted: the key opens the
+    shared address, the LEZ tags were found, and the output is spent (the
+    Node's sweep). Returns the report."""
+    state = XMR_NODE_STATE[role]
+    swap_dir = xmr_swap_dir(role, swap_id)
+    work = f"{state}/recover-{stamp}"
+    copy = ('set -eu; umask 077; mkdir -p "$2/xmr"; '
+            'for f in ' + " ".join(XMR_RETAINED_FILES) + '; do cp "$1/xmr/$f" "$2/xmr/$f"; done; '
+            'od -An -N32 -tx1 /dev/urandom | tr -d " \\n" > "$2/wallet.password"')
+    node_run(role, "sh", "-c", copy, "copy", swap_dir, work)
+    argv = ["xmr-reference-actor", "recover-monero", role, "--private-root", f"{work}/xmr",
+            "--lez-node-config", f"{state}/btc/btc-role.json", "--lez-work-dir", work,
+            "--lez-scan-from", str(scan_from), "--lez-scan-window", str(XMR_RECOVER_SCAN_WINDOW),
+            "--mode", "status",
+            "--monerod-url", "http://127.0.0.1:18081/", "--monerod-login-file", f"{state}/monero-rpc/monerod.login",
+            "--wallet-rpc-url", "http://127.0.0.1:18083/",
+            "--wallet-rpc-login-file", f"{state}/monero-rpc/monero-wallet-rpc.login",
+            "--role-wallet", role, "--wallet-lock-file", f"{state}/btc/monero-rpc/wallet.lock",
+            "--wallet-name", f"xmr-{swap_id[:16]}-recover-{stamp}", "--wallet-password-file", f"{work}/wallet.password"]
+    try:
+        result = subprocess.run(node_command(role, argv), capture_output=True, text=True, check=False,
+                                stdin=subprocess.DEVNULL, timeout=900)
+    finally:
+        subprocess.run(node_command(role, ["rm", "-rf", work]), capture_output=True, check=False)
+    if result.returncode != 0:
+        raise Failure(f"recover-monero {role} failed: {(result.stdout + result.stderr).strip()[-600:]}")
+    report = json.loads(result.stdout)
+    tags = [effect["tag"] for effect in report.get("lez", {}).get("effects", [])]
+    expected = ["tag14", "tag15"] if role == "taker" else ["tag16"]
+    if report.get("key_opens_shared_address") is not True or tags != expected \
+            or report.get("adaptor_journal_read") is not False:
+        raise Failure(f"recover-monero {role} rebuilt no key from LEZ alone: {report}")
+    if report.get("monero", {}).get("state") != "spent":
+        raise Failure(f"recover-monero {role} finds the shared output {report.get('monero')}, the Node's sweep expected")
+    log(f"  recover-monero {role}: the key from the role root and LEZ {tags} (blocks "
+        f"{[e['block'] for e in report['lez']['effects']]}) opens the shared address; the output is spent by "
+        f"{report['monero'].get('transaction_id', '')[:16]}")
+    return report
+
+
+def lez_finalized_height() -> int:
+    height = lez_rpc_number(STACK_INDEXER_URL, "getLastFinalizedBlockId")
+    if height is None:
+        raise Failure("the LEZ indexer reports no finalized height")
+    return height
+
+
+def scenario_xmr_journal_loss(stamp: str) -> dict:
+    """Both roles lose their adaptor journals mid-swap (#213): the Maker's once
+    its Monero funding is at depth, the Taker's once its claim authorisation
+    (tag 14) is final, when the journal no longer holds anything the Taker
+    needs. The Nodes finish the swap by themselves: the Maker completes its
+    LEZ claim (tag 15) from Stage B and the published partial, the Taker
+    sweeps with the key rebuilt from Stage B, its share and tag 15. Then an
+    operator with only the Taker's role root rebuilds the key from LEZ alone
+    (recover-monero --lez-node-config) and finds the output spent by the
+    sweep. Asserted as xmr-happy: LEZ to the unit, the Taker's Monero up by the
+    lot less the fee, both Nodes completed; and no journal made again."""
+    xmr_require_recover_tool("taker")
+    before = xmr_before()
+    scan_from = lez_finalized_height()
+    offer_id = f"offer-e2e-xmr-{stamp}"
+    swap_id, windows = xmr_take(stamp, offer_id)
+    view = xmr_wait_funded(swap_id, windows)
+    maker_journal = xmr_lose_journal("maker", swap_id)
+    result = call("taker", "taker_swap_claim_v1", {"schema_version": 1, "request_id": f"e2e-claim-{stamp}",
+                                                   "swap_id": swap_id, "expected_generation": view["progress_generation"]},
+                  timeout=300)
+    log(f"  Taker claimed Monero (replay={result.get('was_replay')})")
+    wait = Wait(f"the Taker's tag 14 of {swap_id[:12]} to be final", windows["LEZ_XMR_REFUND_SECONDS"])
+    while wait.running():
+        phase = taker_view(swap_id).get("actor_phase")
+        wait.note(phase, lambda: f"taker actor {phase}")
+        if phase in {"awaiting_maker_claim", "sweeping", "completed"}:
+            break
+        time.sleep(3)
+    else:
+        raise wait.failure()
+    taker_journal = xmr_lose_journal("taker", swap_id)
+    xmr_wait_until(swap_id, {"completed"}, timeout=windows["LEZ_XMR_REFUND_SECONDS"] + 120,
+                   describe="(the Maker's LEZ claim → the Taker's sweep, both without their journals)")
+    settled = xmr_assert_completed(before, swap_id)
+    for role, journal in (("maker", maker_journal), ("taker", taker_journal)):
+        if subprocess.run(node_command(role, ["test", "-e", journal]), capture_output=True).returncode == 0:
+            raise Failure(f"the {role} Node made its adaptor journal again")
+    report = xmr_recover_from_lez("taker", swap_id, scan_from, stamp)
+    return {"swap_id": swap_id, "offer_id": offer_id, "windows": windows, **settled,
+            "journals_deleted": {"maker": maker_journal, "taker": taker_journal}, "recover_monero": report}
+
+
+def scenario_xmr_maker_journal_loss_refund(stamp: str) -> dict:
+    """The Maker loses its adaptor journal once its Monero funding is at depth
+    (#213); the Taker does not claim and refunds from R (tag 16). The Maker
+    Node, without the journal, ingests the refund against Stage B's refund
+    pre-signature and sweeps its Monero back. Then an operator with only the
+    Maker's role root reads tag 16 from LEZ (recover-monero
+    --lez-node-config) and finds the output spent by that sweep. Asserted as
+    xmr-taker-refund: nothing of the LEZ moved, the Maker's Monero back less
+    the fee, nothing received by the Taker, both Nodes refunded."""
+    xmr_require_recover_tool("maker")
+    with xmr_owner_refund_only():
+        before = xmr_before()
+        scan_from = lez_finalized_height()
+        offer_id = f"offer-e2e-xmr-{stamp}"
+        swap_id, windows = xmr_take(stamp, offer_id)
+        xmr_wait_funded(swap_id, windows)
+        journal = xmr_lose_journal("maker", swap_id)
+        view = xmr_wait_until(swap_id, {"refund_available"}, timeout=windows["LEZ_XMR_REFUND_SECONDS"] + 120,
+                              describe="(the agreement's refund time)")
+        result = call("taker", "taker_swap_refund_v1", {"schema_version": 1, "request_id": f"e2e-refund-{stamp}",
+                                                        "swap_id": swap_id,
+                                                        "expected_generation": view["progress_generation"]},
+                      timeout=300)
+        log(f"  Taker refund admitted (replay={result.get('was_replay')})")
+        xmr_wait_until(swap_id, {"refunded"}, timeout=300, describe="(tag 16 final)")
+        phase = wait_maker_terminal(swap_id, timeout=600, describe="(the Maker's Monero refund sweep, no journal)")
+        if phase != "refunded":
+            raise Failure(f"the Maker ended in {phase}, not refunded")
+        lez = assert_lez_settled(before["lez"], "refunded", phase)
+        swept = xmr_assert_swept("maker", before, "a refunded swap")
+        if xmr_received_since("taker", before):
+            raise Failure("the Taker received Monero from a swap it refunded")
+        if subprocess.run(node_command("maker", ["test", "-e", journal]), capture_output=True).returncode == 0:
+            raise Failure("the Maker Node made its adaptor journal again")
+        report = xmr_recover_from_lez("maker", swap_id, scan_from, stamp)
+    return {"swap_id": swap_id, "offer_id": offer_id, "windows": windows, **lez, "journal_deleted": journal,
+            "maker_terminal_phase": phase, "maker_monero_refund_sweep": swept, "recover_monero": report}
+
+
+def scenario_xmr_sweep_in_doubt(stamp: str, point: str) -> dict:
+    """The Taker Node stops in its claim sweep once (#213), by a devnet hook:
+    `before-send` after the sweep's in-doubt flag is saved and before the
+    sweep (no wallet file made, nothing sent), `after-send` after the sweep is
+    sent and before it is recorded (its answer lost). Started again, the Node
+    restores the attempt's wallet file from the rebuilt key and reconciles the
+    shared output by its key image: before-send finds it unspent and sends
+    again from a fresh wallet file; after-send finds the first sweep and
+    records it, sending nothing. Asserted as xmr-happy, and the Taker's
+    Monero wallet received exactly one transfer (no double sweep), with the
+    attempts and resends the case implies."""
+    hook = f"crash-sweep-{point}"
+    xmr_require_test_hooks("taker", hook)
+    before = xmr_before()
+    offer_id = f"offer-e2e-xmr-{stamp}"
+    swap_id, windows = xmr_take(stamp, offer_id)
+    view = xmr_wait_funded(swap_id, windows)
+    xmr_hook("taker", hook, "1")
+    hook_file = f"{XMR_NODE_STATE['taker']}/test-hooks/{hook}"
+    try:
+        result = call("taker", "taker_swap_claim_v1", {"schema_version": 1, "request_id": f"e2e-claim-{stamp}",
+                                                       "swap_id": swap_id,
+                                                       "expected_generation": view["progress_generation"]},
+                      timeout=300)
+        log(f"  Taker claimed Monero (replay={result.get('was_replay')}); its sweep stops the Node once ({hook})")
+        wait = Wait(f"the Taker Node to stop in its sweep ({hook})", windows["LEZ_XMR_REFUND_SECONDS"] + 120)
+        while wait.running():
+            gone = subprocess.run(node_command("taker", ["test", "-e", hook_file]),
+                                  capture_output=True).returncode != 0
+            wait.note(gone, lambda: "hook armed")
+            if gone:
+                break
+            time.sleep(2)
+        else:
+            raise wait.failure()
+    finally:
+        xmr_hook("taker", hook, None)
+    log("  the Taker Node stopped in its sweep; restarting it")
+    node_restart("taker")
+    wait_healthy("taker")
+    xmr_wait_until(swap_id, {"completed"}, timeout=windows["LEZ_XMR_REFUND_SECONDS"] + 300,
+                   describe="(the sweep in doubt reconciled by its key image)")
+    settled = xmr_assert_completed(before, swap_id)
+    progress = xmr_taker_record(swap_id) or {}
+    counts = (progress.get("claim_sweep_attempts"), progress.get("claim_sweep_resends", 0))
+    expected = (2, 1) if point == "before-send" else (1, 0)
+    if counts != expected or progress.get("claim_sweep_in_doubt"):
+        raise Failure(f"the Taker's sweep record after {hook}: attempts and resends {counts}, in doubt "
+                      f"{progress.get('claim_sweep_in_doubt')}; {expected} and not in doubt expected")
+    log(f"  the Taker's sweep: {counts[0]} attempt(s), {counts[1]} sent again, one transfer received")
+    return {"swap_id": swap_id, "offer_id": offer_id, "windows": windows, "hook": hook, **settled,
+            "claim_sweep_attempts": counts[0], "claim_sweep_resends": counts[1]}
+
+
 XMR_SCENARIOS = {
     "xmr-happy": scenario_xmr_happy,
     "xmr-taker-refund": scenario_xmr_taker_refund,
@@ -9217,6 +9463,10 @@ XMR_SCENARIOS = {
     "xmr-taker-cheats": scenario_xmr_taker_cheats,
     "xmr-shared-address-dust": scenario_xmr_shared_address_dust,
     "mixed-three-pair": scenario_mixed_three_pair,
+    "xmr-journal-loss": scenario_xmr_journal_loss,
+    "xmr-maker-journal-loss-refund": scenario_xmr_maker_journal_loss_refund,
+    "xmr-sweep-in-doubt-before-send": lambda stamp: scenario_xmr_sweep_in_doubt(stamp, "before-send"),
+    "xmr-sweep-in-doubt-after-send": lambda stamp: scenario_xmr_sweep_in_doubt(stamp, "after-send"),
 }
 
 
