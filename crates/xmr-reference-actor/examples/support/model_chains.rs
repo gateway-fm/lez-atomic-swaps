@@ -316,13 +316,20 @@ impl Monero {
     /// (`LEZ_XMR_MONEROD_URL`, `LEZ_XMR_FUNDING_WALLET_URL`,
     /// `LEZ_XMR_MONERO_LOGINS`, `LEZ_XMR_FUNDING_WALLET`,
     /// `LEZ_XMR_FUNDING_WALLET_PASSWORD_FILE`).
+    #[allow(dead_code)]
     pub async fn from_env() -> Result<Self> {
+        Self::from_env_with_logins(None).await
+    }
+
+    /// As [`Self::from_env`], with the logins' directory `logins` when
+    /// `LEZ_XMR_MONERO_LOGINS` names none (a devnet lane's `monero/`).
+    pub async fn from_env_with_logins(logins: Option<PathBuf>) -> Result<Self> {
         match env::var("LEZ_XMR_EXAMPLE_MONERO")
             .unwrap_or_else(|_| "live".into())
             .as_str()
         {
             "off" => Ok(Self::Off),
-            "live" => Ok(Self::Live(Box::new(LiveMonero::connect().await?))),
+            "live" => Ok(Self::Live(Box::new(LiveMonero::connect(logins).await?))),
             other => bail!("LEZ_XMR_EXAMPLE_MONERO is `live` or `off`, not `{other}`"),
         }
     }
@@ -516,11 +523,13 @@ impl Monero {
 }
 
 impl LiveMonero {
-    async fn connect() -> Result<Self> {
-        let logins = env::var_os("LEZ_XMR_MONERO_LOGINS").map_or_else(
-            || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/runtime/monero"),
-            PathBuf::from,
-        );
+    async fn connect(logins: Option<PathBuf>) -> Result<Self> {
+        let logins = env::var_os("LEZ_XMR_MONERO_LOGINS")
+            .map(PathBuf::from)
+            .or(logins)
+            .unwrap_or_else(|| {
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/runtime/monero")
+            });
         let endpoint =
             |variable: &str, default: &str, login: &str| -> Result<LoopbackRpcEndpoint> {
                 let url = env::var(variable).unwrap_or_else(|_| default.into());

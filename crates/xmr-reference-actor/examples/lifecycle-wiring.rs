@@ -122,8 +122,20 @@ fn main() -> Result<()> {
 }
 
 async fn run() -> Result<()> {
+    // LEZ_XMR_EXAMPLE_KEEP=1 keeps the role roots and the sidecars' state and
+    // logs after the run.
     let workdir = tempfile::TempDir::new()?;
-    let root = fs::canonicalize(workdir.path())?;
+    let (root, _workdir) = if env::var("LEZ_XMR_EXAMPLE_KEEP").as_deref() == Ok("1") {
+        let kept = workdir.keep();
+        println!("work directory kept: {}", kept.display());
+        (kept, None)
+    } else {
+        (workdir.path().to_path_buf(), Some(workdir))
+    };
+    let root = fs::canonicalize(&root)?;
+    // Owner-only whatever the umask: the sidecars refuse a state directory
+    // with a group- or other-writable ancestor.
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o700))?;
     let devnet = match env::var("LEZ_XMR_EXAMPLE_CHAINS")
         .unwrap_or_else(|_| "model".into())
         .as_str()
@@ -132,7 +144,9 @@ async fn run() -> Result<()> {
         "devnet" => Some(Devnet::from_env(&root)?),
         other => bail!("LEZ_XMR_EXAMPLE_CHAINS is `model` or `devnet`, not `{other}`"),
     };
-    let monero = Monero::from_env().await?;
+    let monero =
+        Monero::from_env_with_logins(devnet.as_ref().map(|devnet| devnet.monero_logins.clone()))
+            .await?;
     match (&monero, &devnet) {
         (Monero::Off, None) => println!(
             "Monero leg: OFF (LEZ_XMR_EXAMPLE_MONERO=off); no funding, check or sweep is sent"
@@ -329,6 +343,8 @@ struct Devnet {
     maker_key: PathBuf,
     taker_key: PathBuf,
     monero: take::MoneroRoute,
+    /// The lane's `monero/` logins directory.
+    monero_logins: PathBuf,
     windows: (u64, u64, u64),
 }
 
@@ -449,6 +465,7 @@ impl Devnet {
                 wallet_password_file: env::var_os("LEZ_XMR_FUNDING_WALLET_PASSWORD_FILE")
                     .map(PathBuf::from),
             },
+            monero_logins: logins.clone(),
             windows: (
                 window("LEZ_XMR_MAKER_FUNDING_CUTOFF_SECONDS", take::WINDOWS_S.0)?,
                 window("LEZ_XMR_REFUND_SECONDS", take::WINDOWS_S.1)?,

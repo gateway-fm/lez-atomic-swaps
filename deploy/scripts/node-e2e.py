@@ -9491,6 +9491,13 @@ def scenario_sdk_wiring(branch: str) -> "callable":
                "LEZ_XMR_MONEROD_URL": f"http://127.0.0.1:{os.environ.get('LEZ_MONEROD_PORT', '18081')}/",
                "LEZ_XMR_FUNDING_WALLET_URL":
                    f"http://127.0.0.1:{os.environ.get('LEZ_XMR_FUNDING_WALLET_PORT', '18083')}/"}
+        # The lane's funding wallet, which the example funds and sweeps with,
+        # exists once monero-lane.py has opened (or created) it; a new lane's
+        # chain needs a few hundred outputs before a transfer finds its ring
+        # members ("not enough outputs to use").
+        height = xmr_lane("mine", "1")["height"]
+        if height < 300:
+            xmr_lane("mine", str(300 - height))
         log(f"  lifecycle-wiring on the devnet ({branch}): {' '.join(command)}")
         # the build (first run) and the refund's wait for R (720 s on `fast`)
         timeout = 3600 if branch == "refund" else 2400
