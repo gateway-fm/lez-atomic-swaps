@@ -347,6 +347,26 @@ pub fn write_observed_final_signature_packet(
 ) -> Result<(), RunnerError> {
     let presignature =
         CeremonySeat::open_existing(journal_path, session.clone(), role)?.presignature()?;
+    write_final_signature_packet_for_presignature(session, presignature, final_signature, output)
+}
+
+/// [`write_observed_final_signature_packet`] without a journal, for a
+/// presignature the caller holds from public, validated data (the activated
+/// agreement's refund pre-signature, or a claim presignature aggregated from
+/// its nonces and partials). The final signature must verify and complete
+/// exactly that presignature: the adaptor scalar is extracted and point-checked
+/// in memory and dropped, and only the public signature packet is written.
+///
+/// # Errors
+///
+/// Rejects an invalid presignature, an invalid or unrelated final signature,
+/// or an unsafe/pre-existing output.
+pub fn write_final_signature_packet_for_presignature(
+    session: &ValidatedSession,
+    presignature: [u8; 65],
+    final_signature: [u8; 64],
+    output: &std::path::Path,
+) -> Result<(), RunnerError> {
     verify_final_signature(session.context(), final_signature)
         .map_err(|_| RunnerError::CryptographicValidation)?;
     let extracted = extract_adaptor_secret(session.context(), presignature, final_signature)

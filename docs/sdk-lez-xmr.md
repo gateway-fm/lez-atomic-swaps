@@ -431,6 +431,10 @@ before that it holds the Taker's withheld claim partial (lost then, the Taker
 cannot authorise the claim and refunds with tag 16, which needs only its share
 and Stage B).
 
+The operator's steps, for each role and each loss (the journal, a wallet
+file, a sweep in doubt, all the Node's files for the swap), are in the
+[recovery runbook](runbooks/xmr-recovery.md).
+
 ### What to retain
 
 Paths are under the Node's swap directory `<swaps root>/<swap>/`.
@@ -475,24 +479,34 @@ public data.
   and looks again, and elsewhere leaves it to the next run; unspent, it sends
   again from a fresh wallet file, at most five times across runs. Past that
   it sends nothing and fails with a message that points here.
-- **Maker, journal lost after the Taker's refund.** The refund sweep worker
-  rebuilds the key from Stage B's refund pre-signature and the tag-16
-  signature, and does not open the journal. In
-  the Maker Node the adaptor journal is also the actor's state database, so a
-  Maker Node whose journal is gone may not reach that worker; then recover by
-  hand.
+- **Maker, journal lost.** After activation the Maker needs nothing the
+  journal holds: Stage B carries the refund pre-signature, its claim partial
+  and both nonces. The actor loads without the journal once it and every
+  SQLite file beside it are gone (one that is there is still validated in
+  full), ingests the Taker's tag-16 signature against Stage B's refund
+  pre-signature, completes its own tag 15 from Stage B and the partial tag 14
+  published, and the refund sweep worker rebuilds the key from Stage B and
+  tag 16. `tests/maker_xmr_tag17_supervisor.rs` in `lez-maker-node` deletes
+  the journal and requires the Node's refund sweep, sent once and then
+  reconciled.
 
 ### Recovering by hand
 
-`recover-monero` reads only the retained files and prints a JSON report with
-public values: the shared address, the rebuilt public spend key and whether it
+`recover-monero` reads the retained files and, where the command line gives
+no LEZ signature, the swap's finalized tags 14, 15 and 16 on LEZ, and prints
+a JSON report with public values: the shared address, the rebuilt public spend key and whether it
 opens the address, the output's state and any sweep. It never prints a private
 key. Build it with `cargo build --locked -p xmr-reference-actor --bin
 xmr-reference-actor`. The examples use the Taker; for the Maker give `maker`,
 its role root, `--lez-signature-packet
 <swap>/xmr-effect/evidence/finalized-refund-signature.json` (or
 `--lez-signature <hex>`), no claim partial, and `--wallet-password-file` for
-the new wallet file.
+the new wallet file. Without those files, `--lez-sidecar-record
+<swaps root>/<any swap>/sidecar.json` reads LEZ through a running sidecar of
+the role's Node, and `--lez-node-config <state>/btc/btc-role.json` through
+one the tool starts from the Node's configuration for the run; tags are
+classified by the terms Stage A and Stage B fix, from `--lez-scan-from`
+(default 1) to the finalized tip. Both role packages carry the tool.
 
 1. Rebuild and check the key, with no RPC:
 
@@ -543,13 +557,12 @@ the new wallet file.
    both confirm (they spend the same key image), and each pays the role
    wallet.
 
-What is not covered: the tool does not read the LEZ signature from the chain
-itself; it takes it from the files the Nodes keep, which the Taker Node writes
-as it goes and the Maker Node writes when it ingests the refund. The Node's
+Tests: the Node's
 reconciliation and resend, the Maker refund worker's
 (`tests/tag16_process.rs`, the worker as a process against fake wallet-rpc
 and monerod origins), the facade actor's (`tests/lifecycle_port.rs`, with
-faults injected into the model chains) and `recover-monero` are tested
+faults injected into the model chains) and `recover-monero` (reading tags
+14, 15 and 16 through a fake sidecar, and the sidecar it starts) are tested
 against fakes and in-process role roots.
 
 ## Scope

@@ -52,7 +52,10 @@ fn finalized_refund_ingestion_is_a_role_fixed_maker_command() {
         activation_stage_b.to_str(),
         Some("/exchange/activation.bin")
     );
-    assert_eq!(journal.to_str(), Some("/private/maker.sqlite"));
+    assert_eq!(
+        journal.as_deref().and_then(std::path::Path::to_str),
+        Some("/private/maker.sqlite")
+    );
     assert_eq!(run_id, "m5-refund");
     assert_eq!(
         finalized_refund.to_str(),
