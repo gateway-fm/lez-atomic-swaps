@@ -162,8 +162,10 @@ jobs:
           done
           cp deploy/images/taker-node/zec-local-poc-identity deploy/images/taker-node/zec-local-poc-transfer _out/images/taker-node/
           # the Maker's Monero effect tools, which its Node package carries
-          # beside lez-xmr-maker-actor (package-role-node.sh)
+          # beside lez-xmr-maker-actor (package-role-node.sh), and each role's
+          # operator recovery tool (xmr-reference-actor recover-monero)
           cp deploy/images/maker-node/xmr-reference-* _out/images/maker-node/
+          cp deploy/images/taker-node/xmr-reference-actor _out/images/taker-node/
           # source-tree.txt: the sidecar tree it was built from, which the stage
           # phase compares with the checkout's before it stages the sidecar.
           cp "$LEZ_WORKSPACE"/provision/data/sidecar/{lez-v02-bridge-poc,lez-v02-xmr-stage-a-plan,lez-v02-escrow-claim-probe,lez-v02-custody-credit-probe,lez-v02-local-actor-identity,source-commit.txt,source-tree.txt} _out/sidecar/
@@ -425,7 +427,7 @@ jobs:
           # deploy/: every path handed to them is absolute)
           for role in maker taker; do
             chmod 0755 deploy/images/$role-node/lez-* || true
-            [[ "$role" != maker ]] || chmod 0755 deploy/images/maker-node/xmr-reference-*
+            chmod 0755 deploy/images/$role-node/xmr-reference-*
             deploy/scripts/package-role-node.sh "$role" "$GITHUB_WORKSPACE/_in/lez-modules/lez_${role}_node-plugin.lgx" \
               "$GITHUB_WORKSPACE/deploy/images/$role-node/lez_${role}_node.lgx"
           done
@@ -537,6 +539,7 @@ jobs:
           done
           install -m 0755 _in/node/images/taker-node/zec-local-poc-identity _in/node/images/taker-node/zec-local-poc-transfer deploy/images/taker-node/
           install -m 0755 _in/node/images/maker-node/xmr-reference-* deploy/images/maker-node/
+          install -m 0755 _in/node/images/taker-node/xmr-reference-actor deploy/images/taker-node/
       # LEZ_MONERO=1: also the Monero release of this runner's architecture
       # (stage-assets.sh verifies it); a bundle starts it only with LEZ_MONERO=1.
       - name: Stage image contexts (Bitcoin Core, Monero, LEZ sequencer, LEZ modules, sidecars, tools)
