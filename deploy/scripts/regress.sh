@@ -145,6 +145,8 @@ tier_tests() { # tier_tests <tier>
       # Monero offers from the Maker desk's form, taken on the Taker desk: claimed, refunded, two at once,
       # punished (the Taker's Basecamp down through [R, P))
       for s in xmr-happy xmr-taker-refund xmr-concurrent xmr-punish xmr-maker-never-funds; do echo "ui:xmr:$s:TakerSellsLez"; done
+      # the SDK facade (XmrPairSdk) on the devnet's chains through XmrNodeChainsV1: claimed, refunded
+      for s in sdk-wiring-claim sdk-wiring-refund; do echo "node:xmr:$s:TakerSellsLez"; done
       for d in "${directions[@]}"; do echo "node:zec:zec-balance-refusal:$d"; done ;;
     *) echo "unknown tier: $1 (smoke, refunds, full)" >&2; return 64 ;;
   esac
@@ -422,6 +424,9 @@ expected_seconds() { # expected_seconds <test>
       # each to past P, then the refund and (the first) the sweep back
       node:xmr:xmr-refund-after-punish-time:*|node:xmr:xmr-maker-never-funds-late-refund:*) seconds=1500 ;;
       node:xmr:xmr-maker-early-punish:*) seconds=1400 ;;
+      # the example's build, then R (+720 s on fast) for the refund
+      node:xmr:sdk-wiring-refund:*) seconds=1300 ;;
+      node:xmr:sdk-wiring-claim:*) seconds=600 ;;
       # two swaps, each to P
       node:xmr:xmr-unfunded-punish:*) seconds=2700 ;;
       # a refunded swap, then a completed one waited past its R

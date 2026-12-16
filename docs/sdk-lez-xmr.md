@@ -307,23 +307,74 @@ application kept, and has its adaptor journal deleted before it recovers:
 LEZ_XMR_EXAMPLE_MONERO=off cargo run --locked -p xmr-reference-actor --example lifecycle-wiring
 ```
 
-What it models, and why: the LEZ escrow and its clock (the escrow's sidecars
-run inside the Node containers and are not reachable from the host; the model,
-`examples/support/model_escrow.rs`, is the one
-[the actor layer's full-lifecycle example](#the-actor-layers-full-lifecycle-example)
-uses), the LEZ facts the Stage-A planner derives (`examples/support/take.rs`),
-and Delivery and Chat, which are function calls. Its Monero leg is the
-devnet's regtest through `lez-xmr-monero-adapter` with
-`LEZ_XMR_EXAMPLE_MONERO=live` (the default; same endpoints and logins as the
-full-lifecycle example, regtest only), or off. CI runs it with the Monero leg
-off; [`tests/lifecycle_port.rs`](../crates/xmr-reference-actor/tests/lifecycle_port.rs)
+It runs on two kinds of chains, chosen with `LEZ_XMR_EXAMPLE_CHAINS`:
+
+- `devnet`: each role's actor runs on
+  [`XmrNodeChainsV1`](../crates/xmr-reference-actor/src/lifecycle_chains.rs),
+  the production implementation of `XmrLifecycleChainsV1` in
+  `xmr-reference-actor`. It is built from the components the Nodes run. For
+  LEZ, each swap gets its own sidecar (`lez-v02-bridge-poc`), which the
+  backend starts in the swap's state directory and signs with the role's key.
+  Tag 13 goes through `prepare_native_xmr_escrow_v3`, tag 14 through the
+  sidecar's claim-authorization route, and tags 15, 16 and 17 are prepared,
+  completed with the actor's signature and submitted. Each submission waits
+  until its exact transaction is final. The escrow's state, the published
+  claim partial and the tag-15 and tag-16 signatures come from the sidecar's
+  finalized classifier, scanned from the LEZ height recorded when the swap was
+  taken (`register_swap`). The time is the finalized LEZ clock. For Monero,
+  the backend uses the role's monerod and wallet-rpc from its role config,
+  under the role's wallet-rpc lock. The Maker funds the shared address, the
+  Taker finds and checks the output with a view-only wallet
+  (`MoneroOutputVerifier` decides), and either role sweeps with the rebuilt
+  key. Stage A comes from the `lez-v02-xmr-stage-a-plan` program on the
+  chain's runtime. The refunded swap waits for its refund time `R` on the
+  chain's clock, 12 minutes on the devnet's `fast` profile. Each restart in
+  the example also replaces the role's chains, so the swap's sidecar stops
+  and starts again on its durable state. Run it against a devnet started
+  with `LEZ_MONERO=1`:
+
+  ```sh
+  LEZ_XMR_EXAMPLE_CHAINS=devnet \
+    LEZ_XMR_SIDECAR_PROGRAM=/path/to/lez-v02-bridge-poc \
+    cargo run --locked -p xmr-reference-actor --example lifecycle-wiring
+  ```
+
+  It reads the chain's identity, the escrow program and each role's LEZ key
+  and account from `deploy/runtime` (`LEZ_XMR_EXAMPLE_RUNTIME`), the
+  sequencer and indexer from `LEZ_SEQUENCER_URL` and `LEZ_INDEXER_URL`
+  (default `127.0.0.1:3040` and `127.0.0.1:8779`), the planner from
+  `LEZ_XMR_STAGE_A_PLANNER` (default: beside the sidecar), and the Monero
+  endpoints as the full-lifecycle example does. `LEZ_XMR_EXAMPLE_SWAPS=claim`
+  or `refund` runs one of the two swaps. The devnet regression runs both, as
+  `node:xmr:sdk-wiring-claim` and `node:xmr:sdk-wiring-refund`
+  (`scripts/node-e2e.py`).
+- `model` (the default): the LEZ escrow and its clock are the in-memory
+  model `examples/support/model_escrow.rs`, the one
+  [the actor layer's full-lifecycle example](#the-actor-layers-full-lifecycle-example)
+  uses, and the Stage-A planner composes from fixed LEZ facts
+  (`examples/support/take.rs`). Its Monero leg is the devnet's regtest with
+  `LEZ_XMR_EXAMPLE_MONERO=live` (the default), or off. CI runs this mode
+  with the Monero leg off, in seconds, as a smoke test.
+
+Delivery and Chat are function calls in both modes.
+[`tests/lifecycle_port.rs`](../crates/xmr-reference-actor/tests/lifecycle_port.rs)
 asserts both outcomes, restarts and replays, the recovery without the
 journal, a Taker that lost its journal before tag 14 refunding from R, and
 that another role's root or another take's Stage B is refused.
 
-The Nodes do not run the facade: the Maker and Taker Nodes run the take-time
-Chat rounds and their Monero actors directly on `xmr-reference-actor`, which
-uses the agreement, DLEQ and recovery types above. The facade's lifecycle
+### The Nodes and the facade
+
+The Nodes and the facade share the same components: the take-time rounds
+and both ceremonies in `xmr-reference-actor`, the agreement, DLEQ and
+recovery types above, the per-swap LEZ sidecar, and the Monero adapter
+(`lez-xmr-monero-adapter`). `XmrNodeChainsV1` is the chain backend over those
+components. The Nodes do not call `XmrPairSdk` yet: the Maker Node runs its
+Monero actor and effect tools directly, and the Taker Node runs its
+in-process supervisor (`xmr_supervisor.rs`). Moving both Nodes onto
+`XmrPairSdk`, with `XmrReferenceRoleActor` on `XmrNodeChainsV1` as each Node's
+actor, is planned for release 0.5.
+
+The facade's lifecycle
 graph has no step from `ClaimAuthorized` to a refund, so a Taker whose tag 14
 was not answered by R refunds through its Node, not through the facade (the
 actor stops with an error that says so).

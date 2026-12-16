@@ -79,6 +79,8 @@ bundle:
   and `node:zec:zec-tampered-catalog` in both directions, and
   `node:zec:zec-maker-early-claim`;
 - it compiles the repository's TEST price module: `node:btc:maker-price-module`.
+- it builds the `lifecycle-wiring` example from the repository's sources:
+  `node:xmr:sdk-wiring-claim` and `node:xmr:sdk-wiring-refund`.
 
 The Zcash tests selling ZEC run from a bundle: the harness pays the Taker's
 Zcash key from the Maker's with `zec-local-poc-transfer`, the one test-only
@@ -772,6 +774,8 @@ bash scripts/regress.sh run node:xmr:xmr-punish:TakerSellsLez node:xmr:xmr-kill-
 | `xmr-unfunded-punish` | TM-0031: an unfunded swap (the Maker's wallet-rpc stopped), the Taker Node stopped through [R, P): tag 17 from P pays the Maker the LEZ; then the same with the Taker Node running: it refunds by itself from R and tag 17 from P is refused |
 | `xmr-taker-cheats` | a cheating Taker (test hooks `cheat-refund-before-r`, `cheat-refund-after-claim`): tag 16 before R is dropped and the escrow keeps the LEZ, then the same refund lands from R; on a completed swap tag 16 from R is refused and no LEZ moves |
 | `xmr-shared-address-dust` | `xmr-happy` with two more outputs paid to the swap's shared address by a third party (the lane's funding wallet) once the Maker's funding is at depth, 0.02 XMR mined to depth and 0.03 XMR left in the pool: the Taker's sweep spends the swap's own output by its key image and leaves both; the Taker's one received transfer is the lot less at most the fee |
+| `sdk-wiring-claim` | the SDK facade, not the Nodes: `lifecycle-wiring` with `LEZ_XMR_EXAMPLE_CHAINS=devnet` drives both roles through `XmrPairSdk` on `XmrNodeChainsV1` (a LEZ sidecar per swap and role on this stack's sequencer and indexer, the roles' LEZ keys, the Monero regtest's funding wallet): Stage A from the planner program, tag 13, the Monero funding and its check, tag 14, the Maker restarted without its adaptor journal and its tag 15, the Taker restarted without its journal and its confirmed sweep. Needs `LEZ_XMR_SIDECAR_PROGRAM` (default `../provision/data/sidecar/lez-v02-bridge-poc`) and a Cargo toolchain, or `LEZ_XMR_EXAMPLE_BIN` |
+| `sdk-wiring-refund` | as `sdk-wiring-claim` up to both legs locked; then tag 16 from R on the chain's clock, and the Maker restarted without its journal sweeps its Monero back |
 
 **The Taker's own refund and the test hooks.** The Taker Node refunds a
 Monero swap's LEZ by itself from R (finalized LEZ time). Its entrypoint turns
