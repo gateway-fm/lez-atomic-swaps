@@ -292,8 +292,42 @@ Monero spend key with `recover_claim_spend_key` or `recover_refund_spend_key`.
 After tag 14 it reads no adaptor journal. Reading the LEZ escrow, sending
 tags 13 to 17 and the Monero funding, check and sweep go through the narrow
 `XmrLifecycleChainsV1` trait; the actor makes every protocol check on what the
-chains return. A sweep or a Monero funding that was started and not recorded
-is not made again by the actor: it stops with an error that says so.
+chains return. A Monero funding that was started and not recorded is not made
+again by the actor: it stops with an error that says so. A sweep that was
+started and not recorded (a crash, or the wallet-rpc's answer lost) is
+reconciled as the Taker Node's is, through the chains'
+`reconcile_monero_sweep` and the adapter's `SweepReconciliation::decide`: the
+attempt's wallet file is restored or reopened with the rebuilt key and
+`monerod` reports the shared output's key image. Spent in a block: that spend
+is the sweep, and it is recorded. In the pool: the actor sends nothing and the
+phase stays; the next `advance` looks again. Unspent: the sweep is sent again
+from a fresh wallet file (`sweep_monero`'s `attempt`), at most five times
+(`MAX_SHARED_SWEEP_RESENDS`); past that the actor sends nothing more, says so,
+and still records a spend that a later reconciliation finds (a sweep made by
+hand, as in [Recovering the Monero](#recovering-the-monero)). The record keeps
+`monero_sweep_attempts` and `monero_sweep_resends`.
+
+The lifecycle the facade checks, phase by phase. Each transition adds one to
+the revision; `validate_successor` in `sdk.rs` refuses any other.
+
+| Phase | Revision | Next phase, and what moves it |
+| --- | --- | --- |
+| `Activated` | 0 | `LezLocked`: tag 13 final (the Taker sends it before C) |
+| `LezLocked` | 1 | `BothLocked`: the Maker's Monero funded and checked. `RefundAuthorized`: from R, the Taker's tag 16. `PunishAuthorized`: a tag 17 landed |
+| `BothLocked` | 2 | `ClaimAuthorized`: tag 14 final. `RefundAuthorized`: from R, tag 16. `PunishAuthorized`: from P, the Maker's tag 17 |
+| `ClaimAuthorized` | 3 | `Completed`: tag 15 before R, then the Taker's sweep. `RefundAuthorized`: from R with no tag 15, the Taker's tag 16 (`refund()` or `advance()`; `claim()` then fails, the claim being over), or the Maker seeing it final. `PunishAuthorized`: from P, the Maker's tag 17, or the Taker seeing it final |
+| `RefundAuthorized` | 2 to 5 | `Refunded`: tag 16 final, and the Maker's sweep back. `PunishAuthorized`: tag 17 landed first, so tag 16 is refused |
+| `PunishAuthorized` | 2 to 5 | `Punished`: tag 17 final. `RefundAuthorized`: tag 16 landed first, so tag 17 is refused and the Maker sweeps its Monero back |
+| `Completed` | 4 | none |
+| `Refunded`, `Punished` | 3 to 6 | none |
+
+This follows [ADR 0218](architecture/0218-xmr-refund-stays-valid-until-the-punishment-lands.md):
+the Taker's tag 16 is valid from R until a punishment lands, in `Funded` and in
+`XmrClaimAuthorized`; the Maker's tag 17 is valid from P; whichever lands first
+ends the swap, and each role's actor gives way to it. Between R and P a Maker
+in `ClaimAuthorized` sends nothing: its tag 15 can no longer land, and the
+punishment is not valid yet. `refund()` before R changes nothing, and
+`claim()` never moves into the refund or punishment branch.
 
 [`examples/lifecycle-wiring.rs`](../crates/xmr-reference-actor/examples/lifecycle-wiring.rs)
 in `xmr-reference-actor` runs the facade end to end for both roles: a
@@ -323,10 +357,7 @@ that another role's root or another take's Stage B is refused.
 
 The Nodes do not run the facade: the Maker and Taker Nodes run the take-time
 Chat rounds and their Monero actors directly on `xmr-reference-actor`, which
-uses the agreement, DLEQ and recovery types above. The facade's lifecycle
-graph has no step from `ClaimAuthorized` to a refund, so a Taker whose tag 14
-was not answered by R refunds through its Node, not through the facade (the
-actor stops with an error that says so).
+uses the agreement, DLEQ and recovery types above.
 
 ## How the Nodes use it
 
@@ -338,7 +369,7 @@ actor stops with an error that says so).
 | The Maker's Monero funding of the shared address: attempted again only after a failure that proves nothing was sent; a transfer that may have reached monerod (its answer lost, or an error wallet2 can raise after it submitted) is in doubt and never sent again, and the Maker's observer finds it at the shared address | `XmrAgreementV1::shared_address`, `MoneroPrivateViewKey` (the observer's view-only wallet) | `send_maker_funding`, `crates/xmr-reference-actor/src/monero_funding.rs`; `scripts/run-monero-funding-fault-e2e.sh` |
 | The Taker's sweep after the Maker's LEZ claim, without reading the adaptor journal once the claim partial is known: the partial from the journal while it is readable, else from tag 14's finalized facts on LEZ | `XmrActivatedAgreementV1::recover_claim_spend_key` | `maker_claim_key`, `claim_partial`, `crates/taker-node/src/taker_service/xmr_supervisor.rs` |
 | A Taker sweep in doubt, reconciled by the shared output's key image before anything is sent again | `recover_claim_spend_key`; the adapter's `MoneroRegtestWalletEffects::reconcile_shared_sweep` | `reconcile_sweep_step`, `crates/taker-node/src/taker_service/xmr_supervisor.rs` |
-| The Maker's sweep back after the Taker's refund, without the adaptor journal | `XmrActivatedAgreementV1::recover_refund_spend_key` | `crates/xmr-reference-actor/src/bin/xmr-reference-monero-refund.rs` |
+| The Maker's sweep back after the Taker's refund, without the adaptor journal; one in doubt reconciled by the shared output's key image and sent again at most five times | `XmrActivatedAgreementV1::recover_refund_spend_key`; the adapter's `reconcile_shared_sweep` and `SweepReconciliation::decide` | `sweep_reconciled`, `crates/xmr-reference-actor/src/bin/xmr-reference-monero-refund.rs` |
 | An operator's recovery of either role's Monero by hand | `recover_claim_spend_key`, `recover_refund_spend_key` | `xmr-reference-actor recover-monero`, `crates/xmr-reference-actor/src/recover.rs` |
 | The Taker's LEZ refund (tag 16): the refund pre-signature completed with the Taker's share, sent by the Taker Node by itself from R by finalized LEZ time and again until it is final or LEZ time reaches P, never while the Maker's claim is at the sequencer tip | `XmrAgreementV1::refund_session_descriptor`, `CrossCurveScalar::adaptor_scalar_big_endian` | `refund_signature`, `refund_step`, `crates/taker-node/src/taker_service/xmr_supervisor.rs` |
 
@@ -384,9 +415,20 @@ public data.
   stays in doubt and the Node sends nothing more. A reconciliation that fails
   (monerod down) sends nothing and is made again after a back-off that
   doubles up to 15 minutes. `status_detail` says which case the row is in.
+- **Maker, refund sweep in doubt.** The refund sweep worker
+  (`xmr-reference-monero-refund`) records each send in
+  `xmr-effect/evidence/monero-refund-sweep-attempts.json` before it makes it.
+  A send whose answer is lost, or a run the Node drives again after a crash
+  (its submission evidence reserved and empty), is reconciled as the Taker's
+  is, with the attempt's wallet file `m7_refund_<run>` (`_<attempt>` from the
+  second): spent in a block, that spend is written as the submission
+  evidence and nothing is sent; in the pool, the worker mines it on Regtest
+  and looks again, and elsewhere leaves it to the next run; unspent, it sends
+  again from a fresh wallet file, at most five times across runs. Past that
+  it sends nothing and fails with a message that points here.
 - **Maker, journal lost after the Taker's refund.** The refund sweep worker
-  (`xmr-reference-monero-refund`) rebuilds the key from Stage B's refund
-  pre-signature and the tag-16 signature, and does not open the journal. In
+  rebuilds the key from Stage B's refund pre-signature and the tag-16
+  signature, and does not open the journal. In
   the Maker Node the adaptor journal is also the actor's state database, so a
   Maker Node whose journal is gone may not reach that worker; then recover by
   hand.
@@ -455,9 +497,11 @@ the new wallet file.
 What is not covered: the tool does not read the LEZ signature from the chain
 itself; it takes it from the files the Nodes keep, which the Taker Node writes
 as it goes and the Maker Node writes when it ingests the refund. The Node's
-reconciliation and resend, and `recover-monero`, are tested against fake
-wallet-rpc and monerod origins and in-process role roots; no devnet scenario
-deletes a journal or leaves a sweep in doubt.
+reconciliation and resend, the Maker refund worker's
+(`tests/tag16_process.rs`, the worker as a process against fake wallet-rpc
+and monerod origins), the facade actor's (`tests/lifecycle_port.rs`, with
+faults injected into the model chains) and `recover-monero` are tested
+against fakes and in-process role roots.
 
 ## Scope
 
