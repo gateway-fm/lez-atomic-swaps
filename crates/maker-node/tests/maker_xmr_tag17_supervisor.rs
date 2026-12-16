@@ -506,6 +506,114 @@ fn killed_tag15_actor_reconciles_durable_submission_without_resend() {
     );
 }
 
+/// A Maker Node that lost its adaptor journal (`adaptor.sqlite3`) after the
+/// Taker's refund still runs its refund sweep: the actor validates its
+/// authority without the journal, sends the sweep once and reconciles it on
+/// the next pass, and no journal is made again.
+#[test]
+fn a_maker_that_lost_its_adaptor_journal_still_sweeps_its_refund() {
+    let root = tempdir().unwrap();
+    fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    let actor_program = root.path().join("lez-xmr-maker-actor");
+    fs::copy(
+        Path::new(env!("CARGO_BIN_EXE_lez-xmr-maker-actor")),
+        &actor_program,
+    )
+    .unwrap();
+    fs::set_permissions(&actor_program, fs::Permissions::from_mode(0o700)).unwrap();
+    let fixture = XmrChatFixture::new(root.path(), [0x6e; 32], 1_000_000, 25_000, &actor_program);
+    let refund = provision_maker_refund(&fixture, root.path());
+    fs::remove_file(&fixture.maker_actor_state).unwrap();
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let mut sidecar = fixture.maker_actor_state.clone().into_os_string();
+        sidecar.push(suffix);
+        let _ = fs::remove_file(sidecar);
+    }
+
+    let mut store = SqliteSwapStore::open(root.path().join("maker-no-journal.sqlite3")).unwrap();
+    store.save(&xmr_swap(&fixture.swap_id)).unwrap();
+    store
+        .register_maker_actor(
+            &MakerActorManifestV1::new(
+                fixture.swap_id.clone(),
+                MakerActorKindV1::Monero,
+                refund.config.clone(),
+                Sha256::digest(fs::read(&refund.config).unwrap()).into(),
+                actor_program.clone(),
+                Sha256::digest(fs::read(&actor_program).unwrap()).into(),
+                fixture.maker_actor_state.clone(),
+            )
+            .unwrap(),
+            10,
+        )
+        .unwrap();
+    store
+        .queue_maker_actor_manual_action(
+            &RequestId::new("m7-no-journal-monero-refund-001").unwrap(),
+            &fixture.swap_id,
+            MakerActorManualAction::Refund,
+            0,
+            10,
+        )
+        .unwrap();
+    let config = MakerActorSupervisorConfig::new(Duration::from_secs(10), 5, 30, 8_192).unwrap();
+
+    let submitted = supervise_one_due_maker_actor(
+        &mut store,
+        MakerActorLeaseOwner::new([0x7a; 16]).unwrap(),
+        10,
+        &config,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        submitted.resolution(),
+        MakerActorSupervisorResolution::Requeued,
+        "records={:?} effect_log={:?}",
+        store.list_maker_actor_processes(),
+        fs::read_to_string(&refund.effect_log)
+    );
+    assert_eq!(fs::read_to_string(&refund.effect_log).unwrap(), "invoke\n");
+
+    let reconciled = supervise_one_due_maker_actor(
+        &mut store,
+        MakerActorLeaseOwner::new([0x7b; 16]).unwrap(),
+        15,
+        &config,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        reconciled.resolution(),
+        MakerActorSupervisorResolution::Terminal
+    );
+    assert_eq!(
+        fs::read_to_string(&refund.effect_log).unwrap(),
+        "invoke\nobserve\n",
+        "the sweep is sent once and then reconciled"
+    );
+    assert_eq!(
+        store
+            .maker_actor_manual_action(&fixture.swap_id)
+            .unwrap()
+            .unwrap()
+            .state(),
+        MakerActorManualActionState::Completed
+    );
+    assert_eq!(
+        store
+            .maker_actor_progress(&fixture.swap_id)
+            .unwrap()
+            .unwrap()
+            .observation(),
+        &MakerActorProgressObservationV1::active("refunded", 4, "complete").unwrap()
+    );
+    assert!(
+        !fixture.maker_actor_state.exists(),
+        "nothing makes the adaptor journal again"
+    );
+}
+
 fn xmr_swap(id: &SwapId) -> SwapCoordinator {
     SwapCoordinator::new_with_confirmation_policies(
         id.clone(),

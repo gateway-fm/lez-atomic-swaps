@@ -780,6 +780,30 @@ pub(super) mod test_hooks {
     pub(crate) fn flag(name: &str) -> bool {
         file(name).is_some_and(|path| path.exists())
     }
+
+    /// A one-shot flag: present, it is removed and the process stops at
+    /// once, as a crash there would stop it (exit status 86).
+    pub(crate) fn crash_once(name: &str) {
+        if let Some(path) = file(name)
+            && std::fs::remove_file(&path).is_ok()
+        {
+            eprintln!("test hook {name}: the Node stops here");
+            std::process::exit(86);
+        }
+    }
+}
+
+/// A crash at a named point of the claim sweep, for the devnet's sweep in
+/// doubt scenarios: with the `test-hooks` feature, `crash-sweep-before-send`
+/// stops the Node once after the in-doubt flag is saved and before the sweep
+/// (no wallet file made, nothing sent), `crash-sweep-after-send` once after
+/// the sweep is sent and before it is recorded (the answer lost). Nothing
+/// without the feature.
+fn crash_point(name: &str) {
+    #[cfg(feature = "test-hooks")]
+    test_hooks::crash_once(name);
+    #[cfg(not(feature = "test-hooks"))]
+    let _ = name;
 }
 
 /// A cheating Taker, for the devnet's adversarial scenarios: with the
@@ -2171,8 +2195,10 @@ async fn send_sweep<C: XmrClaimChains>(
         record.claim_sweep_attempts = attempt;
         record.claim_sweep_in_doubt = true;
     })?;
+    crash_point("crash-sweep-before-send");
     match chains.sweep(signature, partial, attempt).await {
         Ok(sweep) => {
+            crash_point("crash-sweep-after-send");
             files.update(|record| {
                 record.claim_sweep = Some(sweep);
                 record.claim_sweep_in_doubt = false;

@@ -1407,10 +1407,6 @@ impl XmrMakerEffectSourcesV1 {
     pub(crate) fn stage_b(&self) -> &Path {
         &self.manifest.published_stage_b
     }
-
-    pub(crate) fn role_journal(&self) -> &Path {
-        &self.manifest.role_journal
-    }
 }
 
 /// Loads and fully validates Taker authority from canonical manifest bytes.
@@ -1554,8 +1550,20 @@ fn load_validated_xmr_role_authority_bytes(
     // without changing the swap authority. Restarts therefore revalidate a
     // stable owner-only snapshot and its complete protocol semantics instead of
     // requiring the provisioning-time byte representation.
+    //
+    // After activation the Maker needs nothing its adaptor journal holds:
+    // Stage B carries the refund pre-signature, its claim partial and both
+    // nonces, so the claim and the refund sweep are rebuilt from Stage B and
+    // the finalized LEZ facts. A Maker whose journal is gone (with no `SQLite`
+    // state beside it) therefore keeps its authority; a journal that is there
+    // is still validated in full. The Taker's journal holds its withheld claim
+    // partial until tag 14 and stays required.
     let journal_snapshot =
-        validate_role_journal_snapshot(role, &manifest.role_journal, &agreement, &activation)?;
+        if role == ActorRole::Maker && role_journal_is_gone(&manifest.role_journal)? {
+            Vec::new()
+        } else {
+            validate_role_journal_snapshot(role, &manifest.role_journal, &agreement, &activation)?
+        };
 
     revalidate_exact_private_source(
         &manifest.own_public_packet,
@@ -2233,6 +2241,18 @@ fn journal_sidecar_path(path: &Path, suffix: &str) -> PathBuf {
     let mut candidate = path.as_os_str().to_os_string();
     candidate.push(suffix);
     PathBuf::from(candidate)
+}
+
+/// Whether the role journal and every `SQLite` file beside it are absent. A
+/// journal present in any form, or one that cannot be inspected, is not gone.
+fn role_journal_is_gone(path: &Path) -> Result<bool> {
+    match fs::symlink_metadata(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Ok(_) => return Ok(false),
+        Err(_) => return Err(anyhow!("role journal cannot be inspected safely")),
+    }
+    validate_no_journal_sidecars(path)?;
+    Ok(true)
 }
 
 fn validate_no_journal_sidecars(path: &Path) -> Result<()> {

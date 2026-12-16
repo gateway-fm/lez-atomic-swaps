@@ -200,8 +200,10 @@ The Maker Node:
   synchronized or stale, or the output missed by its view-only wallet)
   still lets it find and record the Taker's refund from R; the sweep back
   runs once the funding is recorded. A funding never recorded leaves its
-  Monero at the shared address with the refund signature on LEZ, recovered
-  by hand: no tool does it.
+  Monero at the shared address with the refund signature on LEZ; the Node
+  does not sweep it, and the operator recovers it with
+  `xmr-reference-actor recover-monero`, which reads tag 16 from LEZ
+  ([recovery runbook](../docs/runbooks/xmr-recovery.md#maker)).
 - A Maker may set the agreement's restore height up to three blocks above
   the Taker's tip; one that funds fast at that height can have the Taker's
   view-only wallet miss the output, and the swap falls back to the refund
@@ -230,9 +232,7 @@ The Taker Node:
   nothing in the pool); tested against fake wallet-rpc and monerod origins,
   not seen on the devnet. The files to keep and the steps by hand
   (`xmr-reference-actor recover-monero`) are in the
-  [SDK guide](../docs/sdk-lez-xmr.md#recovering-the-monero); that tool takes
-  the LEZ signature from the files the Nodes keep and does not read it from
-  the chain itself.
+  [recovery runbook](../docs/runbooks/xmr-recovery.md).
 - Its read-only Monero steps wait at most 30 s for the role's wallet-rpc and
   take at most 2 minutes; a claim sweep has no overall bound, as one cut off
   after its transfer would read as never sent. Every swap's refund runs
