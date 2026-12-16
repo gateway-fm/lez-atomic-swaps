@@ -230,7 +230,8 @@ The Taker Node:
   reconciled on the chain by the shared output's key image before it is sent
   again (at most five times, only once the output is proven unspent with
   nothing in the pool); tested against fake wallet-rpc and monerod origins,
-  not seen on the devnet. The files to keep and the steps by hand
+  and on the devnet with the Node stopped once before the send and once after
+  it ([evidence](../docs/evidence/xmr-recovery-devnet-2026-12-16/)). The files to keep and the steps by hand
   (`xmr-reference-actor recover-monero`) are in the
   [recovery runbook](../docs/runbooks/xmr-recovery.md).
 - Its read-only Monero steps wait at most 30 s for the role's wallet-rpc and
