@@ -9500,6 +9500,20 @@ def scenario_xmr_sweep_in_doubt(stamp: str, point: str) -> dict:
             "seen_in_doubt": seen_in_doubt, "claim_sweep_attempts": counts[0], "claim_sweep_resends": counts[1]}
 
 
+def lane_monero_ports() -> tuple[str, str]:
+    """This lane's monerod and funding wallet-rpc ports, from scripts/lane.sh as
+    monero-lane.py reads them: lanes 2 and up export them, but lane 1 (the
+    stack itself) does not, and a stack with a port offset
+    (LEZ_STACK_PORT_OFFSET) does not listen on the defaults."""
+    if os.environ.get("LEZ_MONEROD_PORT") and os.environ.get("LEZ_XMR_FUNDING_WALLET_PORT"):
+        return os.environ["LEZ_MONEROD_PORT"], os.environ["LEZ_XMR_FUNDING_WALLET_PORT"]
+    names = subprocess.run(["bash", "-c", "set -a; source runtime/runtime.env; set +a; source scripts/lane.sh; "
+                            'echo "$LEZ_MONEROD_PORT $LEZ_XMR_FUNDING_WALLET_PORT"'],
+                           cwd=DEPLOY_ROOT, capture_output=True, text=True, check=True, stdin=subprocess.DEVNULL)
+    monerod, funding = names.stdout.split()
+    return monerod, funding
+
+
 def scenario_sdk_wiring(branch: str) -> "callable":
     """The SDK facade on the devnet: `lifecycle-wiring` (crates/xmr-reference-actor)
     with LEZ_XMR_EXAMPLE_CHAINS=devnet drives both roles through `XmrPairSdk` on
@@ -9533,9 +9547,8 @@ def scenario_sdk_wiring(branch: str) -> "callable":
                "LEZ_XMR_EXAMPLE_LANE_RUNTIME": str(LANE_RUNTIME),
                "LEZ_XMR_SIDECAR_PROGRAM": sidecar,
                "LEZ_SEQUENCER_URL": STACK_SEQUENCER_URL, "LEZ_INDEXER_URL": STACK_INDEXER_URL,
-               "LEZ_XMR_MONEROD_URL": f"http://127.0.0.1:{os.environ.get('LEZ_MONEROD_PORT', '18081')}/",
-               "LEZ_XMR_FUNDING_WALLET_URL":
-                   f"http://127.0.0.1:{os.environ.get('LEZ_XMR_FUNDING_WALLET_PORT', '18083')}/"}
+               "LEZ_XMR_MONEROD_URL": f"http://127.0.0.1:{lane_monero_ports()[0]}/",
+               "LEZ_XMR_FUNDING_WALLET_URL": f"http://127.0.0.1:{lane_monero_ports()[1]}/"}
         # The lane's funding wallet, which the example funds and sweeps with,
         # exists once monero-lane.py has opened (or created) it; a new lane's
         # chain needs a few hundred outputs before a transfer finds its ring
