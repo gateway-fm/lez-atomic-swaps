@@ -9510,8 +9510,14 @@ def scenario_sdk_wiring(branch: str) -> "callable":
     the Maker restarted without its journal and its tag 15, the Taker restarted
     without its journal and its sweep. `refund`: the same up to both legs
     locked, then tag 16 from R on the chain's clock and the Maker's sweep back
-    without its journal. The Nodes take no part. Asserted: the example's exit,
-    and its outcome line with a confirmed Monero sweep."""
+    without its journal. `refund-after-claim` (#226): the same up to both legs
+    locked, then the Taker's `claim()` (tag 14), the Maker idle past its claim
+    deadline, the Taker's `refund()` from `ClaimAuthorized` at R (tag 16), and
+    the Maker, driven again, sweeping its Monero back; asserted also: the LEZ
+    lot back with the Taker (both roles' LEZ balances unchanged to the unit)
+    and the Maker's sweep back the lot less its fee. The Nodes take no part.
+    Asserted: the example's exit, and its outcome line with a confirmed Monero
+    sweep."""
     def scenario(stamp: str) -> dict:
         repo = DEPLOY_ROOT.parent
         sidecar = os.environ.get("LEZ_XMR_SIDECAR_PROGRAM") or str(
@@ -9537,9 +9543,10 @@ def scenario_sdk_wiring(branch: str) -> "callable":
         height = xmr_lane("mine", "1")["height"]
         if height < 300:
             xmr_lane("mine", str(300 - height))
+        lez_before = lez_balances() if branch == "refund-after-claim" else None
         log(f"  lifecycle-wiring on the devnet ({branch}): {' '.join(command)}")
         # the build (first run) and the refund's wait for R (720 s on `fast`)
-        timeout = 3600 if branch == "refund" else 2400
+        timeout = 3600 if branch.startswith("refund") else 2400
         try:
             result = subprocess.run(command, cwd=repo, env=env, capture_output=True, text=True, check=False,
                                     stdin=subprocess.DEVNULL, timeout=timeout)
@@ -9558,15 +9565,51 @@ def scenario_sdk_wiring(branch: str) -> "callable":
             raise Failure(f"lifecycle-wiring ({branch}) printed no {expected!r} with a confirmed Monero sweep")
         if "private_key_bytes_printed=false" not in result.stdout:
             raise Failure("lifecycle-wiring did not end with its no-secrets line")
-        return {"branch": branch, "outcome": outcome,
-                "steps": [line for line in result.stdout.splitlines() if line.startswith("[swap")]}
+        report = {"branch": branch, "outcome": outcome,
+                  "steps": [line for line in result.stdout.splitlines() if line.startswith("[swap")]}
+        if lez_before is not None:
+            report.update(sdk_wiring_refund_after_claim_settled(result.stdout, outcome, lez_before))
+        return report
     return scenario
+
+
+# The lot of lifecycle-wiring's swap 3 (`refund-after-claim`): 3 × 0.1 XMR.
+SDK_WIRING_REFUND_AFTER_CLAIM_PICONERO = 300_000_000_000
+
+
+def sdk_wiring_refund_after_claim_settled(stdout: str, outcome: str, lez_before: dict) -> dict:
+    """`refund-after-claim`'s settlement: the Taker refunded from
+    `ClaimAuthorized` and the Maker swept back. LEZ: both roles' balances as
+    before the swap, to the unit (the Taker's lot locked and returned by tag
+    16). Monero: the Maker's sweep back received the lot less its fee."""
+    for step in ("Taker claim: tag 14", "Maker idle: no tag 15", "Taker refund from ClaimAuthorized",
+                 "Taker advance: tag 16 final -> Refunded", "Maker advance: tag 16 seen"):
+        if not any(step in line for line in stdout.splitlines()):
+            raise Failure(f"lifecycle-wiring (refund-after-claim) printed no {step!r} step")
+    tip = lez_rpc_number(STACK_SEQUENCER_URL, "getLastBlockId")
+    if isinstance(tip, int):
+        wait_lez_final_through(tip, timing_profile(), "the refund's LEZ transactions")
+    deltas = {role: balance - lez_before[role] for role, balance in lez_balances().items()}
+    if deltas != {"maker": 0, "taker": 0}:
+        raise Failure(f"after the refund the LEZ balances moved {deltas}; the Taker's lot must be back, nothing moved")
+    sweep = re.search(r"received (\d+) piconero \(fee (\d+)\)", outcome)
+    if not sweep:
+        raise Failure(f"the Maker's sweep back names no amount and fee: {outcome}")
+    received, fee = int(sweep.group(1)), int(sweep.group(2))
+    if received + fee != SDK_WIRING_REFUND_AFTER_CLAIM_PICONERO:
+        raise Failure(f"the Maker's sweep back received {received} + fee {fee} piconero, not the lot "
+                      f"{SDK_WIRING_REFUND_AFTER_CLAIM_PICONERO}")
+    log(f"  settled: LEZ moved {deltas} (the Taker's lot back), the Maker swept back {received} piconero "
+        f"(lot {SDK_WIRING_REFUND_AFTER_CLAIM_PICONERO} less fee {fee})")
+    return {"lez_before": lez_before, "lez_deltas": deltas, "maker_sweep_back_piconero": received,
+            "maker_sweep_back_fee_piconero": fee, "lot_piconero": SDK_WIRING_REFUND_AFTER_CLAIM_PICONERO}
 
 
 XMR_SCENARIOS = {
     "xmr-happy": scenario_xmr_happy,
     "sdk-wiring-claim": scenario_sdk_wiring("claim"),
     "sdk-wiring-refund": scenario_sdk_wiring("refund"),
+    "sdk-wiring-refund-after-claim": scenario_sdk_wiring("refund-after-claim"),
     "xmr-taker-refund": scenario_xmr_taker_refund,
     "xmr-taker-refund-kill": lambda stamp: scenario_xmr_taker_refund(stamp, kill=True),
     "xmr-maker-never-funds": scenario_xmr_maker_never_funds,

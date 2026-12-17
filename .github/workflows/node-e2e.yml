@@ -28,6 +28,7 @@ on:
           - maker-refund
           - sdk-wiring-claim
           - sdk-wiring-refund
+          - sdk-wiring-refund-after-claim
       timing_profile:
         description: recovery timing profile rendered into the Nodes before the run
         type: choice
