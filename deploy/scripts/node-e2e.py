@@ -7546,6 +7546,20 @@ def xmr_set_automatic_refund(enabled: bool) -> None:
     log(f"  the Taker Node refunds by itself: {word}")
 
 
+def xmr_restore_automatic_refund() -> None:
+    """Before a Monero scenario: the Taker Node's own refund on, as every
+    scenario but those under xmr_owner_refund_only expects. The switch lives in
+    the Node's state, which a new LEZ chain keeps, so a run stopped inside
+    xmr_owner_refund_only left it off for the lane's next scenarios (the
+    7f2357ad full run: five Monero refunds never sent on lanes 1 and 2)."""
+    result = subprocess.run(node_command("taker", ["cat", f"{XMR_NODE_STATE['taker']}/xmr-automatic-refund"]),
+                            capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL)
+    if result.returncode == 0 and result.stdout.strip() == "false":
+        log("  the Taker Node's own refund was left off (a run stopped inside an owner-refund scenario); "
+            "turning it on")
+        xmr_set_automatic_refund(True)
+
+
 @contextlib.contextmanager
 def xmr_owner_refund_only():
     """A scenario whose refund the owner commands: the Taker Node's own refund
@@ -9937,6 +9951,8 @@ def run(name: str) -> bool:
         for role in ("maker", "taker"):
             wait_healthy(role, timeout=60)
         preflight()
+        if pair == "xmr":
+            xmr_restore_automatic_refund()
         summary.update({**SCENARIOS, **ZEC_SCENARIOS, **XMR_SCENARIOS}[name](stamp))
         summary["result"] = "passed"
     except Failure as failure:

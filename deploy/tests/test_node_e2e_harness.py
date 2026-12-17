@@ -1700,6 +1700,27 @@ class ZebraCookie(unittest.TestCase):
 Wait = e2e.Wait
 
 
+class XmrAutomaticRefundRestored(unittest.TestCase):
+    """A Monero scenario starts with the Taker Node's own refund on: a run
+    stopped inside xmr_owner_refund_only leaves the switch off in the Node's
+    state, which a new chain keeps (the 7f2357ad full run)."""
+
+    def restore(self, content, returncode=0):
+        switched = []
+        read = subprocess.CompletedProcess([], returncode, stdout=content, stderr='')
+        with patch.object(e2e.subprocess, 'run', lambda *a, **k: read), \
+                patch.multiple(e2e, xmr_set_automatic_refund=switched.append, log=lambda *a, **k: None):
+            e2e.xmr_restore_automatic_refund()
+        return switched
+
+    def test_a_switch_left_off_is_turned_on(self):
+        self.assertEqual(self.restore('false\n'), [True])
+
+    def test_a_switch_on_or_absent_is_left_alone(self):
+        self.assertEqual(self.restore('true\n'), [])
+        self.assertEqual(self.restore('', returncode=1), [])
+
+
 class XmrMakerJournalLostInAttempt(unittest.TestCase):
     """xmr-maker-journal-loss-refund deletes the Maker's journal inside an actor
     attempt through the Maker Node's hook (the 0baa1806 run's race, made
