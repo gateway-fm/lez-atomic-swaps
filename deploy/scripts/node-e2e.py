@@ -9244,6 +9244,41 @@ def xmr_lose_journal(role: str, swap_id: str) -> str:
     return journal
 
 
+# The Maker Node's devnet hook that deletes a Monero swap's adaptor journal
+# inside an actor attempt, after the attempt bound it and before its child
+# starts (#213): the race of a journal lost while an attempt is in flight,
+# which once failed the Maker's schedule for good, made certain.
+XMR_LOSE_JOURNAL_IN_ATTEMPT = "lose-xmr-journal-in-attempt"
+
+
+def xmr_lose_maker_journal_in_attempt(swap_id: str, timeout: int = 180) -> str:
+    """Deletes the Maker's adaptor journal of the swap inside one of its actor
+    attempts, through the Maker Node's hook: armed with the swap id, it fires
+    once and writes 0. The journal and the SQLite files beside it are gone
+    after."""
+    journal = f"{xmr_swap_dir('maker', swap_id)}/xmr/adaptor.sqlite3"
+    maker_test_hook(XMR_LOSE_JOURNAL_IN_ATTEMPT, swap_id)
+    try:
+        wait = Wait(f"the Maker's hook to delete the journal of {swap_id[:12]} in an attempt", timeout)
+        while wait.running():
+            value = maker_test_hook_value(XMR_LOSE_JOURNAL_IN_ATTEMPT)
+            if value == "0":
+                break
+            wait.note(value, lambda: f"maker {maker_phase(swap_id)}, hook {value}")
+            time.sleep(1)
+        else:
+            raise wait.failure()
+    finally:
+        maker_test_hook(XMR_LOSE_JOURNAL_IN_ATTEMPT, None)
+    left = subprocess.run(node_command("maker", ["sh", "-c", 'ls "$1" "$1-wal" "$1-shm" "$1-journal" 2>/dev/null',
+                                                 "left", journal]),
+                          capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL).stdout.split()
+    if left:
+        raise Failure(f"the Maker's hook left its adaptor journal files behind: {left}")
+    log(f"  the maker's adaptor journal of {swap_id[:12]} is deleted inside an actor attempt ({journal})")
+    return journal
+
+
 def xmr_require_recover_tool(role: str) -> None:
     """Fails at once unless the role's Node package carries xmr-reference-actor
     with `recover-monero --lez-node-config` (a devnet built from fix-213)."""
@@ -9351,7 +9386,9 @@ def scenario_xmr_journal_loss(stamp: str) -> dict:
 
 def scenario_xmr_maker_journal_loss_refund(stamp: str) -> dict:
     """The Maker loses its adaptor journal once its Monero funding is at depth
-    (#213); the Taker does not claim and refunds from R (tag 16). The Maker
+    (#213), deleted inside one of its actor attempts (the Maker Node's hook
+    lose-xmr-journal-in-attempt): that attempt backs off and the next runs
+    without the journal. The Taker does not claim and refunds from R (tag 16). The Maker
     Node, without the journal, ingests the refund against Stage B's refund
     pre-signature and sweeps its Monero back. Then an operator with only the
     Maker's role root reads tag 16 from LEZ (recover-monero
@@ -9359,13 +9396,14 @@ def scenario_xmr_maker_journal_loss_refund(stamp: str) -> dict:
     xmr-taker-refund: nothing of the LEZ moved, the Maker's Monero back less
     the fee, nothing received by the Taker, both Nodes refunded."""
     xmr_require_recover_tool("maker")
+    require_maker_node_test_hooks(XMR_LOSE_JOURNAL_IN_ATTEMPT)
     with xmr_owner_refund_only():
         before = xmr_before()
         scan_from = lez_finalized_height()
         offer_id = f"offer-e2e-xmr-{stamp}"
         swap_id, windows = xmr_take(stamp, offer_id)
         xmr_wait_funded(swap_id, windows)
-        journal = xmr_lose_journal("maker", swap_id)
+        journal = xmr_lose_maker_journal_in_attempt(swap_id)
         view = xmr_wait_until(swap_id, {"refund_available"}, timeout=windows["LEZ_XMR_REFUND_SECONDS"] + 120,
                               describe="(the agreement's refund time)")
         result = call("taker", "taker_swap_refund_v1", {"schema_version": 1, "request_id": f"e2e-refund-{stamp}",

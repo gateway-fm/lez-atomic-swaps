@@ -736,6 +736,97 @@ fn unexpected_state_creation_after_binding_fails_closed() {
     ));
 }
 
+/// Registers one Zcash actor whose state database is `state_path`, for the
+/// state-binding races below.
+fn state_race_store(root: &Path, id: &str, state_path: &Path) -> SqliteSwapStore {
+    let config_path = root.join(format!("{id}-config.json"));
+    let program_path = root.join(format!("{id}-actor"));
+    let config = b"{}\n";
+    let program = b"#!/bin/sh\nexit 0\n";
+    write_mode(&config_path, config, 0o600);
+    write_mode(&program_path, program, 0o700);
+    let mut store = SqliteSwapStore::open(root.join(format!("{id}-maker.sqlite3"))).unwrap();
+    store.save(&swap(id, Pair::Zcash)).unwrap();
+    store
+        .register_maker_actor(
+            &MakerActorManifestV1::new(
+                SwapId::new(id).unwrap(),
+                MakerActorKindV1::Zcash,
+                config_path,
+                digest(config),
+                program_path,
+                digest(program),
+                state_path.to_path_buf(),
+            )
+            .unwrap(),
+            10,
+        )
+        .unwrap();
+    store
+}
+
+#[test]
+fn state_removed_after_binding_is_told_apart_and_rebinds_on_the_next_attempt() {
+    // #213: a Maker's Monero journal deleted while an attempt is in flight.
+    // The removal is named, so the supervisor backs off instead of failing,
+    // and the next binding finds the location missing and proceeds.
+    let root = tempdir().unwrap();
+    fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    let state_path = root.path().join("state-removed.sqlite3");
+    write_mode(&state_path, b"journal", 0o600);
+    let store = state_race_store(root.path(), "state-removed", &state_path);
+    let record = store.list_maker_actor_processes().unwrap().remove(0);
+    let held = ActorHeldLock::acquire(&record).unwrap();
+
+    let artifacts = MakerActorArtifacts::open(&record).unwrap();
+    fs::remove_file(&state_path).unwrap();
+    assert!(matches!(
+        artifacts.into_command(&held),
+        Err(MakerActorProcessError::StateRemoved)
+    ));
+    write_mode(&state_path, b"journal", 0o600);
+    let artifacts = MakerActorArtifacts::open(&record).unwrap();
+    fs::remove_file(&state_path).unwrap();
+    assert!(matches!(
+        artifacts.into_effect_command(&held),
+        Err(MakerActorProcessError::StateRemoved)
+    ));
+
+    let artifacts = MakerActorArtifacts::open(&record).expect("the next attempt binds it missing");
+    artifacts
+        .into_command(&held)
+        .expect("a missing state database stays missing");
+}
+
+#[test]
+fn state_replaced_after_binding_still_fails_closed() {
+    // Only a removal is told apart: a state database swapped for another file
+    // between binding and spawn stays an unsafe artifact.
+    let root = tempdir().unwrap();
+    fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    let state_path = root.path().join("state-replaced.sqlite3");
+    write_mode(&state_path, b"journal", 0o600);
+    let store = state_race_store(root.path(), "state-replaced", &state_path);
+    let record = store.list_maker_actor_processes().unwrap().remove(0);
+    let held = ActorHeldLock::acquire(&record).unwrap();
+
+    let artifacts = MakerActorArtifacts::open(&record).unwrap();
+    fs::rename(&state_path, root.path().join("state-replaced.moved")).unwrap();
+    write_mode(&state_path, b"other journal", 0o600);
+    assert!(matches!(
+        artifacts.into_command(&held),
+        Err(MakerActorProcessError::UnsafeArtifact)
+    ));
+
+    let artifacts = MakerActorArtifacts::open(&record).unwrap();
+    fs::remove_file(&state_path).unwrap();
+    symlink(root.path().join("state-replaced.moved"), &state_path).unwrap();
+    assert!(matches!(
+        artifacts.into_command(&held),
+        Err(MakerActorProcessError::UnsafeArtifact)
+    ));
+}
+
 // Reads the child's descriptor table through /proc/<pid>/fd.
 #[cfg(target_os = "linux")]
 #[test]

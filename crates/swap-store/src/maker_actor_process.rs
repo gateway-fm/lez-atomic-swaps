@@ -1337,6 +1337,11 @@ pub enum MakerActorProcessError {
     /// A config, program, or state-database filesystem binding is unsafe.
     #[error("maker actor deployment artifact is unsafe")]
     UnsafeArtifact,
+    /// The state database bound for this attempt was removed before its child
+    /// started: nothing else about it changed, so the next attempt binds the
+    /// location again (a lost Monero journal, #213). Not a deployment fault.
+    #[error("maker actor state database was removed during the attempt")]
+    StateRemoved,
     /// Config or program bytes differ from the immutable manifest digest.
     #[error("maker actor deployment artifact hash does not match")]
     ArtifactHashMismatch,
@@ -2769,7 +2774,8 @@ fn bind_actor_state(path: &Path) -> Result<MakerActorStateBinding, MakerActorPro
     validate_artifact_parent(path, MakerActorArtifactKind::State)?;
     match open_no_symlinks(path, OFlags::RDWR | OFlags::NONBLOCK, Mode::empty()) {
         Ok(file) => {
-            validate_named_artifact(&file, path, MakerActorArtifactKind::State, None)?;
+            validate_named_artifact(&file, path, MakerActorArtifactKind::State, None)
+                .map_err(|error| state_removed_or(path, error))?;
             validate_artifact_parent(path, MakerActorArtifactKind::State)?;
             Ok(MakerActorStateBinding::Existing(file))
         }
@@ -2785,6 +2791,19 @@ fn bind_actor_state(path: &Path) -> Result<MakerActorStateBinding, MakerActorPro
     }
 }
 
+/// [`MakerActorProcessError::StateRemoved`] when the bound state database's
+/// name is gone (it was deleted after it was opened), else `error`. Only a
+/// removal is told apart: a name that now points at anything else stays
+/// [`MakerActorProcessError::UnsafeArtifact`].
+fn state_removed_or(path: &Path, error: MakerActorProcessError) -> MakerActorProcessError {
+    match fs::symlink_metadata(path) {
+        Err(missing) if missing.kind() == std::io::ErrorKind::NotFound => {
+            MakerActorProcessError::StateRemoved
+        }
+        _ => error,
+    }
+}
+
 fn validate_actor_state(
     path: &Path,
     binding: &MakerActorStateBinding,
@@ -2792,7 +2811,8 @@ fn validate_actor_state(
     validate_artifact_parent(path, MakerActorArtifactKind::State)?;
     match binding {
         MakerActorStateBinding::Existing(file) => {
-            validate_named_artifact(file, path, MakerActorArtifactKind::State, None)?;
+            validate_named_artifact(file, path, MakerActorArtifactKind::State, None)
+                .map_err(|error| state_removed_or(path, error))?;
         }
         MakerActorStateBinding::Missing => match fs::symlink_metadata(path) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}

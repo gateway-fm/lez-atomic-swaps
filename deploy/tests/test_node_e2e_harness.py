@@ -1700,6 +1700,48 @@ class ZebraCookie(unittest.TestCase):
 Wait = e2e.Wait
 
 
+class XmrMakerJournalLostInAttempt(unittest.TestCase):
+    """xmr-maker-journal-loss-refund deletes the Maker's journal inside an actor
+    attempt through the Maker Node's hook (the 0baa1806 run's race, made
+    certain): armed with the swap id, waited until it fired, cleared."""
+    SWAP = 'ab' * 32
+
+    def run_hook(self, values, left='', clock=None):
+        values = iter(values)
+        hooks = []
+        listed = subprocess.CompletedProcess([], 0, stdout=left, stderr='')
+        stubs = dict(maker_test_hook=lambda name, value: hooks.append((name, value)),
+                     maker_test_hook_value=lambda name: next(values),
+                     xmr_swap_dir=lambda role, swap: f'/var/lib/lez/{role}/btc/swaps/{swap}',
+                     maker_phase=lambda swap: 'taker_lock_confirmed', log=lambda *a, **k: None)
+        with patch.multiple(e2e, **stubs), patch.object(e2e.subprocess, 'run', lambda *a, **k: listed), \
+                patch.object(e2e.time, 'sleep', clock.advance if clock else (lambda s: None)), \
+                patch.object(e2e, 'Wait', lambda what, timeout: Wait(what, timeout, clock=clock or time.time)):
+            try:
+                return e2e.xmr_lose_maker_journal_in_attempt(self.SWAP), hooks
+            finally:
+                self.hooks = hooks
+
+    def test_the_hook_is_armed_with_the_swap_waited_for_and_cleared(self):
+        journal, hooks = self.run_hook([self.SWAP, self.SWAP, '0'])
+        self.assertTrue(journal.endswith('/xmr/adaptor.sqlite3'))
+        self.assertEqual(hooks, [(e2e.XMR_LOSE_JOURNAL_IN_ATTEMPT, self.SWAP), (e2e.XMR_LOSE_JOURNAL_IN_ATTEMPT, None)])
+
+    def test_journal_files_left_behind_fail(self):
+        with self.assertRaises(e2e.Failure) as failed:
+            self.run_hook(['0'], left='/x/xmr/adaptor.sqlite3-wal\n')
+        self.assertIn('left its adaptor journal files behind', str(failed.exception))
+
+    def test_a_hook_that_never_fires_fails_on_its_bound_and_is_cleared(self):
+        class Advancing(Clock):
+            def advance(self, seconds):
+                self.now += seconds
+        with self.assertRaises(e2e.Failure) as failed:
+            self.run_hook(iter(lambda: self.SWAP, None), clock=Advancing())
+        self.assertIn('timed out', str(failed.exception))
+        self.assertEqual(self.hooks[-1], (e2e.XMR_LOSE_JOURNAL_IN_ATTEMPT, None))
+
+
 class XmrPunishTakerRead(unittest.TestCase):
     """xmr-punish's last check (the e3f2fd1a run): a Taker Node back up past P
     reads punished only once its supervisor has found the tag 17 final, a

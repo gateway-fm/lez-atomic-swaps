@@ -775,7 +775,7 @@ bash scripts/regress.sh run node:xmr:xmr-punish:TakerSellsLez node:xmr:xmr-kill-
 | `xmr-unfunded-punish` | TM-0031: an unfunded swap (the Maker's wallet-rpc stopped), the Taker Node stopped through [R, P): tag 17 from P pays the Maker the LEZ; then the same with the Taker Node running: it refunds by itself from R and tag 17 from P is refused |
 | `xmr-taker-cheats` | a cheating Taker (test hooks `cheat-refund-before-r`, `cheat-refund-after-claim`): tag 16 before R is dropped and the escrow keeps the LEZ, then the same refund lands from R; on a completed swap tag 16 from R is refused and no LEZ moves |
 | `xmr-journal-loss` | both adaptor journals deleted mid-swap (the Maker's once its funding is at depth, the Taker's once tag 14 is final): the Maker claims from Stage B and the published partial, the Taker sweeps, as `xmr-happy`; neither journal is made again; then `recover-monero taker` with only the role root's five files and `--lez-node-config` reads tags 14 and 15 from LEZ, rebuilds the key and finds the output spent by the sweep ([recovery runbook](../docs/runbooks/xmr-recovery.md)) |
-| `xmr-maker-journal-loss-refund` | the Maker's adaptor journal deleted once its funding is at depth; the owner refunds from R: the Maker ingests tag 16 against Stage B and sweeps back, as `xmr-taker-refund`; then `recover-monero maker` reads tag 16 from LEZ alone and finds the output spent |
+| `xmr-maker-journal-loss-refund` | the Maker's adaptor journal deleted once its funding is at depth, inside one of its actor attempts (hook `lose-xmr-journal-in-attempt`: that attempt backs off, `actor_state_removed`); the owner refunds from R: the Maker ingests tag 16 against Stage B and sweeps back, as `xmr-taker-refund`; then `recover-monero maker` reads tag 16 from LEZ alone and finds the output spent |
 | `xmr-sweep-in-doubt-before-send`, `xmr-sweep-in-doubt-after-send` | the Taker Node stops once in its claim sweep (test hooks `crash-sweep-before-send`, `crash-sweep-after-send`): after the in-doubt flag with no wallet file made and nothing sent, or after the send with its answer lost. Started again, it reconciles by the key image: sends again from a fresh wallet file (2 attempts, 1 resend), or records the first sweep (1 attempt); one transfer received either way |
 | `xmr-shared-address-dust` | `xmr-happy` with two more outputs paid to the swap's shared address by a third party (the lane's funding wallet) once the Maker's funding is at depth, 0.02 XMR mined to depth and 0.03 XMR left in the pool: the Taker's sweep spends the swap's own output by its key image and leaves both; the Taker's one received transfer is the lot less at most the fee |
 | `sdk-wiring-claim` | the SDK facade, not the Nodes: `lifecycle-wiring` with `LEZ_XMR_EXAMPLE_CHAINS=devnet` drives both roles through `XmrPairSdk` on `XmrNodeChainsV1` (a LEZ sidecar per swap and role on this stack's sequencer and indexer, the roles' LEZ keys, the Monero regtest's funding wallet): Stage A from the planner program, tag 13, the Monero funding and its check, tag 14, the Maker restarted without its adaptor journal and its tag 15, the Taker restarted without its journal and its confirmed sweep. Needs `LEZ_XMR_SIDECAR_PROGRAM` (default `../provision/data/sidecar/lez-v02-bridge-poc`) and a Cargo toolchain, or `LEZ_XMR_EXAMPLE_BIN` |
@@ -795,10 +795,14 @@ files in `<state>/test-hooks` (`LEZ_TEST_HOOKS_DIR`, set by the entrypoint):
 Node stops once in its claim sweep, exit status 86),
 `hold-zec-activations` (a flag: the Maker Node's supervisor holds back its
 Zcash actors' activations while it exists),
+`lose-xmr-journal-in-attempt` (one-shot, holding a swap id: the Maker Node's
+supervisor deletes that Monero swap's adaptor journal inside one actor
+attempt, after binding it and before the child starts, then writes `0`),
 `punish-nonce-thefts`, `hold-claim-preparations` and `hold-claim-submissions`
 (counts, in the Maker's sidecar). Without it none
 is built in, and `xmr-taker-clock-ahead`, `xmr-punish-replans`,
-`xmr-taker-cheats`, `xmr-kill-maker`, the two `xmr-sweep-in-doubt-*`, `zec-kill-maker-claim` and
+`xmr-taker-cheats`, `xmr-kill-maker`, the two `xmr-sweep-in-doubt-*`,
+`xmr-maker-journal-loss-refund`, `zec-kill-maker-claim` and
 `zec-activate-after-expiry` fail at once, before any swap, naming `LEZ_TEST_HOOKS=1`
 (they look for the hook's name in the Taker Node's, the Maker Node's or the
 Maker sidecar's executable). So a devnet for `regress.sh full` is built with
