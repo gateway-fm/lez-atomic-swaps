@@ -1,0 +1,67 @@
+{
+  "scenario": "zec-concurrent-kill-maker",
+  "pair": "Zcash",
+  "direction": "TakerSellsForeign",
+  "stamp": "1797464255",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swaps": [
+    {
+      "swap_id": "zec-d5fdb34147f912d7aa0ecd66644e80f4c42069b5beb6381b3c822c3c8047e4a2",
+      "offer_id": "offer-e2e-zectt-1797464256",
+      "entry": 0,
+      "zcash_funding": {
+        "transaction_id": "848c4358bac1ea10f9f125ee455f9a2f1293c8ff1981446e80e61c5cd6abba8a",
+        "height": 1405
+      },
+      "zcash_claim": {
+        "transaction_id": "4180f9779814ad6ef293dcc7d6d8ff15f14d33a074fb5856fcb69beedf42f939",
+        "height": 1409
+      },
+      "taker_lez_replans": []
+    },
+    {
+      "swap_id": "zec-309ef2e89156aecebc5a57226cf095e02dce39f59f29915764c6a4008d9f79a8",
+      "offer_id": "offer-e2e-zectt-1797464256-1",
+      "entry": 1,
+      "zcash_funding": {
+        "transaction_id": "956cafe600ef255435000df6b9690d560bc658c9423166dbd31b05ec0e870f8f",
+        "height": 1406
+      },
+      "zcash_claim": {
+        "transaction_id": "0ad7354fa92976882bb0c2c65627357333e8beb11e9e7af59e7e29cd14298b39",
+        "height": 1408
+      },
+      "taker_lez_replans": []
+    }
+  ],
+  "corridor": "take-time-1797464265",
+  "profile": "deterministic-local-devnet-v5",
+  "killed": {
+    "container": "r213-maker-node",
+    "exit_code": 137,
+    "oom_killed": false,
+    "finished_at": "2026-12-16T23:38:45.841722392Z"
+  },
+  "result": "passed",
+  "seconds": 116
+}

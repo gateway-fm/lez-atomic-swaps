@@ -1,0 +1,71 @@
+{
+  "scenario": "mixed-three-pair",
+  "pair": "Monero",
+  "direction": "TakerSellsLez",
+  "stamp": "1797455371",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swaps": {
+    "Monero": "ce9a33f908435b99a46f388517a99d3d47965a59990bf9ff6b1b766d5b7e0295",
+    "Bitcoin": "aafdf0cafcc31441eb3835135e4dc543be012e9791f9fd80d54e01c72b91af69",
+    "Zcash": "zec-5b7aff91576fe2949f9c3bdaa1d85963a1a5932728f946b71e215ee62552ec06"
+  },
+  "overlap": [
+    {
+      "when": "all three taken",
+      "taker": {
+        "Monero": "awaiting_first_lock",
+        "Bitcoin": "awaiting_first_lock",
+        "Zcash": "not_activated"
+      },
+      "maker": {
+        "Monero": "offered",
+        "Bitcoin": "leased",
+        "Zcash": "queued"
+      }
+    },
+    {
+      "when": "the Monero claim sent",
+      "taker": {
+        "Monero": "claim_in_progress",
+        "Bitcoin": "claim_available",
+        "Zcash": "refund_available"
+      },
+      "maker": {
+        "Monero": "taker_lock_confirmed",
+        "Bitcoin": "taker_lock_confirmed",
+        "Zcash": "taker_lock_confirmed"
+      }
+    }
+  ],
+  "taker_monero_sweep": {
+    "txid": "f3e0f7d3f9ffc2b477aa2f70a354f2a245ad1d706316fcdeb7ad7a95d8470c64",
+    "amount": 998191600000,
+    "height": 271
+  },
+  "lez_transactions": {
+    "maker": 1,
+    "taker": 7
+  },
+  "result": "passed",
+  "seconds": 191
+}

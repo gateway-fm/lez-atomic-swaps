@@ -1,0 +1,48 @@
+{
+  "scenario": "zec-corrupt-state",
+  "pair": "Zcash",
+  "direction": "TakerSellsForeign",
+  "stamp": "179746432702",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "corrupt_swap": "zec-203c74ef39cfb02b773075ec2423027daeadeb749a28723827eea9cb78944b2c",
+  "role_state_db": "/var/lib/lez/taker/btc/swaps/c77a28a8635858f421bc8d8fd198bf24d383a7f652c5568e9081e07149fb78ae/zec-actor/taker/state/actor.sqlite3",
+  "fails_closed": [
+    {
+      "when": "after the restart",
+      "code": -32010,
+      "category": "taker_monitor_unavailable"
+    },
+    {
+      "when": "once the other swap completed",
+      "code": -32010,
+      "category": "taker_monitor_unavailable"
+    }
+  ],
+  "other_swap": "zec-3f856ed97d86bc4d6e237c46b5d1c37ef52f023e39693d673e0dea37a867d387",
+  "swap_list_after_restart": {
+    "zec-203c74ef39cfb02b773075ec2423027daeadeb749a28723827eea9cb78944b2c": "attention_required",
+    "zec-3f856ed97d86bc4d6e237c46b5d1c37ef52f023e39693d673e0dea37a867d387": "claim_available"
+  },
+  "result": "passed",
+  "seconds": 78
+}

@@ -56,9 +56,10 @@ use lez_btc_role_lifecycle::{
 use lez_swap_core::{Phase, SwapId};
 use lez_swap_store::TakerFacadeActionV1;
 use lez_xmr_monero_adapter::{
-    ExpectedMoneroOutput, LoopbackRpcEndpoint, MoneroAddress, MoneroChainIdentityAttestor,
-    MoneroOutputVerifier, MoneroRegtestMining, MoneroRegtestWalletEffects, MoneroTransactionId,
-    MoneroWalletEffectError, MoneroWalletRpcLock, SharedSweepReconciliation,
+    ExpectedMoneroOutput, InDoubtSweepDecision, LoopbackRpcEndpoint, MAX_SHARED_SWEEP_RESENDS,
+    MoneroAddress, MoneroChainIdentityAttestor, MoneroOutputVerifier, MoneroRegtestMining,
+    MoneroRegtestWalletEffects, MoneroTransactionId, MoneroWalletEffectError, MoneroWalletRpcLock,
+    SweepReconciliation,
 };
 use lez_xmr_swap_sdk::{
     CrossCurveScalar, MoneroPrivateViewKey, ReconstructedMoneroSpendKey, XmrActivatedAgreementV1,
@@ -87,7 +88,8 @@ const SWEEP_RETRY_MAX_MS: u64 = 15 * 60_000;
 /// How often a sweep in doubt is sent again after the chain proved the
 /// shared output unspent with nothing in the pool; past it the swap stays in
 /// doubt for its owner (`docs/sdk-lez-xmr.md`, "Recovering the Monero").
-const MAX_SWEEP_RESENDS: u32 = 5;
+/// The adapter's, shared with the Maker's refund worker and the SDK facade.
+const MAX_SWEEP_RESENDS: u32 = MAX_SHARED_SWEEP_RESENDS;
 /// Bounded finalized-history scans per effect and tick.
 const SCANS_PER_TICK: usize = 8;
 /// How long a Monero step waits for the role's wallet-rpc lock, and how long
@@ -778,6 +780,30 @@ pub(super) mod test_hooks {
     pub(crate) fn flag(name: &str) -> bool {
         file(name).is_some_and(|path| path.exists())
     }
+
+    /// A one-shot flag: present, it is removed and the process stops at
+    /// once, as a crash there would stop it (exit status 86).
+    pub(crate) fn crash_once(name: &str) {
+        if let Some(path) = file(name)
+            && std::fs::remove_file(&path).is_ok()
+        {
+            eprintln!("test hook {name}: the Node stops here");
+            std::process::exit(86);
+        }
+    }
+}
+
+/// A crash at a named point of the claim sweep, for the devnet's sweep in
+/// doubt scenarios: with the `test-hooks` feature, `crash-sweep-before-send`
+/// stops the Node once after the in-doubt flag is saved and before the sweep
+/// (no wallet file made, nothing sent), `crash-sweep-after-send` once after
+/// the sweep is sent and before it is recorded (the answer lost). Nothing
+/// without the feature.
+fn crash_point(name: &str) {
+    #[cfg(feature = "test-hooks")]
+    test_hooks::crash_once(name);
+    #[cfg(not(feature = "test-hooks"))]
+    let _ = name;
 }
 
 /// A cheating Taker, for the devnet's adversarial scenarios: with the
@@ -1950,19 +1976,9 @@ pub(super) trait XmrClaimChains: Sync {
     async fn sweep_confirmed(&self, sweep: &XmrClaimSweepV1) -> Result<bool>;
 }
 
-/// What a sweep in doubt turned out to be on the Monero chain.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) enum SweepReconciled {
-    /// The output is unspent in blocks and in the pool: nothing went out,
-    /// or it was dropped. It may be sent again.
-    Unspent,
-    /// A spend of it is in the pool: wait for it.
-    Pending,
-    /// Spent in a block, by this sweep.
-    Spent(XmrClaimSweepV1),
-    /// The wallet holds no confirmed output of the swap's amount.
-    OutputNotFound,
-}
+/// What a sweep in doubt turned out to be on the Monero chain, the spend
+/// named as the progress record keeps it.
+pub(super) type SweepReconciled = SweepReconciliation<XmrClaimSweepV1>;
 
 /// One step of the claim. Each effect is journaled in the progress record
 /// before or as it happens, so a crash anywhere resumes without repeating
@@ -2050,13 +2066,7 @@ pub(super) async fn claim_step<C: XmrClaimChains>(
         .claim_scan_from
         .unwrap_or_else(|| progress.funded.as_ref().map_or(1, |funded| funded.block_id));
     match chains.find_authorization(&authorization, cursor).await? {
-        Ok(finalized) => {
-            let block = finalized.block_id;
-            files.update(|record| {
-                record.claim_scan_from = Some(block);
-                record.claim_authorized = Some(finalized);
-            })?;
-        }
+        Ok(finalized) => record_claim_authorized(files, finalized)?,
         Err(cursor) => {
             files.update(|record| record.claim_scan_from = Some(cursor))?;
             let funded = progress.funded.as_ref().map_or(1, |funded| funded.block_id);
@@ -2179,8 +2189,10 @@ async fn send_sweep<C: XmrClaimChains>(
         record.claim_sweep_attempts = attempt;
         record.claim_sweep_in_doubt = true;
     })?;
+    crash_point("crash-sweep-before-send");
     match chains.sweep(signature, partial, attempt).await {
         Ok(sweep) => {
+            crash_point("crash-sweep-after-send");
             files.update(|record| {
                 record.claim_sweep = Some(sweep);
                 record.claim_sweep_in_doubt = false;
@@ -2248,8 +2260,9 @@ async fn reconcile_sweep_step<C: XmrClaimChains>(
     let wait_from_now = |files: &XmrSwapFiles, wait: u64| {
         files.update(|record| record.claim_sweep_retry_at_ms = Some(now_ms.saturating_add(wait)))
     };
-    match chains.reconcile_sweep(signature, partial, attempt).await {
-        Ok(SweepReconciled::Spent(sweep)) => {
+    let reconciled = chains.reconcile_sweep(signature, partial, attempt).await;
+    match reconciled.map(|reconciled| reconciled.decide(progress.claim_sweep_resends)) {
+        Ok(InDoubtSweepDecision::Record(sweep)) => {
             files.update(|record| {
                 record.claim_sweep = Some(sweep);
                 record.claim_sweep_in_doubt = false;
@@ -2257,11 +2270,11 @@ async fn reconcile_sweep_step<C: XmrClaimChains>(
             })?;
             Ok(())
         }
-        Ok(SweepReconciled::Pending) => {
+        Ok(InDoubtSweepDecision::Wait) => {
             wait_from_now(files, SWEEP_RETRY_FIRST_MS)?;
             chains.mine().await
         }
-        Ok(SweepReconciled::Unspent) if progress.claim_sweep_resends < MAX_SWEEP_RESENDS => {
+        Ok(InDoubtSweepDecision::Resend) => {
             let progress = files.update(|record| {
                 record.claim_sweep_in_doubt = false;
                 record.claim_sweep_resends += 1;
@@ -2269,11 +2282,11 @@ async fn reconcile_sweep_step<C: XmrClaimChains>(
             })?;
             send_sweep(chains, files, &progress, signature, partial, now_ms).await
         }
-        Ok(SweepReconciled::Unspent) => {
+        Ok(InDoubtSweepDecision::ResendLimitReached) => {
             wait_from_now(files, SWEEP_RETRY_MAX_MS)?;
             Ok(())
         }
-        Ok(SweepReconciled::OutputNotFound) => {
+        Ok(InDoubtSweepDecision::OutputNotFound) => {
             wait_from_now(files, sweep_back_off(attempt))?;
             anyhow::bail!(
                 "the sweep in doubt: the shared wallet holds no confirmed output of the swap's amount"
@@ -2310,6 +2323,23 @@ async fn claim_partial<C: XmrClaimChains>(
     };
     files.update(|record| record.published_claim_partial = Some(hex::encode(partial)))?;
     Ok(partial)
+}
+
+/// Records tag 14 as final and, in the same write, the claim partial it
+/// published, read from the adaptor journal that prepared it: from here on a
+/// lost journal costs the Taker nothing. The partial is public now; the
+/// recorded copy saves reading tag 14 back from LEZ, which the Taker's own
+/// sidecar classifies only by its exact bytes.
+fn record_claim_authorized(files: &XmrSwapFiles, finalized: FinalizedLezEffectV1) -> Result<()> {
+    let partial = journal_claim_partial(files);
+    files.update(|record| {
+        record.claim_scan_from = Some(finalized.block_id);
+        record.claim_authorized = Some(finalized);
+        if record.published_claim_partial.is_none() {
+            record.published_claim_partial = partial.map(hex::encode);
+        }
+    })?;
+    Ok(())
 }
 
 /// The Taker's own claim partial from its adaptor journal, if the journal
@@ -2625,18 +2655,11 @@ impl XmrClaimChains for LiveClaim {
                 // The role wallet is what every other user of this wallet-rpc
                 // expects.
                 let _ = role.open_role_wallet().await;
-                Ok(match reconciled? {
-                    SharedSweepReconciliation::Unspent => SweepReconciled::Unspent,
-                    SharedSweepReconciliation::SpendPending => SweepReconciled::Pending,
-                    SharedSweepReconciliation::OutputNotFound => SweepReconciled::OutputNotFound,
-                    SharedSweepReconciliation::Spent(sweep) => {
-                        SweepReconciled::Spent(XmrClaimSweepV1 {
-                            transaction: hex::encode(sweep.transaction_id().0),
-                            received_piconero: sweep.received_amount_piconero(),
-                            mined: false,
-                        })
-                    }
-                })
+                Ok(reconciled?.map_spent(|sweep| XmrClaimSweepV1 {
+                    transaction: hex::encode(sweep.transaction_id().0),
+                    received_piconero: sweep.received_amount_piconero(),
+                    mined: false,
+                }))
             },
         )
         .await
@@ -4203,6 +4226,14 @@ mod tests {
         // Stage B: nothing reads or makes the journal again.
         let journal = taker_root.join(xmr_reference_actor::XMR_ADAPTOR_JOURNAL_FILE);
         assert_eq!(journal_claim_partial(&files), Some(*partial));
+        // Tag 14 final: the partial is recorded with it, from the journal.
+        record_claim_authorized(&files, effect(110_000).unwrap()).unwrap();
+        let recorded = files.progress().unwrap();
+        assert_eq!(
+            recorded.published_claim_partial,
+            Some(hex::encode(*partial))
+        );
+        assert_eq!(recorded.claim_scan_from, Some(7));
         std::fs::remove_file(&journal).unwrap();
         assert_eq!(journal_claim_partial(&files), None);
         assert!(!journal.exists());
@@ -4233,11 +4264,10 @@ mod tests {
         // the back-off.
         let (_directory, files) = swap(&in_doubt());
         let chains = StubChains::default();
-        chains
-            .reconciled
-            .lock()
-            .unwrap()
-            .extend([SweepReconciled::Pending, SweepReconciled::Spent(sweep())]);
+        chains.reconciled.lock().unwrap().extend([
+            SweepReconciled::SpendPending,
+            SweepReconciled::Spent(sweep()),
+        ]);
         step(&chains, &files, 140_000, false).await.unwrap();
         assert_eq!(
             (

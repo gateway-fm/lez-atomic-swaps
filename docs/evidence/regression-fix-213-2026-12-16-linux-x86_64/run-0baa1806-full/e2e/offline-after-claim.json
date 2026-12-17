@@ -1,0 +1,54 @@
+{
+  "scenario": "offline-after-claim",
+  "pair": "Bitcoin",
+  "direction": "TakerSellsForeign",
+  "stamp": "1797465021",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swap_id": "76e5672846e546b8ac764b41bcae602b23cb2f9e4b8d6410f6f31d9931b5c7c1",
+  "at": "claim sent",
+  "cut": {
+    "chat_samples": 8,
+    "chat_connections_seen": 0,
+    "taker_probe_at_end": {
+      "chat": "EACCES",
+      "delivery": "EACCES",
+      "delivery_fds": 0,
+      "uid": 4713
+    }
+  },
+  "killed": {
+    "container": "r213-maker-node",
+    "exit_code": 137,
+    "oom_killed": false,
+    "finished_at": "2026-12-16T23:51:03.669946788Z",
+    "taker_probe_after_restart": {
+      "chat": "EACCES",
+      "delivery": "EACCES",
+      "delivery_fds": 0,
+      "uid": 4713
+    }
+  },
+  "bitcoin_claim": "d1a90adb61a4b2c4b0cff80e5448a9ef3b334a359288ef838dfcd0a903b82333",
+  "result": "passed",
+  "seconds": 62
+}

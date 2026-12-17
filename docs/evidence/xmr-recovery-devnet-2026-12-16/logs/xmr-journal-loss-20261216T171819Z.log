@@ -1,0 +1,47 @@
+[reset 17:18:19] holding both Nodes down inside their Basecamps (their per-swap sidecars stop with them)
+[reset 17:18:20] Taker: swap directories and registry rows
+  registry: swaps, authorities and requests cleared
+[reset 17:18:20] Maker: swap directories, actor registrations, negotiations, consumed offers
+[reset 17:18:20] Bitcoin wallets: release coins reserved by plans that never broadcast
+[reset 17:18:21] exported evidence: back to the certified sample
+[reset 17:18:21] releasing both Nodes
+[reset 17:18:24] done: Taker lists 0 swaps, Maker lists 0
+[17:18:24] === xmr-journal-loss (stamp 1797441504)
+[17:18:24] preflight: indexer historical reads
+[17:18:25]   indexer serves historical reads at the tip (140)
+[17:18:25] preflight: the finality heartbeat saw finality move 0 s ago (finalized 138)
+[17:18:32]   [monero 17:18:31] taker: created its wallet
+[17:18:35]   [monero 17:18:35] maker: created its wallet
+[17:19:01]   [monero 17:18:40] funding: created its wallet
+[17:19:01]   [monero 17:18:48] mined 100 block(s) in 8.7 s → height 100 (coinbase unlocks after 60 blocks; a transfer's ring takes 15 unlocked decoys)
+[17:19:01]   [monero 17:18:53] funding → maker 10 XMR in d5e2fda538040768658ccdcf6b43eab39725556bb4243eca8260da0f80dd50d9 (fee 2599200000 piconero)
+[17:19:01]   [monero 17:18:54] mined 10 block(s) in 1.0 s → height 110 (the agreement's ten confirmations)
+[17:19:01]   [monero 17:19:01] maker sees it 7.9 s after the transfer: 10 confirmation(s), locked False
+[17:19:01]   funded the Maker's Monero wallet: d5e2fda538040768…, 10.000 XMR unlocked
+[17:19:11]   Maker CLI published offer-e2e-xmr-1797441504 on its running Node
+[17:19:29]   Taker took offer-e2e-xmr-1797441504: swap ce5acf40d6bf (not_activated)
+[17:19:29]   windows: the Maker funds by +320 s, the Taker refunds from +720 s, the Maker punishes from +1000 s
+[17:19:29]   [0 s] waiting for the Taker's ce5acf40d6bf to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_first_lock (actor lez_locking, gen 0) | maker leased | LEZ finalized 185, tip 190 (5 unfinalized) [heartbeat]
+[17:19:36]   [6 s] waiting for the Taker's ce5acf40d6bf to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_first_lock (actor lez_locking, gen 0) | maker offered | LEZ finalized 185, tip 190 (5 unfinalized) [heartbeat]
+[17:19:49]   [19 s] waiting for the Taker's ce5acf40d6bf to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker offered | LEZ finalized 198, tip 202 (4 unfinalized) [heartbeat]
+[17:20:06]   [37 s] waiting for the Taker's ce5acf40d6bf to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker taker_lock_confirmed | LEZ finalized 213, tip 216 (3 unfinalized) [heartbeat]
+[17:20:20]   [50 s] waiting for the Taker's ce5acf40d6bf to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker claim_available (actor both_legs_locked, gen 3) | maker both_legs_locked | LEZ finalized 213, tip 216 (3 unfinalized) [heartbeat]
+[17:20:20]   the maker's adaptor journal of ce5acf40d6bf is deleted (/var/lib/lez/maker/btc/swaps/d4b6ab6f17614379ab73abdea128ba1a3a4f3e8965c2d6014b8b38bd0481d128/xmr/adaptor.sqlite3)
+[17:20:20]   Taker claimed Monero (replay=False)
+[17:20:20]   [0 s] waiting for the Taker's tag 14 of ce5acf40d6bf to be final: taker actor both_legs_locked | LEZ finalized 213, tip 216 (3 unfinalized) [heartbeat]
+[17:20:32]   [12 s] waiting for the Taker's tag 14 of ce5acf40d6bf to be final: taker actor claim_authorizing | LEZ finalized 225, tip 230 (5 unfinalized) [heartbeat]
+[17:20:54]   [33 s] waiting for the Taker's tag 14 of ce5acf40d6bf to be final: taker actor awaiting_maker_claim | LEZ finalized 241, tip 245 (4 unfinalized) [heartbeat]
+[17:20:54]   the taker's adaptor journal of ce5acf40d6bf is deleted (/var/lib/lez/taker/btc/swaps/d4b6ab6f17614379ab73abdea128ba1a3a4f3e8965c2d6014b8b38bd0481d128/xmr/adaptor.sqlite3)
+[17:20:54]   [0 s] waiting for the Taker's ce5acf40d6bf to reach completed (the Maker's LEZ claim → the Taker's sweep, both without their journals): taker claim_in_progress (actor awaiting_maker_claim, gen 5) | maker claim_evidence_available | LEZ finalized 241, tip 245 (4 unfinalized) [heartbeat]
+[17:21:59]   [64 s] waiting for the Taker's ce5acf40d6bf to reach completed (the Maker's LEZ claim → the Taker's sweep, both without their journals): taker claim_in_progress (actor awaiting_maker_claim, gen 5) | maker completed | LEZ finalized 279, tip 288 (9 unfinalized) [heartbeat]
+[17:22:59]   [124 s] waiting for the Taker's ce5acf40d6bf to reach completed (the Maker's LEZ claim → the Taker's sweep, both without their journals): taker claim_in_progress (actor awaiting_maker_claim, gen 5) | maker completed | LEZ finalized 310, tip 319 (9 unfinalized) [heartbeat]
+[17:24:02]   [188 s] waiting for the Taker's ce5acf40d6bf to reach completed (the Maker's LEZ claim → the Taker's sweep, both without their journals): taker claim_in_progress (actor awaiting_maker_claim, gen 5) | maker completed | LEZ finalized 361, tip 364 (3 unfinalized) [heartbeat]
+[17:25:05]   [251 s] waiting for the Taker's ce5acf40d6bf to reach completed (the Maker's LEZ claim → the Taker's sweep, both without their journals): taker claim_in_progress (actor awaiting_maker_claim, gen 5) | maker completed | LEZ finalized 402, tip 411 (9 unfinalized) [heartbeat]
+[17:26:08]   [314 s] waiting for the Taker's ce5acf40d6bf to reach completed (the Maker's LEZ claim → the Taker's sweep, both without their journals): taker claim_in_progress (actor awaiting_maker_claim, gen 5) | maker completed | LEZ finalized 450, tip 454 (4 unfinalized) [heartbeat]
+[17:27:15]   [381 s] waiting for the Taker's ce5acf40d6bf to reach completed (the Maker's LEZ claim → the Taker's sweep, both without their journals): taker claim_in_progress (actor awaiting_maker_claim, gen 5) | maker completed | LEZ finalized 497, tip 499 (2 unfinalized) [heartbeat]
+[17:28:22]   [447 s] waiting for the Taker's ce5acf40d6bf to reach completed (the Maker's LEZ claim → the Taker's sweep, both without their journals): taker claim_in_progress (actor awaiting_maker_claim, gen 5) | maker completed | LEZ finalized 555, tip 558 (3 unfinalized) [heartbeat]
+[17:29:25]   [511 s] waiting for the Taker's ce5acf40d6bf to reach completed (the Maker's LEZ claim → the Taker's sweep, both without their journals): taker claim_in_progress (actor awaiting_maker_claim, gen 5) | maker completed | LEZ finalized 582, tip 588 (6 unfinalized) [heartbeat]
+[17:30:27]   [573 s] waiting for the Taker's ce5acf40d6bf to reach completed (the Maker's LEZ claim → the Taker's sweep, both without their journals): taker claim_in_progress (actor awaiting_maker_claim, gen 5) | maker completed | LEZ finalized 626, tip 629 (3 unfinalized) [heartbeat]
+[17:31:14]   [619 s] waiting for the Taker's ce5acf40d6bf to reach completed (the Maker's LEZ claim → the Taker's sweep, both without their journals): taker attention_required (actor refund_available, gen 6, xmr_maker_did_not_claim) | maker completed | LEZ finalized 655, tip 657 (2 unfinalized) [heartbeat]
+[17:31:14] FAILED: swap ce5acf40d6bf ended in attention_required (xmr_maker_did_not_claim) while waiting for ['completed'] (the Maker's LEZ claim → the Taker's sweep, both without their journals)
+[17:31:14] === xmr-journal-loss: failed in 770s

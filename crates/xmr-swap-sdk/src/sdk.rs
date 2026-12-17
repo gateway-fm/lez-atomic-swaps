@@ -200,15 +200,19 @@ pub enum XmrLifecyclePhaseV1 {
 }
 
 impl XmrLifecyclePhaseV1 {
+    /// The revisions a phase is reached at: one per transition along the
+    /// graph of `validate_successor`. The refund and the punishment are
+    /// reached from `LezLocked` (2), `BothLocked` (3), `ClaimAuthorized` (4),
+    /// or from each other once the other landed first (5).
     const fn accepts_revision(self, revision: u64) -> bool {
         match self {
             Self::Activated => revision == 0,
             Self::LezLocked => revision == 1,
             Self::BothLocked => revision == 2,
-            Self::ClaimAuthorized | Self::PunishAuthorized => revision == 3,
-            Self::RefundAuthorized => matches!(revision, 2 | 3),
-            Self::Completed | Self::Punished => revision == 4,
-            Self::Refunded => matches!(revision, 3 | 4),
+            Self::ClaimAuthorized => revision == 3,
+            Self::Completed => revision == 4,
+            Self::RefundAuthorized | Self::PunishAuthorized => matches!(revision, 2..=5),
+            Self::Refunded | Self::Punished => matches!(revision, 3..=6),
         }
     }
 
@@ -224,7 +228,9 @@ pub enum XmrLifecycleCommandV1 {
     Advance,
     /// Drive the successful claim branch only when current evidence permits it.
     Claim,
-    /// Drive the safe refund or punishment branch selected by durable evidence.
+    /// Drive the safe refund or punishment branch selected by durable evidence:
+    /// from R also after an authorised claim the Maker did not complete
+    /// (the Taker's refund is valid until a punishment lands).
     Refund,
 }
 
@@ -606,7 +612,10 @@ where
         self.drive(XmrLifecycleCommandV1::Claim).await
     }
 
-    /// Drives the evidence-selected refund or punishment branch.
+    /// Drives the evidence-selected refund or punishment branch, also from
+    /// `ClaimAuthorized` once R passed without the Maker's claim: the Taker's
+    /// refund is valid from R until a punishment lands, and the punishment
+    /// from P; whichever lands first ends the swap (ADR 0218).
     ///
     /// # Errors
     ///
@@ -617,6 +626,7 @@ where
             self.snapshot.phase,
             XmrLifecyclePhaseV1::LezLocked
                 | XmrLifecyclePhaseV1::BothLocked
+                | XmrLifecyclePhaseV1::ClaimAuthorized
                 | XmrLifecyclePhaseV1::RefundAuthorized
                 | XmrLifecyclePhaseV1::PunishAuthorized
         ) {
@@ -688,21 +698,29 @@ fn validate_successor(
             XmrLifecyclePhaseV1::LezLocked
         ) | (
             XmrLifecyclePhaseV1::LezLocked,
-            XmrLifecyclePhaseV1::BothLocked | XmrLifecyclePhaseV1::RefundAuthorized
+            XmrLifecyclePhaseV1::BothLocked
+                | XmrLifecyclePhaseV1::RefundAuthorized
+                | XmrLifecyclePhaseV1::PunishAuthorized
         ) | (
             XmrLifecyclePhaseV1::BothLocked,
             XmrLifecyclePhaseV1::ClaimAuthorized
                 | XmrLifecyclePhaseV1::RefundAuthorized
                 | XmrLifecyclePhaseV1::PunishAuthorized
         ) | (
+            // From R the claim is over: the Taker's refund, valid until a
+            // punishment lands, races the Maker's punishment from P.
             XmrLifecyclePhaseV1::ClaimAuthorized,
             XmrLifecyclePhaseV1::Completed
+                | XmrLifecyclePhaseV1::RefundAuthorized
+                | XmrLifecyclePhaseV1::PunishAuthorized
         ) | (
+            // A punishment that landed first refuses the refund.
             XmrLifecyclePhaseV1::RefundAuthorized,
-            XmrLifecyclePhaseV1::Refunded
+            XmrLifecyclePhaseV1::Refunded | XmrLifecyclePhaseV1::PunishAuthorized
         ) | (
+            // A refund that landed first refuses the punishment.
             XmrLifecyclePhaseV1::PunishAuthorized,
-            XmrLifecyclePhaseV1::Punished
+            XmrLifecyclePhaseV1::Punished | XmrLifecyclePhaseV1::RefundAuthorized
         )
     );
     if !valid_phase {
@@ -850,9 +868,10 @@ mod tests {
                 (XmrLifecyclePhaseV1::ClaimAuthorized, XmrLifecycleCommandV1::Claim) => {
                     XmrLifecyclePhaseV1::Completed
                 }
-                (XmrLifecyclePhaseV1::LezLocked, XmrLifecycleCommandV1::Refund) => {
-                    XmrLifecyclePhaseV1::RefundAuthorized
-                }
+                (
+                    XmrLifecyclePhaseV1::LezLocked | XmrLifecyclePhaseV1::ClaimAuthorized,
+                    XmrLifecycleCommandV1::Refund,
+                ) => XmrLifecyclePhaseV1::RefundAuthorized,
                 (XmrLifecyclePhaseV1::RefundAuthorized, XmrLifecycleCommandV1::Refund) => {
                     XmrLifecyclePhaseV1::Refunded
                 }
@@ -932,10 +951,81 @@ mod tests {
         ));
 
         let claim = snapshot(XmrLifecyclePhaseV1::ClaimAuthorized);
-        let refunded = snapshot(XmrLifecyclePhaseV1::Refunded);
+        let refunded = at(XmrLifecyclePhaseV1::Refunded, 4);
         assert!(matches!(
             validate_successor(&claim, &refunded, XmrLifecycleCommandV1::Advance),
             Err(XmrSdkError::InvalidActorTransition)
+        ));
+        // A claim command never lands in the refund branch.
+        assert!(matches!(
+            validate_successor(
+                &claim,
+                &at(XmrLifecyclePhaseV1::RefundAuthorized, 4),
+                XmrLifecycleCommandV1::Claim
+            ),
+            Err(XmrSdkError::InvalidActorTransition)
+        ));
+        // A completed swap has no refund.
+        assert!(matches!(
+            validate_successor(
+                &snapshot(XmrLifecyclePhaseV1::Completed),
+                &at(XmrLifecyclePhaseV1::RefundAuthorized, 5),
+                XmrLifecycleCommandV1::Refund
+            ),
+            Err(XmrSdkError::InvalidActorTransition)
+        ));
+    }
+
+    fn at(phase: XmrLifecyclePhaseV1, revision: u64) -> XmrLifecycleSnapshotV1 {
+        XmrLifecycleSnapshotV1 {
+            revision,
+            ..snapshot(phase)
+        }
+    }
+
+    /// ADR 0218: from R the Taker's refund is valid until a punishment
+    /// lands, also after an authorised claim; the refund and the punishment
+    /// each give way to the other once it landed first.
+    #[test]
+    fn lifecycle_transition_graph_refunds_after_an_authorised_claim_and_races_the_punishment() {
+        let claim = snapshot(XmrLifecyclePhaseV1::ClaimAuthorized);
+        let refund = at(XmrLifecyclePhaseV1::RefundAuthorized, 4);
+        let punish = at(XmrLifecyclePhaseV1::PunishAuthorized, 4);
+        validate_successor(&claim, &refund, XmrLifecycleCommandV1::Refund).unwrap();
+        validate_successor(&claim, &refund, XmrLifecycleCommandV1::Advance).unwrap();
+        validate_successor(&claim, &punish, XmrLifecycleCommandV1::Advance).unwrap();
+        validate_successor(
+            &refund,
+            &at(XmrLifecyclePhaseV1::Refunded, 5),
+            XmrLifecycleCommandV1::Refund,
+        )
+        .unwrap();
+        // The punishment landed first: the refund gives way.
+        let lost = at(XmrLifecyclePhaseV1::PunishAuthorized, 5);
+        validate_successor(&refund, &lost, XmrLifecycleCommandV1::Refund).unwrap();
+        validate_successor(
+            &lost,
+            &at(XmrLifecyclePhaseV1::Punished, 6),
+            XmrLifecycleCommandV1::Advance,
+        )
+        .unwrap();
+        // The refund landed first: the punishment gives way.
+        let won = at(XmrLifecyclePhaseV1::RefundAuthorized, 5);
+        validate_successor(&punish, &won, XmrLifecycleCommandV1::Advance).unwrap();
+        validate_successor(
+            &won,
+            &at(XmrLifecyclePhaseV1::Refunded, 6),
+            XmrLifecycleCommandV1::Advance,
+        )
+        .unwrap();
+        // The revisions stay bounded.
+        assert!(matches!(
+            validate_successor(
+                &won,
+                &at(XmrLifecyclePhaseV1::PunishAuthorized, 6),
+                XmrLifecycleCommandV1::Advance
+            ),
+            Err(XmrSdkError::InvalidActorRevision)
         ));
     }
 
@@ -1015,6 +1105,24 @@ mod tests {
             active.refund().await.unwrap().phase(),
             XmrLifecyclePhaseV1::Refunded
         );
+    }
+
+    #[tokio::test]
+    async fn public_facade_refunds_after_an_authorised_claim() {
+        let sdk = XmrPairSdk::new(XmrRoleV1::Taker, (), (), Actor);
+        let mut active = sdk.activate(candidate()).await.unwrap();
+        active.advance().await.unwrap();
+        active.advance().await.unwrap();
+        assert_eq!(
+            active.claim().await.unwrap().phase(),
+            XmrLifecyclePhaseV1::ClaimAuthorized
+        );
+        let refund = active.refund().await.unwrap();
+        assert_eq!(refund.phase(), XmrLifecyclePhaseV1::RefundAuthorized);
+        assert_eq!(refund.revision(), 4);
+        let refunded = active.refund().await.unwrap();
+        assert_eq!(refunded.phase(), XmrLifecyclePhaseV1::Refunded);
+        assert_eq!(refunded.revision(), 5);
     }
 
     #[tokio::test]

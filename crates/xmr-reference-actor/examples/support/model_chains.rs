@@ -16,7 +16,7 @@ use async_trait::async_trait;
 use lez_xmr_monero_adapter::{
     ExpectedMoneroOutput, LoopbackRpcEndpoint, MoneroAddress, MoneroChainIdentity,
     MoneroChainIdentityAttestor, MoneroNetwork, MoneroOutputVerifier, MoneroRegtestMining,
-    MoneroRegtestWalletEffects, MoneroTransactionId,
+    MoneroRegtestWalletEffects, MoneroTransactionId, SweepReconciliation,
 };
 use lez_xmr_swap_sdk::{
     MoneroPrivateViewKey, ReconstructedMoneroSpendKey, XmrAgreementV1, XmrLezInitializePlanV1,
@@ -40,6 +40,8 @@ pub struct Ledger {
     now_ms: Mutex<u64>,
     escrows: Mutex<HashMap<[u8; 32], ModelEscrow>>,
     fundings: Mutex<HashMap<[u8; 32], XmrMoneroFundingV1>>,
+    /// Offline, the sweeps the model Monero output went to: one per swap.
+    sweeps: Mutex<HashMap<[u8; 32], String>>,
     monero: Monero,
 }
 
@@ -49,6 +51,7 @@ impl Ledger {
             now_ms: Mutex::new(now_ms),
             escrows: Mutex::new(HashMap::new()),
             fundings: Mutex::new(HashMap::new()),
+            sweeps: Mutex::new(HashMap::new()),
             monero,
         })
     }
@@ -235,10 +238,55 @@ impl XmrLifecycleChainsV1 for ExampleChains {
         funding: &XmrMoneroFundingV1,
         key: ReconstructedMoneroSpendKey,
         view: MoneroPrivateViewKey,
+        attempt: u32,
     ) -> Result<String> {
+        if matches!(self.ledger.monero, Monero::Off) {
+            drop(key);
+            // The model output is spent once: a second sweep is refused, as
+            // monerod refuses a second spend of its key image.
+            let mut sweeps = self.ledger.sweeps.lock().expect("sweeps");
+            ensure!(
+                !sweeps.contains_key(&agreement.body().swap_id()),
+                "the shared output is already spent"
+            );
+            let receipt = format!(
+                "sweep {attempt} skipped (Monero leg off); the rebuilt key opens the shared address"
+            );
+            sweeps.insert(agreement.body().swap_id(), receipt.clone());
+            return Ok(receipt);
+        }
         self.ledger
             .monero
-            .sweep(agreement, funding, key, view)
+            .sweep(agreement, funding, key, view, attempt)
+            .await
+    }
+
+    async fn reconcile_monero_sweep(
+        &self,
+        agreement: &XmrAgreementV1,
+        funding: &XmrMoneroFundingV1,
+        key: ReconstructedMoneroSpendKey,
+        view: MoneroPrivateViewKey,
+        attempt: u32,
+    ) -> Result<SweepReconciliation<String>> {
+        if matches!(self.ledger.monero, Monero::Off) {
+            drop(key);
+            return Ok(
+                match self
+                    .ledger
+                    .sweeps
+                    .lock()
+                    .expect("sweeps")
+                    .get(&agreement.body().swap_id())
+                {
+                    Some(receipt) => SweepReconciliation::Spent(receipt.clone()),
+                    None => SweepReconciliation::Unspent,
+                },
+            );
+        }
+        self.ledger
+            .monero
+            .reconcile(agreement, funding, key, view, attempt)
             .await
     }
 }
@@ -268,13 +316,20 @@ impl Monero {
     /// (`LEZ_XMR_MONEROD_URL`, `LEZ_XMR_FUNDING_WALLET_URL`,
     /// `LEZ_XMR_MONERO_LOGINS`, `LEZ_XMR_FUNDING_WALLET`,
     /// `LEZ_XMR_FUNDING_WALLET_PASSWORD_FILE`).
+    #[allow(dead_code)]
     pub async fn from_env() -> Result<Self> {
+        Self::from_env_with_logins(None).await
+    }
+
+    /// As [`Self::from_env`], with the logins' directory `logins` when
+    /// `LEZ_XMR_MONERO_LOGINS` names none (a devnet lane's `monero/`).
+    pub async fn from_env_with_logins(logins: Option<PathBuf>) -> Result<Self> {
         match env::var("LEZ_XMR_EXAMPLE_MONERO")
             .unwrap_or_else(|_| "live".into())
             .as_str()
         {
             "off" => Ok(Self::Off),
-            "live" => Ok(Self::Live(Box::new(LiveMonero::connect().await?))),
+            "live" => Ok(Self::Live(Box::new(LiveMonero::connect(logins).await?))),
             other => bail!("LEZ_XMR_EXAMPLE_MONERO is `live` or `off`, not `{other}`"),
         }
     }
@@ -394,13 +449,10 @@ impl Monero {
         funding: &XmrMoneroFundingV1,
         key: ReconstructedMoneroSpendKey,
         view: MoneroPrivateViewKey,
+        attempt: u32,
     ) -> Result<String> {
         let Self::Live(live) = self else {
-            drop(key);
-            return Ok(
-                "sweep skipped (Monero leg off); the rebuilt key opens the shared address"
-                    .to_owned(),
-            );
+            bail!("the offline leg sweeps in ExampleChains");
         };
         let sweep = live
             .effects
@@ -409,7 +461,7 @@ impl Monero {
                 agreement.shared_address(),
                 key,
                 view,
-                wallet_name(agreement, "sweep", funding),
+                sweep_wallet_name(agreement, funding, attempt),
                 WALLET_PASSWORD.into(),
                 funding.restore_height,
                 agreement.body().monero().amount_piconero(),
@@ -426,14 +478,58 @@ impl Monero {
             sweep.confirmation_tip_height()
         ))
     }
+
+    /// The shared output's key image read with attempt `attempt`'s wallet,
+    /// restored or reopened; a spend in the pool is mined (Regtest only).
+    async fn reconcile(
+        &self,
+        agreement: &XmrAgreementV1,
+        funding: &XmrMoneroFundingV1,
+        key: ReconstructedMoneroSpendKey,
+        view: MoneroPrivateViewKey,
+        attempt: u32,
+    ) -> Result<SweepReconciliation<String>> {
+        let Self::Live(live) = self else {
+            bail!("the offline leg reconciles in ExampleChains");
+        };
+        let reconciled = live
+            .effects
+            .reconcile_shared_sweep(
+                agreement.shared_address(),
+                key,
+                view,
+                sweep_wallet_name(agreement, funding, attempt),
+                WALLET_PASSWORD.into(),
+                funding.restore_height,
+                agreement.body().monero().amount_piconero(),
+            )
+            .await;
+        live.effects.open_role_wallet().await?;
+        let reconciled = reconciled?;
+        if reconciled == SweepReconciliation::SpendPending {
+            live.effects
+                .mine_confirmations(&live.mining, live.funding_address)
+                .await?;
+        }
+        Ok(reconciled.map_spent(|sweep| {
+            format!(
+                "tx {} received {} piconero (fee {}), found on the chain",
+                hex::encode(sweep.transaction_id().0),
+                sweep.received_amount_piconero(),
+                sweep.fee_piconero()
+            )
+        }))
+    }
 }
 
 impl LiveMonero {
-    async fn connect() -> Result<Self> {
-        let logins = env::var_os("LEZ_XMR_MONERO_LOGINS").map_or_else(
-            || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/runtime/monero"),
-            PathBuf::from,
-        );
+    async fn connect(logins: Option<PathBuf>) -> Result<Self> {
+        let logins = env::var_os("LEZ_XMR_MONERO_LOGINS")
+            .map(PathBuf::from)
+            .or(logins)
+            .unwrap_or_else(|| {
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/runtime/monero")
+            });
         let endpoint =
             |variable: &str, default: &str, login: &str| -> Result<LoopbackRpcEndpoint> {
                 let url = env::var(variable).unwrap_or_else(|_| default.into());
@@ -486,6 +582,19 @@ impl LiveMonero {
             funding_address,
             mining,
         })
+    }
+}
+
+/// The shared wallet of sweep `attempt`: the first keeps the earlier name.
+fn sweep_wallet_name(
+    agreement: &XmrAgreementV1,
+    funding: &XmrMoneroFundingV1,
+    attempt: u32,
+) -> String {
+    if attempt <= 1 {
+        wallet_name(agreement, "sweep", funding)
+    } else {
+        wallet_name(agreement, &format!("sweep{attempt}"), funding)
     }
 }
 

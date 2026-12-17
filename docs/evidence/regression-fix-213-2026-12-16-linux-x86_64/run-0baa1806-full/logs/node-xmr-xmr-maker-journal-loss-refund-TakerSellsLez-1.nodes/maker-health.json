@@ -1,0 +1,50 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "schema_version": 1,
+    "ready": true,
+    "degraded": false,
+    "delivery": "available",
+    "chat": "available",
+    "routes": [
+      {
+        "route": {
+          "pair": "Bitcoin",
+          "direction": "TakerSellsForeign"
+        },
+        "state": "available"
+      },
+      {
+        "route": {
+          "pair": "Bitcoin",
+          "direction": "TakerSellsLez"
+        },
+        "state": "available"
+      },
+      {
+        "route": {
+          "pair": "Monero",
+          "direction": "TakerSellsLez"
+        },
+        "state": "available"
+      },
+      {
+        "route": {
+          "pair": "Zcash",
+          "direction": "TakerSellsForeign"
+        },
+        "state": "available"
+      }
+    ],
+    "lez_chain": {
+      "degraded": false,
+      "finalized_block_id": 6830,
+      "finalized_advanced_at_unix_seconds": 1797461242,
+      "finalized_flat_seconds": 0,
+      "tip_block_id": 6833,
+      "stall_threshold_seconds": 60,
+      "observed_at_unix_seconds": 1797461242
+    }
+  }
+}

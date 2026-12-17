@@ -200,15 +200,20 @@ The Maker Node:
   synchronized or stale, or the output missed by its view-only wallet)
   still lets it find and record the Taker's refund from R; the sweep back
   runs once the funding is recorded. A funding never recorded leaves its
-  Monero at the shared address with the refund signature on LEZ, recovered
-  by hand: no tool does it.
+  Monero at the shared address with the refund signature on LEZ; the Node
+  does not sweep it, and the operator recovers it with
+  `xmr-reference-actor recover-monero`, which reads tag 16 from LEZ
+  ([recovery runbook](../docs/runbooks/xmr-recovery.md#maker)).
 - A Maker may set the agreement's restore height up to three blocks above
   the Taker's tip; one that funds fast at that height can have the Taker's
   view-only wallet miss the output, and the swap falls back to the refund
   (griefing at the Maker's own cost, as on regtest).
-- The id of its Monero refund sweep is written after the sweep is submitted;
-  a crash between the two loses it, and the re-run finds no unspent output to
-  sweep. Recovery is by hand.
+- Its Monero refund sweep, when the worker stops or loses the answer after
+  sending it, is reconciled by the shared output's key image before anything
+  is sent again, as the Taker's claim sweep is: a spend in a block is written
+  as the sweep's evidence, and a send again happens only once the output is
+  proven unspent with nothing in the pool, at most five times across runs
+  ([SDK guide](../docs/sdk-lez-xmr.md#what-the-nodes-do-by-themselves)).
 - A manual refund (`maker_actor_refund_v1`) is queued without a check that
   it applies. Queued on a Monero swap whose actor is still watching for the
   Taker's authorisation or refund (`observe_claim_or_refund`), it becomes a
@@ -225,11 +230,10 @@ The Taker Node:
   reconciled on the chain by the shared output's key image before it is sent
   again (at most five times, only once the output is proven unspent with
   nothing in the pool); tested against fake wallet-rpc and monerod origins,
-  not seen on the devnet. The files to keep and the steps by hand
+  and on the devnet with the Node stopped once before the send and once after
+  it ([evidence](../docs/evidence/xmr-recovery-devnet-2026-12-16/)). The files to keep and the steps by hand
   (`xmr-reference-actor recover-monero`) are in the
-  [SDK guide](../docs/sdk-lez-xmr.md#recovering-the-monero); that tool takes
-  the LEZ signature from the files the Nodes keep and does not read it from
-  the chain itself.
+  [recovery runbook](../docs/runbooks/xmr-recovery.md).
 - Its read-only Monero steps wait at most 30 s for the role's wallet-rpc and
   take at most 2 minutes; a claim sweep has no overall bound, as one cut off
   after its transfer would read as never sent. Every swap's refund runs

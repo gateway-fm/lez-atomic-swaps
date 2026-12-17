@@ -1,0 +1,60 @@
+{
+  "scenario": "zec-activate-after-expiry",
+  "pair": "Zcash",
+  "direction": "TakerSellsLez",
+  "stamp": "179746198902",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swap_id": "zec-4ff0fdd7f964c4928977d4e6b938ec933fab21b870bb1027c0b3f6b6466746c1",
+  "offer_id": "offer-e2e-zecexp-179746198902",
+  "offer_ttl_seconds": 60,
+  "published_at": 1797461991,
+  "taken_at": 1797461992,
+  "maker_stopped_at": 1797461996,
+  "offer_expired_at": 1797462051,
+  "maker_restarted_at": 1797462071,
+  "maker_activated_at": 1797462081,
+  "lez_balances_before": {
+    "maker": 2446001,
+    "taker": 1554000
+  },
+  "corridor": "take-time-1797461991",
+  "profile": "deterministic-local-devnet-v7",
+  "maker_restart_after_completion": "completed",
+  "maker_funding_attempt_count": 2,
+  "maker_taker_lock_projections": 1,
+  "taker_lez_replans": [],
+  "zcash_funding": {
+    "transaction_id": "f23749bd4b75700af5fa5426a33522e11cf903b3a610b7c133d225449e9f5d16",
+    "height": 527
+  },
+  "zcash_claim": {
+    "transaction_id": "3f5958fe78fb87217179f007c3e4dbd0d95abdbad01bcb4bce1728eff233ecfd",
+    "height": 529
+  },
+  "maker_claim_operations": [
+    "lez_followup_claim"
+  ],
+  "zcash_refund_height": 543,
+  "result": "passed",
+  "seconds": 122
+}

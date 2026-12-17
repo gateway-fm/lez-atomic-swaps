@@ -1,0 +1,47 @@
+{
+  "scenario": "taker-refund-offline",
+  "pair": "Bitcoin",
+  "direction": "TakerSellsForeign",
+  "stamp": "179746883102",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "refund",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "123",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "65",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "100",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "115",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "245",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "15",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "130",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swap_id": "91f524df846d2869b55665bd6a9a923019cb737bca535eb0d14b4f5e2aee2bde",
+  "lock_txid": "1bf198772913a096d46d3052b40ffed373e4fd75c18d8da420dda29479db9cfd",
+  "taker_balance_before": {
+    "btc_trusted_sat": 524994740400,
+    "lez_units": 1805001
+  },
+  "taker_balance_after": {
+    "btc_trusted_sat": 524994736300,
+    "lez_units": 1805001
+  },
+  "cut": true,
+  "taker_probe_at_refund": {
+    "chat": "EACCES",
+    "delivery": "EACCES",
+    "delivery_fds": 0,
+    "uid": 4713
+  },
+  "bitcoin_refund": "4282e0223b6f270a01b4107c06568bfd12e5e9d08405cca4de6d46af49fa597c",
+  "result": "passed",
+  "seconds": 208
+}

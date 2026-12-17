@@ -5588,8 +5588,12 @@ impl NativeEscrowPlanner {
     /// # Errors
     ///
     /// Rejects invalid bindings and all role/effect pairs except Maker reading
-    /// tag 14, tag 16 or its own tag 15 or tag 17 and Taker reading tag 15 or
-    /// tag 17. The Maker discovers its tag 17 by terms because the transaction
+    /// tag 14, tag 16 or its own tag 15 or tag 17 and Taker reading tag 15,
+    /// tag 17 or its own tag 14. The Taker discovers its tag 14 by terms to
+    /// recover the claim partial it published when the exact bytes are lost
+    /// with its files (an operator's recovery of the Monero): the escrow is
+    /// authorised once, by the depositor, and a match must carry the exact
+    /// tag-14 accounts, signer and committed partial. The Maker discovers its tag 17 by terms because the transaction
     /// is signed at the claimant's live nonce, so its bytes are not part of any
     /// agreement; a match must still be signed by the claimant and carry the
     /// exact tag-17 accounts and instruction. It discovers its own tag 15 when
@@ -5614,7 +5618,9 @@ impl NativeEscrowPlanner {
                     | XmrNativeEffectV3::Punish
             ) | (
                 Participant::Taker,
-                XmrNativeEffectV3::Claim | XmrNativeEffectV3::Punish
+                XmrNativeEffectV3::AuthorizeClaim
+                    | XmrNativeEffectV3::Claim
+                    | XmrNativeEffectV3::Punish
             )
         ) {
             return Err(NativePrepareError::WrongRole);
