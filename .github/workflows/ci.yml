@@ -73,7 +73,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
           toolchain: 1.96.0
           components: rustfmt, clippy
@@ -129,7 +129,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         id: toolchain
         with:
           toolchain: 1.96.0
@@ -253,7 +253,7 @@ jobs:
         with:
           node-version: 24.22.3
           cache: npm
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         id: toolchain
         with:
           toolchain: 1.96.0
@@ -546,7 +546,7 @@ jobs:
           persist-credentials: false
       - name: Install checksum-pinned ripgrep
         run: ./scripts/install-ci-ripgrep.sh
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         id: toolchain
         with:
           toolchain: 1.96.0
@@ -634,7 +634,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
           toolchain: 1.96.0
           components: clippy, rustfmt
@@ -675,7 +675,7 @@ jobs:
           persist-credentials: false
       - name: Install checksum-pinned ripgrep
         run: ./scripts/install-ci-ripgrep.sh
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         id: toolchain
         with:
           toolchain: 1.96.0
@@ -774,7 +774,7 @@ jobs:
           persist-credentials: false
       - name: Install checksum-pinned ripgrep
         run: ./scripts/install-ci-ripgrep.sh
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
           toolchain: 1.96.0
       - name: Verify release and run role-aware MuSig2 adaptor P2TR funding and claim
@@ -828,7 +828,7 @@ jobs:
           persist-credentials: false
       - name: Install checksum-pinned ripgrep
         run: ./scripts/install-ci-ripgrep.sh
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
           toolchain: 1.96.0
       - name: Fund, claim, and refund a real HTLC through Zebra consensus
@@ -884,7 +884,7 @@ jobs:
           persist-credentials: false
       - name: Install checksum-pinned ripgrep
         run: ./scripts/install-ci-ripgrep.sh
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
           toolchain: 1.96.0
       - name: Verify the release, start monerod and wallet-rpc on Stagenet, run the Stagenet tests and a bounded sync
