@@ -1,0 +1,78 @@
+taker RPC connection ended with an error: connection closed before message completed
+taker RPC connection ended with an error: connection closed before message completed
+taker RPC connection ended with an error: connection closed before message completed
+taker RPC connection ended with an error: connection closed before message completed
+taker RPC connection ended with an error: connection closed before message completed
+taker RPC connection ended with an error: connection closed before message completed
+taker RPC connection ended with an error: connection closed before message completed
+taker RPC connection ended with an error: connection closed before message completed
+taker RPC connection ended with an error: connection closed before message completed
+taker RPC connection ended with an error: connection closed before message completed
+taker RPC connection ended with an error: connection closed before message completed
+taker RPC connection ended with an error: connection closed before message completed
+{"event":"refund_pending","detail":"bitcoin refund scan Immature; prepared effect present: false"}
+{"event":"refund_pending","detail":"bitcoin refund scan Immature; prepared effect present: false"}
+{"event":"effect_reconcile","detail":"exact_claim_safe: sending"}
+{"event":"effect_submission","detail":"accepted=true error=None"}
+{"event":"effect_reconcile","detail":"exact_claim_safe: no send"}
+{"event":"effect_reconcile","detail":"exact_claim_safe: no send"}
+{"event":"effect_reconcile","detail":"present_exact: no send"}
+{"event":"effect_reconcile","detail":"exact_claim_safe: sending"}
+{"event":"effect_submission","detail":"accepted=true error=None"}
+{"event":"effect_reconcile","detail":"exact_claim_safe: no send"}
+{"event":"effect_reconcile","detail":"exact_claim_safe: no send"}
+{"event":"effect_reconcile","detail":"exact_claim_safe: no send"}
+{"event":"effect_reconcile","detail":"exact_claim_safe: no send"}
+{"event":"effect_reconcile","detail":"present_exact: no send"}
+{"event":"effect_reconcile","detail":"exact_claim_safe: sending"}
+{"event":"effect_submission","detail":"accepted=true error=None"}
+{"event":"effect_reconcile","detail":"exact_claim_safe: no send"}
+{"event":"effect_reconcile","detail":"exact_claim_safe: no send"}
+{"event":"effect_reconcile","detail":"exact_claim_safe: no send"}
+{"event":"effect_reconcile","detail":"present_exact: no send"}
+{"event":"effect_reconcile","detail":"exact_claim_safe: sending"}
+{"event":"effect_submission","detail":"accepted=true error=None"}
+{"event":"effect_reconcile","detail":"exact_claim_safe: no send"}
+{"event":"effect_reconcile","detail":"present_exact: no send"}
+{"event":"effect_reconcile","detail":"exact_claim_safe: sending"}
+{"event":"effect_submission","detail":"accepted=true error=None"}
+{"event":"effect_reconcile","detail":"exact_claim_safe: no send"}
+{"event":"effect_reconcile","detail":"exact_claim_safe: no send"}
+{"event":"effect_reconcile","detail":"present_exact: no send"}
+{"event":"effect_reconcile","detail":"eligible_to_attempt: sending"}
+{"event":"effect_submission","detail":"accepted=true error=None"}
+{"event":"refund_pending","detail":"bitcoin refund scan Eligible; prepared effect present: true"}
+{"event":"effect_reconcile","detail":"present_exact: no send"}
+taker RPC connection ended with an error: connection closed before message completed
+taker actor zec-7b96d75de9df2515ed3d63e36e218aef4732e2bd45ec7bb159f21a86bacfaaf5: activate → activated - (phase offered, revision 0, next fund_zcash)
+taker actor zec-7b96d75de9df2515ed3d63e36e218aef4732e2bd45ec7bb159f21a86bacfaaf5: drive → submitted zcash_fund (phase offered, revision 0, next fund_zcash)
+taker actor zec-7b96d75de9df2515ed3d63e36e218aef4732e2bd45ec7bb159f21a86bacfaaf5: drive → projected taker_first_lock (phase taker_lock_confirmed, revision 1, next wait)
+taker actor zec-7b96d75de9df2515ed3d63e36e218aef4732e2bd45ec7bb159f21a86bacfaaf5: drive → awaiting_observation maker_lock (phase taker_lock_confirmed, revision 1, next wait)
+taker actor zec-7b96d75de9df2515ed3d63e36e218aef4732e2bd45ec7bb159f21a86bacfaaf5: drive → projected maker_lock (phase both_legs_locked, revision 2, next claim_lez)
+taker actor zec-7b96d75de9df2515ed3d63e36e218aef4732e2bd45ec7bb159f21a86bacfaaf5: claim → projected lez_revealing_claim (phase claim_evidence_available, revision 3, next wait)
+taker actor zec-7b96d75de9df2515ed3d63e36e218aef4732e2bd45ec7bb159f21a86bacfaaf5: drive → projected zcash_followup_claim (phase completed, revision 4, next complete)
+taker actor zec-0068d799cfd0f751eccdfd7d3da6c807772947eb5ac09951bbd37217fb7e6f76: activate → activated - (phase offered, revision 0, next fund_zcash)
+taker actor zec-0068d799cfd0f751eccdfd7d3da6c807772947eb5ac09951bbd37217fb7e6f76: drive → submitted zcash_fund (phase offered, revision 0, next fund_zcash)
+taker actor zec-0068d799cfd0f751eccdfd7d3da6c807772947eb5ac09951bbd37217fb7e6f76: drive → projected taker_first_lock (phase taker_lock_confirmed, revision 1, next wait)
+taker actor zec-0068d799cfd0f751eccdfd7d3da6c807772947eb5ac09951bbd37217fb7e6f76: drive → projected maker_lock (phase both_legs_locked, revision 2, next claim_lez)
+taker actor zec-0068d799cfd0f751eccdfd7d3da6c807772947eb5ac09951bbd37217fb7e6f76: claim → projected lez_revealing_claim (phase claim_evidence_available, revision 3, next wait)
+taker actor zec-0068d799cfd0f751eccdfd7d3da6c807772947eb5ac09951bbd37217fb7e6f76: drive → projected zcash_followup_claim (phase completed, revision 4, next complete)
+taker actor zec-31dba2032107536c771d55109be1d0783c65ed2aa08c6065ba969062cf64ddfc: activate → activated - (phase offered, revision 0, next fund_zcash)
+taker actor zec-31dba2032107536c771d55109be1d0783c65ed2aa08c6065ba969062cf64ddfc: drive → submitted zcash_fund (phase offered, revision 0, next fund_zcash)
+taker actor zec-31dba2032107536c771d55109be1d0783c65ed2aa08c6065ba969062cf64ddfc: drive → projected taker_first_lock (phase taker_lock_confirmed, revision 1, next wait)
+taker actor zec-31dba2032107536c771d55109be1d0783c65ed2aa08c6065ba969062cf64ddfc: drive → awaiting_observation maker_lock (phase taker_lock_confirmed, revision 1, next wait)
+taker actor zec-31dba2032107536c771d55109be1d0783c65ed2aa08c6065ba969062cf64ddfc: drive → projected maker_lock (phase both_legs_locked, revision 2, next claim_lez)
+taker actor zec-31dba2032107536c771d55109be1d0783c65ed2aa08c6065ba969062cf64ddfc: claim → submitted lez_revealing_claim (phase both_legs_locked, revision 2, next claim_lez)
+taker actor zec-31dba2032107536c771d55109be1d0783c65ed2aa08c6065ba969062cf64ddfc: claim → projected lez_revealing_claim (phase claim_evidence_available, revision 3, next wait)
+taker actor zec-31dba2032107536c771d55109be1d0783c65ed2aa08c6065ba969062cf64ddfc: drive → projected zcash_followup_claim (phase completed, revision 4, next complete)
+taker actor zec-c38f2772af140a252d760f00cafbee7d0c9bdc7a3c0d17a7c29369ec7934f46b: activate → activated - (phase offered, revision 0, next fund_zcash)
+taker actor zec-c38f2772af140a252d760f00cafbee7d0c9bdc7a3c0d17a7c29369ec7934f46b: drive → submitted zcash_fund (phase offered, revision 0, next fund_zcash)
+taker actor zec-c38f2772af140a252d760f00cafbee7d0c9bdc7a3c0d17a7c29369ec7934f46b: drive → projected taker_first_lock (phase taker_lock_confirmed, revision 1, next wait)
+taker actor zec-c38f2772af140a252d760f00cafbee7d0c9bdc7a3c0d17a7c29369ec7934f46b: drive → awaiting_observation maker_lock (phase taker_lock_confirmed, revision 1, next wait)
+taker actor zec-c38f2772af140a252d760f00cafbee7d0c9bdc7a3c0d17a7c29369ec7934f46b: drive → projected maker_lock (phase both_legs_locked, revision 2, next claim_lez)
+taker actor zec-c38f2772af140a252d760f00cafbee7d0c9bdc7a3c0d17a7c29369ec7934f46b: claim → projected lez_revealing_claim (phase claim_evidence_available, revision 3, next wait)
+taker actor zec-c38f2772af140a252d760f00cafbee7d0c9bdc7a3c0d17a7c29369ec7934f46b: drive → projected zcash_followup_claim (phase completed, revision 4, next complete)
+taker RPC connection ended with an error: connection closed before message completed
+taker RPC connection ended with an error: connection closed before message completed
+taker RPC connection ended with an error: connection closed before message completed
+taker RPC connection ended with an error: connection closed before message completed

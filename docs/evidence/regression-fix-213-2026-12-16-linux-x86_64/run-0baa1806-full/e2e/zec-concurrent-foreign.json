@@ -1,0 +1,62 @@
+{
+  "scenario": "zec-concurrent",
+  "pair": "Zcash",
+  "direction": "TakerSellsForeign",
+  "stamp": "179746425603",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swaps": [
+    {
+      "swap_id": "zec-7fa180f4aa6cffdf3c0a95804f8d6ee7ccba9df1029153c0d44390cdf4c95d6d",
+      "offer_id": "offer-e2e-zectt-179746425803",
+      "entry": 0,
+      "zcash_funding": {
+        "transaction_id": "db1c29fc6216b0c951385ecbcfb4aefa36a8361079089c905b0d2ec1e63b91e1",
+        "height": 971
+      },
+      "zcash_claim": {
+        "transaction_id": "307642fa6585796fe4401ccb2673c85357842434409d2ed580bf462561b8d95e",
+        "height": 973
+      },
+      "taker_lez_replans": []
+    },
+    {
+      "swap_id": "zec-47b46cf99262f4e648b6eb674de2966aca770dd50ac0b5afc84c8c640fc1bad3",
+      "offer_id": "offer-e2e-zectt-179746425803-1",
+      "entry": 1,
+      "zcash_funding": {
+        "transaction_id": "86c9e378bf573cef08f93fafd5dd07781993b14c152d9b083321a06cb029a7dc",
+        "height": 971
+      },
+      "zcash_claim": {
+        "transaction_id": "a1e84c064c163616989e09e6f813fb351a30a72bf43c64354d39e6f824a9f4fb",
+        "height": 974
+      },
+      "taker_lez_replans": []
+    }
+  ],
+  "corridor": "take-time-1797464265",
+  "profile": "deterministic-local-devnet-v5",
+  "killed": null,
+  "result": "passed",
+  "seconds": 105
+}
