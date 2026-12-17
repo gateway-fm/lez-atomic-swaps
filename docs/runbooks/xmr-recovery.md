@@ -159,7 +159,7 @@ wallet.
 - **Before tag 14 is final.** The journal held the Taker's withheld claim
   partial, so the claim cannot be authorised any more. The Node refunds from
   R by itself: tag 16 needs only the share and Stage B. Check that the swap
-  reaches `refunded` with `lez-taker-cli monitor --swap-id <swap id>`. There
+  reaches `refunded` with `lez-taker-cli swap monitor --swap-id <swap id>`. There
   is nothing to do by hand.
 - **After tag 14 is final.** The Node goes on by itself. Its sweep takes the
   partial from `xmr-taker-progress.json`, or from tag 14 on LEZ, and records
