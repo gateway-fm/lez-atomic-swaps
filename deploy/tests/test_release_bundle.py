@@ -406,7 +406,7 @@ class BundleRegressionEntryPoints(unittest.TestCase):
         self.assertEqual(hooked - {'xmr-kill-taker'}, {
             'xmr-taker-clock-ahead', 'xmr-punish-replans', 'xmr-taker-cheats', 'xmr-kill-maker',
             'xmr-refund-after-punish-time', 'zec-kill-maker-claim', 'zec-activate-after-expiry',
-            'xmr-sweep-in-doubt-before-send', 'xmr-sweep-in-doubt-after-send'})
+            'xmr-sweep-in-doubt-before-send', 'xmr-sweep-in-doubt-after-send', 'xmr-maker-journal-loss-refund'})
         self.assertLessEqual(hooked - {'xmr-kill-taker'}, named)
         self.assertLessEqual(harness.ZEC_CATALOG_SCENARIOS | harness.ZEC_DEALER_LAYOUT_SCENARIOS, named)
         self.assertIn('maker-price-module', named)
@@ -447,10 +447,10 @@ class BundleRegressionEntryPoints(unittest.TestCase):
             line = next(line for line in said if f'=== {test}: ' in line)
             self.assertIn('not run on release images (', line)
         self.assertEqual(len(said), len(left_out))
-        # nine need the hooks, five the dealer fixture (the two catalog tests in
+        # ten need the hooks, five the dealer fixture (the two catalog tests in
         # both directions and zec-maker-early-claim), three the repository (the
         # test price module and the two lifecycle-wiring runs)
-        self.assertEqual(len(left_out), 17, left_out)
+        self.assertEqual(len(left_out), 18, left_out)
         self.assertIn('node:xmr:sdk-wiring-claim:TakerSellsLez', left_out)
         self.assertIn('node:xmr:xmr-sweep-in-doubt-before-send:TakerSellsLez', left_out)
         for test in ('node:zec:zec-happy:TakerSellsLez', 'node:btc:btc-custody-credit:TakerSellsForeign',

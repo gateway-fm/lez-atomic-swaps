@@ -293,6 +293,7 @@ RELEASE_UNAVAILABLE = (
     ("node:xmr:xmr-taker-cheats:*", RELEASE_HOOKS),
     ("node:xmr:xmr-sweep-in-doubt-before-send:*", RELEASE_HOOKS),
     ("node:xmr:xmr-sweep-in-doubt-after-send:*", RELEASE_HOOKS),
+    ("node:xmr:xmr-maker-journal-loss-refund:*", RELEASE_HOOKS),
     ("node:xmr:xmr-kill-maker:*", RELEASE_HOOKS + " (its claim kill points hold the claim in the Maker's sidecar)"),
     ("node:zec:zec-kill-maker-claim:*", RELEASE_HOOKS),
     ("node:zec:zec-activate-after-expiry:*", RELEASE_HOOKS),

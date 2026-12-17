@@ -74,7 +74,8 @@ bundle:
   `node:xmr:xmr-taker-clock-ahead`, `node:xmr:xmr-punish-replans`,
   `node:xmr:xmr-refund-after-punish-time`, `node:xmr:xmr-taker-cheats`, `node:xmr:xmr-kill-maker` (its claim kill
   points hold the claim in the Maker's sidecar), `node:xmr:xmr-sweep-in-doubt-before-send`,
-  `node:xmr:xmr-sweep-in-doubt-after-send`, `node:zec:zec-kill-maker-claim`
+  `node:xmr:xmr-sweep-in-doubt-after-send`, `node:xmr:xmr-maker-journal-loss-refund` (the
+  Maker Node deletes its journal inside an attempt), `node:zec:zec-kill-maker-claim`
   and `node:zec:zec-activate-after-expiry`;
 - they need the Zcash dealer test fixture: `node:zec:zec-regenerated-catalog`
   and `node:zec:zec-tampered-catalog` in both directions, and
