@@ -98,3 +98,6 @@ e54485d7b59ec56e548467646f2cb1ac8988d172:docs/evidence/monero-funding-fault-2026
 # fix-213 regression evidence: a Monero public spend key and a hashlock digest (both public).
 dd2c8c84dc5310e3bb7ab7a372ac647712c72ec5:docs/evidence/regression-fix-213-2026-12-16-linux-x86_64/run-0baa1806-full/e2e/xmr-journal-loss-lez.json:generic-api-key:95
 dd2c8c84dc5310e3bb7ab7a372ac647712c72ec5:docs/evidence/regression-fix-213-2026-12-16-linux-x86_64/run-0baa1806-full/e2e/zec-maker-early-claim.json:generic-api-key:32
+# fix-213-maker-retry regression evidence: a Monero public spend key and a hashlock digest (both public).
+99dc3ea7864196c84216a50db7ed3c7684ed2e3b:docs/evidence/regression-fix-213-maker-retry-2026-12-17-linux-x86_64/run-fb59caab-full/e2e/xmr-journal-loss-lez.json:generic-api-key:95
+99dc3ea7864196c84216a50db7ed3c7684ed2e3b:docs/evidence/regression-fix-213-maker-retry-2026-12-17-linux-x86_64/run-fb59caab-full/e2e/zec-maker-early-claim.json:generic-api-key:32
