@@ -185,6 +185,12 @@ impl RpcServer for MockNode {
     }
 }
 
+/// The deadline the tests give a submission to the local mock. Submitting the
+/// escrow ELF in a debug build can take longer than a short deadline on a
+/// loaded CI runner, which fails a test that is about something else; only the
+/// observation deadline is tight.
+const SUBMISSION_DEADLINE: Duration = Duration::from_secs(10);
+
 async fn start_mock(
     submit_mode: SubmitMode,
 ) -> (MockNode, SequencerClient, jsonrpsee::server::ServerHandle) {
@@ -195,7 +201,7 @@ async fn start_mock(
     let client = SequencerClientBuilder::default()
         .max_request_size(16 * 1024 * 1024)
         .max_response_size(16 * 1024 * 1024)
-        .request_timeout(Duration::from_secs(1))
+        .request_timeout(SUBMISSION_DEADLINE)
         .max_concurrent_requests(1)
         .build(format!("http://{address}"))
         .unwrap();
@@ -312,9 +318,14 @@ async fn m4_local_mode_deploys_only_the_exact_checked_program_once() {
     )
     .await
     .expect("exact M4 artifact and isolated runtime pass preflight");
-    let evidence = deploy_once_and_observe_with_timeout(client, preflight, Duration::from_secs(2))
-        .await
-        .expect("one exact M4 deployment is canonically included");
+    let evidence = deploy_once_and_observe_with_timeouts(
+        client,
+        preflight,
+        SUBMISSION_DEADLINE,
+        Duration::from_secs(10),
+    )
+    .await
+    .expect("one exact M4 deployment is canonically included");
 
     assert_eq!(evidence.preflight.rpc_url, rpc_url);
     assert_eq!(evidence.preflight.channel_id, channel_id);
@@ -501,9 +512,14 @@ async fn any_local_preflight_identity_mutation_causes_zero_rpc_effects() {
 async fn submits_exact_checked_program_deployment_once_and_binds_its_canonical_block() {
     let (mock, client, preflight, handle) = checked_preflight(SubmitMode::Include).await;
 
-    let evidence = deploy_once_and_observe_with_timeout(client, preflight, Duration::from_secs(2))
-        .await
-        .expect("one exact deployment is canonically included");
+    let evidence = deploy_once_and_observe_with_timeouts(
+        client,
+        preflight,
+        SUBMISSION_DEADLINE,
+        Duration::from_secs(10),
+    )
+    .await
+    .expect("one exact deployment is canonically included");
 
     let submissions = mock.submissions();
     assert_eq!(submissions.len(), 1);
@@ -766,11 +782,15 @@ async fn returned_hash_mismatch_fails_after_exactly_one_submission() {
     let (mock, client, preflight, handle) = checked_preflight(SubmitMode::WrongHash).await;
 
     // The mock answers the single submission with the wrong hash, so the
-    // deployer fails on that reply; the deadline only bounds the wait for it.
-    // A tight deadline turns a slow CI runner into a spurious timeout.
-    let error = deploy_once_and_observe_with_timeout(client, preflight, Duration::from_secs(10))
-        .await
-        .expect_err("noncanonical returned hash must fail closed");
+    // deployer fails on that reply; the deadlines only bound the wait for it.
+    let error = deploy_once_and_observe_with_timeouts(
+        client,
+        preflight,
+        SUBMISSION_DEADLINE,
+        Duration::from_secs(10),
+    )
+    .await
+    .expect_err("noncanonical returned hash must fail closed");
 
     let error_chain = format!("{error:#}");
     assert!(
@@ -785,9 +805,16 @@ async fn returned_hash_mismatch_fails_after_exactly_one_submission() {
 async fn ambiguous_submission_result_never_resubmits() {
     let (mock, client, preflight, handle) = checked_preflight(SubmitMode::Ambiguous).await;
 
-    let error = deploy_once_and_observe_with_timeout(client, preflight, Duration::from_millis(100))
-        .await
-        .expect_err("ambiguous submission must remain unknown");
+    // The mock answers the submission with an error at once; the deadlines
+    // only bound the wait for that answer.
+    let error = deploy_once_and_observe_with_timeouts(
+        client,
+        preflight,
+        SUBMISSION_DEADLINE,
+        Duration::from_secs(10),
+    )
+    .await
+    .expect_err("ambiguous submission must remain unknown");
 
     assert!(error.to_string().contains("outcome is unknown"));
     assert_eq!(mock.submissions().len(), 1);
@@ -798,9 +825,16 @@ async fn ambiguous_submission_result_never_resubmits() {
 async fn observation_timeout_never_resubmits() {
     let (mock, client, preflight, handle) = checked_preflight(SubmitMode::Pending).await;
 
-    let error = deploy_once_and_observe_with_timeout(client, preflight, Duration::from_millis(25))
-        .await
-        .expect_err("unknown inclusion must time out without retry");
+    // Only the observation's deadline is short: the submission must land
+    // (one recorded) before the wait for an inclusion that never comes times out.
+    let error = deploy_once_and_observe_with_timeouts(
+        client,
+        preflight,
+        SUBMISSION_DEADLINE,
+        Duration::from_millis(25),
+    )
+    .await
+    .expect_err("unknown inclusion must time out without retry");
 
     assert!(error.to_string().contains("do not resubmit"));
     assert_eq!(mock.submissions().len(), 1);

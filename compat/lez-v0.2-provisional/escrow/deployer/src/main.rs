@@ -1163,13 +1163,17 @@ async fn deploy_once_and_observe(
     preflight: PreflightEvidence,
     timeout_seconds: u64,
 ) -> Result<DeploymentEvidence> {
-    deploy_once_and_observe_with_timeout(client, preflight, Duration::from_secs(timeout_seconds))
-        .await
+    let timeout = Duration::from_secs(timeout_seconds);
+    deploy_once_and_observe_with_timeouts(client, preflight, timeout, timeout).await
 }
 
-async fn deploy_once_and_observe_with_timeout(
+/// Submits the deployment once within `submission_timeout`, then waits at
+/// most `observation_timeout` for its inclusion. The operator's
+/// `--timeout-seconds` bounds each; tests give the two their own deadlines.
+async fn deploy_once_and_observe_with_timeouts(
     client: SequencerClient,
     preflight: PreflightEvidence,
+    submission_timeout: Duration,
     observation_timeout: Duration,
 ) -> Result<DeploymentEvidence> {
     let transaction = ProgramDeploymentTransaction::new(
@@ -1177,7 +1181,7 @@ async fn deploy_once_and_observe_with_timeout(
     );
     let expected_hash = HashType(transaction.hash());
     let submitted_hash = tokio::time::timeout(
-        observation_timeout,
+        submission_timeout,
         client.send_transaction(LeeTransaction::ProgramDeployment(transaction.clone())),
     )
     .await
