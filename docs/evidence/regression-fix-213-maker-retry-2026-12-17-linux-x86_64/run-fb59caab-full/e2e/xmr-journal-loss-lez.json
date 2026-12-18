@@ -1,0 +1,102 @@
+{
+  "scenario": "xmr-journal-loss",
+  "pair": "Monero",
+  "direction": "TakerSellsLez",
+  "stamp": "179754829102",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swap_id": "333e6e53a2dbdcd86ae043199f13b863c2e03d82fe83efefe089c4603cdc3e8e",
+  "offer_id": "offer-e2e-xmr-179754829102",
+  "windows": {
+    "LEZ_XMR_MAKER_FUNDING_CUTOFF_SECONDS": 320,
+    "LEZ_XMR_REFUND_SECONDS": 720,
+    "LEZ_XMR_PUNISH_SECONDS": 1000
+  },
+  "lez_before": {
+    "maker": 2851999,
+    "taker": 1148002
+  },
+  "lez_deltas": {
+    "maker": 50000,
+    "taker": -50000
+  },
+  "outcome": "completed",
+  "taker_monero_before": {
+    "address": "42WDHWMkLDoDhY6bVKLz1bWrHyUnhPPVcQ38cKVdfCGFLpLY5W71Kr1HkaxoMDKMzu1JsJxDZCk3gS562YGKC3ad2pMXWR9",
+    "balance_piconero": 20431076521470953,
+    "daemon_height": 1582,
+    "state": "available",
+    "unlocked_piconero": 19378669926743388
+  },
+  "taker_monero_after": {
+    "address": "42WDHWMkLDoDhY6bVKLz1bWrHyUnhPPVcQ38cKVdfCGFLpLY5W71Kr1HkaxoMDKMzu1JsJxDZCk3gS562YGKC3ad2pMXWR9",
+    "balance_piconero": 20782850143393352,
+    "daemon_height": 1602,
+    "state": "available",
+    "unlocked_piconero": 19730483695056444
+  },
+  "taker_monero_sweep": {
+    "txid": "2d9f5e6e06f685d20abb98f58ea970b16c1586e3737483d0ec6196b2d897063f",
+    "amount": 998186800000,
+    "height": 1593
+  },
+  "journals_deleted": {
+    "maker": "/var/lib/lez/maker/btc/swaps/c102ffc9a5f17412c1174a58140e17c794153eb5cde6c6476933e3d1ebf25851/xmr/adaptor.sqlite3",
+    "taker": "/var/lib/lez/taker/btc/swaps/c102ffc9a5f17412c1174a58140e17c794153eb5cde6c6476933e3d1ebf25851/xmr/adaptor.sqlite3"
+  },
+  "recover_monero": {
+    "adaptor_journal_read": false,
+    "key_opens_shared_address": true,
+    "lez": {
+      "effects": [
+        {
+          "block": 7243,
+          "tag": "tag14",
+          "transaction_id": "8f7f46f6548efad43e69ec40a44dfbca3bde7c4ffc38e951b20d42544e26915e"
+        },
+        {
+          "block": 7265,
+          "tag": "tag15",
+          "transaction_id": "a6ed7090a3c5a49780ca247dc63738f257981b87637208b0a351f7a4391cc97f"
+        }
+      ],
+      "run_id": "recover-b7f2805d340b51ba",
+      "scanned_from": 7193,
+      "sidecar": "http://127.0.0.1:38153/"
+    },
+    "monero": {
+      "destination_address": "42WDHWMkLDoDhY6bVKLz1bWrHyUnhPPVcQ38cKVdfCGFLpLY5W71Kr1HkaxoMDKMzu1JsJxDZCk3gS562YGKC3ad2pMXWR9",
+      "fee_piconero": 1813200000,
+      "received_piconero": 998186800000,
+      "restore_height": 0,
+      "state": "spent",
+      "transaction_id": "2d9f5e6e06f685d20abb98f58ea970b16c1586e3737483d0ec6196b2d897063f",
+      "wallet_name": "xmr-333e6e53a2dbdcd8-recover-179754829102"
+    },
+    "public_spend_key": "f0043031a24f84e43a3931663d65d3253d4b1846f9e34dba62e2fbb6d6e1af3f",
+    "role": "taker",
+    "shared_address": "4AiefNwZcTufB6LXPgQrrE7EGcDsTSHDEYBBTiEihLSiBc3dTf84VRY2fEXwfV2b9EcBRHTVN7FRL1wcXPqW1LGjVSx7poe",
+    "swap_id": "333e6e53a2dbdcd86ae043199f13b863c2e03d82fe83efefe089c4603cdc3e8e"
+  },
+  "result": "passed",
+  "seconds": 206
+}

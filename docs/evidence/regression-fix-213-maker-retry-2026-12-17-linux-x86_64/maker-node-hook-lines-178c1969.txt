@@ -1,0 +1,8 @@
+# run 1 (20261217T065049Z), read from docker logs without timestamps; the hook fired between 06:52:15Z and 06:52:17Z (per-test log)
+maker actor e88c21f791ef3651c4772d0b0ba4766ed749c90e210770957fe7eb2b2f5647ab: test hook lose-xmr-journal-in-attempt deleted the adaptor journal in this attempt (removed)
+maker actor e88c21f791ef3651c4772d0b0ba4766ed749c90e210770957fe7eb2b2f5647ab: attempt backs off (actor_state_removed)
+# runs 2 and 3 (20261217T070750Z, 20261217T072442Z), docker logs --timestamps
+2026-12-17T07:09:17.685162698Z maker actor c5d391b80baed6aaa8ab6d93354b17f7fc832d0cf01a1995ce8a027e500a52c9: test hook lose-xmr-journal-in-attempt deleted the adaptor journal in this attempt (removed)
+2026-12-17T07:09:17.688527520Z maker actor c5d391b80baed6aaa8ab6d93354b17f7fc832d0cf01a1995ce8a027e500a52c9: attempt backs off (actor_state_removed)
+2026-12-17T07:26:10.542712482Z maker actor b4893007518ba94342bc3c0dc45a71b2dfd6441761b0253a0b9de190cc4b6e7e: test hook lose-xmr-journal-in-attempt deleted the adaptor journal in this attempt (removed)
+2026-12-17T07:26:10.545226708Z maker actor b4893007518ba94342bc3c0dc45a71b2dfd6441761b0253a0b9de190cc4b6e7e: attempt backs off (actor_state_removed)

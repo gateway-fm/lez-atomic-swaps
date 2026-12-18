@@ -1,0 +1,83 @@
+{
+  "corridor": "take-time-1797553961",
+  "direction": "TakerSellsForeign",
+  "exported_at_unix_seconds": 1797554247,
+  "maker": {
+    "error": null,
+    "node_view": {
+      "actor_kind": "zcash",
+      "attempt_count": 129,
+      "lease_generation": 129,
+      "manual_action": {
+        "action": "refund",
+        "lease_generation": null,
+        "request_id": "e2e-zec-desk-refund-1797553961",
+        "requested_after_generation": 122,
+        "state": "completed"
+      },
+      "progress": {
+        "observation": {
+          "next_action": "complete",
+          "phase": "refunded",
+          "revision": 4,
+          "state": "active"
+        },
+        "observed_at": 1797554236,
+        "source_generation": 129
+      },
+      "schedule_state": "terminal",
+      "schema_version": 1,
+      "swap_id": "zec-f9bc62bbba04ada2b3218757cb04ee98f5096ba8cab15c235ea78cf61f198cbd"
+    }
+  },
+  "offer_id": "offer-e2e-zectt-179755395302",
+  "pair": "Zcash",
+  "profile": "deterministic-local-devnet-v6",
+  "schema_version": 1,
+  "swap_id": "zec-f9bc62bbba04ada2b3218757cb04ee98f5096ba8cab15c235ea78cf61f198cbd",
+  "taker": {
+    "actor_status": {
+      "lez_refund_at_ms": 1797554201000,
+      "next_action": "complete",
+      "phase": "refunded",
+      "required_margin_ms": 30000,
+      "revealing_claim_hold_attention_ms": 80000,
+      "revision": 4,
+      "role": "taker",
+      "schema_version": 1,
+      "state": "active"
+    },
+    "node_view": {
+      "actor_phase": "refunded",
+      "available_action": null,
+      "foreign_units": 100000000,
+      "lez_units": 50000,
+      "offer_id": "offer-e2e-zectt-179755395302",
+      "privacy_guidance": null,
+      "progress_generation": 4,
+      "route": {
+        "direction": "TakerSellsForeign",
+        "pair": "Zcash"
+      },
+      "schema_version": 1,
+      "state": "refunded",
+      "swap_id": "zec-f9bc62bbba04ada2b3218757cb04ee98f5096ba8cab15c235ea78cf61f198cbd"
+    }
+  },
+  "zcash_refund_height": 660,
+  "zebra": {
+    "funding_output_spend": {
+      "height": 661,
+      "transaction_id": "76126338d00fc3e130b67b54aae5c1a46f5f6ed47da967312036b4bbbefa68ab"
+    },
+    "maker_funding": {
+      "height": 652,
+      "transaction_id": "7386d57d0c711364f99eee2a249dece53f77851034af0a18fa128968353322b0"
+    },
+    "provisioned_outpoint": {
+      "output_index": 0,
+      "transaction_id": "a1f8080c8b256a69c42fbd21d8927c638b70d402b43b50e6177d21092d5cd4eb"
+    },
+    "tip_height": 661
+  }
+}

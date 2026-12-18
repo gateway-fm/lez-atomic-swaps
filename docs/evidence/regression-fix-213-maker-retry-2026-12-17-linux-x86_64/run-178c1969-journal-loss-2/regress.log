@@ -1,0 +1,5 @@
+[07:07:50] regression run: 1 tests at 178c1969 (tree dirty: 0), results in runtime/regress/20261217T070750Z
+[07:07:50] profile fast: a Bitcoin block every 2 s; Maker cutoff 240 s, refunds at 420 and 840 s
+[07:08:02]     node:xmr:xmr-maker-journal-loss-refund:TakerSellsLez (try 1) starts: LEZ finalized 63, tip 69
+[07:22:21] === node:xmr:xmr-maker-journal-loss-refund:TakerSellsLez (try 1): PASSED in 859 s (+12 s before it); LEZ finalized 691, tip 694
+[07:22:21] regression run: 1 of 1 passed in 14 min, 0 new chains, 0 profile switches, 0 frozen tries

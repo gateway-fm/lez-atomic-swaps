@@ -1,0 +1,4 @@
+node:xmr:xmr-kill-taker:TakerSellsLez	1	PASSED	1234	2026-12-17T08:02:45Z	1	0
+node:xmr:xmr-kill-maker:TakerSellsLez	1	FAILED	1995	2026-12-17T08:15:26Z	2	0
+node:xmr:xmr-unfunded-punish:TakerSellsLez	1	PASSED	2086	2026-12-17T08:16:57Z	3	0
+node:xmr:xmr-punish-replans:TakerSellsLez	1	PASSED	1133	2026-12-17T08:21:46Z	1	0

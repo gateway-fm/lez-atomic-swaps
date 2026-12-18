@@ -1,0 +1,57 @@
+{
+  "scenario": "sdk-wiring-refund-after-claim",
+  "pair": "Monero",
+  "direction": "TakerSellsLez",
+  "stamp": "1797516696",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "branch": "refund-after-claim",
+  "outcome": "swap 3 RefundAfterClaim: Refunded for both roles after an unanswered claim authorisation; the Maker's sweep back: tx 399ac512beb501d4eef8d5f99294ac8b4e3dcca059bda3cd13113a0eca695a19 received 298188000000 piconero (fee 1812000000), confirmed at height 1074",
+  "steps": [
+    "[swap 3 RefundAfterClaim] Delivery: offer offer-3 found; Chat: R1 to R6 done, Stage A 83b68590e5d5115d\u2026, Stage B 875 B",
+    "[swap 3 RefundAfterClaim] both actors activated: Stage B validated with each role's view key, revision 0",
+    "[swap 3 RefundAfterClaim] Taker advance: tag 13 + fund -> LezLocked",
+    "[swap 3 RefundAfterClaim] Maker advance: lock final before C -> LezLocked",
+    "[swap 3 RefundAfterClaim] Maker advance: Monero funded -> BothLocked",
+    "[swap 3 RefundAfterClaim] Taker advance: Monero output checked -> BothLocked",
+    "[swap 3 RefundAfterClaim] Taker claim: tag 14 published its withheld partial -> ClaimAuthorized",
+    "[swap 3 RefundAfterClaim] Maker idle: no tag 15 before its claim deadline (take + 320 s) or R (take + 720 s)",
+    "[swap 3 RefundAfterClaim] Taker refund from ClaimAuthorized: tag 16 from Stage B and its share -> RefundAuthorized",
+    "[swap 3 RefundAfterClaim] Taker advance: tag 16 final -> Refunded",
+    "[swap 3 RefundAfterClaim] Maker, driven again: at BothLocked",
+    "[swap 3 RefundAfterClaim] Maker advance: tag 16 seen -> RefundAuthorized",
+    "[swap 3 RefundAfterClaim] Maker advance: key rebuilt with recover_refund_spend_key; tx 399ac512beb501d4eef8d5f99294ac8b4e3dcca059bda3cd13113a0eca695a19 received 298188000000 piconero (fee 1812000000), confirmed at height 1074 -> Refunded"
+  ],
+  "lez_before": {
+    "maker": 2000000,
+    "taker": 2000000
+  },
+  "lez_deltas": {
+    "maker": 0,
+    "taker": 0
+  },
+  "maker_sweep_back_piconero": 298188000000,
+  "maker_sweep_back_fee_piconero": 1812000000,
+  "lot_piconero": 300000000000,
+  "result": "passed",
+  "seconds": 836
+}

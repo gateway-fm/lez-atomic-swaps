@@ -1,0 +1,68 @@
+{
+  "scenario": "xmr-sweep-in-doubt-after-send",
+  "pair": "Monero",
+  "direction": "TakerSellsLez",
+  "stamp": "179752851202",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swap_id": "02a9daa7bae9deddac9241868b9c27069867ba9082ebd59c2242c47d5a57516b",
+  "offer_id": "offer-e2e-xmr-179752851202",
+  "windows": {
+    "LEZ_XMR_MAKER_FUNDING_CUTOFF_SECONDS": 320,
+    "LEZ_XMR_REFUND_SECONDS": 720,
+    "LEZ_XMR_PUNISH_SECONDS": 1000
+  },
+  "hook": "crash-sweep-after-send",
+  "lez_before": {
+    "maker": 2850000,
+    "taker": 1050000
+  },
+  "lez_deltas": {
+    "maker": 50000,
+    "taker": -50000
+  },
+  "outcome": "completed",
+  "taker_monero_before": {
+    "address": "42WDHWMkLDoDhY6bVKLz1bWrHyUnhPPVcQ38cKVdfCGFLpLY5W71Kr1HkaxoMDKMzu1JsJxDZCk3gS562YGKC3ad2pMXWR9",
+    "balance_piconero": 15153236960054130,
+    "daemon_height": 1202,
+    "state": "available",
+    "unlocked_piconero": 14135160915208696
+  },
+  "taker_monero_after": {
+    "address": "42WDHWMkLDoDhY6bVKLz1bWrHyUnhPPVcQ38cKVdfCGFLpLY5W71Kr1HkaxoMDKMzu1JsJxDZCk3gS562YGKC3ad2pMXWR9",
+    "balance_piconero": 15856286169596223,
+    "daemon_height": 1232,
+    "state": "available",
+    "unlocked_piconero": 14803189387526508
+  },
+  "taker_monero_sweep": {
+    "txid": "61ae55937fb93b4ffe377cfe8b0ee9de2c67d3b2117a3a72cd7f572f0b9d491f",
+    "amount": 998189200000,
+    "height": 1213
+  },
+  "seen_in_doubt": true,
+  "claim_sweep_attempts": 1,
+  "claim_sweep_resends": 0,
+  "result": "passed",
+  "seconds": 233
+}

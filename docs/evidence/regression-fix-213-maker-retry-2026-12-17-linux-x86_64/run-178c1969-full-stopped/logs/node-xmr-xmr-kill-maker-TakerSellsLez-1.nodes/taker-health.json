@@ -1,0 +1,114 @@
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "schema_version": 1,
+    "ready": true,
+    "degraded": false,
+    "delivery": "available",
+    "chat": "available",
+    "pair_capabilities": [
+      {
+        "pair": "Bitcoin",
+        "supported_direction": "TakerSellsForeign",
+        "authenticated_offer_browsing": true,
+        "initiation": "prepared_private_material",
+        "monitoring": "receipt_bound",
+        "claim": "full_lifecycle",
+        "refund": "full_lifecycle"
+      },
+      {
+        "pair": "Monero",
+        "supported_direction": "TakerSellsLez",
+        "authenticated_offer_browsing": true,
+        "initiation": "prepared_private_material",
+        "monitoring": "receipt_bound",
+        "claim": "full_lifecycle",
+        "refund": "full_lifecycle"
+      },
+      {
+        "pair": "Zcash",
+        "supported_direction": "TakerSellsLez",
+        "authenticated_offer_browsing": true,
+        "initiation": "prepared_private_material",
+        "monitoring": "receipt_bound",
+        "claim": "full_lifecycle",
+        "refund": "full_lifecycle"
+      },
+      {
+        "pair": "Zcash",
+        "supported_direction": "TakerSellsForeign",
+        "authenticated_offer_browsing": true,
+        "initiation": "prepared_private_material",
+        "monitoring": "receipt_bound",
+        "claim": "full_lifecycle",
+        "refund": "full_lifecycle"
+      },
+      {
+        "pair": "Bitcoin",
+        "supported_direction": "TakerSellsLez",
+        "authenticated_offer_browsing": true,
+        "initiation": "prepared_private_material",
+        "monitoring": "receipt_bound",
+        "claim": "full_lifecycle",
+        "refund": "full_lifecycle"
+      }
+    ],
+    "registered_methods": {
+      "health": true,
+      "offer_list": true,
+      "swap_list": true,
+      "initiate": true,
+      "monitor": true,
+      "claim": true,
+      "refund": true,
+      "lock": true
+    },
+    "lez_chain": {
+      "degraded": false,
+      "finalized_block_id": 1405,
+      "finalized_advanced_at_unix_seconds": 1797495325,
+      "finalized_flat_seconds": 0,
+      "tip_block_id": 1410,
+      "stall_threshold_seconds": 60,
+      "observed_at_unix_seconds": 1797495325
+    },
+    "routes": [
+      {
+        "route": {
+          "pair": "Bitcoin",
+          "direction": "TakerSellsForeign"
+        },
+        "state": "available"
+      },
+      {
+        "route": {
+          "pair": "Monero",
+          "direction": "TakerSellsLez"
+        },
+        "state": "available"
+      },
+      {
+        "route": {
+          "pair": "Zcash",
+          "direction": "TakerSellsLez"
+        },
+        "state": "available"
+      },
+      {
+        "route": {
+          "pair": "Zcash",
+          "direction": "TakerSellsForeign"
+        },
+        "state": "available"
+      },
+      {
+        "route": {
+          "pair": "Bitcoin",
+          "direction": "TakerSellsLez"
+        },
+        "state": "available"
+      }
+    ]
+  }
+}

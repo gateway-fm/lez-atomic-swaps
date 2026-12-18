@@ -1,0 +1,392 @@
+[20:02:03] regression full: 190 tests at fb59caab (tree dirty: 0), results in runtime/regress/20261217T200203Z
+[20:02:03] profile fast: a Bitcoin block every 2 s; Maker cutoff 240 s, refunds at 420 and 840 s
+[20:02:03] lanes: 3 (lane 1 is the stack; lanes 2..3: scripts/lanes.sh up)
+[20:02:37] group fast
+[20:02:37]     [lane 1] node:xmr:xmr-kill-taker:TakerSellsLez (try 1) starts: LEZ finalized 83, tip 94
+[20:02:37]     [lane 2] node:xmr:xmr-kill-maker:TakerSellsLez (try 1) starts: LEZ finalized 83, tip 94
+[20:02:37]     [lane 3] node:xmr:xmr-unfunded-punish:TakerSellsLez (try 1) starts: LEZ finalized 83, tip 94
+[20:22:23] === node:xmr:xmr-kill-taker:TakerSellsLez (try 1, lane 1): PASSED in 1178 s; LEZ finalized 881, tip 884
+[20:22:23]     [lane 1] node:xmr:xmr-punish-replans:TakerSellsLez (try 1) starts: LEZ finalized 881, tip 884
+[20:24:55] === node:xmr:xmr-kill-maker:TakerSellsLez (try 1, lane 2): PASSED in 1331 s; LEZ finalized 978, tip 981
+[20:24:55]     [lane 2] node:xmr:xmr-taker-cheats:TakerSellsLez (try 1) starts: LEZ finalized 978, tip 981
+[20:37:33] === node:xmr:xmr-unfunded-punish:TakerSellsLez (try 1, lane 3): PASSED in 2087 s; LEZ finalized 1477, tip 1488
+[20:37:33]     [lane 3] node:btc:kill-taker:TakerSellsLez (try 1) starts: LEZ finalized 1477, tip 1488
+[20:41:35] === node:xmr:xmr-punish-replans:TakerSellsLez (try 1, lane 1): PASSED in 1145 s; LEZ finalized 1632, tip 1638
+[20:41:35]     [lane 1] node:btc:kill-maker:TakerSellsLez (try 1) starts: LEZ finalized 1634, tip 1638
+[20:52:11] === node:xmr:xmr-taker-cheats:TakerSellsLez (try 1, lane 2): PASSED in 1627 s; LEZ finalized 2058, tip 2061
+[20:52:11]     [lane 2] node:btc:late-claim-unmined:TakerSellsLez (try 1) starts: LEZ finalized 2058, tip 2061
+[20:56:46] === node:btc:kill-taker:TakerSellsLez (try 1, lane 3): PASSED in 1146 s; LEZ finalized 2225, tip 2235
+[20:56:46]     [lane 3] node:btc:kill-taker:TakerSellsForeign (try 1) starts: LEZ finalized 2225, tip 2235
+[21:02:20] === node:btc:kill-maker:TakerSellsLez (try 1, lane 1): PASSED in 1238 s; LEZ finalized 2443, tip 2446
+[21:02:20]     [lane 1] node:btc:kill-maker:TakerSellsForeign (try 1) starts: LEZ finalized 2443, tip 2446
+[21:03:12] === node:btc:late-claim-unmined:TakerSellsLez (try 1, lane 2): PASSED in 654 s; LEZ finalized 2473, tip 2478
+[21:03:12]     [lane 2] node:btc:late-claim-unmined:TakerSellsForeign (try 1) starts: LEZ finalized 2474, tip 2478
+[21:09:56] === node:btc:kill-taker:TakerSellsForeign (try 1, lane 3): PASSED in 781 s; LEZ finalized 2730, tip 2736
+[21:09:56]     [lane 3] node:xmr:xmr-monerod-down:TakerSellsLez (try 1) starts: LEZ finalized 2730, tip 2736
+[21:11:18] === node:btc:late-claim-unmined:TakerSellsForeign (try 1, lane 2): PASSED in 477 s; LEZ finalized 2784, tip 2791
+[21:11:18]     [lane 2] node:xmr:mixed-three-pair:TakerSellsLez (try 1) starts: LEZ finalized 2784, tip 2791
+[21:14:17] === node:xmr:mixed-three-pair:TakerSellsLez (try 1, lane 2): PASSED in 170 s; LEZ finalized 2892, tip 2900
+[21:14:17]     [lane 2] node:xmr:xmr-refund-after-punish-time:TakerSellsLez (try 1) starts: LEZ finalized 2892, tip 2900
+[21:16:48] === node:btc:kill-maker:TakerSellsForeign (try 1, lane 1): PASSED in 859 s; LEZ finalized 2994, tip 2998
+[21:16:49]     [lane 1] node:xmr:xmr-maker-never-funds-late-refund:TakerSellsLez (try 1) starts: LEZ finalized 2994, tip 2999
+[21:17:54] === node:xmr:xmr-monerod-down:TakerSellsLez (try 1, lane 3): PASSED in 470 s; LEZ finalized 3042, tip 3044
+[21:17:54]     [lane 3] node:xmr:xmr-maker-early-punish:TakerSellsLez (try 1) starts: LEZ finalized 3042, tip 3044
+[21:32:53] === node:xmr:xmr-refund-after-punish-time:TakerSellsLez (try 1, lane 2): PASSED in 1109 s; LEZ finalized 3684, tip 3690
+[21:32:53]     [lane 2] node:xmr:xmr-punish:TakerSellsLez (try 1) starts: LEZ finalized 3684, tip 3690
+[21:35:44] === node:xmr:xmr-maker-early-punish:TakerSellsLez (try 1, lane 3): PASSED in 1063 s; LEZ finalized 3807, tip 3810
+[21:35:44]     [lane 3] ui:xmr:xmr-punish:TakerSellsLez (try 1) starts: LEZ finalized 3807, tip 3810
+[21:35:51] === node:xmr:xmr-maker-never-funds-late-refund:TakerSellsLez (try 1, lane 1): PASSED in 1136 s; LEZ finalized 3813, tip 3816
+[21:35:52]     [lane 1] node:xmr:sdk-wiring-refund:TakerSellsLez (try 1) starts: LEZ finalized 3813, tip 3816
+[21:49:53] === node:xmr:sdk-wiring-refund:TakerSellsLez (try 1, lane 1): PASSED in 835 s; LEZ finalized 4408, tip 4411
+[21:49:53]     [lane 1] node:xmr:sdk-wiring-refund-after-claim:TakerSellsLez (try 1) starts: LEZ finalized 4408, tip 4411
+[21:50:54] === node:xmr:xmr-punish:TakerSellsLez (try 1, lane 2): PASSED in 1072 s; LEZ finalized 4444, tip 4454
+[21:50:54]     [lane 2] node:zec:zec-kill-taker:TakerSellsLez (try 1) starts: LEZ finalized 4444, tip 4454
+[21:54:10] === ui:xmr:xmr-punish:TakerSellsLez (try 1, lane 3): PASSED in 1100 s; LEZ finalized 4577, tip 4588
+[21:54:10]     [lane 3] node:zec:zec-kill-maker:TakerSellsLez (try 1) starts: LEZ finalized 4577, tip 4588
+[21:55:50] === node:zec:zec-kill-taker:TakerSellsLez (try 1, lane 2): PASSED in 288 s; LEZ finalized 4650, tip 4654
+[21:55:50]     [lane 2] node:zec:zec-kill-taker:TakerSellsForeign (try 1) starts: LEZ finalized 4650, tip 4654
+[21:59:47] === node:zec:zec-kill-maker:TakerSellsLez (try 1, lane 3): PASSED in 331 s; LEZ finalized 4813, tip 4817
+[21:59:47]     [lane 3] node:zec:zec-kill-maker:TakerSellsForeign (try 1) starts: LEZ finalized 4813, tip 4817
+[22:01:18] === node:zec:zec-kill-taker:TakerSellsForeign (try 1, lane 2): PASSED in 320 s; LEZ finalized 4872, tip 4875
+[22:01:18]     [lane 2] node:xmr:xmr-taker-clock-ahead:TakerSellsLez (try 1) starts: LEZ finalized 4873, tip 4875
+[22:04:10] === node:xmr:sdk-wiring-refund-after-claim:TakerSellsLez (try 1, lane 1): PASSED in 851 s; LEZ finalized 4986, tip 4994
+[22:04:10]     [lane 1] node:xmr:xmr-maker-claim-without-authorization:TakerSellsLez (try 1) starts: LEZ finalized 4986, tip 4994
+[22:05:14] === node:zec:zec-kill-maker:TakerSellsForeign (try 1, lane 3): PASSED in 320 s; LEZ finalized 5029, tip 5034
+[22:05:14]     [lane 3] node:xmr:xmr-custody-credit-refund:TakerSellsLez (try 1) starts: LEZ finalized 5029, tip 5034
+[22:15:45] === node:xmr:xmr-taker-clock-ahead:TakerSellsLez (try 1, lane 2): PASSED in 861 s; LEZ finalized 5460, tip 5464
+[22:15:45]     [lane 2] node:xmr:xmr-taker-refund:TakerSellsLez (try 1) starts: LEZ finalized 5461, tip 5464
+[22:17:31] === node:xmr:xmr-maker-claim-without-authorization:TakerSellsLez (try 1, lane 1): PASSED in 792 s; LEZ finalized 5535, tip 5537
+[22:17:31]     [lane 1] node:xmr:xmr-maker-never-funds:TakerSellsLez (try 1) starts: LEZ finalized 5535, tip 5537
+[22:20:25] === node:xmr:xmr-custody-credit-refund:TakerSellsLez (try 1, lane 3): PASSED in 903 s; LEZ finalized 5652, tip 5655
+[22:20:25]     [lane 3] node:xmr:xmr-taker-refund-kill:TakerSellsLez (try 1) starts: LEZ finalized 5652, tip 5655
+[22:29:59] === node:xmr:xmr-taker-refund:TakerSellsLez (try 1, lane 2): PASSED in 847 s; LEZ finalized 6043, tip 6056
+[22:29:59]     [lane 2] node:xmr:xmr-wallet-restart:TakerSellsLez (try 1) starts: LEZ finalized 6043, tip 6056
+[22:31:00] === node:xmr:xmr-maker-never-funds:TakerSellsLez (try 1, lane 1): PASSED in 802 s; LEZ finalized 6090, tip 6094
+[22:31:01]     [lane 1] node:xmr:xmr-maker-journal-loss-refund:TakerSellsLez (try 1) starts: LEZ finalized 6090, tip 6094
+[22:34:42] === node:xmr:xmr-taker-refund-kill:TakerSellsLez (try 1, lane 3): PASSED in 851 s; LEZ finalized 6236, tip 6238
+[22:34:43]     [lane 3] ui:xmr:xmr-taker-refund:TakerSellsLez (try 1) starts: LEZ finalized 6236, tip 6238
+[22:35:43] === node:xmr:xmr-wallet-restart:TakerSellsLez (try 1, lane 2): PASSED in 335 s; LEZ finalized 6277, tip 6280
+[22:35:43]     [lane 2] ui:xmr:xmr-maker-never-funds:TakerSellsLez (try 1) starts: LEZ finalized 6278, tip 6280
+[22:46:11] === node:xmr:xmr-maker-journal-loss-refund:TakerSellsLez (try 1, lane 1): PASSED in 901 s; LEZ finalized 6707, tip 6710
+[22:46:11]     [lane 1] node:btc:taker-cli-refund:TakerSellsForeign (try 1) starts: LEZ finalized 6707, tip 6710
+[22:48:59] === ui:xmr:xmr-maker-never-funds:TakerSellsLez (try 1, lane 2): PASSED in 787 s; LEZ finalized 6824, tip 6830
+[22:48:59]     [lane 2] node:zec:zec-kill-maker-claim:TakerSellsLez (try 1) starts: LEZ finalized 6824, tip 6830
+[22:50:47] === ui:xmr:xmr-taker-refund:TakerSellsLez (try 1, lane 3): PASSED in 957 s; LEZ finalized 6900, tip 6903
+[22:50:47]     [lane 3] node:zec:zec-claim-collision:TakerSellsForeign (try 1) starts: LEZ finalized 6900, tip 6903
+[22:51:44] === node:zec:zec-kill-maker-claim:TakerSellsLez (try 1, lane 2): PASSED in 158 s; LEZ finalized 6937, tip 6939
+[22:51:44]     [lane 2] node:xmr:xmr-custody-credit:TakerSellsLez (try 1) starts: LEZ finalized 6937, tip 6939
+[22:52:01] === node:zec:zec-claim-collision:TakerSellsForeign (try 1, lane 3): PASSED in 68 s; LEZ finalized 6941, tip 6951
+[22:52:02]     [lane 3] node:xmr:xmr-happy:TakerSellsLez (try 1) starts: LEZ finalized 6941, tip 6952
+[22:54:00] === node:btc:taker-cli-refund:TakerSellsForeign (try 1, lane 1): PASSED in 461 s; LEZ finalized 7027, tip 7030
+[22:54:00]     [lane 1] node:xmr:xmr-concurrent:TakerSellsLez (try 1) starts: LEZ finalized 7027, tip 7030
+[22:55:04] === node:xmr:xmr-custody-credit:TakerSellsLez (try 1, lane 2): PASSED in 193 s; LEZ finalized 7064, tip 7072
+[22:55:04]     [lane 2] node:xmr:xmr-outage-before-take:TakerSellsLez (try 1) starts: LEZ finalized 7064, tip 7073
+[22:55:10] === node:xmr:xmr-happy:TakerSellsLez (try 1, lane 3): PASSED in 181 s; LEZ finalized 7073, tip 7076
+[22:55:10]     [lane 3] node:xmr:xmr-cut-after-lock:TakerSellsLez (try 1) starts: LEZ finalized 7073, tip 7076
+[22:58:03] === node:xmr:xmr-concurrent:TakerSellsLez (try 1, lane 1): PASSED in 235 s; LEZ finalized 7175, tip 7181
+[22:58:03]     [lane 1] node:xmr:xmr-shared-address-dust:TakerSellsLez (try 1) starts: LEZ finalized 7175, tip 7181
+[22:58:03] === node:xmr:xmr-outage-before-take:TakerSellsLez (try 1, lane 2): PASSED in 169 s; LEZ finalized 7175, tip 7181
+[22:58:03]     [lane 2] node:xmr:xmr-journal-loss:TakerSellsLez (try 1) starts: LEZ finalized 7175, tip 7181
+[22:58:04] === node:xmr:xmr-cut-after-lock:TakerSellsLez (try 1, lane 3): PASSED in 166 s; LEZ finalized 7175, tip 7182
+[22:58:04]     [lane 3] node:xmr:xmr-sweep-in-doubt-before-send:TakerSellsLez (try 1) starts: LEZ finalized 7175, tip 7182
+[23:01:19] === node:xmr:xmr-shared-address-dust:TakerSellsLez (try 1, lane 1): PASSED in 189 s; LEZ finalized 7302, tip 7307
+[23:01:19]     [lane 1] node:xmr:xmr-sweep-in-doubt-after-send:TakerSellsLez (try 1) starts: LEZ finalized 7302, tip 7307
+[23:01:37] === node:xmr:xmr-journal-loss:TakerSellsLez (try 1, lane 2): PASSED in 206 s; LEZ finalized 7316, tip 7319
+[23:01:37]     [lane 2] ui:xmr:xmr-happy:TakerSellsLez (try 1) starts: LEZ finalized 7316, tip 7319
+[23:01:44] === node:xmr:xmr-sweep-in-doubt-before-send:TakerSellsLez (try 1, lane 3): PASSED in 213 s; LEZ finalized 7320, tip 7324
+[23:01:44]     [lane 3] ui:xmr:xmr-concurrent:TakerSellsLez (try 1) starts: LEZ finalized 7320, tip 7324
+[23:04:12] === ui:xmr:xmr-happy:TakerSellsLez (try 1, lane 2): PASSED in 148 s; LEZ finalized 7408, tip 7413
+[23:04:12]     [lane 2] node:xmr:sdk-wiring-claim:TakerSellsLez (try 1) starts: LEZ finalized 7408, tip 7413
+[23:04:38] === node:xmr:xmr-sweep-in-doubt-after-send:TakerSellsLez (try 1, lane 1): PASSED in 191 s; LEZ finalized 7424, tip 7430
+[23:04:38]     [lane 1] node:zec:zec-activate-after-expiry:TakerSellsLez (try 1) starts: LEZ finalized 7424, tip 7430
+[23:05:39] === ui:xmr:xmr-concurrent:TakerSellsLez (try 1, lane 3): PASSED in 227 s; LEZ finalized 7460, tip 7470
+[23:05:39]     [lane 3] ui:zec:zec-happy:TakerSellsLez (try 1) starts: LEZ finalized 7460, tip 7470
+[23:06:48] === node:zec:zec-activate-after-expiry:TakerSellsLez (try 1, lane 1): PASSED in 122 s; LEZ finalized 7511, tip 7514
+[23:06:48]     [lane 1] ui:zec:zec-concurrent:TakerSellsLez (try 1) starts: LEZ finalized 7511, tip 7514
+[23:06:48] === ui:zec:zec-happy:TakerSellsLez (try 1, lane 3): PASSED in 63 s; LEZ finalized 7511, tip 7514
+[23:06:48]     [lane 3] ui:zec:zec-restart-taker:TakerSellsLez (try 1) starts: LEZ finalized 7511, tip 7514
+[23:07:13] === node:xmr:sdk-wiring-claim:TakerSellsLez (try 1, lane 2): PASSED in 173 s; LEZ finalized 7527, tip 7529
+[23:07:13]     [lane 2] ui:zec:zec-restart-maker:TakerSellsLez (try 1) starts: LEZ finalized 7527, tip 7529
+[23:08:09] === ui:zec:zec-restart-taker:TakerSellsLez (try 1, lane 3): PASSED in 73 s; LEZ finalized 7559, tip 7564
+[23:08:09]     [lane 3] ui:zec:zec-survivor:TakerSellsLez (try 1) starts: LEZ finalized 7559, tip 7564
+[23:08:35] === ui:zec:zec-concurrent:TakerSellsLez (try 1, lane 1): PASSED in 101 s; LEZ finalized 7574, tip 7580
+[23:08:35]     [lane 1] ui:zec:zec-node-offline:TakerSellsLez (try 1) starts: LEZ finalized 7574, tip 7580
+[23:08:46] === ui:zec:zec-restart-maker:TakerSellsLez (try 1, lane 2): PASSED in 85 s; LEZ finalized 7581, tip 7587
+[23:08:46]     [lane 2] ui:btc:happy:TakerSellsLez (try 1) starts: LEZ finalized 7581, tip 7587
+[23:09:42] === ui:zec:zec-survivor:TakerSellsLez (try 1, lane 3): PASSED in 85 s; LEZ finalized 7619, tip 7622
+[23:09:42]     [lane 3] ui:btc:restart-taker:TakerSellsLez (try 1) starts: LEZ finalized 7619, tip 7622
+[23:09:59] === ui:btc:happy:TakerSellsLez (try 1, lane 2): PASSED in 65 s; LEZ finalized 7627, tip 7634
+[23:09:59]     [lane 2] ui:btc:restart-maker:TakerSellsLez (try 1) starts: LEZ finalized 7627, tip 7634
+[23:10:30] === ui:zec:zec-node-offline:TakerSellsLez (try 1, lane 1): PASSED in 108 s; LEZ finalized 7648, tip 7650
+[23:10:30]     [lane 1] ui:btc:survivor:TakerSellsLez (try 1) starts: LEZ finalized 7648, tip 7650
+[23:11:08] === ui:btc:restart-taker:TakerSellsLez (try 1, lane 3): PASSED in 77 s; LEZ finalized 7669, tip 7673
+[23:11:08]     [lane 3] ui:btc:concurrent:TakerSellsLez (try 1) starts: LEZ finalized 7670, tip 7673
+[23:11:26] === ui:btc:restart-maker:TakerSellsLez (try 1, lane 2): PASSED in 77 s; LEZ finalized 7677, tip 7685
+[23:11:26]     [lane 2] ui:btc:node-offline:TakerSellsLez (try 1) starts: LEZ finalized 7679, tip 7685
+[23:12:22] === ui:btc:node-offline:TakerSellsLez (try 1, lane 2): PASSED in 46 s; LEZ finalized 7719, tip 7721
+[23:12:22]     [lane 2] ui:zec:zec-happy:TakerSellsForeign (try 1) starts: LEZ finalized 7719, tip 7721
+[23:12:27] === ui:btc:survivor:TakerSellsLez (try 1, lane 1): PASSED in 110 s; LEZ finalized 7719, tip 7725
+[23:12:27]     [lane 1] ui:zec:zec-concurrent:TakerSellsForeign (try 1) starts: LEZ finalized 7719, tip 7725
+[23:12:53] === ui:btc:concurrent:TakerSellsLez (try 1, lane 3): PASSED in 97 s; LEZ finalized 7735, tip 7740
+[23:12:53]     [lane 3] ui:zec:zec-restart-taker:TakerSellsForeign (try 1) starts: LEZ finalized 7735, tip 7740
+[23:13:25] === ui:zec:zec-happy:TakerSellsForeign (try 1, lane 2): PASSED in 55 s; LEZ finalized 7753, tip 7759
+[23:13:25]     [lane 2] ui:zec:zec-restart-maker:TakerSellsForeign (try 1) starts: LEZ finalized 7753, tip 7759
+[23:14:12] === ui:zec:zec-restart-taker:TakerSellsForeign (try 1, lane 3): PASSED in 71 s; LEZ finalized 7780, tip 7786
+[23:14:13]     [lane 3] ui:zec:zec-survivor:TakerSellsForeign (try 1) starts: LEZ finalized 7782, tip 7787
+[23:14:31] === ui:zec:zec-restart-maker:TakerSellsForeign (try 1, lane 2): PASSED in 59 s; LEZ finalized 7792, tip 7799
+[23:14:31]     [lane 2] ui:zec:zec-node-offline:TakerSellsForeign (try 1) starts: LEZ finalized 7792, tip 7799
+[23:14:34] === ui:zec:zec-concurrent:TakerSellsForeign (try 1, lane 1): PASSED in 118 s; LEZ finalized 7794, tip 7801
+[23:14:34]     [lane 1] ui:btc:happy:TakerSellsForeign (try 1) starts: LEZ finalized 7796, tip 7801
+[23:15:47] === ui:zec:zec-survivor:TakerSellsForeign (try 1, lane 3): PASSED in 85 s; LEZ finalized 7843, tip 7846
+[23:15:47]     [lane 3] ui:btc:restart-taker:TakerSellsForeign (try 1) starts: LEZ finalized 7843, tip 7846
+[23:16:14] === ui:btc:happy:TakerSellsForeign (try 1, lane 1): PASSED in 92 s; LEZ finalized 7860, tip 7864
+[23:16:15]     [lane 1] ui:btc:restart-maker:TakerSellsForeign (try 1) starts: LEZ finalized 7860, tip 7864
+[23:16:21] === ui:zec:zec-node-offline:TakerSellsForeign (try 1, lane 2): PASSED in 103 s; LEZ finalized 7862, tip 7868
+[23:16:21]     [lane 2] ui:btc:survivor:TakerSellsForeign (try 1) starts: LEZ finalized 7862, tip 7868
+[23:17:16] === ui:btc:restart-taker:TakerSellsForeign (try 1, lane 3): PASSED in 80 s; LEZ finalized 7897, tip 7901
+[23:17:16]     [lane 3] ui:btc:concurrent:TakerSellsForeign (try 1) starts: LEZ finalized 7897, tip 7901
+[23:18:00] === ui:btc:restart-maker:TakerSellsForeign (try 1, lane 1): PASSED in 98 s; LEZ finalized 7923, tip 7930
+[23:18:00]     [lane 1] ui:btc:node-offline:TakerSellsForeign (try 1) starts: LEZ finalized 7923, tip 7930
+[23:18:36] === ui:btc:survivor:TakerSellsForeign (try 1, lane 2): PASSED in 127 s; LEZ finalized 7947, tip 7953
+[23:18:36]     [lane 2] ui:zec:zec-concurrent-staggered:TakerSellsLez (try 1) starts: LEZ finalized 7947, tip 7953
+[23:18:55] === ui:btc:node-offline:TakerSellsForeign (try 1, lane 1): PASSED in 47 s; LEZ finalized 7962, tip 7965
+[23:18:55]     [lane 1] ui:btc:logos-happy:TakerSellsForeign (try 1) starts: LEZ finalized 7962, tip 7966
+[23:20:13] === ui:btc:concurrent:TakerSellsForeign (try 1, lane 3): PASSED in 169 s; LEZ finalized 8002, tip 8009
+[23:20:13]     [lane 3] ui:zec:logos-happy:TakerSellsLez (try 1) starts: LEZ finalized 8002, tip 8009
+[23:20:38] === ui:zec:zec-concurrent-staggered:TakerSellsLez (try 1, lane 2): PASSED in 112 s; LEZ finalized 8018, tip 8024
+[23:20:38]     [lane 2] ui:zec:logos-happy:TakerSellsForeign (try 1) starts: LEZ finalized 8020, tip 8024
+[23:21:15] === ui:btc:logos-happy:TakerSellsForeign (try 1, lane 1): PASSED in 132 s; LEZ finalized 8045, tip 8048
+[23:21:15]     [lane 1] ui:zec:zec-desk-offer:TakerSellsLez (try 1) starts: LEZ finalized 8045, tip 8048
+[23:22:01] === ui:zec:logos-happy:TakerSellsLez (try 1, lane 3): PASSED in 99 s; LEZ finalized 8072, tip 8076
+[23:22:01]     [lane 3] ui:zec:zec-desk-offer:TakerSellsForeign (try 1) starts: LEZ finalized 8072, tip 8076
+[23:22:22] === ui:zec:logos-happy:TakerSellsForeign (try 1, lane 2): PASSED in 97 s; LEZ finalized 8088, tip 8090
+[23:22:23]     [lane 2] node:zec:zec-happy:TakerSellsLez (try 1) starts: LEZ finalized 8088, tip 8090
+[23:22:24] === ui:zec:zec-desk-offer:TakerSellsLez (try 1, lane 1): PASSED in 61 s; LEZ finalized 8089, tip 8091
+[23:22:24]     [lane 1] node:zec:zec-dynamic-happy:TakerSellsLez (try 1) starts: LEZ finalized 8089, tip 8091
+[23:23:10] === ui:zec:zec-desk-offer:TakerSellsForeign (try 1, lane 3): PASSED in 61 s; LEZ finalized 8116, tip 8119
+[23:23:10]     [lane 3] node:zec:zec-replay:TakerSellsLez (try 1) starts: LEZ finalized 8117, tip 8119
+[23:23:27] === node:zec:zec-dynamic-happy:TakerSellsLez (try 1, lane 1): PASSED in 55 s; LEZ finalized 8122, tip 8131
+[23:23:27]     [lane 1] node:zec:zec-wrong-inputs:TakerSellsLez (try 1) starts: LEZ finalized 8122, tip 8131
+[23:23:28] === node:zec:zec-happy:TakerSellsLez (try 1, lane 2): PASSED in 56 s; LEZ finalized 8122, tip 8132
+[23:23:28]     [lane 2] node:zec:zec-restart-taker:TakerSellsLez (try 1) starts: LEZ finalized 8122, tip 8132
+[23:24:09] === node:zec:zec-replay:TakerSellsLez (try 1, lane 3): PASSED in 50 s; LEZ finalized 8150, tip 8156
+[23:24:09]     [lane 3] node:zec:zec-restart-maker:TakerSellsLez (try 1) starts: LEZ finalized 8150, tip 8156
+[23:24:25] === node:zec:zec-wrong-inputs:TakerSellsLez (try 1, lane 1): PASSED in 50 s; LEZ finalized 8163, tip 8166
+[23:24:25]     [lane 1] node:zec:zec-survivor:TakerSellsLez (try 1) starts: LEZ finalized 8163, tip 8166
+[23:24:51] === node:zec:zec-restart-taker:TakerSellsLez (try 1, lane 2): PASSED in 77 s; LEZ finalized 8176, tip 8183
+[23:24:51]     [lane 2] node:zec:zec-concurrent:TakerSellsLez (try 1) starts: LEZ finalized 8176, tip 8183
+[23:25:20] === node:zec:zec-restart-maker:TakerSellsLez (try 1, lane 3): PASSED in 64 s; LEZ finalized 8194, tip 8198
+[23:25:22]     [lane 3] node:zec:zec-concurrent-kill-maker:TakerSellsLez (try 1) starts: LEZ finalized 8194, tip 8199
+[23:25:50] === node:zec:zec-survivor:TakerSellsLez (try 1, lane 1): PASSED in 77 s; LEZ finalized 8213, tip 8216
+[23:25:50]     [lane 1] node:zec:zec-corrupt-state:TakerSellsLez (try 1) starts: LEZ finalized 8213, tip 8216
+[23:26:52] === node:zec:zec-concurrent:TakerSellsLez (try 1, lane 2): PASSED in 113 s; LEZ finalized 8247, tip 8254
+[23:26:53]     [lane 2] node:zec:zec-regenerated-catalog:TakerSellsLez (try 1) starts: LEZ finalized 8248, tip 8254
+[23:27:21] === node:zec:zec-concurrent-kill-maker:TakerSellsLez (try 1, lane 3): PASSED in 113 s; LEZ finalized 8266, tip 8272
+[23:27:22]     [lane 3] node:zec:zec-tampered-catalog:TakerSellsLez (try 1) starts: LEZ finalized 8266, tip 8272
+[23:27:25] === node:zec:zec-corrupt-state:TakerSellsLez (try 1, lane 1): PASSED in 89 s; LEZ finalized 8269, tip 8275
+[23:27:25]     [lane 1] node:zec:zec-early-lock:TakerSellsLez (try 1) starts: LEZ finalized 8269, tip 8275
+[23:28:13] === node:zec:zec-tampered-catalog:TakerSellsLez (try 1, lane 3): PASSED in 43 s; LEZ finalized 8294, tip 8303
+[23:28:13]     [lane 3] node:zec:zec-offline-after-lock:TakerSellsLez (try 1) starts: LEZ finalized 8294, tip 8303
+[23:28:31] === node:zec:zec-regenerated-catalog:TakerSellsLez (try 1, lane 2): PASSED in 90 s; LEZ finalized 8310, tip 8314
+[23:28:31]     [lane 2] node:zec:zec-offline-after-second-lock:TakerSellsLez (try 1) starts: LEZ finalized 8310, tip 8314
+[23:29:10] === node:zec:zec-offline-after-lock:TakerSellsLez (try 1, lane 3): PASSED in 49 s; LEZ finalized 8335, tip 8338
+[23:29:10]     [lane 3] node:zec:zec-offline-after-claim:TakerSellsLez (try 1) starts: LEZ finalized 8335, tip 8338
+[23:29:42] === node:zec:zec-offline-after-second-lock:TakerSellsLez (try 1, lane 2): PASSED in 63 s; LEZ finalized 8353, tip 8357
+[23:29:42]     [lane 2] node:zec:zec-bitcoin-down:TakerSellsLez (try 1) starts: LEZ finalized 8353, tip 8357
+[23:29:55] === node:zec:zec-early-lock:TakerSellsLez (try 1, lane 1): PASSED in 142 s; LEZ finalized 8359, tip 8365
+[23:29:56]     [lane 1] node:btc:happy:TakerSellsLez (try 1) starts: LEZ finalized 8359, tip 8366
+[23:30:22] === node:zec:zec-offline-after-claim:TakerSellsLez (try 1, lane 3): PASSED in 62 s; LEZ finalized 8375, tip 8381
+[23:30:22]     [lane 3] node:btc:replay:TakerSellsLez (try 1) starts: LEZ finalized 8376, tip 8381
+[23:30:53] === node:btc:happy:TakerSellsLez (try 1, lane 1): PASSED in 48 s; LEZ finalized 8394, tip 8401
+[23:30:53]     [lane 1] node:btc:wrong-inputs:TakerSellsLez (try 1) starts: LEZ finalized 8395, tip 8401
+[23:31:12] === node:btc:replay:TakerSellsLez (try 1, lane 3): PASSED in 42 s; LEZ finalized 8410, tip 8412
+[23:31:12]     [lane 3] node:btc:restart-taker:TakerSellsLez (try 1) starts: LEZ finalized 8410, tip 8413
+[23:31:48] === node:btc:wrong-inputs:TakerSellsLez (try 1, lane 1): PASSED in 47 s; LEZ finalized 8430, tip 8435
+[23:31:48]     [lane 1] node:btc:restart-maker:TakerSellsLez (try 1) starts: LEZ finalized 8430, tip 8435
+[23:32:16] === node:btc:restart-taker:TakerSellsLez (try 1, lane 3): PASSED in 57 s; LEZ finalized 8449, tip 8454
+[23:32:18]     [lane 3] node:btc:survivor:TakerSellsLez (try 1) starts: LEZ finalized 8449, tip 8455
+[23:33:03] === node:btc:restart-maker:TakerSellsLez (try 1, lane 1): PASSED in 67 s; LEZ finalized 8479, tip 8483
+[23:33:03]     [lane 1] node:btc:late-claim-confirms:TakerSellsLez (try 1) starts: LEZ finalized 8480, tip 8483
+[23:33:33] === node:btc:survivor:TakerSellsLez (try 1, lane 3): PASSED in 68 s; LEZ finalized 8498, tip 8501
+[23:33:34]     [lane 3] node:btc:concurrent:TakerSellsLez (try 1) starts: LEZ finalized 8498, tip 8501
+[23:34:19] === node:btc:late-claim-confirms:TakerSellsLez (try 1, lane 1): PASSED in 69 s; LEZ finalized 8526, tip 8528
+[23:34:20]     [lane 1] node:btc:concurrent-kill-maker:TakerSellsLez (try 1) starts: LEZ finalized 8526, tip 8529
+[23:34:25] === node:zec:zec-bitcoin-down:TakerSellsLez (try 1, lane 2): PASSED in 274 s; LEZ finalized 8528, tip 8532
+[23:34:25]     [lane 2] node:btc:mixed-pair:TakerSellsLez (try 1) starts: LEZ finalized 8528, tip 8532
+[23:35:17] === node:btc:concurrent:TakerSellsLez (try 1, lane 3): PASSED in 96 s; LEZ finalized 8554, tip 8561
+[23:35:17]     [lane 3] node:btc:early-lock:TakerSellsLez (try 1) starts: LEZ finalized 8554, tip 8561
+[23:35:48] === node:btc:mixed-pair:TakerSellsLez (try 1, lane 2): PASSED in 75 s; LEZ finalized 8575, tip 8578
+[23:35:48]     [lane 2] node:btc:offline-after-lock:TakerSellsLez (try 1) starts: LEZ finalized 8576, tip 8578
+[23:36:09] === node:btc:concurrent-kill-maker:TakerSellsLez (try 1, lane 1): PASSED in 102 s; LEZ finalized 8585, tip 8592
+[23:36:09]     [lane 1] node:btc:offline-after-second-lock:TakerSellsLez (try 1) starts: LEZ finalized 8585, tip 8592
+[23:36:48] === node:btc:offline-after-lock:TakerSellsLez (try 1, lane 2): PASSED in 53 s; LEZ finalized 8610, tip 8616
+[23:36:49]     [lane 2] node:btc:offline-after-claim:TakerSellsLez (try 1) starts: LEZ finalized 8610, tip 8617
+[23:37:34] === node:btc:offline-after-second-lock:TakerSellsLez (try 1, lane 1): PASSED in 77 s; LEZ finalized 8635, tip 8647
+[23:37:34]     [lane 1] node:btc:regenerated-config:TakerSellsLez (try 1) starts: LEZ finalized 8635, tip 8647
+[23:37:50] === node:btc:early-lock:TakerSellsLez (try 1, lane 3): PASSED in 144 s; LEZ finalized 8652, tip 8657
+[23:37:50]     [lane 3] node:btc:tampered-config:TakerSellsLez (try 1) starts: LEZ finalized 8652, tip 8657
+[23:38:15] === node:btc:tampered-config:TakerSellsLez (try 1, lane 3): PASSED in 16 s; LEZ finalized 8669, tip 8672
+[23:38:15]     [lane 3] node:btc:zebra-down:TakerSellsLez (try 1) starts: LEZ finalized 8670, tip 8672
+[23:38:15] === node:btc:offline-after-claim:TakerSellsLez (try 1, lane 2): PASSED in 80 s; LEZ finalized 8670, tip 8672
+[23:38:16]     [lane 2] node:zec:zec-happy:TakerSellsForeign (try 1) starts: LEZ finalized 8670, tip 8672
+[23:38:23] === node:btc:regenerated-config:TakerSellsLez (try 1, lane 1): PASSED in 41 s; LEZ finalized 8674, tip 8677
+[23:38:23]     [lane 1] node:zec:zec-dynamic-happy:TakerSellsForeign (try 1) starts: LEZ finalized 8674, tip 8677
+[23:39:25] === node:zec:zec-dynamic-happy:TakerSellsForeign (try 1, lane 1): PASSED in 55 s; LEZ finalized 8709, tip 8714
+[23:39:25]     [lane 1] node:zec:zec-replay:TakerSellsForeign (try 1) starts: LEZ finalized 8709, tip 8714
+[23:39:27] === node:zec:zec-happy:TakerSellsForeign (try 1, lane 2): PASSED in 64 s; LEZ finalized 8709, tip 8715
+[23:39:27]     [lane 2] node:zec:zec-wrong-inputs:TakerSellsForeign (try 1) starts: LEZ finalized 8711, tip 8716
+[23:40:25] === node:zec:zec-replay:TakerSellsForeign (try 1, lane 1): PASSED in 53 s; LEZ finalized 8746, tip 8749
+[23:40:25]     [lane 1] node:zec:zec-restart-taker:TakerSellsForeign (try 1) starts: LEZ finalized 8747, tip 8749
+[23:40:30] === node:zec:zec-wrong-inputs:TakerSellsForeign (try 1, lane 2): PASSED in 56 s; LEZ finalized 8749, tip 8752
+[23:40:30]     [lane 2] node:zec:zec-restart-maker:TakerSellsForeign (try 1) starts: LEZ finalized 8749, tip 8752
+[23:40:53] === node:btc:zebra-down:TakerSellsLez (try 1, lane 3): PASSED in 150 s; LEZ finalized 8762, tip 8768
+[23:40:53]     [lane 3] node:zec:zec-survivor:TakerSellsForeign (try 1) starts: LEZ finalized 8762, tip 8768
+[23:41:32] === node:zec:zec-restart-maker:TakerSellsForeign (try 1, lane 2): PASSED in 54 s; LEZ finalized 8785, tip 8792
+[23:41:32]     [lane 2] node:zec:zec-concurrent:TakerSellsForeign (try 1) starts: LEZ finalized 8785, tip 8792
+[23:41:41] === node:zec:zec-restart-taker:TakerSellsForeign (try 1, lane 1): PASSED in 69 s; LEZ finalized 8795, tip 8797
+[23:41:42]     [lane 1] node:zec:zec-concurrent-kill-maker:TakerSellsForeign (try 1) starts: LEZ finalized 8795, tip 8797
+[23:42:41] === node:zec:zec-survivor:TakerSellsForeign (try 1, lane 3): PASSED in 99 s; LEZ finalized 8827, tip 8834
+[23:42:41]     [lane 3] node:zec:zec-corrupt-state:TakerSellsForeign (try 1) starts: LEZ finalized 8827, tip 8834
+[23:43:03] === node:zec:zec-concurrent:TakerSellsForeign (try 1, lane 2): PASSED in 83 s; LEZ finalized 8844, tip 8849
+[23:43:03]     [lane 2] node:zec:zec-regenerated-catalog:TakerSellsForeign (try 1) starts: LEZ finalized 8846, tip 8849
+[23:43:33] === node:zec:zec-concurrent-kill-maker:TakerSellsForeign (try 1, lane 1): PASSED in 104 s; LEZ finalized 8860, tip 8868
+[23:43:33]     [lane 1] node:zec:zec-tampered-catalog:TakerSellsForeign (try 1) starts: LEZ finalized 8860, tip 8868
+[23:44:11] === node:zec:zec-corrupt-state:TakerSellsForeign (try 1, lane 3): PASSED in 84 s; LEZ finalized 8890, tip 8892
+[23:44:11]     [lane 3] node:zec:zec-early-lock:TakerSellsForeign (try 1) starts: LEZ finalized 8890, tip 8892
+[23:44:28] === node:zec:zec-tampered-catalog:TakerSellsForeign (try 1, lane 1): PASSED in 47 s; LEZ finalized 8891, tip 8904
+[23:44:28]     [lane 1] node:zec:zec-offline-after-lock:TakerSellsForeign (try 1) starts: LEZ finalized 8891, tip 8904
+[23:44:37] === node:zec:zec-regenerated-catalog:TakerSellsForeign (try 1, lane 2): PASSED in 87 s; LEZ finalized 8907, tip 8910
+[23:44:37]     [lane 2] node:zec:zec-offline-after-second-lock:TakerSellsForeign (try 1) starts: LEZ finalized 8907, tip 8910
+[23:45:21] === node:zec:zec-offline-after-lock:TakerSellsForeign (try 1, lane 1): PASSED in 46 s; LEZ finalized 8933, tip 8937
+[23:45:21]     [lane 1] node:zec:zec-offline-after-claim:TakerSellsForeign (try 1) starts: LEZ finalized 8933, tip 8937
+[23:45:46] === node:zec:zec-offline-after-second-lock:TakerSellsForeign (try 1, lane 2): PASSED in 62 s; LEZ finalized 8950, tip 8953
+[23:45:46]     [lane 2] node:zec:zec-bitcoin-down:TakerSellsForeign (try 1) starts: LEZ finalized 8951, tip 8953
+[23:46:21] === node:zec:zec-offline-after-claim:TakerSellsForeign (try 1, lane 1): PASSED in 53 s; LEZ finalized 8974, tip 8976
+[23:46:21]     [lane 1] node:btc:happy:TakerSellsForeign (try 1) starts: LEZ finalized 8974, tip 8976
+[23:47:13] === node:zec:zec-early-lock:TakerSellsForeign (try 1, lane 3): PASSED in 175 s; LEZ finalized 9006, tip 9012
+[23:47:14]     [lane 3] node:btc:replay:TakerSellsForeign (try 1) starts: LEZ finalized 9006, tip 9012
+[23:47:29] === node:btc:happy:TakerSellsForeign (try 1, lane 1): PASSED in 61 s; LEZ finalized 9014, tip 9022
+[23:47:29]     [lane 1] node:btc:wrong-inputs:TakerSellsForeign (try 1) starts: LEZ finalized 9014, tip 9022
+[23:48:28] === node:btc:replay:TakerSellsForeign (try 1, lane 3): PASSED in 66 s; LEZ finalized 9054, tip 9060
+[23:48:29]     [lane 3] node:btc:restart-taker:TakerSellsForeign (try 1) starts: LEZ finalized 9055, tip 9060
+[23:48:47] === node:btc:wrong-inputs:TakerSellsForeign (try 1, lane 1): PASSED in 71 s; LEZ finalized 9068, tip 9072
+[23:48:47]     [lane 1] node:btc:restart-maker:TakerSellsForeign (try 1) starts: LEZ finalized 9068, tip 9072
+[23:49:31] === node:btc:restart-taker:TakerSellsForeign (try 1, lane 3): PASSED in 54 s; LEZ finalized 9094, tip 9096
+[23:49:31]     [lane 3] node:btc:survivor:TakerSellsForeign (try 1) starts: LEZ finalized 9094, tip 9096
+[23:50:13] === node:btc:restart-maker:TakerSellsForeign (try 1, lane 1): PASSED in 78 s; LEZ finalized 9112, tip 9121
+[23:50:13]     [lane 1] node:btc:late-claim-confirms:TakerSellsForeign (try 1) starts: LEZ finalized 9112, tip 9121
+[23:50:39] === node:zec:zec-bitcoin-down:TakerSellsForeign (try 1, lane 2): PASSED in 287 s; LEZ finalized 9132, tip 9134
+[23:50:39]     [lane 2] node:btc:concurrent:TakerSellsForeign (try 1) starts: LEZ finalized 9132, tip 9134
+[23:50:56] === node:btc:survivor:TakerSellsForeign (try 1, lane 3): PASSED in 75 s; LEZ finalized 9139, tip 9145
+[23:50:56]     [lane 3] node:btc:concurrent-kill-maker:TakerSellsForeign (try 1) starts: LEZ finalized 9143, tip 9145
+[23:51:36] === node:btc:late-claim-confirms:TakerSellsForeign (try 1, lane 1): PASSED in 73 s; LEZ finalized 9163, tip 9169
+[23:51:36]     [lane 1] node:btc:mixed-pair:TakerSellsForeign (try 1) starts: LEZ finalized 9163, tip 9169
+[23:52:54] === node:btc:concurrent:TakerSellsForeign (try 1, lane 2): PASSED in 126 s; LEZ finalized 9213, tip 9216
+[23:52:55]     [lane 2] node:btc:early-lock:TakerSellsForeign (try 1) starts: LEZ finalized 9213, tip 9217
+[23:53:35] === node:btc:concurrent-kill-maker:TakerSellsForeign (try 1, lane 3): PASSED in 151 s; LEZ finalized 9232, tip 9242
+[23:53:35]     [lane 3] node:btc:offline-after-lock:TakerSellsForeign (try 1) starts: LEZ finalized 9232, tip 9242
+[23:53:36] === node:btc:mixed-pair:TakerSellsForeign (try 1, lane 1): PASSED in 112 s; LEZ finalized 9232, tip 9243
+[23:53:37]     [lane 1] node:btc:offline-after-second-lock:TakerSellsForeign (try 1) starts: LEZ finalized 9232, tip 9243
+[23:54:39] === node:btc:offline-after-lock:TakerSellsForeign (try 1, lane 3): PASSED in 56 s; LEZ finalized 9276, tip 9282
+[23:54:39]     [lane 3] node:btc:offline-after-claim:TakerSellsForeign (try 1) starts: LEZ finalized 9276, tip 9282
+[23:54:58] === node:btc:offline-after-second-lock:TakerSellsForeign (try 1, lane 1): PASSED in 72 s; LEZ finalized 9289, tip 9294
+[23:54:58]     [lane 1] node:btc:regenerated-config:TakerSellsForeign (try 1) starts: LEZ finalized 9290, tip 9294
+[23:55:59] === node:btc:regenerated-config:TakerSellsForeign (try 1, lane 1): PASSED in 51 s; LEZ finalized 9325, tip 9331
+[23:56:01]     [lane 1] node:btc:tampered-config:TakerSellsForeign (try 1) starts: LEZ finalized 9327, tip 9332
+[23:56:11] === node:btc:early-lock:TakerSellsForeign (try 1, lane 2): PASSED in 188 s; LEZ finalized 9332, tip 9339
+[23:56:11]     [lane 2] node:btc:zebra-down:TakerSellsForeign (try 1) starts: LEZ finalized 9332, tip 9339
+[23:56:18] === node:btc:offline-after-claim:TakerSellsForeign (try 1, lane 3): PASSED in 92 s; LEZ finalized 9337, tip 9344
+[23:56:18]     [lane 3] node:btc:maker-cli:TakerSellsForeign (try 1) starts: LEZ finalized 9337, tip 9344
+[23:56:20] === node:btc:tampered-config:TakerSellsForeign (try 1, lane 1): PASSED in 12 s; LEZ finalized 9337, tip 9345
+[23:56:20]     [lane 1] node:btc:maker-price-module:TakerSellsForeign (try 1) starts: LEZ finalized 9339, tip 9345
+[23:57:37] === node:btc:maker-cli:TakerSellsForeign (try 1, lane 3): PASSED in 71 s; LEZ finalized 9389, tip 9395
+[23:57:37]     [lane 3] node:btc:taker-cli:TakerSellsForeign (try 1) starts: LEZ finalized 9389, tip 9395
+[23:58:07] === node:btc:maker-price-module:TakerSellsForeign (try 1, lane 1): PASSED in 99 s; LEZ finalized 9408, tip 9413
+[23:58:07]     [lane 1] node:zec:zec-taker-cli:TakerSellsLez (try 1) starts: LEZ finalized 9408, tip 9413
+[23:58:50] === node:btc:taker-cli:TakerSellsForeign (try 1, lane 3): PASSED in 66 s; LEZ finalized 9434, tip 9439
+[23:58:51]     [lane 3] node:btc:outage-before-take:TakerSellsForeign (try 1) starts: LEZ finalized 9437, tip 9440
+[23:59:09] === node:btc:zebra-down:TakerSellsForeign (try 1, lane 2): PASSED in 170 s; LEZ finalized 9448, tip 9451
+[23:59:09]     [lane 2] node:zec:zec-outage-before-take:TakerSellsLez (try 1) starts: LEZ finalized 9448, tip 9451
+[23:59:13] === node:zec:zec-taker-cli:TakerSellsLez (try 1, lane 1): PASSED in 59 s; LEZ finalized 9450, tip 9454
+[23:59:14]     [lane 1] node:zec:zec-maker-early-claim:TakerSellsLez (try 1) starts: LEZ finalized 9450, tip 9454
+[23:59:54] === node:btc:outage-before-take:TakerSellsForeign (try 1, lane 3): PASSED in 56 s; LEZ finalized 9474, tip 9480
+[23:59:54]     [lane 3] node:zec:zec-slow-funding:TakerSellsLez (try 1) starts: LEZ finalized 9475, tip 9480
+[00:00:11] === node:zec:zec-outage-before-take:TakerSellsLez (try 1, lane 2): PASSED in 55 s; LEZ finalized 9485, tip 9488
+[00:00:14]     [lane 2] node:zec:zec-claim-at-one-confirmation:TakerSellsForeign (try 1) starts: LEZ finalized 9485, tip 9489
+[00:01:31] === node:zec:zec-claim-at-one-confirmation:TakerSellsForeign (try 1, lane 2): PASSED in 66 s; LEZ finalized 9527, tip 9535
+[00:01:31]     [lane 2] node:btc:btc-custody-credit:TakerSellsLez (try 1) starts: LEZ finalized 9527, tip 9535
+[00:02:25] === node:zec:zec-slow-funding:TakerSellsLez (try 1, lane 3): PASSED in 145 s; LEZ finalized 9566, tip 9570
+[00:02:25]     [lane 3] node:zec:zec-custody-credit:TakerSellsLez (try 1) starts: LEZ finalized 9566, tip 9570
+[00:02:36] === node:btc:btc-custody-credit:TakerSellsLez (try 1, lane 2): PASSED in 58 s; LEZ finalized 9572, tip 9578
+[00:02:36]     [lane 2] node:btc:btc-custody-credit:TakerSellsForeign (try 1) starts: LEZ finalized 9572, tip 9578
+[00:03:42] === node:zec:zec-custody-credit:TakerSellsLez (try 1, lane 3): PASSED in 70 s; LEZ finalized 9616, tip 9621
+[00:03:42]     [lane 3] node:zec:zec-custody-credit:TakerSellsForeign (try 1) starts: LEZ finalized 9616, tip 9621
+[00:04:04] === node:btc:btc-custody-credit:TakerSellsForeign (try 1, lane 2): PASSED in 80 s; LEZ finalized 9625, tip 9637
+[00:05:08] === node:zec:zec-custody-credit:TakerSellsForeign (try 1, lane 3): PASSED in 79 s; LEZ finalized 9676, tip 9681
+[00:08:08] === node:zec:zec-maker-early-claim:TakerSellsLez (try 1, lane 1): PASSED in 527 s; LEZ finalized 9809, tip 9812
+[00:08:08] group zec-v6
+[00:08:08]     timing profile fast -> fast, ZEC profile deterministic-local-devnet-v6 (logs/profile-1.log)
+[00:09:02]     [lane 1] node:zec:zec-taker-refund:TakerSellsLez (try 1) starts: LEZ finalized 9848, tip 9850
+[00:09:02]     [lane 2] node:zec:zec-taker-refund-offline:TakerSellsLez (try 1) starts: LEZ finalized 9848, tip 9850
+[00:09:03]     [lane 3] node:zec:zec-maker-refund:TakerSellsLez (try 1) starts: LEZ finalized 9848, tip 9851
+[00:17:58] === node:zec:zec-maker-refund:TakerSellsLez (try 1, lane 3): PASSED in 525 s; LEZ finalized 10219, tip 10226
+[00:17:58]     [lane 3] node:zec:zec-refund-then-maker-lock:TakerSellsLez (try 1) starts: LEZ finalized 10221, tip 10226
+[00:18:18] === node:zec:zec-taker-refund:TakerSellsLez (try 1, lane 1): PASSED in 546 s; LEZ finalized 10234, tip 10240
+[00:18:18]     [lane 1] ui:zec:zec-taker-refund:TakerSellsLez (try 1) starts: LEZ finalized 10234, tip 10240
+[00:18:21] === node:zec:zec-taker-refund-offline:TakerSellsLez (try 1, lane 2): PASSED in 549 s; LEZ finalized 10238, tip 10242
+[00:18:21]     [lane 2] node:zec:zec-taker-refund:TakerSellsForeign (try 1) starts: LEZ finalized 10238, tip 10242
+[00:23:01] === node:zec:zec-taker-refund:TakerSellsForeign (try 1, lane 2): PASSED in 273 s; LEZ finalized 10427, tip 10434
+[00:23:01]     [lane 2] node:zec:zec-taker-refund-offline:TakerSellsForeign (try 1) starts: LEZ finalized 10427, tip 10434
+[00:27:03] === node:zec:zec-refund-then-maker-lock:TakerSellsLez (try 1, lane 3): PASSED in 537 s; LEZ finalized 10603, tip 10605
+[00:27:03]     [lane 3] node:zec:zec-maker-refund:TakerSellsForeign (try 1) starts: LEZ finalized 10603, tip 10605
+[00:27:40] === ui:zec:zec-taker-refund:TakerSellsLez (try 1, lane 1): PASSED in 555 s; LEZ finalized 10623, tip 10629
+[00:27:40]     [lane 1] node:zec:zec-refund-then-maker-lock:TakerSellsForeign (try 1) starts: LEZ finalized 10623, tip 10629
+[00:27:41] === node:zec:zec-taker-refund-offline:TakerSellsForeign (try 1, lane 2): PASSED in 273 s; LEZ finalized 10623, tip 10629
+[00:27:41]     [lane 2] ui:zec:zec-taker-refund:TakerSellsForeign (try 1) starts: LEZ finalized 10623, tip 10629
+[00:32:03] === node:zec:zec-maker-refund:TakerSellsForeign (try 1, lane 3): PASSED in 293 s; LEZ finalized 10800, tip 10805
+[00:32:03]     [lane 3] ui:zec:zec-maker-refund:TakerSellsLez (try 1) starts: LEZ finalized 10800, tip 10805
+[00:32:25] === ui:zec:zec-taker-refund:TakerSellsForeign (try 1, lane 2): PASSED in 278 s; LEZ finalized 10817, tip 10819
+[00:32:25]     [lane 2] ui:zec:zec-maker-refund:TakerSellsForeign (try 1) starts: LEZ finalized 10817, tip 10819
+[00:32:37] === node:zec:zec-refund-then-maker-lock:TakerSellsForeign (try 1, lane 1): PASSED in 289 s; LEZ finalized 10823, tip 10826
+[00:32:37]     [lane 1] ui:zec:zec-stale-window:TakerSellsForeign (try 1) starts: LEZ finalized 10823, tip 10826
+[00:37:27] === ui:zec:zec-maker-refund:TakerSellsForeign (try 1, lane 2): PASSED in 294 s; LEZ finalized 11017, tip 11029
+[00:37:27]     [lane 2] node:zec:zec-custody-credit-refund:TakerSellsLez (try 1) starts: LEZ finalized 11017, tip 11029
+[00:37:55] === ui:zec:zec-stale-window:TakerSellsForeign (try 1, lane 1): PASSED in 310 s; LEZ finalized 11041, tip 11047
+[00:41:03] === ui:zec:zec-maker-refund:TakerSellsLez (try 1, lane 3): PASSED in 532 s; LEZ finalized 11178, tip 11182
+[00:46:54] === node:zec:zec-custody-credit-refund:TakerSellsLez (try 1, lane 2): PASSED in 558 s; LEZ finalized 11439, tip 11442
+[00:46:54] group refund
+[00:46:54]     timing profile fast -> refund, ZEC profile deterministic-local-devnet-v5 (logs/profile-2.log)
+[00:47:44]     [lane 1] node:btc:taker-refund:TakerSellsLez (try 1) starts: LEZ finalized 11474, tip 11478
+[00:47:44]     [lane 2] node:btc:taker-refund-offline:TakerSellsLez (try 1) starts: LEZ finalized 11474, tip 11478
+[00:47:44]     [lane 3] node:btc:maker-refund:TakerSellsLez (try 1) starts: LEZ finalized 11474, tip 11478
+[00:52:43] === node:btc:maker-refund:TakerSellsLez (try 1, lane 3): PASSED in 292 s; LEZ finalized 11677, tip 11685
+[00:52:43]     [lane 3] node:btc:refund-then-maker-lock:TakerSellsLez (try 1) starts: LEZ finalized 11677, tip 11685
+[00:52:58] === node:btc:taker-refund:TakerSellsLez (try 1, lane 1): PASSED in 307 s; LEZ finalized 11691, tip 11695
+[00:52:58]     [lane 1] ui:btc:taker-refund:TakerSellsLez (try 1) starts: LEZ finalized 11691, tip 11695
+[00:53:06] === node:btc:taker-refund-offline:TakerSellsLez (try 1, lane 2): PASSED in 314 s; LEZ finalized 11698, tip 11700
+[00:53:06]     [lane 2] ui:btc:maker-refund:TakerSellsLez (try 1) starts: LEZ finalized 11698, tip 11700
+[00:57:36] === node:btc:refund-then-maker-lock:TakerSellsLez (try 1, lane 3): PASSED in 287 s; LEZ finalized 11875, tip 11878
+[00:57:36]     [lane 3] node:btc:taker-refund:TakerSellsForeign (try 1) starts: LEZ finalized 11875, tip 11878
+[00:58:05] === ui:btc:taker-refund:TakerSellsLez (try 1, lane 1): PASSED in 300 s; LEZ finalized 11891, tip 11896
+[00:58:05]     [lane 1] node:btc:taker-refund-offline:TakerSellsForeign (try 1) starts: LEZ finalized 11891, tip 11896
+[00:58:08] === ui:btc:maker-refund:TakerSellsLez (try 1, lane 2): PASSED in 294 s; LEZ finalized 11894, tip 11898
+[00:58:08]     [lane 2] node:btc:maker-refund:TakerSellsForeign (try 1) starts: LEZ finalized 11894, tip 11898
+[01:01:13] === node:btc:maker-refund:TakerSellsForeign (try 1, lane 2): PASSED in 178 s; LEZ finalized 12024, tip 12028
+[01:01:13]     [lane 2] node:btc:refund-then-maker-lock:TakerSellsForeign (try 1) starts: LEZ finalized 12024, tip 12028
+[01:01:21] === node:btc:taker-refund:TakerSellsForeign (try 1, lane 3): PASSED in 217 s; LEZ finalized 12025, tip 12034
+[01:01:22]     [lane 3] ui:btc:taker-refund:TakerSellsForeign (try 1) starts: LEZ finalized 12025, tip 12034
+[01:01:53] === node:btc:taker-refund-offline:TakerSellsForeign (try 1, lane 1): PASSED in 219 s; LEZ finalized 12050, tip 12055
+[01:01:53]     [lane 1] ui:btc:maker-refund:TakerSellsForeign (try 1) starts: LEZ finalized 12050, tip 12055
+[01:03:51] === node:btc:refund-then-maker-lock:TakerSellsForeign (try 1, lane 2): PASSED in 152 s; LEZ finalized 12131, tip 12136
+[01:03:52]     [lane 2] node:btc:btc-custody-credit-refund:TakerSellsLez (try 1) starts: LEZ finalized 12131, tip 12136
+[01:06:07] === ui:btc:taker-refund:TakerSellsForeign (try 1, lane 3): PASSED in 279 s; LEZ finalized 12222, tip 12228
+[01:06:41] === ui:btc:maker-refund:TakerSellsForeign (try 1, lane 1): PASSED in 282 s; LEZ finalized 12248, tip 12253
+[01:09:16] === node:btc:btc-custody-credit-refund:TakerSellsLez (try 1, lane 2): PASSED in 318 s; LEZ finalized 12359, tip 12365
+[01:09:16] lanes: 2 tests on one chain of their own, lanes 1 and 2 (taker-zurich-01 and maker-basel-02 unfunded)
+[01:09:25]     timing profile refund -> fast, ZEC profile deterministic-local-devnet-v5 (logs/profile-3.log)
+[01:10:16]     new LEZ chain (1) LEZ_BOOTSTRAP_DEFER_CLAIM=taker-zurich-01 maker-basel-02
+[01:12:13]     [lane 1] node:zec:zec-balance-refusal:TakerSellsLez (try 1) starts: LEZ finalized 52, tip 66
+[01:12:13]     [lane 2] node:zec:zec-balance-refusal:TakerSellsForeign (try 1) starts: LEZ finalized 52, tip 66
+[01:13:59] === node:zec:zec-balance-refusal:TakerSellsLez (try 1, lane 1): PASSED in 106 s; LEZ finalized 135, tip 141
+[01:14:00] === node:zec:zec-balance-refusal:TakerSellsForeign (try 1, lane 2): PASSED in 107 s; LEZ finalized 135, tip 141
+[01:14:00] regression full: 190 of 190 passed in 311 min, 1 new chains, 3 profile switches, 0 frozen tries
