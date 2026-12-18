@@ -1,0 +1,64 @@
+{
+  "scenario": "xmr-happy",
+  "pair": "Monero",
+  "direction": "TakerSellsLez",
+  "stamp": "179752791402",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "swap_id": "43f20180b5742e8ae75665901ab5d4bba15c065b44d2e6034b32dc1a5b51aa3d",
+  "offer_id": "offer-e2e-xmr-179752791402",
+  "windows": {
+    "LEZ_XMR_MAKER_FUNDING_CUTOFF_SECONDS": 320,
+    "LEZ_XMR_REFUND_SECONDS": 720,
+    "LEZ_XMR_PUNISH_SECONDS": 1000
+  },
+  "lez_before": {
+    "maker": 2700000,
+    "taker": 1200000
+  },
+  "lez_deltas": {
+    "maker": 50000,
+    "taker": -50000
+  },
+  "outcome": "completed",
+  "taker_monero_before": {
+    "address": "42WDHWMkLDoDhY6bVKLz1bWrHyUnhPPVcQ38cKVdfCGFLpLY5W71Kr1HkaxoMDKMzu1JsJxDZCk3gS562YGKC3ad2pMXWR9",
+    "balance_piconero": 14097056756790978,
+    "daemon_height": 1132,
+    "state": "available",
+    "unlocked_piconero": 13394863310815889
+  },
+  "taker_monero_after": {
+    "address": "42WDHWMkLDoDhY6bVKLz1bWrHyUnhPPVcQ38cKVdfCGFLpLY5W71Kr1HkaxoMDKMzu1JsJxDZCk3gS562YGKC3ad2pMXWR9",
+    "balance_piconero": 14449131579658244,
+    "daemon_height": 1152,
+    "state": "available",
+    "unlocked_piconero": 13395861498815889
+  },
+  "taker_monero_sweep": {
+    "txid": "5a9949a1213c7ac2e3d6281a8dbf64544b22ad158b0d2c78029a1c336a996219",
+    "amount": 998188000000,
+    "height": 1143
+  },
+  "result": "passed",
+  "seconds": 170
+}

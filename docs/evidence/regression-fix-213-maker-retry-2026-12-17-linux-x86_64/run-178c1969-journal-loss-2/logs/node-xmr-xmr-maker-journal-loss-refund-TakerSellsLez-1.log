@@ -1,0 +1,44 @@
+[07:08:03] === xmr-maker-journal-loss-refund (stamp 1797491283)
+[07:08:03] preflight: indexer historical reads
+[07:08:03]   indexer serves historical reads at the tip (63)
+[07:08:03] preflight: LEZ finality check waived by request
+[07:08:10]   the Taker Node refunds by itself: false
+[07:08:15]   the Maker's Monero wallet holds 8082.878 XMR unlocked
+[07:08:26]   Maker CLI published offer-e2e-xmr-1797491283 on its running Node
+[07:08:41]   Taker took offer-e2e-xmr-1797491283: swap c5d391b80bae (not_activated)
+[07:08:41]   windows: the Maker funds by +320 s, the Taker refunds from +720 s, the Maker punishes from +1000 s
+[07:08:42]   [0 s] waiting for the Taker's c5d391b80bae to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_first_lock (actor lez_locking, gen 0) | maker leased | LEZ finalized 81, tip 92 (11 unfinalized) [heartbeat]
+[07:08:48]   [6 s] waiting for the Taker's c5d391b80bae to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_first_lock (actor lez_locking, gen 0) | maker offered | LEZ finalized 81, tip 92 (11 unfinalized) [heartbeat]
+[07:09:07]   [26 s] waiting for the Taker's c5d391b80bae to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker awaiting_second_lock (actor taker_lock_confirmed, gen 2) | maker taker_lock_confirmed | LEZ finalized 98, tip 107 (9 unfinalized) [heartbeat]
+[07:09:14]   [32 s] waiting for the Taker's c5d391b80bae to reach claim_available (Taker LEZ lock → Maker Monero funding at depth): taker claim_available (actor both_legs_locked, gen 3) | maker taker_lock_confirmed | LEZ finalized 98, tip 107 (9 unfinalized) [heartbeat]
+[07:09:14]   maker test hook lose-xmr-journal-in-attempt: c5d391b80baed6aaa8ab6d93354b17f7fc832d0cf01a1995ce8a027e500a52c9
+[07:09:14]   [0 s] waiting for the Maker's hook to delete the journal of c5d391b80bae in an attempt: maker taker_lock_confirmed, hook c5d391b80baed6aaa8ab6d93354b17f7fc832d0cf01a1995ce8a027e500a52c9 | LEZ finalized 114, tip 121 (7 unfinalized) [heartbeat]
+[07:09:18]   maker test hook lose-xmr-journal-in-attempt: cleared
+[07:09:18]   the maker's adaptor journal of c5d391b80bae is deleted inside an actor attempt (/var/lib/lez/maker/btc/swaps/47383b7997e86c7715e6a841806588c22471469b8c2e30a55f0d447137324335/xmr/adaptor.sqlite3)
+[07:09:18]   [0 s] waiting for the Taker's c5d391b80bae to reach refund_available (the agreement's refund time): taker claim_available (actor both_legs_locked, gen 3) | maker taker_lock_confirmed | LEZ finalized 114, tip 121 (7 unfinalized) [heartbeat]
+[07:10:21]   [62 s] waiting for the Taker's c5d391b80bae to reach refund_available (the agreement's refund time): taker claim_available (actor both_legs_locked, gen 3) | maker both_legs_locked | LEZ finalized 162, tip 168 (6 unfinalized) [heartbeat]
+[07:11:23]   [125 s] waiting for the Taker's c5d391b80bae to reach refund_available (the agreement's refund time): taker claim_available (actor both_legs_locked, gen 3) | maker both_legs_locked | LEZ finalized 211, tip 215 (4 unfinalized) [heartbeat]
+[07:12:25]   [187 s] waiting for the Taker's c5d391b80bae to reach refund_available (the agreement's refund time): taker claim_available (actor both_legs_locked, gen 3) | maker both_legs_locked | LEZ finalized 243, tip 247 (4 unfinalized) [heartbeat]
+[07:13:27]   [249 s] waiting for the Taker's c5d391b80bae to reach refund_available (the agreement's refund time): taker claim_available (actor both_legs_locked, gen 3) | maker both_legs_locked | LEZ finalized 287, tip 294 (7 unfinalized) [heartbeat]
+[07:14:30]   [311 s] waiting for the Taker's c5d391b80bae to reach refund_available (the agreement's refund time): taker claim_available (actor both_legs_locked, gen 3) | maker both_legs_locked | LEZ finalized 335, tip 340 (5 unfinalized) [heartbeat]
+[07:15:32]   [374 s] waiting for the Taker's c5d391b80bae to reach refund_available (the agreement's refund time): taker claim_available (actor both_legs_locked, gen 3) | maker both_legs_locked | LEZ finalized 376, tip 387 (11 unfinalized) [heartbeat]
+[07:16:34]   [436 s] waiting for the Taker's c5d391b80bae to reach refund_available (the agreement's refund time): taker claim_available (actor both_legs_locked, gen 3) | maker both_legs_locked | LEZ finalized 431, tip 435 (4 unfinalized) [heartbeat]
+[07:17:37]   [498 s] waiting for the Taker's c5d391b80bae to reach refund_available (the agreement's refund time): taker claim_available (actor both_legs_locked, gen 3) | maker both_legs_locked | LEZ finalized 479, tip 482 (3 unfinalized) [heartbeat]
+[07:18:39]   [561 s] waiting for the Taker's c5d391b80bae to reach refund_available (the agreement's refund time): taker claim_available (actor both_legs_locked, gen 3) | maker both_legs_locked | LEZ finalized 524, tip 528 (4 unfinalized) [heartbeat]
+[07:19:42]   [623 s] waiting for the Taker's c5d391b80bae to reach refund_available (the agreement's refund time): taker claim_available (actor both_legs_locked, gen 3) | maker both_legs_locked | LEZ finalized 570, tip 575 (5 unfinalized) [heartbeat]
+[07:20:28]   [670 s] waiting for the Taker's c5d391b80bae to reach refund_available (the agreement's refund time): taker refund_available (actor refund_available, gen 6) | maker both_legs_locked | LEZ finalized 602, tip 606 (4 unfinalized) [heartbeat]
+[07:20:28]   Taker refund admitted (replay=False)
+[07:20:29]   [0 s] waiting for the Taker's c5d391b80bae to reach refunded (tag 16 final): taker refund_in_progress (actor refund_available, gen 6) | maker both_legs_locked | LEZ finalized 602, tip 606 (4 unfinalized) [heartbeat]
+[07:20:39]   [10 s] waiting for the Taker's c5d391b80bae to reach refunded (tag 16 final): taker refund_in_progress (actor refund_in_flight, gen 8) | maker both_legs_locked | LEZ finalized 602, tip 606 (4 unfinalized) [heartbeat]
+[07:20:51]   [22 s] waiting for the Taker's c5d391b80bae to reach refunded (tag 16 final): taker refunded (actor refunded, gen 9) | maker both_legs_locked | LEZ finalized 612, tip 621 (9 unfinalized) [heartbeat]
+[07:20:51]   [0 s] waiting for the Maker's c5d391b80bae to reach a terminal state (the Maker's Monero refund sweep, no journal): maker both_legs_locked (schedule leased) | LEZ finalized 612, tip 621 (9 unfinalized) [heartbeat]
+[07:21:17]   [25 s] waiting for the Maker's c5d391b80bae to reach a terminal state (the Maker's Monero refund sweep, no journal): maker maker_recovery_available (schedule leased) | LEZ finalized 633, tip 637 (4 unfinalized) [heartbeat]
+[07:21:39]   [48 s] waiting for the Maker's c5d391b80bae to reach a terminal state (the Maker's Monero refund sweep, no journal): maker refunded (schedule terminal) | LEZ finalized 651, tip 653 (2 unfinalized) [heartbeat]
+[07:21:39]   [0 s] waiting for LEZ finality to reach block 663 (the swap's last LEZ transaction): LEZ finalized 651, tip 653 (2 unfinalized) [heartbeat] | LEZ finalized 651, tip 653 (2 unfinalized) [heartbeat]
+[07:21:47]   LEZ is final through block 663 after 8s
+[07:21:47]   settled refunded: LEZ moved {'maker': 0, 'taker': 0} as both Nodes say
+[07:21:50]   the Maker's Monero wallet received [('bfdc3bf4c0392142', 0.9981916)] during the swap (lot 1 XMR)
+[07:21:53]   the Taker's Monero wallet received [] during the swap (lot 1 XMR)
+[07:22:14]   recover-monero maker: the key from the role root and LEZ ['tag16'] (blocks [617]) opens the shared address; the output is spent by bfdc3bf4c0392142
+[07:22:20]   the Taker Node refunds by itself: true
+[07:22:20] === xmr-maker-journal-loss-refund: passed in 858s

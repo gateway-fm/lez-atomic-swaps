@@ -45,7 +45,10 @@
 //!   `LEZ_XMR_SIDECAR_PROGRAM` (required), `LEZ_XMR_STAGE_A_PLANNER` (beside
 //!   the sidecar), `LEZ_SEQUENCER_URL` (`http://127.0.0.1:3040/`),
 //!   `LEZ_INDEXER_URL` (`http://127.0.0.1:8779/`), and the Monero endpoints
-//!   below. `LEZ_XMR_EXAMPLE_SWAPS` (`claim,refund`) picks the swaps.
+//!   below. `LEZ_XMR_EXAMPLE_SWAPS` (`claim,refund`) picks the swaps;
+//!   `refund-after-claim` runs a third one alone: the Taker authorises the
+//!   claim, the Maker stays idle past its deadline, and the Taker refunds
+//!   from `ClaimAuthorized` while the Maker sweeps back.
 //! - `model`: the LEZ escrow (tags 13 to 17) and its clock are the
 //!   in-memory model of `examples/support/model_escrow.rs` (shared with
 //!   `full-lifecycle`), and the Stage-A planner composes from fixed LEZ facts
@@ -167,8 +170,12 @@ async fn run() -> Result<()> {
         "claim,refund" => vec![(1, Branch::Claim), (2, Branch::Refund)],
         "claim" => vec![(1, Branch::Claim)],
         "refund" => vec![(2, Branch::Refund)],
+        "refund-after-claim" => vec![(3, Branch::RefundAfterClaim)],
         other => {
-            bail!("LEZ_XMR_EXAMPLE_SWAPS is `claim,refund`, `claim` or `refund`, not `{other}`")
+            bail!(
+                "LEZ_XMR_EXAMPLE_SWAPS is `claim,refund`, `claim`, `refund` or \
+                 `refund-after-claim`, not `{other}`"
+            )
         }
     };
     let world = World::new(&root, monero, devnet).await?;
@@ -189,6 +196,9 @@ async fn run() -> Result<()> {
 enum Branch {
     Claim,
     Refund,
+    /// The Taker authorises the claim (tag 14), the Maker stays idle past its
+    /// claim deadline, and the Taker refunds from `ClaimAuthorized` (#226).
+    RefundAfterClaim,
 }
 
 // ---------------------------------------------------------------- chains
@@ -815,6 +825,16 @@ impl World {
         ensure!(phase == XmrLifecyclePhaseV1::BothLocked);
 
         let outcome = match branch {
+            Branch::RefundAfterClaim => {
+                self.refund_after_claim(
+                    &label,
+                    take.anchor_s,
+                    taker_swap,
+                    maker_swap,
+                    maker_identity,
+                )
+                .await?
+            }
             Branch::Claim => {
                 if self.devnet.is_none() {
                     self.at(take.anchor_s, 400).await?;
@@ -937,6 +957,88 @@ impl World {
             ));
         }
         Ok(outcome)
+    }
+
+    /// `RefundAfterClaim` from both legs locked: the Taker's `claim()`
+    /// publishes tag 14; the Maker, idle, sends no tag 15 before its claim
+    /// deadline; from R the Taker's `refund()` from `ClaimAuthorized` sends
+    /// tag 16, and the Maker, driven again, sees it final and sweeps its
+    /// Monero back.
+    async fn refund_after_claim(
+        &self,
+        label: &str,
+        anchor_s: u64,
+        mut taker_swap: ActiveXmrSwap<Actor>,
+        mut maker_swap: ActiveXmrSwap<Actor>,
+        maker_identity: XmrLifecycleIdentityV1,
+    ) -> Result<String> {
+        let say = |line: &str| println!("[{label}] {line}");
+        let (claim_deadline_s, refund_s, _) = self.windows();
+        if self.devnet.is_none() {
+            self.at(anchor_s, 400).await?;
+        }
+        let phase = self
+            .until(
+                &mut taker_swap,
+                Command::Claim,
+                XmrLifecyclePhaseV1::ClaimAuthorized,
+            )
+            .await?;
+        say(&format!(
+            "Taker claim: tag 14 published its withheld partial -> {phase:?}"
+        ));
+        say(&format!(
+            "Maker idle: no tag 15 before its claim deadline (take + {claim_deadline_s} s) or R \
+             (take + {refund_s} s)"
+        ));
+        self.at(anchor_s, refund_s + 30).await?;
+        let phase = self
+            .until(
+                &mut taker_swap,
+                Command::Refund,
+                XmrLifecyclePhaseV1::RefundAuthorized,
+            )
+            .await?;
+        say(&format!(
+            "Taker refund from ClaimAuthorized: tag 16 from Stage B and its share -> {phase:?}"
+        ));
+        let phase = self
+            .until(
+                &mut taker_swap,
+                Command::Advance,
+                XmrLifecyclePhaseV1::Refunded,
+            )
+            .await?;
+        say(&format!("Taker advance: tag 16 final -> {phase:?}"));
+        ensure!(phase == XmrLifecyclePhaseV1::Refunded);
+        say(&format!(
+            "Maker, driven again: at {:?}",
+            maker_swap.snapshot().phase()
+        ));
+        let phase = self
+            .until(
+                &mut maker_swap,
+                Command::Advance,
+                XmrLifecyclePhaseV1::RefundAuthorized,
+            )
+            .await?;
+        say(&format!("Maker advance: tag 16 seen -> {phase:?}"));
+        let phase = self
+            .until(
+                &mut maker_swap,
+                Command::Advance,
+                XmrLifecyclePhaseV1::Refunded,
+            )
+            .await?;
+        ensure!(phase == XmrLifecyclePhaseV1::Refunded);
+        let sweep = self.sweep_receipt(XmrRoleV1::Maker, maker_identity)?;
+        say(&format!(
+            "Maker advance: key rebuilt with recover_refund_spend_key; {sweep} -> {phase:?}"
+        ));
+        Ok(format!(
+            "{label}: Refunded for both roles after an unanswered claim authorisation; the Maker's \
+             sweep back: {sweep}"
+        ))
     }
 
     fn windows(&self) -> (u64, u64, u64) {

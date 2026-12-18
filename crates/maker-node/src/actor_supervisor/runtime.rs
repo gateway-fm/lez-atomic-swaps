@@ -762,6 +762,59 @@ pub(super) mod test_hooks {
     pub(crate) fn flag(name: &str) -> bool {
         file(name).is_some_and(|path| path.exists())
     }
+
+    /// The hook that deletes a Monero swap's adaptor journal inside an
+    /// attempt (scenario xmr-maker-journal-loss-refund, #213).
+    pub(crate) const LOSE_XMR_JOURNAL_IN_ATTEMPT: &str = "lose-xmr-journal-in-attempt";
+
+    /// `lose-xmr-journal-in-attempt`: while the hook file names this Monero
+    /// swap, deletes its state database (the adaptor journal) and the `SQLite`
+    /// files beside it after the attempt bound it and before its child
+    /// starts, then writes `0` to the hook file. Once: the race of a journal
+    /// lost while an attempt is in flight, made certain.
+    pub(crate) fn lose_xmr_journal_in_attempt(record: &lez_swap_store::MakerActorProcessRecordV1) {
+        use lez_swap_store::MakerActorKindV1;
+
+        let Some(hook) = file(LOSE_XMR_JOURNAL_IN_ATTEMPT) else {
+            return;
+        };
+        if record.manifest().kind() != MakerActorKindV1::Monero {
+            return;
+        }
+        let Ok(value) = std::fs::read_to_string(&hook) else {
+            return;
+        };
+        if value.trim() != record.swap_id().as_str() {
+            return;
+        }
+        let journal = record.manifest().state_database_path();
+        if !journal.exists() {
+            return;
+        }
+        let mut removed = std::fs::remove_file(journal).is_ok();
+        for suffix in ["-wal", "-shm", "-journal"] {
+            let mut sibling = journal.as_os_str().to_owned();
+            sibling.push(suffix);
+            match std::fs::remove_file(PathBuf::from(sibling)) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(_) => removed = false,
+            }
+        }
+        let fired = hook.with_extension("tmp");
+        if std::fs::write(&fired, "0\n").is_ok() {
+            let _ = std::fs::rename(&fired, &hook);
+        }
+        eprintln!(
+            "maker actor {}: test hook {LOSE_XMR_JOURNAL_IN_ATTEMPT} deleted the adaptor journal in this attempt ({})",
+            record.swap_id().as_str(),
+            if removed {
+                "removed"
+            } else {
+                "not every file removed"
+            }
+        );
+    }
 }
 
 /// The effect one attempt runs: the owner's queued action if there is one,
@@ -880,7 +933,7 @@ fn run_child_until(
     ensure_invocation_admitted(invocation, config, cancellation)?;
     let actor_command = invocation.name();
     let deployment_failure = |error| classify_deployment(&error, lease, actor_command);
-    let artifacts = prepare_maker_actor(lease.record()).map_err(deployment_failure)?;
+    let artifacts = prepare_attempt(lease.record()).map_err(deployment_failure)?;
     let transfers_lock =
         lease.record().manifest().kind() == MakerActorKindV1::Monero && invocation.is_effect();
     let mut command = if transfers_lock {
@@ -984,24 +1037,51 @@ fn run_child_until(
     Ok(output)
 }
 
+/// The attempt's deployment, bound by [`prepare_maker_actor`]; with the
+/// devnet's `test-hooks`, `lose-xmr-journal-in-attempt` may then delete the
+/// bound journal.
+fn prepare_attempt(
+    record: &lez_swap_store::MakerActorProcessRecordV1,
+) -> Result<lez_swap_store::MakerActorArtifacts, MakerActorProcessError> {
+    let artifacts = prepare_maker_actor(record)?;
+    #[cfg(feature = "test-hooks")]
+    test_hooks::lose_xmr_journal_in_attempt(record);
+    Ok(artifacts)
+}
+
 fn classify_deployment(
     error: &MakerActorProcessError,
     lease: &MakerActorLeaseV1,
     actor_command: &str,
 ) -> ChildRunError {
+    let failure = deployment_failure(error);
+    if matches!(failure, ChildRunError::Fail(_)) {
+        // A permanent failure says which check refused it: the class alone
+        // does not, and the schedule stays failed until an operator acts.
+        eprintln!(
+            "maker actor {}: {actor_command} attempt fails (actor_deployment_invalid: {error})",
+            lease.record().swap_id().as_str()
+        );
+    }
+    failure
+}
+
+/// How an attempt whose deployment could not be bound ends: a backoff for
+/// what the next attempt can bind again, a failure for an unsafe or changed
+/// deployment, which waits for the operator.
+fn deployment_failure(error: &MakerActorProcessError) -> ChildRunError {
     match error {
         MakerActorProcessError::ArtifactPreparation | MakerActorProcessError::LockInheritance => {
             ChildRunError::Retry("actor_spawn_failed")
         }
-        _ => {
-            // A permanent failure says which check refused it: the class alone
-            // does not, and the schedule stays failed until an operator acts.
-            eprintln!(
-                "maker actor {}: {actor_command} attempt fails (actor_deployment_invalid: {error})",
-                lease.record().swap_id().as_str()
-            );
-            ChildRunError::Fail("actor_deployment_invalid")
-        }
+        // The state database was deleted between this attempt's binding and
+        // its child (a Monero Maker's lost adaptor journal, which it recovers
+        // from since #213). A backoff, not a failure: the next attempt binds
+        // the location again, and a Maker without its journal still refunds
+        // and claims. Failing here left the swap's schedule failed for good,
+        // its Monero never swept back.
+        MakerActorProcessError::StateRemoved => ChildRunError::Retry("actor_state_removed"),
+        _ => ChildRunError::Fail("actor_deployment_invalid"),
     }
 }
 
@@ -2203,6 +2283,42 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn a_state_database_removed_in_an_attempt_backs_off_and_an_unsafe_deployment_fails() {
+        // #213: the Maker's adaptor journal deleted while an attempt was in
+        // flight failed the swap's schedule for good, its Monero never swept
+        // back. Only that removal backs off; every other refusal still fails.
+        assert!(matches!(
+            deployment_failure(&MakerActorProcessError::StateRemoved),
+            ChildRunError::Retry("actor_state_removed")
+        ));
+        for error in [
+            MakerActorProcessError::ArtifactPreparation,
+            MakerActorProcessError::LockInheritance,
+        ] {
+            assert!(matches!(
+                deployment_failure(&error),
+                ChildRunError::Retry("actor_spawn_failed")
+            ));
+        }
+        for error in [
+            MakerActorProcessError::UnsafeArtifact,
+            MakerActorProcessError::ArtifactHashMismatch,
+            MakerActorProcessError::ArtifactSemanticMismatch,
+            MakerActorProcessError::InvalidManifest,
+            MakerActorProcessError::UnsafeLock,
+            MakerActorProcessError::LockMismatch,
+        ] {
+            assert!(
+                matches!(
+                    deployment_failure(&error),
+                    ChildRunError::Fail("actor_deployment_invalid")
+                ),
+                "{error} must stay a failure"
+            );
+        }
     }
 
     #[test]

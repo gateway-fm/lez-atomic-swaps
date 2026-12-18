@@ -1,0 +1,16 @@
+[07:41:36] regression full: 189 tests at 178c1969 (tree dirty: 0), results in runtime/regress/20261217T074135Z
+[07:41:36] profile fast: a Bitcoin block every 2 s; Maker cutoff 240 s, refunds at 420 and 840 s
+[07:41:36] lanes: 3 (lane 1 is the stack; lanes 2..3: scripts/lanes.sh up)
+[07:42:04] group fast
+[07:42:05]     [lane 1] node:xmr:xmr-kill-taker:TakerSellsLez (try 1) starts: LEZ finalized 84, tip 89
+[07:42:05]     [lane 2] node:xmr:xmr-kill-maker:TakerSellsLez (try 1) starts: LEZ finalized 84, tip 89
+[07:42:05]     [lane 3] node:xmr:xmr-unfunded-punish:TakerSellsLez (try 1) starts: LEZ finalized 84, tip 89
+[08:02:45] === node:xmr:xmr-kill-taker:TakerSellsLez (try 1, lane 1): PASSED in 1234 s; LEZ finalized 915, tip 920
+[08:02:45]     [lane 1] node:xmr:xmr-punish-replans:TakerSellsLez (try 1) starts: LEZ finalized 915, tip 920
+[08:15:26] === node:xmr:xmr-kill-maker:TakerSellsLez (try 1, lane 2): FAILED in 1995 s; LEZ finalized 1408, tip 1411
+      [08:15:21] FAILED: monero-lane.py balance --role maker failed: [monero 08:15:21] FAILED: maker get_address: {"code": -13, "message": "No wallet file"}
+[08:15:27]     [lane 2] node:xmr:xmr-taker-cheats:TakerSellsLez (try 1) starts: LEZ finalized 1408, tip 1412
+[08:16:57] === node:xmr:xmr-unfunded-punish:TakerSellsLez (try 1, lane 3): PASSED in 2086 s; LEZ finalized 1472, tip 1474
+[08:16:57]     [lane 3] node:btc:kill-taker:TakerSellsLez (try 1) starts: LEZ finalized 1472, tip 1474
+[08:21:46] === node:xmr:xmr-punish-replans:TakerSellsLez (try 1, lane 1): PASSED in 1133 s; LEZ finalized 1644, tip 1648
+[08:21:46]     [lane 1] node:btc:kill-maker:TakerSellsLez (try 1) starts: LEZ finalized 1644, tip 1648

@@ -127,25 +127,63 @@ def mine(blocks: int, why: str) -> int:
     return height
 
 
+# A role's wallet-rpc is shared with its Node, whose Monero tools open a swap's
+# wallets in it and close them after each effect, also while this script reads
+# (the 178c1969 run's xmr-kill-maker: "No wallet file" between the open and the
+# read). A read of the role's own wallet is therefore repeated, a bounded
+# number of times, when its wallet was closed or replaced under it.
+ROLE_READ_ATTEMPTS = 10
+ROLE_READ_PAUSE_SECONDS = 2
+
+
+def wallet_taken_away(failure: Failure) -> bool:
+    """Whether a role wallet call failed only because no wallet was open (the
+    Node closed it): wallet-rpc's -13, "No wallet file"."""
+    return '"code": -13' in str(failure) or "No wallet file" in str(failure)
+
+
+def role_read(role: str, read):
+    """`read()` against the role's own wallet: opened by name, then its address
+    read again after `read` to show the same wallet was open throughout. On a
+    wallet closed or switched by the Node meanwhile, the whole read is made
+    again, up to ROLE_READ_ATTEMPTS times; any other failure ends it."""
+    for attempt in range(1, ROLE_READ_ATTEMPTS + 1):
+        try:
+            address = open_wallet(role)
+            result = read()
+            if call(role, "get_address", {"account_index": 0})["address"] == address:
+                return result
+            why = "another wallet was opened during the read"
+        except Failure as failure:
+            if not wallet_taken_away(failure):
+                raise
+            why = str(failure)
+        if attempt < ROLE_READ_ATTEMPTS:
+            log(f"{role}: its Node took its wallet during the read ({why}); reading again")
+            time.sleep(ROLE_READ_PAUSE_SECONDS)
+    raise Failure(f"{role}: its wallet was taken away during each of {ROLE_READ_ATTEMPTS} reads ({why})")
+
+
 def balance(role: str) -> dict:
     """The role's balance, what it received apart from coinbase (the Node's
     own tools mine their confirmations, some of them to this wallet), and
     what it sent, also what is not yet mined (height 0: a sender killed after
     its transfer, before it mined), with the addresses it paid."""
-    open_wallet(role)
-    call(role, "refresh")
-    transfers = call(role, "get_transfers", {"in": True, "out": True, "pending": True, "account_index": 0})
-    return {**call(role, "get_balance", {"account_index": 0}),
-            "received": [{"txid": t["txid"], "amount": t["amount"], "height": t["height"]}
-                         for t in transfers.get("in", []) if t.get("type") == "in"],
-            "sent": [{"txid": t["txid"], "amount": t["amount"], "height": t["height"],
-                      "destinations": [d["address"] for d in t.get("destinations", [])]}
-                     for t in transfers.get("out", []) + transfers.get("pending", [])]}
+    def read() -> dict:
+        call(role, "refresh")
+        transfers = call(role, "get_transfers", {"in": True, "out": True, "pending": True, "account_index": 0})
+        return {**call(role, "get_balance", {"account_index": 0}),
+                "received": [{"txid": t["txid"], "amount": t["amount"], "height": t["height"]}
+                             for t in transfers.get("in", []) if t.get("type") == "in"],
+                "sent": [{"txid": t["txid"], "amount": t["amount"], "height": t["height"],
+                          "destinations": [d["address"] for d in t.get("destinations", [])]}
+                         for t in transfers.get("out", []) + transfers.get("pending", [])]}
+    return role_read(role, read)
 
 
 def fund(role: str, xmr: int) -> dict:
     amount = xmr * PICONERO
-    destination = open_wallet(role)
+    destination = role_read(role, lambda: call(role, "get_address", {"account_index": 0})["address"])
     open_wallet("funding")
     for _ in range(4):
         call("funding", "refresh")
@@ -163,7 +201,7 @@ def fund(role: str, xmr: int) -> dict:
     began = time.time()
     height = mine(CONFIRMATIONS, "the agreement's ten confirmations")
     after = balance(role)
-    found = call(role, "get_transfer_by_txid", {"txid": txid, "account_index": 0})["transfer"]
+    found = role_read(role, lambda: call(role, "get_transfer_by_txid", {"txid": txid, "account_index": 0})["transfer"])
     log(f"{role} sees it {time.time() - began:.1f} s after the transfer: "
         f"{found['confirmations']} confirmation(s), locked {found['locked']}")
     if not (found["amount"] == amount and found["confirmations"] >= CONFIRMATIONS and not found["locked"]

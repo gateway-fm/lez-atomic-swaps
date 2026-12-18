@@ -1,0 +1,120 @@
+{
+  "scenario": "zec-kill-taker",
+  "pair": "Zcash",
+  "direction": "TakerSellsForeign",
+  "stamp": "179754455702",
+  "timing": {
+    "LEZ_TIMING_PROFILE": "fast",
+    "LEZ_BTC_REFUND_CSV_BLOCKS": "420",
+    "LEZ_BTC_SECOND_LOCK_REFUND_CSV_BLOCKS": "240",
+    "MINE_INTERVAL": "2",
+    "LEZ_BTC_BLOCK_SECONDS_FASTEST": "2",
+    "LEZ_BTC_BLOCK_SECONDS_SLOWEST": "2",
+    "LEZ_BTC_MAKER_LOCK_CUTOFF_SECONDS": "240",
+    "LEZ_BTC_EARLIER_REFUND_SECONDS": "420",
+    "LEZ_BTC_LATER_REFUND_SECONDS": "840",
+    "LEZ_BTC_REFUND_MARGIN_SECONDS": "60",
+    "LEZ_LEZ_DISCOVERY_MAX_BLOCKS": "300",
+    "LEZ_LEZ_BLOCK_SECONDS": "1",
+    "LEZ_LEZ_STEP_SECONDS": "20",
+    "LEZ_LEZ_STALL_SECONDS": "40",
+    "LEZ_BTC_BLOCK_SECONDS": "2",
+    "LEZ_BTC_ACTOR_TRACE": "1",
+    "LEZ_MAKER_ACTOR_REQUEUE_SECONDS": "2",
+    "LEZ_MAKER_ACTOR_FAILURE_BACKOFF_SECONDS": "10",
+    "LEZ_TAKER_OBSERVER_SWEEP_SECONDS": "3"
+  },
+  "role": "taker",
+  "points": [
+    {
+      "swap_id": "zec-ff7d4705e3a2df2ca57d3cc4d8e35b6b26b154ae9858c950b59742d0225e0b81",
+      "kill": {
+        "point": "taken",
+        "taker_state": "not_activated",
+        "maker_phase": "leased",
+        "taker_effects": [],
+        "container": "r213-l2-taker-node",
+        "exit_code": 137,
+        "oom_killed": false,
+        "finished_at": "2026-12-17T21:56:05.347117876Z"
+      },
+      "lez_before": {
+        "maker": 2751998,
+        "taker": 1248002
+      },
+      "lez_deltas": {
+        "maker": -50000,
+        "taker": 50000
+      },
+      "outcome": "completed"
+    },
+    {
+      "swap_id": "zec-d0545c12db135a221de8ac6534dfb78072de0773f6dd110569784dc1a9c677a7",
+      "kill": {
+        "point": "first lock final",
+        "taker_state": "refund_available",
+        "maker_phase": "taker_lock_confirmed",
+        "taker_effects": [],
+        "container": "r213-l2-taker-node",
+        "exit_code": 137,
+        "oom_killed": false,
+        "finished_at": "2026-12-17T21:57:40.396779142Z"
+      },
+      "lez_before": {
+        "maker": 2701998,
+        "taker": 1298002
+      },
+      "lez_deltas": {
+        "maker": -50000,
+        "taker": 50000
+      },
+      "outcome": "completed"
+    },
+    {
+      "swap_id": "zec-934cbc8da1dc40076a8791c84dfa0edad133c197704e7deb3fc1d21cc7d9e2c2",
+      "kill": {
+        "point": "both legs locked",
+        "taker_state": "claim_available",
+        "maker_phase": "both_legs_locked",
+        "taker_effects": [],
+        "container": "r213-l2-taker-node",
+        "exit_code": 137,
+        "oom_killed": false,
+        "finished_at": "2026-12-17T21:58:57.332535678Z"
+      },
+      "lez_before": {
+        "maker": 2651998,
+        "taker": 1348002
+      },
+      "lez_deltas": {
+        "maker": -50000,
+        "taker": 50000
+      },
+      "outcome": "completed"
+    },
+    {
+      "swap_id": "zec-137c79ccc10b7e3c2e9088ee0a011470fb414477f35c10fe6eb1f7992ef1a332",
+      "kill": {
+        "point": "claim sent",
+        "taker_state": "claim_in_progress",
+        "maker_phase": "both_legs_locked",
+        "taker_effects": [],
+        "container": "r213-l2-taker-node",
+        "exit_code": 137,
+        "oom_killed": false,
+        "finished_at": "2026-12-17T22:00:31.739331484Z"
+      },
+      "lez_before": {
+        "maker": 2601998,
+        "taker": 1398002
+      },
+      "lez_deltas": {
+        "maker": -50000,
+        "taker": 50000
+      },
+      "outcome": "completed"
+    }
+  ],
+  "result": "passed",
+  "seconds": 320
+}

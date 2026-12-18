@@ -1,0 +1,29 @@
+[21:50:00] === sdk-wiring-refund-after-claim (stamp 1797544200)
+[21:50:00] preflight: indexer historical reads
+[21:50:00]   indexer serves historical reads at the tip (4413)
+[21:50:00] preflight: LEZ finality check waived by request
+[21:50:00]   [monero 21:50:00] mined 1 block(s) in 0.1 s → height 1547 (by hand)
+[21:50:00]   lifecycle-wiring on the devnet (refund-after-claim): <LEZ_XMR_EXAMPLE_BIN: lifecycle-wiring built from the head>
+[22:04:00]     Chains: the devnet's LEZ (a sidecar per swap and role on http://127.0.0.1:10040/) and Monero regtest, through XmrNodeChainsV1
+[22:04:00]     
+[22:04:00]     [swap 3 RefundAfterClaim] Delivery: offer offer-3 found; Chat: R1 to R6 done, Stage A 8414b596c26d8266…, Stage B 875 B
+[22:04:00]     [swap 3 RefundAfterClaim] both actors activated: Stage B validated with each role's view key, revision 0
+[22:04:00]       (waiting 19 s for the finalized LEZ time to reach take + 30 s)
+[22:04:00]     [swap 3 RefundAfterClaim] Taker advance: tag 13 + fund -> LezLocked
+[22:04:00]     [swap 3 RefundAfterClaim] Maker advance: lock final before C -> LezLocked
+[22:04:00]     [swap 3 RefundAfterClaim] Maker advance: Monero funded -> BothLocked
+[22:04:00]     [swap 3 RefundAfterClaim] Taker advance: Monero output checked -> BothLocked
+[22:04:00]     [swap 3 RefundAfterClaim] Taker claim: tag 14 published its withheld partial -> ClaimAuthorized
+[22:04:00]     [swap 3 RefundAfterClaim] Maker idle: no tag 15 before its claim deadline (take + 320 s) or R (take + 720 s)
+[22:04:00]       (waiting 622 s for the finalized LEZ time to reach take + 750 s)
+[22:04:00]     [swap 3 RefundAfterClaim] Taker refund from ClaimAuthorized: tag 16 from Stage B and its share -> RefundAuthorized
+[22:04:00]     [swap 3 RefundAfterClaim] Taker advance: tag 16 final -> Refunded
+[22:04:00]     [swap 3 RefundAfterClaim] Maker, driven again: at BothLocked
+[22:04:00]     [swap 3 RefundAfterClaim] Maker advance: tag 16 seen -> RefundAuthorized
+[22:04:00]     [swap 3 RefundAfterClaim] Maker advance: key rebuilt with recover_refund_spend_key; tx 0bd68e7416d567ba6b4606d0d835535d217d5899cb8a688ea4433d2243de6905 received 298188000000 piconero (fee 1812000000), confirmed at height 1567 -> Refunded
+[22:04:00]     
+[22:04:00]     swap 3 RefundAfterClaim: Refunded for both roles after an unanswered claim authorisation; the Maker's sweep back: tx 0bd68e7416d567ba6b4606d0d835535d217d5899cb8a688ea4433d2243de6905 received 298188000000 piconero (fee 1812000000), confirmed at height 1567
+[22:04:00]     private_key_bytes_printed=false
+[22:04:00]   [0 s] waiting for LEZ finality to reach block 4986 (the refund's LEZ transactions): LEZ finalized 4975, tip 4978 (3 unfinalized) [heartbeat] | LEZ finalized 4975, tip 4978 (3 unfinalized) [heartbeat]
+[22:04:10]   settled: LEZ moved {'maker': 0, 'taker': 0} (the Taker's lot back), the Maker swept back 298188000000 piconero (lot 300000000000 less fee 1812000000)
+[22:04:10] === sdk-wiring-refund-after-claim: passed in 850s

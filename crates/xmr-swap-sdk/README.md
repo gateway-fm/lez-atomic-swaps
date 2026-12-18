@@ -37,13 +37,16 @@ cutoff C. Then:
   completes the claim signature with its Monero share (tag 15) and takes the
   LEZ; the signature reveals the Maker's share, and the Taker sweeps the
   Monero with both shares.
-- **Refund.** From the refund time R, before the punish time P, the Taker
-  completes Stage B's refund presignature with its share (tag 16) and takes
-  its LEZ back; the signature reveals the Taker's share, and the Maker sweeps
-  its Monero back.
-- **Punish.** If the Taker neither claims nor refunds before P, the Maker
-  takes the LEZ (tag 17). No signature reveals a share and the Monero stays
-  locked.
+- **Refund.** From the refund time R, also after a claim authorised with
+  tag 14 that the Maker did not answer, the Taker completes Stage B's refund
+  presignature with its share (tag 16) and takes its LEZ back; the signature
+  reveals the Taker's share, and the Maker sweeps its Monero back. The refund
+  stays valid until a punishment lands: P is no cutoff
+  ([ADR 0218](../../docs/architecture/0218-xmr-refund-stays-valid-until-the-punishment-lands.md)).
+- **Punish.** From the punish time P, if no refund has landed, the Maker
+  takes the LEZ (tag 17); from P the punishment and a refund race, and the
+  first to land ends the swap. No signature reveals a share and the Monero
+  stays locked.
 
 [protocol-design.md](../../docs/milestone-1/protocol-design.md#xmrlez) gives
 the windows, the escrow's instructions and why the order differs from BTC
