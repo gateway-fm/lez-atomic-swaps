@@ -679,11 +679,16 @@ build_escrow() {
       fi
       log "building the escrow artifact for this commit (cargo-risczero from source, then the pinned guest; ~1.5 h cold)"
     fi
+    # The verifier's whole output goes to escrow-artifact/verify.log; a failure
+    # prints its last 80 lines (a failing test's name and panic), success the last 3.
     builder_run ${socket[@]+"${socket[@]}"} ${prebuilt[@]+"${prebuilt[@]}"} -- "rm -rf /provision/escrow-artifact/docker-guest-source /provision/escrow-artifact/riscv-guest /provision/escrow-artifact/debug/lez-zec-escrow-v02-deployer;
+      mkdir -p /provision/escrow-artifact;
       mkdir -p /tmp/lez-risc0-home/toolchains/v1.94.1-rust-aarch64-unknown-linux-gnu && printf '[default_versions]\nrust = \"1.94.1\"\n' > /tmp/lez-risc0-home/settings.toml;
       RUN_ID=arm-rebuild LEZ_NATIVE_TOOLS=1 LEZ_V02_NATIVE_R0VM=/provision/tools-arm/bin/r0vm LEZ_V02_ARTIFACT_TARGET_DIR=/provision/escrow-artifact \
       LEZ_V02_TOOL_DIR=/provision/tools-arm LEZ_V02_SOURCE_DIR=/lez-source CARGO_TARGET_DIR=/cache/target/provisional CARGO_BUILD_JOBS=6 \
-      scripts/verify-lez-v02-provisional.sh 2>&1 | tail -3"
+      scripts/verify-lez-v02-provisional.sh >/provision/escrow-artifact/verify.log 2>&1 \
+        || { tail -80 /provision/escrow-artifact/verify.log; exit 1; };
+      tail -3 /provision/escrow-artifact/verify.log"
   fi
   [[ "$(shasum -a 256 "$guest_elf" | cut -c1-64)" == "$GUEST_ELF_SHA256" ]] || fail "escrow guest ELF digest mismatch"
 }
